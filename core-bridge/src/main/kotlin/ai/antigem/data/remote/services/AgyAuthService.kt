@@ -15,6 +15,8 @@ import exa.language_server_pb.GetUserStatusRequest
 import exa.language_server_pb.LoginRequest
 import exa.language_server_pb.Metadata
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -111,6 +113,7 @@ class AgyAuthService {
     suspend fun fetchDetailedAuthInfo(
         hubUrl: String = AuthPreferences.currentHubUrl,
         refreshAuth: Boolean = true,
+        onAuthConfirmed: ((Boolean) -> Unit)? = null,
     ): Result<AgyAuthInfo> = withAgyHubAccount(hubUrl) { client ->
             // Automatic UI refresh consumes the native result pinned to this Hub.
             // Explicit checks and remote endpoints still read the native RPC.
@@ -124,11 +127,13 @@ class AgyAuthService {
                 }
             else null
             if ((observed?.loggedIn ?: authResult?.has_valid_auth) != true) {
+                onAuthConfirmed?.invoke(false)
                 return@withAgyHubAccount AgyAuthInfo(
                     status = AgyAuthStatus.UNAUTHENTICATED,
                     isLoggedIn = false
                 )
             }
+            onAuthConfirmed?.invoke(true)
 
             val scopesList = authResult?.granted_scopes ?: observed?.grantedScopes.orEmpty()
 
@@ -147,53 +152,61 @@ class AgyAuthService {
             var upgradeText = ""
             var profilePic: String? = null
 
-            try {
-                val request = GetUserStatusRequest(metadata = Metadata())
-                val userStatus = client.GetUserStatus().execute(request).user_status
-                if (userStatus != null) {
-                    val nameFromStatus = userStatus.name.takeIf { it.isNotBlank() && it != "null" }
-                    val emailFromStatus = userStatus.email.takeIf { it.isNotBlank() && it != "null" }
-                    val picFromStatus = userStatus.profile_picture_url.takeIf { it.isNotBlank() && it != "null" }
-                    if (!nameFromStatus.isNullOrBlank()) fullName = nameFromStatus
-                    if (!emailFromStatus.isNullOrBlank()) email = emailFromStatus
-                    if (!picFromStatus.isNullOrBlank()) profilePic = picFromStatus
-
-                    val tierObj = userStatus.user_tier
-                    if (tierObj != null) {
-                        userTier = tierObj.name.ifBlank { tierObj.description }
-                        userTierId = tierObj.id
-                        userTierDesc = tierObj.description
-                        upgradeUri = tierObj.upgrade_subscription_uri
-                        upgradeText = tierObj.upgrade_subscription_text
-                    }
-
-                    val planStatus = userStatus.plan_status
-                    if (planStatus != null) {
-                        availablePromptCredits = planStatus.available_prompt_credits.toLong()
-                        availableFlowCredits = planStatus.available_flow_credits.toLong()
-
-                        val planInfo = planStatus.plan_info ?: userStatus.plan_info
-                        if (planInfo != null) {
-                            planName = planInfo.plan_name
-                            teamsTier = planInfo.teams_tier.name
-                        }
+            val (userStatus, localInfo) = coroutineScope {
+                val userStatusDeferred = async(Dispatchers.IO) {
+                    try {
+                        client.GetUserStatus().execute(GetUserStatusRequest(metadata = Metadata())).user_status
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        Log.w(TAG, "GetUserStatus error: ${e.javaClass.simpleName}")
+                        null
                     }
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                Log.w(TAG, "GetUserStatus error: ${e.javaClass.simpleName}")
+                val localInfoDeferred = async(Dispatchers.IO) {
+                    try {
+                        client.GetLocalUserInfo().execute(GetLocalUserInfoRequest())
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                userStatusDeferred.await() to localInfoDeferred.await()
             }
 
-            var localUsername = ""
-            var localHomeDir = ""
-            try {
-                val localInfo = client.GetLocalUserInfo().execute(GetLocalUserInfoRequest())
-                localUsername = localInfo.username
-                localHomeDir = localInfo.home_dir_uri
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {}
+            if (userStatus != null) {
+                val nameFromStatus = userStatus.name.takeIf { it.isNotBlank() && it != "null" }
+                val emailFromStatus = userStatus.email.takeIf { it.isNotBlank() && it != "null" }
+                val picFromStatus = userStatus.profile_picture_url.takeIf { it.isNotBlank() && it != "null" }
+                if (!nameFromStatus.isNullOrBlank()) fullName = nameFromStatus
+                if (!emailFromStatus.isNullOrBlank()) email = emailFromStatus
+                if (!picFromStatus.isNullOrBlank()) profilePic = picFromStatus
+
+                val tierObj = userStatus.user_tier
+                if (tierObj != null) {
+                    userTier = tierObj.name.ifBlank { tierObj.description }
+                    userTierId = tierObj.id
+                    userTierDesc = tierObj.description
+                    upgradeUri = tierObj.upgrade_subscription_uri
+                    upgradeText = tierObj.upgrade_subscription_text
+                }
+
+                val planStatus = userStatus.plan_status
+                if (planStatus != null) {
+                    availablePromptCredits = planStatus.available_prompt_credits.toLong()
+                    availableFlowCredits = planStatus.available_flow_credits.toLong()
+
+                    val planInfo = planStatus.plan_info ?: userStatus.plan_info
+                    if (planInfo != null) {
+                        planName = planInfo.plan_name
+                        teamsTier = planInfo.teams_tier.name
+                    }
+                }
+            }
+
+            val localUsername = localInfo?.username.orEmpty()
+            val localHomeDir = localInfo?.home_dir_uri.orEmpty()
 
                 AgyAuthInfo(
                     status = AgyAuthStatus.AUTHENTICATED,

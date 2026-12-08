@@ -368,7 +368,20 @@ class AgyChatBackend(
             }
             var res = if (!userInitiated && nativeAuth == false) {
                 Result.success(AgyHubClient.AgyAuthInfo(status = AgyHubClient.AgyAuthStatus.UNAUTHENTICATED))
-            } else agyHubClient.fetchDetailedAuthInfo(hubUrl, refreshAuth = userInitiated || !local)
+            } else agyHubClient.fetchDetailedAuthInfo(
+                hubUrl = hubUrl,
+                refreshAuth = userInitiated || !local,
+                onAuthConfirmed = { loggedIn ->
+                    if (loggedIn && current()) {
+                        _agyAuthInfo.value = _agyAuthInfo.value.copy(
+                            status = AgyHubClient.AgyAuthStatus.AUTHENTICATED,
+                            isLoggedIn = true,
+                            isOffline = false
+                        )
+                        agyBridgeService.updateAuthState(isAuth = true, isChecking = false)
+                    }
+                }
+            )
 
             // Old remote bridges have no native readiness observation.
             if (res.isFailure && !userInitiated && !local && !RemoteServerManager.usesManagedRustAgy()) {

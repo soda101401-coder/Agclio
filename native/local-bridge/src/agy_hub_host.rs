@@ -488,6 +488,7 @@ async fn observe_hub(
     let mut last_stamp = scope.as_ref().and_then(AccountScope::live_token_stamp);
     let mut last_ready_csrf = None;
     let mut failed_probes = 0;
+    let mut auth_unknown_probes: u32 = 0;
     loop {
         if *host.shutdown.borrow() { break; }
         if !keep_observing(&host, generation, &publisher).await { break; }
@@ -538,12 +539,23 @@ async fn observe_hub(
                 }
             }
         }
+        if auth_known {
+            auth_unknown_probes = 0;
+        } else if rpc_ready {
+            auth_unknown_probes = auth_unknown_probes.saturating_add(1);
+        }
         let interval = if last_ready_csrf.is_none() {
             Duration::from_millis(100)
         } else if !rpc_ready {
             Duration::from_millis(500)
         } else if !auth_known {
-            Duration::from_secs(5)
+            match auth_unknown_probes {
+                1 => Duration::from_millis(300),
+                2 => Duration::from_millis(600),
+                3 => Duration::from_millis(1200),
+                4 => Duration::from_millis(2500),
+                _ => Duration::from_secs(5),
+            }
         } else {
             Duration::from_secs(30)
         };
