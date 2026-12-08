@@ -14,6 +14,10 @@ The settings hierarchy is organized into these `SettingsSection` destinations:
 Settings & Preferences (MAIN)
 ├── Themes (THEMES)
 ├── Appearance (APPEARANCE)
+├── Chat (CHAT)
+│   ├── Global context (GLOBAL_CONTEXT)
+│   └── Agent memory & history (AGENT_MEMORY)
+│       └── Saved chats (AGENT_HISTORY, legacy archive)
 ├── Servers & Connectivity (SERVERS)
 ├── Slash Commands (SLASH_COMMANDS)
 ├── MCP Servers (MCP)
@@ -66,7 +70,6 @@ The root settings menu. Displays clean, rounded groups of rows for quick navigat
   - Presets: Quick one-tap buttons for **Small** (85%), **Normal** (100%), **Medium** (115%), **Large** (130%), and **Huge** (150%).
   - **Reset (1.0x)**: Appears when scaling is modified to quickly restore default text size.
 - **Live Preview**: An interactive preview card simulating a chat bubble so you can verify readability before returning to your conversations.
-- **Group Chats by Workspace**: Groups the chat list in the drawer under workspace folders.
 - **Chat Header Icons**: Shortcut buttons in the chat's top bar.
 - **Separate Terminal App Icon**: A dedicated terminal icon on the home screen, in the **AntiTerm** or **Termux** style.
 
@@ -108,6 +111,15 @@ A comprehensive configuration screen for managing local and remote agent daemons
   - 12-Character Secret Token, HTTP Framed Header display, **Randomize** button, **Copy Header** button.
 - **Save Server & Security Settings**:
   - Validates all fields and prompts with **Reopen AntiGem?** (**Reopen Now** / **Later**).
+
+---
+
+## 4. Chat History, Context, and Instructions
+
+- **Chat history**: Use the chat drawer to resume conversations. **Settings → Chat → Group chats by workspace** changes how those same conversations are displayed.
+- **Legacy archive**: **Settings → Chat → Agent memory & history → Saved chats** opens older saved copies for viewing, editing, import, export, or removal. It does not reopen a live agent session. Import an OpenCode-native JSON session separately in OpenCode settings; it does not overwrite a session with the same ID.
+- **Global context**: Use **App injection preview** to inspect the app-provided context for a new chat, excluding instructions loaded by CLI tools. **CLI global instructions** shows four default user-level file shortcuts (Codex, Claude, AGY, and OpenCode) for the current runtime. A shortcut does not prove that the file exists or that the CLI has loaded it. **Native global instruction sync** is a separate, explicit operation: preview and confirm each target. It only replaces or removes the Agclio-managed block, leaving other file content intact.
+- **Project instructions**: Open the project picker and select **项目指令** (Project instructions) for the workspace. It opens shortcuts for `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md`, separate from user-level files. The CLI determines which files it actually loads.
 
 ---
 

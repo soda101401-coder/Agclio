@@ -26,7 +26,10 @@ When you are on the Chat screen, you will see:
 
 ## 🗂️ 2. The Chat History Drawer
 
-Tapping the **Menu Icon (☰)** in the top-left corner slides out the Chat History Drawer:
+Open the **Chat History Drawer** to find and resume conversations. Workspace grouping, agent filters, and archived conversations are views of the same drawer, not separate history stores.
+
+**Saved chats** in **Settings → Chat → Agent memory & history** are a separate legacy archive for reading, editing, or exporting older records. They are not another list of resumable conversations. To import an OpenCode JSON session exported by OpenCode, use **Import OpenCode session** in OpenCode settings instead. See the [settings reference](13-settings-reference.md#4-chat-history-context-and-instructions).
+
 - **New Chat**: Starts a clean conversation with a fresh context.
 - **Search Conversations**: The search input field displays the placeholder **"Search by title, topic, or model..."**. Filter chips include **"All"**, agent chips, and workspace tags.
 - **Active CLI Process Dialog**:
