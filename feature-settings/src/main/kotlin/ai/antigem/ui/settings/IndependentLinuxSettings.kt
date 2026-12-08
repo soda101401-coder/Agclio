@@ -269,6 +269,7 @@ private fun IndependentLinuxDetail(
             }
         }
         inspected?.detail?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+        var pendingForceExecutor by remember(selected) { mutableStateOf<LinuxExecutorPreference?>(null) }
         val busy = selectedStatus?.phase?.busy == true || backupBusy
         val idle = inspected?.admission == "IDLE" && !busy
         val installed = inspected?.installedImage != null
@@ -317,7 +318,14 @@ private fun IndependentLinuxDetail(
                                 openPolicy = null
                                 preference = choice
                             } catch (cancelled: CancellationException) { throw cancelled }
-                            catch (failure: Exception) { executorError = failure.message }
+                            catch (failure: Exception) {
+                                val msg = failure.message.orEmpty()
+                                if (msg.contains("in use", ignoreCase = true) || msg.contains("占用")) {
+                                    pendingForceExecutor = choice
+                                } else {
+                                    executorError = failure.message
+                                }
+                            }
                             finally { savingExecutor = false }
                         }
                     }
@@ -443,6 +451,39 @@ private fun IndependentLinuxDetail(
                     }
                 }
             }
+        }
+        pendingForceExecutor?.let { targetChoice ->
+            val targetName = when (targetChoice) {
+                LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
+                LinuxExecutorPreference.CREST -> "Crest"
+                LinuxExecutorPreference.PROOT -> "PRoot"
+            }
+            DsConfirmDialog(
+                title = "环境正在使用中",
+                message = "检测到本地终端或后台智能体正在使用 ${selected.title}。是否先停止相关会话并切换到 $targetName？",
+                confirmLabel = "停止并切换",
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                onDismiss = { pendingForceExecutor = null },
+                onConfirm = {
+                    pendingForceExecutor = null
+                    savingExecutor = true
+                    executorError = null
+                    executorScope.launch {
+                        try {
+                            LinuxEnvironmentManager.releaseAndSetExecutorPreference(context, selected, targetChoice)
+                            openPolicy = null
+                            preference = targetChoice
+                            refresh++
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            executorError = failure.message
+                        } finally {
+                            savingExecutor = false
+                        }
+                    }
+                }
+            )
         }
         confirmation?.let { (distro, operation, identity) ->
             val title = when (operation) {

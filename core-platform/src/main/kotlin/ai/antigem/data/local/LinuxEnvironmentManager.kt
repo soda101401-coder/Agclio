@@ -103,6 +103,67 @@ object LinuxEnvironmentManager {
         } else publishPreference()
     }
 
+    /**
+     * Releases active terminals, host background sessions, and local agent services
+     * occupying [distro], retries acquiring the maintenance lease to switch executor,
+     * and restarts local services on the new executor.
+     */
+    suspend fun releaseAndSetExecutorPreference(
+        context: Context,
+        distro: LinuxTerminalRuntime,
+        preference: LinuxExecutorPreference,
+    ) {
+        val app = context.applicationContext
+        try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                setExecutorPreference(app, distro, preference)
+            }
+            return
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (first: Exception) {
+            val msg = first.message.orEmpty()
+            if (!msg.contains("in use", ignoreCase = true) && !msg.contains("占用")) throw first
+        }
+
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { LocalTerminalManager.closeAll() }
+            RuntimeHostClient.snapshot.value?.generation?.let { gen ->
+                runCatching { RuntimeHostClient.stopAll(app, gen) }
+            }
+        }
+        runCatching { LocalServerManager.stopServerCompletely() }
+
+        var lastError: Exception? = null
+        repeat(12) { attempt ->
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    setExecutorPreference(app, distro, preference)
+                }
+                if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                    LocalServerManager.restartServer(app)
+                }
+                return
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (err: Exception) {
+                lastError = err
+                val msg = err.message.orEmpty()
+                if (!msg.contains("in use", ignoreCase = true) && !msg.contains("占用")) {
+                    if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                        LocalServerManager.restartServer(app)
+                    }
+                    throw err
+                }
+                if (attempt < 11) kotlinx.coroutines.delay(250L)
+            }
+        }
+        if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+            LocalServerManager.restartServer(app)
+        }
+        throw lastError ?: IllegalStateException("Independent Linux environment is still in use")
+    }
+
     fun canExecute(context: Context, preference: LinuxExecutorPreference): Boolean = when (preference) {
         LinuxExecutorPreference.AUTO -> supported(context)
         LinuxExecutorPreference.CREST -> canExecute(context, LinuxExecPolicy.DEFAULT)
