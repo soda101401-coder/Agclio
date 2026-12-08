@@ -130,7 +130,8 @@ fun <T> DsSlidingSelector(
             CapsuleSelectorStyle.MONOCHROME -> MaterialTheme.colorScheme.onSurface.copy(
                 alpha = if (isAppInDarkTheme()) 0.075f else 0.065f
             )
-            CapsuleSelectorStyle.SOFT_MIST -> Color.Transparent
+            CapsuleSelectorStyle.SOFT_MIST -> if (isAppInDarkTheme()) Color.Transparent else
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.065f)
         }
         DsSlidingSelectorStyle.Soft -> Color.Transparent
     },
@@ -139,7 +140,7 @@ fun <T> DsSlidingSelector(
         DsSlidingSelectorStyle.HighContrast -> when (ThemeManager.capsuleSelectorStyle) {
             CapsuleSelectorStyle.MONOCHROME -> if (isAppInDarkTheme()) Color(0xFFF3F4F6) else Color(0xFF14161A)
             CapsuleSelectorStyle.SOFT_MIST -> MaterialTheme.colorScheme.onSurface.copy(
-                alpha = if (isAppInDarkTheme()) 0.14f else 0.085f
+                alpha = if (isAppInDarkTheme()) 0.14f else 0.10f
             )
         }
         DsSlidingSelectorStyle.Soft -> dsSoftSelectedFill()
@@ -158,10 +159,10 @@ fun <T> DsSlidingSelector(
         DsSlidingSelectorStyle.Surface,
         DsSlidingSelectorStyle.HighContrast -> when (ThemeManager.capsuleSelectorStyle) {
             CapsuleSelectorStyle.MONOCHROME -> null
-            CapsuleSelectorStyle.SOFT_MIST -> BorderStroke(
+            CapsuleSelectorStyle.SOFT_MIST -> if (isAppInDarkTheme()) BorderStroke(
                 1.dp,
-                MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.12f else 0.10f)
-            )
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+            ) else null
         }
         DsSlidingSelectorStyle.Soft -> null
     },
