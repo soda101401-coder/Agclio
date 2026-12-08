@@ -318,6 +318,34 @@ private fun AppearanceSubScreen(
                         valueRange = 0f..60f,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Text(
+                        text = "胶囊选择器样式",
+                        style = AntiGemDesign.typography.rowTitle
+                    )
+                    val capsuleStyleOptions = remember {
+                        listOf(
+                            DsSegmentOption(ai.antigem.theme.CapsuleSelectorStyle.MONOCHROME, "黑白高对比"),
+                            DsSegmentOption(ai.antigem.theme.CapsuleSelectorStyle.SOFT_MIST, "轻雾填充")
+                        )
+                    }
+                    ai.antigem.ui.designsystem.DsSlidingSelector(
+                        options = capsuleStyleOptions,
+                        selected = manager.capsuleSelectorStyle,
+                        onSelect = { manager.updateCapsuleSelectorStyle(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
+                        equalWidth = true,
+                        size = DsSlidingSelectorSize.Standard
+                    )
+                    Text(
+                        text = if (manager.capsuleSelectorStyle == ai.antigem.theme.CapsuleSelectorStyle.MONOCHROME) {
+                            "高对比实心滑块，浅色下墨黑高亮、深色下反白。"
+                        } else {
+                            "极细描边外槽配柔和中性灰填充，无阴影更轻盈。"
+                        },
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_top_navigation)) {
                     val navStyleOptions = listOf(

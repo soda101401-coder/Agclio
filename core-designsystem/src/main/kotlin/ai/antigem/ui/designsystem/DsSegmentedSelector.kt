@@ -4,7 +4,9 @@ import androidx.compose.animation.core.snap
 
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.CapsuleSelectorStyle
 import ai.antigem.theme.LocalReducedMotion
+import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationEndReason
@@ -123,31 +125,45 @@ fun <T> DsSlidingSelector(
     indicatorCornerRadius: Dp = AntiGemDesign.radii.pill,
     containerColor: Color = when (style) {
         DsSlidingSelectorStyle.Surface,
-        DsSlidingSelectorStyle.HighContrast -> MaterialTheme.colorScheme.onSurface.copy(
-            alpha = if (isAppInDarkTheme()) 0.048f else 0.055f
-        )
+        DsSlidingSelectorStyle.HighContrast -> when (ThemeManager.capsuleSelectorStyle) {
+            CapsuleSelectorStyle.MONOCHROME -> MaterialTheme.colorScheme.onSurface.copy(
+                alpha = if (isAppInDarkTheme()) 0.075f else 0.065f
+            )
+            CapsuleSelectorStyle.SOFT_MIST -> Color.Transparent
+        }
         DsSlidingSelectorStyle.Soft -> Color.Transparent
     },
     indicatorColor: Color = when (style) {
         DsSlidingSelectorStyle.Surface,
-        DsSlidingSelectorStyle.HighContrast -> if (isAppInDarkTheme()) {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-                .compositeOver(MaterialTheme.colorScheme.surfaceContainer)
-        } else {
-            Color.White
+        DsSlidingSelectorStyle.HighContrast -> when (ThemeManager.capsuleSelectorStyle) {
+            CapsuleSelectorStyle.MONOCHROME -> if (isAppInDarkTheme()) Color(0xFFF3F4F6) else Color(0xFF14161A)
+            CapsuleSelectorStyle.SOFT_MIST -> MaterialTheme.colorScheme.onSurface.copy(
+                alpha = if (isAppInDarkTheme()) 0.14f else 0.085f
+            )
         }
         DsSlidingSelectorStyle.Soft -> dsSoftSelectedFill()
     },
-    indicatorBorderColor: Color = when (style) {
+    indicatorBorderColor: Color = Color.Transparent,
+    selectedContentColor: Color = when (style) {
         DsSlidingSelectorStyle.Surface,
-        DsSlidingSelectorStyle.HighContrast -> MaterialTheme.colorScheme.onSurface.copy(
-            alpha = if (isAppInDarkTheme()) 0.10f else 0.09f
-        )
-        DsSlidingSelectorStyle.Soft -> Color.Transparent
+        DsSlidingSelectorStyle.HighContrast -> when (ThemeManager.capsuleSelectorStyle) {
+            CapsuleSelectorStyle.MONOCHROME -> if (isAppInDarkTheme()) Color(0xFF111827) else Color.White
+            CapsuleSelectorStyle.SOFT_MIST -> MaterialTheme.colorScheme.onSurface
+        }
+        DsSlidingSelectorStyle.Soft -> MaterialTheme.colorScheme.onSurface
     },
-    selectedContentColor: Color = MaterialTheme.colorScheme.onSurface,
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    border: BorderStroke? = null,
+    border: BorderStroke? = when (style) {
+        DsSlidingSelectorStyle.Surface,
+        DsSlidingSelectorStyle.HighContrast -> when (ThemeManager.capsuleSelectorStyle) {
+            CapsuleSelectorStyle.MONOCHROME -> null
+            CapsuleSelectorStyle.SOFT_MIST -> BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.onSurface.copy(alpha = if (isAppInDarkTheme()) 0.12f else 0.10f)
+            )
+        }
+        DsSlidingSelectorStyle.Soft -> null
+    },
     size: DsSlidingSelectorSize = DsSlidingSelectorSize.Standard,
     contentPadding: PaddingValues = PaddingValues(size.inset),
     itemSpacing: Dp = AntiGemDesign.spacing.xxs,

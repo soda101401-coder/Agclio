@@ -31,6 +31,13 @@ enum class GlassMaterialStyle {
     LIQUID_GLASS
 }
 
+enum class CapsuleSelectorStyle {
+    /** High-contrast solid monochrome indicator pill (ink black in light mode, crisp light in dark mode). */
+    MONOCHROME,
+    /** Bordered transparent track with soft neutral mist fill on the selected pill. */
+    SOFT_MIST
+}
+
 object ThemeManager {
     private var prefs: SharedPreferences? = null
     private var appContext: Context? = null
@@ -58,6 +65,15 @@ object ThemeManager {
         private set
     var glassMaterialStyle by mutableStateOf(GlassMaterialStyle.FROSTED)
         private set
+    var capsuleSelectorStyle by mutableStateOf(CapsuleSelectorStyle.MONOCHROME)
+        private set
+
+    fun updateCapsuleSelectorStyle(style: CapsuleSelectorStyle) {
+        if (capsuleSelectorStyle != style) {
+            capsuleSelectorStyle = style
+            prefs?.edit()?.putString("capsule_selector_style", style.name)?.apply()
+        }
+    }
 
     fun updateGlassMaterialStyle(style: GlassMaterialStyle) {
         if (glassMaterialStyle != style) {
@@ -114,6 +130,9 @@ object ThemeManager {
         glassMaterialStyle = runCatching {
             p.getString("glass_material_style", null)?.let { GlassMaterialStyle.valueOf(it) }
         }.getOrNull() ?: GlassMaterialStyle.FROSTED
+        capsuleSelectorStyle = runCatching {
+            p.getString("capsule_selector_style", null)?.let { CapsuleSelectorStyle.valueOf(it) }
+        }.getOrNull() ?: CapsuleSelectorStyle.MONOCHROME
         cardTransparency = p.getInt("card_transparency", if (frostedGlassEnabled) 12 else 0).coerceIn(0, 60)
         if (!p.contains("card_transparency")) p.edit().putInt("card_transparency", cardTransparency).apply()
         customThemes = runCatching { parseList(p.getString("custom", null)) }.getOrDefault(emptyList())
