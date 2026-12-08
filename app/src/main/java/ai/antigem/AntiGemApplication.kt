@@ -163,6 +163,12 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
             runStartupStep("LocalServerManagerPrewarm") {
                 ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(applicationContext)
             }
+            // Pre-warm managed local Paseo daemon in parallel with first-frame UI startup.
+            try {
+                ai.antigem.data.agent.paseo.PaseoStartupPrewarmer.prewarmIfManaged(applicationContext)
+            } catch (t: Throwable) {
+                android.util.Log.e("AntiGemApplication", "Non-critical startup step 'PaseoPrewarm' failed", t)
+            }
         }
     }
 

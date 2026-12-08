@@ -570,7 +570,15 @@ class PaseoChatBackend(
 
     fun reconnect() {
         _error.value = null
-        scope.launch(Dispatchers.IO) { syncAgents(reconnect = true) }
+        _startupError.value = null
+        // Avoid tearing down an already in-flight cold start, which causes a redundant bind race.
+        val phase = _startupPhase.value
+        if (startupJob?.isActive == true &&
+            phase in setOf(PaseoStartupPhase.STARTING, PaseoStartupPhase.CONNECTING, PaseoStartupPhase.INITIALIZING)
+        ) {
+            return
+        }
+        startupJob = scope.launch(Dispatchers.IO) { syncAgents(reconnect = true) }
     }
 
     suspend fun loadChatQuota(agentId: String, modelId: String): ModelQuota? {
@@ -1597,6 +1605,8 @@ class PaseoChatBackend(
                 ?: error("Paseo Daemon 尚未完成认证。")
             fun current() = sameConfig() && client.connected && client.serverId == serverId
             check(current()) { "Paseo 连接已切换，请重试。" }
+            _error.value = null
+            _startupError.value = null
             if (_startupPhase.value != PaseoStartupPhase.READY) {
                 _startupPhase.value = PaseoStartupPhase.INITIALIZING
             }
