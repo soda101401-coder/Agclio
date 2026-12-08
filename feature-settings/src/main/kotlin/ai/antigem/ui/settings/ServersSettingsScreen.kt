@@ -623,8 +623,10 @@ internal fun ServersSubScreen(
                     trailing = { if (checked) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) })
             }
         }
+        LaunchedEffect(context) { DeveloperDebugPrefs.ensureInit(context) }
+        val devDebug by DeveloperDebugPrefs.enabled.collectAsState()
         DsSectionHeader(stringResource(R.string.linux_settings_local_management))
-        DsSettingsGroup(2, containerColor = cardBg) { index ->
+        DsSettingsGroup(if (devDebug) 2 else 1, containerColor = cardBg) { index ->
             when (index) {
                 0 -> DsSettingsRow(title = stringResource(R.string.linux_independent_title),
                     icon = DsRoundedIcons.Runtime, enabled = !applying, showChevron = true,
@@ -645,8 +647,6 @@ internal fun ServersSubScreen(
             }
         }
         DsSectionHeader(stringResource(R.string.linux_settings_connection_group))
-        LaunchedEffect(context) { DeveloperDebugPrefs.ensureInit(context) }
-        val devDebug by DeveloperDebugPrefs.enabled.collectAsState()
         val pages = buildList {
             if (!remote && phoneChroot) add(RuntimePage.UBUNTU)
             add(RuntimePage.CONNECTION)
