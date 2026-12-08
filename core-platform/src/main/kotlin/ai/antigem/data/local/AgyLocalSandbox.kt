@@ -13,9 +13,9 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 object AgyLocalSandbox {
     @Synchronized
     fun apply(context: Context, runtime: RuntimeEnvironment) {
-        if (LocalCliSandboxPrefs.isEnabled(context)) {
-            setTerminalSandbox(context, runtime, enabled = true)
-        } else {
+        // Default off: Android already isolates the app. When the opt-in toggle is on,
+        // respect the user's own AGY settings instead of forcing enableTerminalSandbox=true.
+        if (!LocalCliSandboxPrefs.isEnabled(context)) {
             disable(context, runtime)
         }
     }
