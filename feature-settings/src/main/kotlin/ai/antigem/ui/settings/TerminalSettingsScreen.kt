@@ -60,7 +60,7 @@ import androidx.compose.material3.Icon
 @Composable
 internal fun TerminalSettingsScreen(
     authPrefs: AuthPreferences,
-    onOpenLocalTerminal: () -> Unit
+    onOpenSshConfig: () -> Unit = {}
 ) {
     val remoteMode = AuthPreferences.currentRemoteMode
     val coroutineScope = rememberCoroutineScope()
@@ -80,15 +80,9 @@ internal fun TerminalSettingsScreen(
     val sshUser = persistedSshUser ?: "root"
     val sshPass = persistedSshPass ?: "root"
 
-    var hostState by remember { mutableStateOf(sshHost) }
-    var portState by remember { mutableStateOf(sshPort.toString()) }
-    var userState by remember { mutableStateOf(sshUser) }
-    var passState by remember { mutableStateOf(sshPass) }
-    var isSshFormDirty by remember { mutableStateOf(false) }
     var isTestingSsh by remember { mutableStateOf(false) }
     var sshTestStatus by remember { mutableStateOf<String?>(null) }
     var sshTestTone by remember { mutableStateOf(DsStatusTone.NEUTRAL) }
-    var sshSaveFeedback by remember { mutableStateOf<String?>(null) }
 
     var fontSizeState by remember { mutableIntStateOf(persistedFontSize ?: 14) }
     var isDraggingFontSlider by remember { mutableStateOf(false) }
@@ -96,16 +90,6 @@ internal fun TerminalSettingsScreen(
     var bufferSizeState by remember { mutableIntStateOf(persistedBufferSize ?: 5000) }
     var themeState by remember { mutableStateOf(persistedTheme ?: "DEFAULT") }
 
-    // Hydrate editable SSH fields from DataStore on initial load and external updates,
-    // without clobbering unsaved edits currently being typed by the user.
-    LaunchedEffect(persistedSshHost, persistedSshPort, persistedSshUser, persistedSshPass) {
-        if (!isSshFormDirty) {
-            persistedSshHost?.let { hostState = it }
-            persistedSshPort?.let { portState = it.toString() }
-            persistedSshUser?.let { userState = it }
-            persistedSshPass?.let { passState = it }
-        }
-    }
     LaunchedEffect(persistedFontSize) {
         val value = persistedFontSize
         if (value != null && !isDraggingFontSlider) fontSizeState = value
@@ -172,126 +156,46 @@ internal fun TerminalSettingsScreen(
         if (!remoteMode && !useSshTerminal) TerminalShellSettings()
 
         if (useSshTerminal && !remoteMode) {
-            SettingsContentCard {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                    DsTextField(
-                        value = hostState,
-                        onValueChange = {
-                            hostState = it
-                            isSshFormDirty = true
-                            sshTestStatus = null
-                            sshSaveFeedback = null
-                        },
-                        label = stringResource(R.string.settings_dialog_ssh_host),
-                        modifier = Modifier.weight(2f),
-                        singleLine = true,
-                        placeholder = "例如 192.168.1.10 或 example.com"
-                    )
-                    DsTextField(
-                        value = portState,
-                        onValueChange = {
-                            portState = it
-                            isSshFormDirty = true
-                            sshTestStatus = null
-                            sshSaveFeedback = null
-                        },
-                        label = stringResource(R.string.cloud_preview_port),
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        placeholder = "22"
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                    DsTextField(
-                        value = userState,
-                        onValueChange = {
-                            userState = it
-                            isSshFormDirty = true
-                            sshTestStatus = null
-                            sshSaveFeedback = null
-                        },
-                        label = stringResource(R.string.servers_settings_screen_user),
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        placeholder = "例如 root 或 ubuntu"
-                    )
-                    DsPasswordField(
-                        value = passState,
-                        onValueChange = {
-                            passState = it
-                            isSshFormDirty = true
-                            sshTestStatus = null
-                            sshSaveFeedback = null
-                        },
-                        label = stringResource(R.string.settings_dialog_password),
-                        showDescription = stringResource(R.string.settings_dialog_password),
-                        hideDescription = stringResource(R.string.settings_dialog_password),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                if (sshTestStatus != null) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    DsHintBanner(
-                        text = sshTestStatus ?: "",
-                        tone = sshTestTone
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
-
-                DsButton(
-                    text = stringResource(R.string.settings_dialog_test_ssh_connection),
-                    onClick = {
-                        isTestingSsh = true
-                        sshTestTone = DsStatusTone.NEUTRAL
-                        sshTestStatus = "正在测试到 $hostState 的 SSH 连接…"
-                        coroutineScope.launch {
-                            val res = ai.antigem.data.ssh.SshSessionFactory.testConnection(
-                                host = hostState.trim(),
-                                port = portState.toIntOrNull() ?: sshPort,
-                                user = userState.trim(),
-                                pass = passState
-                            )
-                            isTestingSsh = false
-                            sshTestTone = if (res.isSuccess) DsStatusTone.SUCCESS else DsStatusTone.DANGER
-                            sshTestStatus = if (res.isSuccess) "SSH 连接成功"
-                            else "失败：${res.exceptionOrNull()?.localizedMessage ?: "连接被拒绝"}"
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    kind = DsButtonKind.SECONDARY,
-                    enabled = !isTestingSsh,
-                    loading = isTestingSsh
-                )
-
-                if (sshSaveFeedback != null) {
-                    Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
-                    DsHintBanner(text = sshSaveFeedback ?: "", tone = DsStatusTone.SUCCESS)
-                }
-
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
-
-                DsButton(
-                    text = stringResource(R.string.settings_dialog_save_ssh_settings),
-                    onClick = {
-                        val p = portState.toIntOrNull() ?: sshPort
-                        val h = hostState.trim()
-                        val u = userState.trim()
-                        val pass = passState
-                        isSshFormDirty = false
-                        settingsWriteScope.launch {
-                            authPrefs.saveSshSettings(h, p, u, pass)
-                        }
-                        sshSaveFeedback = "SSH settings saved successfully!"
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    kind = DsButtonKind.PRIMARY
+            SettingsGroupCard {
+                SettingsDetailRow(
+                    title = "SSH 连接配置",
+                    description = "与「运行环境」共用同一组 SSH 凭据，统一维护避免覆盖",
+                    value = "$sshUser@$sshHost:$sshPort",
+                    icon = DsRoundedIcons.Server,
+                    showChevron = true,
+                    onClick = onOpenSshConfig
                 )
             }
+            if (sshTestStatus != null) {
+                DsHintBanner(
+                    text = sshTestStatus ?: "",
+                    tone = sshTestTone
+                )
+            }
+            DsButton(
+                text = stringResource(R.string.settings_dialog_test_ssh_connection),
+                onClick = {
+                    isTestingSsh = true
+                    sshTestTone = DsStatusTone.NEUTRAL
+                    sshTestStatus = "正在测试到 $sshHost:$sshPort 的 SSH 连接…"
+                    coroutineScope.launch {
+                        val res = ai.antigem.data.ssh.SshSessionFactory.testConnection(
+                            host = sshHost.trim(),
+                            port = sshPort,
+                            user = sshUser.trim(),
+                            pass = sshPass
+                        )
+                        isTestingSsh = false
+                        sshTestTone = if (res.isSuccess) DsStatusTone.SUCCESS else DsStatusTone.DANGER
+                        sshTestStatus = if (res.isSuccess) "SSH 连接成功"
+                        else "失败：${res.exceptionOrNull()?.localizedMessage ?: "连接被拒绝"}"
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                kind = DsButtonKind.SECONDARY,
+                enabled = !isTestingSsh,
+                loading = isTestingSsh
+            )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {

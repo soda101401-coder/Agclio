@@ -416,7 +416,7 @@ fun SettingsDialog(
 
                         SettingsSection.TERMINAL -> TerminalSettingsScreen(
                             authPrefs = authPreferences,
-                            onOpenLocalTerminal = onOpenLocalTerminal
+                            onOpenSshConfig = { currentSection = SettingsSection.SERVERS }
                         )
 
                         SettingsSection.BACKUPS -> BackupsSettingsScreen(
