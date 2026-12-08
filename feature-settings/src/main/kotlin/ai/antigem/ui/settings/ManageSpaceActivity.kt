@@ -1,17 +1,23 @@
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.DsSectionHeader
-
-import ai.antigem.ui.designsystem.DsSettingsRow
-
-import ai.antigem.ui.designsystem.DsSettingsGroup
-
+import ai.antigem.core.resources.R
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.GeminiTheme
+import ai.antigem.theme.isSystemInDarkThemeRobust
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsActionGroup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
-
-import ai.antigem.theme.AppColors
-import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import android.app.ActivityManager
 import android.app.usage.StorageStatsManager
 import android.content.ComponentName
@@ -25,60 +31,190 @@ import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.theme.GeminiTheme
-import ai.antigem.theme.isSystemInDarkThemeRobust
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsTextField
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import ai.antigem.theme.AntiGemDesign
+import java.nio.file.Files
+
+private data class ResidualStorageItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val bytes: Long,
+    val target: File
+)
+
+private fun safeDirSize(root: File?): Long {
+    if (root == null || !root.exists()) return 0L
+    if (root.isFile) {
+        return runCatching { if (Files.isSymbolicLink(root.toPath())) 0L else root.length() }.getOrDefault(0L)
+    }
+    var total = 0L
+    runCatching {
+        root.walkTopDown()
+            .onEnter { dir -> runCatching { !Files.isSymbolicLink(dir.toPath()) }.getOrDefault(false) }
+            .forEach { f ->
+                runCatching {
+                    if (f.isFile && !Files.isSymbolicLink(f.toPath())) total += f.length()
+                }
+            }
+    }
+    return total
+}
+
+private fun resolveActiveReleaseName(targetDir: File): String? = runCatching {
+    val active = File(targetDir, "active")
+    if (!active.exists() && !Files.isSymbolicLink(active.toPath())) return null
+    if (Files.isSymbolicLink(active.toPath())) {
+        Files.readSymbolicLink(active.toPath()).fileName?.toString()?.takeIf { it.isNotBlank() }
+    } else if (active.isFile) {
+        active.readText().trim().takeIf { it.isNotBlank() }
+    } else {
+        active.canonicalFile.name.takeIf { it.isNotBlank() }
+    }
+}.getOrNull()
+
+/** Scans app-private directories for removable residual CLI releases, download caches, and temp staging files. */
+private fun scanResidualItems(context: Context): List<ResidualStorageItem> {
+    val found = mutableListOf<ResidualStorageItem>()
+    val filesDir = context.filesDir ?: return emptyList()
+
+    // 1. Managed CLIs & shared tools under files/components
+    val componentsRoot = File(filesDir, "components")
+    if (componentsRoot.isDirectory) {
+        componentsRoot.listFiles().orEmpty().forEach { componentDir ->
+            if (!componentDir.isDirectory) return@forEach
+            val compName = componentDir.name
+            // Download cache under component
+            val compCache = File(componentDir, "cache")
+            if (compCache.exists()) {
+                val sz = safeDirSize(compCache)
+                if (sz > 0L) {
+                    found += ResidualStorageItem(
+                        id = compCache.absolutePath,
+                        title = "$compName 下载缓存",
+                        subtitle = "components/$compName/cache",
+                        bytes = sz,
+                        target = compCache
+                    )
+                }
+            }
+            // Temp/partial files directly inside component
+            componentDir.listFiles().orEmpty().forEach { child ->
+                val cname = child.name
+                if (cname.endsWith(".tmp") || cname.endsWith(".part") || cname.startsWith("staging")) {
+                    val sz = safeDirSize(child)
+                    if (sz > 0L) {
+                        found += ResidualStorageItem(
+                            id = child.absolutePath,
+                            title = "$compName 临时安装残留",
+                            subtitle = "components/$compName/$cname",
+                            bytes = sz,
+                            target = child
+                        )
+                    }
+                    return@forEach
+                }
+                if (!child.isDirectory || cname == "cache") return@forEach
+                // Target dir (e.g., linux-arm64 / android-arm64): check inactive old releases
+                val releasesDir = File(child, "releases")
+                if (releasesDir.isDirectory) {
+                    val activeName = resolveActiveReleaseName(child)
+                    releasesDir.listFiles().orEmpty().forEach { rel ->
+                        val rname = rel.name
+                        val isTemp = rname.endsWith(".tmp") || rname.endsWith(".part")
+                        val isInactiveRelease = activeName != null && rname != activeName
+                        if (isTemp || isInactiveRelease) {
+                            val sz = safeDirSize(rel)
+                            if (sz > 0L) {
+                                found += ResidualStorageItem(
+                                    id = rel.absolutePath,
+                                    title = if (isTemp) "$compName 临时版本残留" else "$compName 旧版本 ($rname)",
+                                    subtitle = if (isTemp) "中断的安装包残留" else "非当前激活版本（当前：$activeName）",
+                                    bytes = sz,
+                                    target = rel
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Render bundle cache & partial downloads under files/render-bundle
+    val renderRoot = File(filesDir, "render-bundle")
+    if (renderRoot.isDirectory) {
+        val renderCache = File(renderRoot, "cache")
+        if (renderCache.exists()) {
+            val sz = safeDirSize(renderCache)
+            if (sz > 0L) {
+                found += ResidualStorageItem(
+                    id = renderCache.absolutePath,
+                    title = "STEM 渲染缓存",
+                    subtitle = "render-bundle/cache",
+                    bytes = sz,
+                    target = renderCache
+                )
+            }
+        }
+        renderRoot.listFiles().orEmpty().forEach { child ->
+            if (child.name.endsWith(".part") || child.name.endsWith(".tmp")) {
+                val sz = safeDirSize(child)
+                if (sz > 0L) {
+                    found += ResidualStorageItem(
+                        id = child.absolutePath,
+                        title = "渲染包临时下载残留",
+                        subtitle = "render-bundle/${child.name}",
+                        bytes = sz,
+                        target = child
+                    )
+                }
+            }
+        }
+    }
+
+    // 3. Stale temp archives/downloads in filesDir root
+    filesDir.listFiles().orEmpty().forEach { child ->
+        val n = child.name
+        if (n.endsWith(".part") || n.endsWith(".tmp") || n.startsWith("tmp-")) {
+            val sz = safeDirSize(child)
+            if (sz > 0L) {
+                found += ResidualStorageItem(
+                    id = child.absolutePath,
+                    title = "临时文件 ($n)",
+                    subtitle = "应用目录残留临时文件",
+                    bytes = sz,
+                    target = child
+                )
+            }
+        }
+    }
+
+    return found.sortedByDescending { it.bytes }
+}
 
 class ManageSpaceActivity : ComponentActivity() {
 
@@ -93,7 +229,7 @@ class ManageSpaceActivity : ComponentActivity() {
             return try {
                 val state = context.packageManager.getComponentEnabledSetting(getComponentName(context))
                 state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
-                        state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                    state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
             } catch (_: Exception) {
                 true
             }
@@ -133,13 +269,13 @@ class ManageSpaceActivity : ComponentActivity() {
 
             GeminiTheme(darkTheme = useDarkTheme) {
                 ai.antigem.ui.components.AppNotificationHost {
-                ManageSpaceScreen(
-                    onBack = { finish() },
-                    onFactoryReset = {
-                        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-                        am?.clearApplicationUserData()
-                    }
-                )
+                    ManageSpaceScreen(
+                        onBack = { finish() },
+                        onFactoryReset = {
+                            val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                            am?.clearApplicationUserData()
+                        }
+                    )
                 }
             }
         }
@@ -158,9 +294,11 @@ internal fun ManageSpaceScreen(
     var cacheBytes by remember { mutableLongStateOf(0L) }
     var totalDataBytes by remember { mutableLongStateOf(0L) }
     var isCalculating by remember { mutableStateOf(true) }
+    var residualItems by remember { mutableStateOf<List<ResidualStorageItem>>(emptyList()) }
+    var pendingDeleteItem by remember { mutableStateOf<ResidualStorageItem?>(null) }
+    var confirmCleanAllResiduals by remember { mutableStateOf(false) }
     var showResetConfirmation by remember { mutableStateOf(false) }
-    var showResetPasswordDialog by remember { mutableStateOf(false) }
-    var resetPasswordInput by remember { mutableStateOf("") }
+    var resetCountdown by remember { mutableIntStateOf(5) }
 
     fun refreshSizes() {
         scope.launch(Dispatchers.IO) {
@@ -188,43 +326,23 @@ internal fun ManageSpaceScreen(
             }
 
             if (!calculatedViaStats) {
-                fun dirSize(dir: File?): Long {
-                    if (dir == null || !dir.exists()) return 0L
-                    var s = 0L
-                    try {
-                        dir.walkTopDown()
-                            .onEnter { file ->
-                                try {
-                                    !java.nio.file.Files.isSymbolicLink(file.toPath())
-                                } catch (_: Exception) {
-                                    true
-                                }
-                            }
-                            .forEach { file ->
-                                try {
-                                    if (file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath())) {
-                                        s += file.length()
-                                    }
-                                } catch (_: Exception) {}
-                            }
-                    } catch (_: Exception) {}
-                    return s
-                }
-
                 try {
-                    cache = dirSize(context.cacheDir) + dirSize(context.codeCacheDir)
+                    cache = safeDirSize(context.cacheDir) + safeDirSize(context.codeCacheDir)
                     val dataDir = context.dataDir
                     total = if (dataDir != null && dataDir.exists()) {
-                        dirSize(dataDir)
+                        safeDirSize(dataDir)
                     } else {
-                        dirSize(context.filesDir) + cache
+                        safeDirSize(context.filesDir) + cache
                     }
                 } catch (_: Exception) {}
             }
 
+            val scanned = runCatching { scanResidualItems(context) }.getOrDefault(emptyList())
+
             withContext(Dispatchers.Main) {
                 cacheBytes = cache
                 totalDataBytes = total
+                residualItems = scanned
                 isCalculating = false
             }
         }
@@ -234,10 +352,23 @@ internal fun ManageSpaceScreen(
         refreshSizes()
     }
 
+    LaunchedEffect(showResetConfirmation) {
+        if (!showResetConfirmation) return@LaunchedEffect
+        resetCountdown = 5
+        while (resetCountdown > 0) {
+            delay(1000L)
+            resetCountdown--
+        }
+    }
+
+    val residualTotalBytes = remember(residualItems) { residualItems.sumOf { it.bytes } }
     val scroll = rememberScrollState()
     val content: @Composable () -> Unit = {
         Column(
-            Modifier.fillMaxSize().verticalScroll(scroll)
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(scroll)
+                .navigationBarsPadding()
                 .then(if (showHeader) Modifier.padding(SettingsDesign.PageGutter) else Modifier),
             verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
         ) {
@@ -248,7 +379,7 @@ internal fun ManageSpaceScreen(
                         title = stringResource(R.string.manage_space_activity_total_app_footprint),
                         icon = DsRoundedIcons.Storage,
                         trailingText = if (isCalculating) stringResource(R.string.manage_space_activity_calculating_storage)
-                            else Formatter.formatFileSize(context, totalDataBytes)
+                        else Formatter.formatFileSize(context, totalDataBytes)
                     )
                     else -> DsSettingsRow(
                         title = stringResource(R.string.manage_space_activity_temporary_cache),
@@ -275,6 +406,49 @@ internal fun ManageSpaceScreen(
                 )
             }
             Hint(stringResource(R.string.manage_space_activity_safe_to_clear_removes_temporary_logs_and))
+
+            DsSectionHeader("残留工具与 CLI 清理")
+            DsActionGroup(actions = buildList {
+                add(DsAction("重新扫描", { refreshSizes() }, DsButtonKind.TEXT, enabled = !isCalculating,
+                    leadingIcon = DsRoundedIcons.Refresh))
+                if (residualItems.isNotEmpty()) {
+                    add(DsAction(
+                        "一键清理 (${Formatter.formatFileSize(context, residualTotalBytes)})",
+                        { confirmCleanAllResiduals = true },
+                        DsButtonKind.SECONDARY,
+                        enabled = !isCalculating
+                    ))
+                }
+            })
+            if (isCalculating && residualItems.isEmpty()) {
+                DsLoadingRow(label = "正在扫描应用目录中的旧版 CLI 与工具残留…")
+            } else if (residualItems.isEmpty()) {
+                DsEmptyState(
+                    icon = DsRoundedIcons.Storage,
+                    title = "未发现旧版 CLI 或工具残留",
+                    subtitle = "当前激活的 CLI 与运行环境均受保护，不会被扫描清理。",
+                    kind = DsEmptyStateKind.INLINE
+                )
+            } else {
+                DsSettingsGroup(residualItems.size) { index ->
+                    val item = residualItems[index]
+                    DsSettingsRow(
+                        title = item.title,
+                        subtitle = "${item.subtitle} · ${Formatter.formatFileSize(context, item.bytes)}",
+                        icon = DsRoundedIcons.Terminal,
+                        trailing = {
+                            DsButton(
+                                text = "清理",
+                                kind = DsButtonKind.TEXT,
+                                minHeight = 32.dp,
+                                enabled = !isCalculating,
+                                onClick = { pendingDeleteItem = item }
+                            )
+                        }
+                    )
+                }
+            }
+
             DsSectionHeader(stringResource(R.string.manage_space_activity_danger_zone_factory_reset))
             DsSettingsGroup(1) {
                 DsSettingsRow(
@@ -293,64 +467,65 @@ internal fun ManageSpaceScreen(
     ) { content() }
     else content()
 
+    pendingDeleteItem?.let { item ->
+        DsConfirmDialog(
+            title = "清理 ${item.title}？",
+            message = "将删除 ${item.subtitle}，释放约 ${Formatter.formatFileSize(context, item.bytes)} 空间，不影响当前激活的 CLI 与项目文件。",
+            confirmLabel = "清理",
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = {
+                pendingDeleteItem = null
+                isCalculating = true
+                scope.launch(Dispatchers.IO) {
+                    runCatching { item.target.deleteRecursively() }
+                    refreshSizes()
+                }
+            },
+            onDismiss = { pendingDeleteItem = null }
+        )
+    }
+
+    if (confirmCleanAllResiduals) {
+        val snapshot = residualItems
+        DsConfirmDialog(
+            title = "清理全部残留项？",
+            message = "将清理 ${snapshot.size} 项旧版 CLI、下载缓存与临时安装残留，释放约 ${Formatter.formatFileSize(context, residualTotalBytes)} 空间。",
+            confirmLabel = "全部清理",
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = {
+                confirmCleanAllResiduals = false
+                isCalculating = true
+                scope.launch(Dispatchers.IO) {
+                    snapshot.forEach { runCatching { it.target.deleteRecursively() } }
+                    refreshSizes()
+                }
+            },
+            onDismiss = { confirmCleanAllResiduals = false }
+        )
+    }
+
     if (showResetConfirmation) {
+        val confirmText = if (resetCountdown > 0) {
+            "${stringResource(R.string.manage_space_activity_delete_everything)} (${resetCountdown}s)"
+        } else {
+            stringResource(R.string.manage_space_activity_delete_everything)
+        }
         DsConfirmDialog(
             title = stringResource(R.string.manage_space_activity_confirm_full_reset),
             message = stringResource(R.string.manage_space_activity_are_you_sure_you_want_to_wipe),
-            confirmLabel = stringResource(R.string.manage_space_activity_proceed_to_confirmation),
+            confirmLabel = confirmText,
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            confirmEnabled = resetCountdown == 0,
             onConfirm = {
-                showResetConfirmation = false
-                resetPasswordInput = ""
-                showResetPasswordDialog = true
+                if (resetCountdown == 0) {
+                    showResetConfirmation = false
+                    onFactoryReset()
+                }
             },
             onDismiss = { showResetConfirmation = false },
             destructive = true
         )
-    }
-
-    if (showResetPasswordDialog) {
-        val isMatch = resetPasswordInput.trim() == "iknowwhatiamdoing"
-        DsConfirmDialog(
-            title = stringResource(R.string.manage_space_activity_confirm_destruction),
-            message = stringResource(R.string.manage_space_activity_to_confirm_and_permanently_wipe_all_app),
-            confirmLabel = stringResource(R.string.manage_space_activity_delete_everything),
-            dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            onConfirm = {
-                if (isMatch) {
-                    showResetPasswordDialog = false
-                    resetPasswordInput = ""
-                    onFactoryReset()
-                }
-            },
-            onDismiss = {
-                showResetPasswordDialog = false
-                resetPasswordInput = ""
-            },
-            destructive = true,
-            confirmEnabled = isMatch
-        ) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(AntiGemDesign.radii.xs)
-            ) {
-                Text(
-                    text = "iknowwhatiamdoing",
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
-            DsTextField(
-                value = resetPasswordInput,
-                onValueChange = { resetPasswordInput = it },
-                placeholder = "iknowwhatiamdoing",
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                isError = resetPasswordInput.isNotEmpty() && !isMatch
-            )
-        }
     }
 }
