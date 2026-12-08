@@ -213,20 +213,29 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                 ModelChoiceMessage(if (query.isNotEmpty()) noMatches else stringResource(R.string.main_ui_no_models_loaded))
             }
         }
-        if (query.isBlank()) tierCatalog[selected]?.let { tiers ->
+        if (query.isBlank() && conversationId != null) tierCatalog[selected]?.takeIf { it.isNotEmpty() }?.let { tiers ->
             item("native-tier-heading") {
-                ModelChoiceMessage("下一次手动轮次的服务档位（队列与 Goals 仍跟随会话设置）")
+                ModelChoiceMessage(stringResource(R.string.codex_control_next_turn_speed))
             }
+            val choice = tierChoice?.takeIf { it.conversationId == conversationId && it.modelId == selected }
             val options = backend.serviceTierOptions(tiers)
             itemsIndexed(options, key = { _, option -> "service-tier:${option.id}" }) { index, option ->
                 ModelChoiceRow(option.name, option.description, index, options.size,
-                    selected = option.id == tierChoice?.takeIf { it.conversationId == conversationId && it.modelId == selected }?.tierId.orEmpty(),
+                    selected = option.id == choice?.tierId,
                     enabled = !refreshing,
                     onSelect = {
                         if (backend.currentConversation.value?.id == conversationId && backend.selectedModelId.value == selected)
-                            backend.selectNativeServiceTier(option.id.ifBlank { null })
+                            backend.selectNativeServiceTier(option.id)
                     },
                     warning = option.id.isNotBlank() && option.id != "default" && option.id != "flex")
+            }
+            if (choice != null) item("clear-service-tier") {
+                ModelChoiceRow(stringResource(R.string.codex_control_cancel_speed), "", 0, 1, false,
+                    enabled = !refreshing,
+                    onSelect = {
+                        if (backend.currentConversation.value?.id == conversationId && backend.selectedModelId.value == selected)
+                            backend.selectNativeServiceTier(null)
+                    })
             }
         }
     }

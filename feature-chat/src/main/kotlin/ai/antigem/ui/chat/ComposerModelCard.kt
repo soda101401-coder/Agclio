@@ -307,7 +307,7 @@ private fun cardCategoryOrder(category: AgentControlCategory): Int = when (categ
 
 private fun unifiedCardTitle(group: ComposerOptionGroup): String {
     val title = group.title.trim()
-    if (title.contains("·") || title.contains("下一轮") || title.contains("待同步")) return title
+    if (title.contains("·") || title.contains("下一轮") || title.startsWith("Next turn", ignoreCase = true) || title.contains("待同步")) return title
     return when (group.category) {
         AgentControlCategory.MODE -> "模式"
         AgentControlCategory.REASONING -> "推理"

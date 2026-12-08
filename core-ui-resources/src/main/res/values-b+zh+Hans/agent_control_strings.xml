@@ -36,4 +36,8 @@
     <string name="agent_control_provider_options_hint">选择 Paseo 工作区后可读取该提供方的原生选项。</string>
     <string name="agent_control_provider_options_failed">无法读取提供方的原生选项。</string>
     <string name="agent_control_provider_options_empty">当前提供方未返回额外选项。</string>
+    <string name="codex_control_execute">执行</string>
+    <string name="codex_control_next_turn_speed">下一轮速度</string>
+    <string name="codex_control_fast_description">1.5 倍生成速度，消耗更多额度。</string>
+    <string name="codex_control_cancel_speed">取消本次速度选择</string>
 </resources>

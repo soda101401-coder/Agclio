@@ -36,4 +36,8 @@
     <string name="agent_control_provider_options_hint">Select a Paseo workspace to read native provider options.</string>
     <string name="agent_control_provider_options_failed">Could not read native provider options.</string>
     <string name="agent_control_provider_options_empty">This provider has not advertised additional options.</string>
+    <string name="codex_control_execute">Execute</string>
+    <string name="codex_control_next_turn_speed">Next turn speed</string>
+    <string name="codex_control_fast_description">1.5× generation speed, higher usage.</string>
+    <string name="codex_control_cancel_speed">Cancel speed selection</string>
 </resources>

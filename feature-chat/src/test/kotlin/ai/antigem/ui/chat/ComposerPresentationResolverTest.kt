@@ -52,6 +52,24 @@ class ComposerPresentationResolverTest {
     }
 
     @Test
+    fun unknownSpeedDoesNotSelectStandardOrInventAnInheritChoice() {
+        val speed = AgentControl(
+            id = "speed", label = "Next turn speed", selectedId = null,
+            choices = listOf(AgentControlChoice("default", "Standard"), AgentControlChoice("priority", "Fast")),
+            category = "speed",
+        )
+        val calls = mutableListOf<String>()
+        val group = projectComposerControlGroups(
+            controls = listOf(speed), localize = { it },
+            onSelect = { _, id -> calls += id },
+        ).single()
+        assertEquals(listOf("default", "priority"), group.options.map { it.id })
+        assertTrue(group.options.none { it.selected })
+        group.options.last().onSelect()
+        assertEquals(listOf("priority"), calls)
+    }
+
+    @Test
     fun partitionsCoreAndAdvancedConsistentlyAndDropsSettingsPlacement() {
         val controls = listOf(
             AgentControl("reasoning", "推理", "medium", listOf(AgentControlChoice("medium", "中"), AgentControlChoice("high", "高")), category = "reasoning"),

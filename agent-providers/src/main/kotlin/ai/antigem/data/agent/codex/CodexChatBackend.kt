@@ -192,8 +192,7 @@ class CodexChatBackend(
     /** Shared service-tier choices for the full model picker and next-turn controls. */
     fun serviceTierOptions(tiers: List<NativeServiceTier>?): List<NativeServiceTier> =
         if (tiers.isNullOrEmpty()) emptyList() else listOf(
-            NativeServiceTier("", "跟随会话", "不发送额外的档位覆盖"),
-            NativeServiceTier("default", "标准速度", "仅覆盖下一次手动轮次")
+            NativeServiceTier("default", application.getString(R.string.agent_control_standard), "")
         ) + tiers
 
     private val _modelsError = MutableStateFlow<String?>(null)
@@ -293,10 +292,10 @@ class CodexChatBackend(
         val modes = combine(planMode, nativeModePresets) { plan, presets ->
             val choices = presets.mapNotNull { preset ->
                 val id = when (preset.str("mode")) { "default" -> "build"; "plan" -> "plan"; else -> return@mapNotNull null }
-                AgentControlChoice(id, preset.str("name")?.takeIf { it.isNotBlank() } ?: id)
-            }.distinctBy { it.id }
-            AgentControl("mode", "模式", when (plan) { true -> "plan"; false -> "build"; null -> "inherit" },
-                if (choices.isEmpty()) emptyList() else listOf(AgentControlChoice("inherit", "跟随会话")) + choices,
+                AgentControlChoice(id, application.getString(if (id == "plan") R.string.quick_permission_plan else R.string.codex_control_execute))
+            }.distinctBy { it.id }.sortedBy { it.id != "build" }
+            AgentControl("mode", "模式", when (plan) { true -> "plan"; false -> "build"; null -> null },
+                choices,
                 category = "mode")
         }
         val reasoning = combine(efforts, effort, selectedModelId) { choices, selected, activeModel ->
@@ -311,10 +310,10 @@ class CodexChatBackend(
             }, category = "thought_level")
         }
         val speed = combine(focused, nativeServiceTiers, nativeServiceTierChoice) { target, tiers, selected ->
-            if (target == null) null else AgentControl("speed", "单轮速度",
-                selected?.takeIf { it.conversationId == target.first && it.modelId == modelId }?.tierId.orEmpty(),
+            if (target == null) null else AgentControl("speed", application.getString(R.string.codex_control_next_turn_speed),
+                selected?.takeIf { it.conversationId == target.first && it.modelId == modelId }?.tierId,
                 serviceTierOptions(tiers[modelId]).map { option ->
-                    AgentControlChoice(option.id, when (option.id) { "" -> "跟随"; "default" -> "标准"; else -> option.name }, option.description)
+                    AgentControlChoice(option.id, option.name, option.description)
                 }, category = "speed")
         }
         // Read the native policy once per focused service/workspace, not on each local choice.
@@ -2080,9 +2079,9 @@ class CodexChatBackend(
                 val tier = raw.str("id") ?: return@mapNotNull null
                 val allowed = when (tier) { "flex" -> true; "ultrafast" -> ultra; else -> fast }
                 if (!allowed || tier == "default") null else NativeServiceTier(tier,
-                    raw.str("name") ?: tier,
-                    listOfNotNull(raw.str("description")?.takeIf { it.isNotBlank() },
-                        "模型目录默认档位".takeIf { model.str("defaultServiceTier") == tier }).joinToString(" · "))
+                    if (tier in setOf("fast", "priority")) application.getString(R.string.agent_control_fast) else raw.str("name") ?: tier,
+                    if (tier in setOf("fast", "priority")) application.getString(R.string.codex_control_fast_description)
+                    else raw.str("description").orEmpty())
             }.distinctBy { it.id }
             id to tiers
         }.toMap()
