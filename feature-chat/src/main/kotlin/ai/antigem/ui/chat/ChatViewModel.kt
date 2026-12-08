@@ -99,7 +99,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         authPrefs = authPreferences,
         store = store,
         isNetworkConnectedProvider = { isNetworkConnected() },
-        onHubOnline = { mcpManager.loadMcpServers() },
+        onHubOnline = { if (isAgyEnabled) mcpManager.loadMcpServers() },
         uiHooks = agentUiHooks
     )
     val mcpManager = ai.antigem.data.agent.agy.AgyMcpManager(application, viewModelScope, agyBackend.agyHubClient)
@@ -244,6 +244,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /** The bridge is restarting for a new agent selection. */
     val isApplyingAgents: StateFlow<Boolean> = _isApplyingAgents.asStateFlow()
 
+    private val isAgyEnabled get() = AgentKind.AGY in enabledAgents.value
     private val isClaudeEnabled get() = AgentKind.CLAUDE in enabledAgents.value
     private val isOpenCodeEnabled get() = AgentKind.OPENCODE in enabledAgents.value
     private val isCodexEnabled get() = AgentKind.CODEX in enabledAgents.value
@@ -746,17 +747,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             AgentBackendRegistry.Owner.PASEO -> paseoBackend.reconnect()
             AgentBackendRegistry.Owner.ACP -> conversation?.id?.let(acpBackend::open)
             AgentBackendRegistry.Owner.NATIVE -> {
-                agyBackend.retryConnections()
+                if (isAgyEnabled) agyBackend.retryConnections()
                 val remote = AuthPreferences.isRemoteEndpoint()
                 val agent = conversation?.agent
-                if (agent == AgentKind.CLAUDE) claudeBackend.retryConnections()
+                if (isClaudeEnabled && agent == AgentKind.CLAUDE) claudeBackend.retryConnections()
                 if (isOpenCodeEnabled && (remote || agent == AgentKind.OPENCODE)) openCodeBackend.retryConnections()
                 if (isCodexEnabled && (remote || agent == AgentKind.CODEX)) codexBackend.retryConnections()
             }
         }
     }
     fun onAppForegrounded() {
-        agyBackend.onAppForegrounded()
+        if (isAgyEnabled) agyBackend.onAppForegrounded()
         paseoBackend.refreshIfInUse()
         if (isClaudeEnabled) {
             claudeBackend.onAppForegrounded()
@@ -2256,7 +2257,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             android.util.Log.w("ChatViewModel", "Could not register network callback: ${e.message}")
         }
 
-        agyBackend.start()
+        if (isAgyEnabled) agyBackend.start()
         if (isClaudeEnabled) claudeBackend.start()
         if (isOpenCodeEnabled) openCodeBackend.start()
         if (isCodexEnabled) codexBackend.start()
@@ -2280,10 +2281,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         viewModelScope.launch {
             ai.antigem.data.skills.AgentSkillsClient.changes.collect { agent ->
                 when (agent) {
-                    AgentKind.CLAUDE -> claudeBackend.refreshInfo(force = true)
-                    AgentKind.CODEX -> codexBackend.refreshSkills()
-                    AgentKind.AGY -> ai.antigem.data.remote.SlashCommandsCache.refresh()
-                    AgentKind.OPENCODE -> openCodeBackend.refreshSlashCommands()
+                    AgentKind.CLAUDE -> if (isClaudeEnabled) claudeBackend.refreshInfo(force = true)
+                    AgentKind.CODEX -> if (isCodexEnabled) codexBackend.refreshSkills()
+                    AgentKind.AGY -> if (isAgyEnabled) ai.antigem.data.remote.SlashCommandsCache.refresh()
+                    AgentKind.OPENCODE -> if (isOpenCodeEnabled) openCodeBackend.refreshSlashCommands()
                 }
             }
         }
@@ -2364,18 +2365,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
         // a chat hit "not logged in": the cached status is stale
         viewModelScope.launch {
-            claudeBackend.needsLogin.filter { it }.collect { refreshClaudeChatAccount() }
+            claudeBackend.needsLogin.filter { it }.collect {
+                if (isClaudeEnabled) refreshClaudeChatAccount()
+            }
         }
         viewModelScope.launch {
             focusedClaudeAccount.collect { target ->
-                if (target == null) claudeAccount.clearSessionAccount()
+                if (target == null || !isClaudeEnabled) claudeAccount.clearSessionAccount()
                 else refreshClaudeChatAccount(target)
             }
         }
         // models and slash commands could not load before Claude was reachable and signed in
         viewModelScope.launch {
             claudeAccount.state.map { it == ai.antigem.data.agent.claude.ClaudeStatus.READY }.distinctUntilChanged().filter { it }
-                .collect { claudeBackend.refreshInfo(force = false) }
+                .collect { if (isClaudeEnabled) claudeBackend.refreshInfo(force = false) }
         }
 
         viewModelScope.launch {

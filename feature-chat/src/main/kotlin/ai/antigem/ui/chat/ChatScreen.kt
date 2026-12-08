@@ -1368,25 +1368,48 @@ private fun ChatScreenGlobalEffects(
     LaunchedEffect(drawerState.isOpen) {
         if (drawerState.isOpen) viewModel.onDrawerOpened()
     }
+    val enabledAgents by viewModel.enabledAgents.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
-        viewModel.openCodeBackend.toasts.collect { AppToastHelper.showToast(it, ChatToastType.INFO) }
+        viewModel.openCodeBackend.toasts.collect {
+            if (ai.antigem.domain.model.AgentKind.OPENCODE in viewModel.enabledAgents.value) {
+                AppToastHelper.showToast(it, ChatToastType.INFO)
+            }
+        }
     }
     LaunchedEffect(Unit) {
-        viewModel.codexBackend.toasts.collect { AppToastHelper.showToast(it, ChatToastType.INFO) }
+        viewModel.codexBackend.toasts.collect {
+            if (ai.antigem.domain.model.AgentKind.CODEX in viewModel.enabledAgents.value) {
+                AppToastHelper.showToast(it, ChatToastType.INFO)
+            }
+        }
     }
     LaunchedEffect(Unit) {
-        viewModel.claudeAccount.messages.collect { AppToastHelper.showToast(it, ChatToastType.INFO) }
+        viewModel.claudeAccount.messages.collect {
+            if (ai.antigem.domain.model.AgentKind.CLAUDE in viewModel.enabledAgents.value) {
+                AppToastHelper.showToast(it, ChatToastType.INFO)
+            }
+        }
     }
     LaunchedEffect(Unit) {
         ai.antigem.ui.opencode.OpenCodeUiEvents.openProviders.collect { onOpenOpenCodeProviders() }
     }
-    LaunchedEffect(Unit) { ai.antigem.data.agent.agy.AgyCloud.init(context) }
-    LaunchedEffect(systemCanSend, cloudEnabled) {
-        if (systemCanSend && cloudEnabled) ai.antigem.data.agent.agy.AgyCloud.refreshProjects()
+    LaunchedEffect(enabledAgents) {
+        if (ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
+            ai.antigem.data.agent.agy.AgyCloud.init(context)
+        }
+    }
+    LaunchedEffect(systemCanSend, cloudEnabled, enabledAgents) {
+        if (ai.antigem.domain.model.AgentKind.AGY in enabledAgents && systemCanSend && cloudEnabled) {
+            ai.antigem.data.agent.agy.AgyCloud.refreshProjects()
+        }
     }
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            viewModel.authFeedbackMessage.collect { msg -> AppToastHelper.showToast(msg) }
+            viewModel.authFeedbackMessage.collect { msg ->
+                if (ai.antigem.domain.model.AgentKind.AGY in viewModel.enabledAgents.value) {
+                    AppToastHelper.showToast(msg)
+                }
+            }
         }
     }
     LaunchedEffect(Unit) { IdeDaemonManager.loadProjects(conversations) }

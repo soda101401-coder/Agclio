@@ -411,7 +411,11 @@ internal fun rememberGitHubRow(onNavigate: (SettingsSection) -> Unit): SettingsR
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         ai.antigem.data.github.GitHubManager.init(context)
-        ai.antigem.data.github.GitHubManager.refreshIfStale()
+        if (ai.antigem.data.local.RuntimeEnvironments.current(context).isInstalled ||
+            ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
+        ) {
+            ai.antigem.data.github.GitHubManager.refreshIfStale()
+        }
     }
     val gh by ai.antigem.data.github.GitHubManager.state.collectAsState()
     val c = ai.antigem.theme.AppColors
@@ -448,7 +452,11 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         ai.antigem.data.adb.AdbConnectManager.init(context)
-        ai.antigem.data.adb.AdbConnectManager.refresh()
+        if (ai.antigem.data.local.RuntimeEnvironments.current(context).isInstalled ||
+            ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
+        ) {
+            ai.antigem.data.adb.AdbConnectManager.refresh()
+        }
     }
     val adb by ai.antigem.data.adb.AdbConnectManager.state.collectAsState()
     val connected = adb.connectedDevice

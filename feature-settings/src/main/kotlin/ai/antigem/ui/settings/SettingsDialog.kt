@@ -196,9 +196,9 @@ fun SettingsDialog(
     val context = androidx.compose.ui.platform.LocalContext.current
     val entrySection = when {
         initialSection != null -> initialSection
-        initialCodexPage != null && codex != null -> SettingsSection.CODEX_PAGE
-        initialOpenCodePage != null && openCode != null -> SettingsSection.OPENCODE_PAGE
-        initialClaudePage != null && claude != null -> SettingsSection.CLAUDE_PAGE
+        initialCodexPage != null && codex != null && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents -> SettingsSection.CODEX_PAGE
+        initialOpenCodePage != null && openCode != null && ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents -> SettingsSection.OPENCODE_PAGE
+        initialClaudePage != null && claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents -> SettingsSection.CLAUDE_PAGE
         else -> SettingsSection.MAIN
     }
     var currentSection by rememberSaveable { mutableStateOf(entrySection) }
@@ -221,8 +221,18 @@ fun SettingsDialog(
             initialCodexPage?.let { codexPage = it }
         }
     }
-    LaunchedEffect(Unit) {
-        securityManager.loadSecurityAndProjectSettings()
+    LaunchedEffect(enabledAgents) {
+        when {
+            currentSection == SettingsSection.CLAUDE_PAGE && ai.antigem.domain.model.AgentKind.CLAUDE !in enabledAgents ->
+                currentSection = SettingsSection.CLAUDE
+            currentSection == SettingsSection.CODEX_PAGE && ai.antigem.domain.model.AgentKind.CODEX !in enabledAgents ->
+                currentSection = SettingsSection.CODEX
+            currentSection == SettingsSection.OPENCODE_PAGE && ai.antigem.domain.model.AgentKind.OPENCODE !in enabledAgents ->
+                currentSection = SettingsSection.OPENCODE
+        }
+        if (ai.antigem.domain.model.AgentKind.AGY in enabledAgents && !(agySettingsUseAcp ?: usesNativeAgySettings())) {
+            securityManager.loadSecurityAndProjectSettings()
+        }
     }
 
     // Hoisted so the main list keeps its position while a sub-section is open
@@ -460,7 +470,7 @@ fun SettingsDialog(
                         SettingsSection.GLOBAL_CONTEXT -> GlobalContextScreen(codex)
                         SettingsSection.AGENT_MEMORY -> AgentMemoryScreen(
                             onOpenHistory = { currentSection = SettingsSection.AGENT_HISTORY },
-                            onOpenClaudeMemory = if (claude != null) ({
+                            onOpenClaudeMemory = if (claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) ({
                                 claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
                                 currentSection = SettingsSection.CLAUDE_PAGE
                             }) else null,
@@ -598,16 +608,49 @@ fun SettingsDialog(
                             }
                         }
 
-                        SettingsSection.CODEX_PAGE -> if (codex != null) {
+                        SettingsSection.CODEX_PAGE -> if (codex != null && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) {
                             ai.antigem.ui.codex.CodexSettingsScreen(codex, codexPage, mcpThreadId = codexMcpThreadId)
+                        } else {
+                            Column(
+                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
+                            ) {
+                                ai.antigem.ui.agents.AgentHubControlCard(
+                                    agent = ai.antigem.domain.model.AgentKind.CODEX,
+                                    enabled = enabledAgents,
+                                    isApplying = isApplyingAgents,
+                                    onApply = onApplyAgents
+                                )
+                            }
                         }
 
-                        SettingsSection.OPENCODE_PAGE -> if (openCode != null) {
+                        SettingsSection.OPENCODE_PAGE -> if (openCode != null && ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) {
                             ai.antigem.ui.opencode.OpenCodeSettingsScreen(openCode, openCodePage, mcpConversation = openCodeMcpConversation)
+                        } else {
+                            Column(
+                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
+                            ) {
+                                ai.antigem.ui.agents.AgentHubControlCard(
+                                    agent = ai.antigem.domain.model.AgentKind.OPENCODE,
+                                    enabled = enabledAgents,
+                                    isApplying = isApplyingAgents,
+                                    onApply = onApplyAgents
+                                )
+                            }
                         }
 
-                        SettingsSection.CLAUDE_PAGE -> if (claude != null) {
+                        SettingsSection.CLAUDE_PAGE -> if (claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) {
                             ai.antigem.ui.claude.ClaudeSettingsScreen(claude, claudePage, mcpConversation = claudeMcpConversation) { currentSection = SettingsSection.CLAUDE }
+                        } else {
+                            Column(
+                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
+                            ) {
+                                ai.antigem.ui.agents.AgentHubControlCard(
+                                    agent = ai.antigem.domain.model.AgentKind.CLAUDE,
+                                    enabled = enabledAgents,
+                                    isApplying = isApplyingAgents,
+                                    onApply = onApplyAgents
+                                )
+                            }
                         }
 
                         SettingsSection.GITHUB -> GitHubScreen(

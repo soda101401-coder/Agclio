@@ -212,9 +212,6 @@ fun ClaudeSettingsScreen(
     LaunchedEffect(Unit) {
         deps.config.messages.collect { AppToastHelper.showToast(it) }
     }
-    LaunchedEffect(Unit) {
-        deps.account.messages.collect { AppToastHelper.showToast(it) }
-    }
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
@@ -602,6 +599,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
     val cachedLoading by deps.config.mcpLoading.collectAsState()
     val cachedOps by deps.config.mcpOps.collectAsState()
     val cachedAddError by deps.config.mcpAddError.collectAsState()
+    val cachedMcpError by deps.config.mcpError.collectAsState()
     val loadedTarget by deps.config.mcpTarget.collectAsState()
     val context = LocalContext.current
     val remote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
@@ -619,6 +617,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
     val loading = !current || cachedLoading
     val ops = if (current) cachedOps else emptyMap()
     val addError = cachedAddError.takeIf { current }
+    val mcpError = cachedMcpError.takeIf { current }
     var addDraft by remember(target) { mutableStateOf<ClaudeMcpAddRequest?>(null) }
     var toDelete by remember(target) { mutableStateOf<ai.antigem.data.agent.claude.ClaudeMcpServer?>(null) }
     var expandedTools by remember(target) { mutableStateOf(setOf<String>()) }
@@ -651,11 +650,15 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
         }
     }
 
+    if (!loading && mcpError != null) {
+        DsHintBanner(text = mcpError, tone = DsStatusTone.DANGER)
+    }
+
     when {
         servers.isEmpty() && loading && ops.isEmpty() -> SettingsContentCard {
             DsLoadingRow(stringResource(R.string.claude_settings_screen_checking_mcp_servers))
         }
-        servers.isEmpty() && ops.isEmpty() -> SettingsContentCard {
+        servers.isEmpty() && ops.isEmpty() && mcpError == null -> SettingsContentCard {
             DsEmptyState(
                 icon = DsRoundedIcons.Mcp,
                 title = stringResource(R.string.claude_settings_screen_no_mcp_servers_yet),
@@ -879,6 +882,7 @@ private fun AddMcpDialog(
 @Composable
 private fun PluginsPage(deps: ClaudeSettingsDeps) {
     val data by deps.config.plugins.collectAsState()
+    val pluginsError by deps.config.pluginsError.collectAsState()
     val ops by deps.config.pluginOps.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
@@ -948,7 +952,11 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
         val d = data
         if (d == null) {
             Box(Modifier.padding(SettingsDesign.PageGutter)) {
-                DsLoadingRow(stringResource(R.string.claude_settings_screen_loading_plugins_the_catalog_can_take_a))
+                if (pluginsError != null) {
+                    DsHintBanner(text = pluginsError.orEmpty(), tone = DsStatusTone.DANGER)
+                } else {
+                    DsLoadingRow(stringResource(R.string.claude_settings_screen_loading_plugins_the_catalog_can_take_a))
+                }
             }
             return@Column
         }
@@ -1199,6 +1207,7 @@ private fun PluginProgress(action: String) {
 @Composable
 private fun MemoryPage(deps: ClaudeSettingsDeps) {
     val memory by deps.config.memory.collectAsState()
+    val memoryError by deps.config.memoryError.collectAsState()
     val auto by deps.config.autoMemory.collectAsState()
     val settings by deps.config.settings.collectAsState()
     val settingsError by deps.config.settingsError.collectAsState()
@@ -1231,7 +1240,11 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
         Spacer(Modifier.height(8.dp))
         val m = memory
         if (m == null) {
-            DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+            if (memoryError != null) {
+                DsHintBanner(text = memoryError.orEmpty(), tone = DsStatusTone.DANGER)
+            } else {
+                DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+            }
         } else {
             Hint(
                 (if (scope == "user") "所有项目都在用 · " else "只在 $projectName 里用 · ") +

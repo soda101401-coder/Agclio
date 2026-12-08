@@ -187,6 +187,9 @@ class ClaudeConfigManager(
     val memory: StateFlow<ClaudeMemoryResponse?> = _memory.asStateFlow()
 
     private data class MemoryTarget(val origin: String, val scope: String, val cwd: String?)
+    private val _memoryError = MutableStateFlow<String?>(null)
+    val memoryError: StateFlow<String?> = _memoryError.asStateFlow()
+
     private var memoryTarget: MemoryTarget? = null
     private var memoryRead = 0L
 
@@ -196,11 +199,21 @@ class ClaudeConfigManager(
         val revision = ++memoryRead
         memoryTarget = target
         _memory.value = null
+        _memoryError.value = null
         scope.launch {
             if (target.origin != client.settingsScope()) return@launch
             client.memory(scopeName, cwd, runtimeId)
-                .onSuccess { if (revision == memoryRead && target.origin == client.settingsScope()) _memory.value = it }
-                .onFailure { if (revision == memoryRead && target.origin == client.settingsScope()) _messages.tryEmit("无法读取 CLAUDE.md：${it.message}") }
+                .onSuccess {
+                    if (revision == memoryRead && target.origin == client.settingsScope()) {
+                        _memory.value = it
+                        _memoryError.value = null
+                    }
+                }
+                .onFailure {
+                    if (revision == memoryRead && target.origin == client.settingsScope()) {
+                        _memoryError.value = "无法读取 CLAUDE.md：${it.message}"
+                    }
+                }
         }
     }
 
@@ -363,6 +376,9 @@ class ClaudeConfigManager(
             client.settingsScope() == target.first
         } else !AuthPreferences.isRemoteEndpoint()
 
+    private val _mcpError = MutableStateFlow<String?>(null)
+    val mcpError: StateFlow<String?> = _mcpError.asStateFlow()
+
     fun loadMcp(cwd: String?, targetRuntimeId: String? = client.settingsRuntimeId()) {
         val target = mcpTargetKey(cwd, targetRuntimeId)
         if (_mcpTarget.value != target) {
@@ -371,6 +387,7 @@ class ClaudeConfigManager(
             _mcpAddError.value = null
             _mcpTarget.value = target
         }
+        _mcpError.value = null
         _mcpLoading.value = true
         scope.launch { loadMcpNow(cwd, targetRuntimeId, target) }
     }
@@ -431,14 +448,16 @@ class ClaudeConfigManager(
         val result = client.mcpServers(cwd, targetRuntimeId)
         if (!mcpTargetCurrent(target)) return
         result.onSuccess {
-            if (it.success) _mcpServers.value = it.servers
-            else {
+            if (it.success) {
+                _mcpServers.value = it.servers
+                _mcpError.value = null
+            } else {
                 _mcpServers.value = emptyList()
-                _messages.tryEmit("MCP 状态查询失败：${it.error}")
+                _mcpError.value = "MCP 状态查询失败：${it.error}"
             }
         }.onFailure {
             _mcpServers.value = emptyList()
-            _messages.tryEmit("MCP 状态查询失败：${it.message}")
+            _mcpError.value = "MCP 状态查询失败：${it.message}"
         }
         _mcpLoading.value = false
     }
@@ -447,6 +466,9 @@ class ClaudeConfigManager(
 
     private val _plugins = MutableStateFlow<ClaudePluginsResponse?>(null)
     val plugins: StateFlow<ClaudePluginsResponse?> = _plugins.asStateFlow()
+
+    private val _pluginsError = MutableStateFlow<String?>(null)
+    val pluginsError: StateFlow<String?> = _pluginsError.asStateFlow()
 
     private val _pluginOps = MutableStateFlow<Map<String, String>>(emptyMap())
     /** Plugin key (or marketplace name / source) → its pending or running action ("install", "uninstall", …). */
@@ -467,12 +489,23 @@ class ClaudeConfigManager(
             pluginsOrigin = null
             _plugins.value = null
         }
+        _pluginsError.value = null
         scope.launch {
             pluginMutex.withLock {
                 if (origin != client.settingsScope()) return@withLock
                 client.plugins(runtimeId)
-                    .onSuccess { if (origin == client.settingsScope()) { pluginsOrigin = origin; _plugins.value = it } }
-                    .onFailure { if (origin == client.settingsScope()) _messages.tryEmit("插件列表获取失败：${it.message}") }
+                    .onSuccess {
+                        if (origin == client.settingsScope()) {
+                            pluginsOrigin = origin
+                            _plugins.value = it
+                            _pluginsError.value = null
+                        }
+                    }
+                    .onFailure {
+                        if (origin == client.settingsScope()) {
+                            _pluginsError.value = "插件列表获取失败：${it.message}"
+                        }
+                    }
             }
         }
     }
