@@ -12,7 +12,13 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.data.context.GlobalContext
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsSwitch
+import androidx.compose.runtime.collectAsState
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +79,12 @@ fun ProjectContextSheet(
     val clipboard = LocalClipboardManager.current
     val manager = remember(context) { AgyNativeConfigManager(context) }
     var editing by remember { mutableStateOf<Pair<String, AgyNativeConfigTarget>?>(null) }
+    val allEntries by GlobalContext.entries.collectAsState()
+    val projectEntries = remember(allEntries, workspace) {
+        val norm = GlobalContext.normalizeWorkspace(workspace)
+        allEntries.filter { norm != null && GlobalContext.normalizeWorkspace(it.workspaceUri) == norm }
+    }
+    var editingProjectEntry by remember { mutableStateOf<GlobalContext.Entry?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
     var statuses by remember(workspace) { mutableStateOf<Map<AgyNativeConfigKind, ProjectFileStatus>>(emptyMap()) }
     var showMoreConfigs by remember(workspace) { mutableStateOf(false) }
@@ -179,6 +191,45 @@ fun ProjectContextSheet(
                     )
                 }
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DsSectionHeader(
+                    title = "项目上下文（最高优先级）",
+                    subtitle = "覆盖全局与模型上下文，对所有 Agent 均生效",
+                    modifier = Modifier.weight(1f)
+                )
+                DsButton(
+                    text = stringResource(R.string.browser_screen_add),
+                    onClick = {
+                        editingProjectEntry = GlobalContext.Entry(
+                            title = "",
+                            text = "",
+                            workspaceUri = GlobalContext.normalizeWorkspace(workspace)
+                        )
+                    },
+                    kind = DsButtonKind.TEXT,
+                    leadingIcon = DsRoundedIcons.Add
+                )
+            }
+            if (projectEntries.isNotEmpty()) {
+                DsSettingsGroup(projectEntries.size) { index ->
+                    val entry = projectEntries[index]
+                    DsSettingsRow(
+                        title = entry.title.ifBlank { stringResource(R.string.agclio_chat_untitled) },
+                        subtitle = if (entry.everyMessage) stringResource(R.string.agclio_chat_every_message)
+                            else stringResource(R.string.agclio_chat_first_message),
+                        icon = DsRoundedIcons.Context,
+                        trailing = {
+                            DsSwitch(
+                                checked = entry.enabled,
+                                onCheckedChange = { GlobalContext.upsert(entry.copy(enabled = it)) }
+                            )
+                        },
+                        showChevron = true,
+                        onClick = { editingProjectEntry = entry }
+                    )
+                }
+            }
+            DsSectionHeader(title = "工作区原生指令文件")
             DsSettingsGroup(primaryFiles.size) { index ->
                 val item = primaryFiles[index]
                 val status = statuses[item.kind]
@@ -234,6 +285,16 @@ fun ProjectContextSheet(
                 }
             }
         }
+    }
+
+    editingProjectEntry?.let { entry ->
+        EntryEditor(
+            entry = entry,
+            isNew = projectEntries.none { it.id == entry.id },
+            onSave = { GlobalContext.upsert(it); editingProjectEntry = null },
+            onDelete = { GlobalContext.delete(entry.id); editingProjectEntry = null },
+            onDismiss = { editingProjectEntry = null }
+        )
     }
 
     editing?.let { (label, target) ->

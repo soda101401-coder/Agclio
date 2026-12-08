@@ -37,7 +37,39 @@ object GlobalContext {
         val everyMessage: Boolean = false,
         /** Native-file delivery is deliberately separate from App prompt injection. */
         val nativeOnly: Boolean = false,
-    )
+        /** Optional AgentKind names (e.g. "CODEX", "AGY"). Empty = all agents. */
+        val targetAgents: Set<String> = emptySet(),
+        /** Optional model IDs or keywords (case-insensitive substring match). Empty = all models. */
+        val targetModels: Set<String> = emptySet(),
+        /** Optional workspace path for highest-priority project-scoped context. */
+        val workspaceUri: String? = null,
+    ) {
+        val isProjectScoped: Boolean get() = !workspaceUri.isNullOrBlank()
+        val isTargetScoped: Boolean get() = !isProjectScoped && (targetAgents.isNotEmpty() || targetModels.isNotEmpty())
+    }
+
+    fun normalizeWorkspace(uri: String?): String? =
+        uri?.trim()?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }
+
+    private fun Entry.matches(agent: String?, modelId: String?, workspaceUri: String?): Boolean {
+        val entryWs = normalizeWorkspace(this.workspaceUri)
+        if (entryWs != null) {
+            val curWs = normalizeWorkspace(workspaceUri) ?: return false
+            if (entryWs != curWs) return false
+        }
+        if (targetAgents.isNotEmpty()) {
+            val curAgent = agent?.trim()?.takeIf { it.isNotBlank() } ?: return false
+            if (targetAgents.none { it.equals(curAgent, ignoreCase = true) }) return false
+        }
+        if (targetModels.isNotEmpty()) {
+            val curModel = modelId?.trim()?.takeIf { it.isNotBlank() } ?: return false
+            if (targetModels.none { target ->
+                    val t = target.trim()
+                    t.isNotEmpty() && (curModel.equals(t, ignoreCase = true) || curModel.contains(t, ignoreCase = true))
+                }) return false
+        }
+        return true
+    }
 
     private const val MAX_REMEMBERED_CHATS = 600
 
@@ -67,13 +99,20 @@ object GlobalContext {
             val arr = JSONArray(p.getString("entries", "[]"))
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
+                fun jsonSet(key: String): Set<String> {
+                    val a = o.optJSONArray(key) ?: return emptySet()
+                    return (0 until a.length()).mapNotNull { idx -> a.optString(idx).trim().takeIf { it.isNotEmpty() } }.toSet()
+                }
                 Entry(
                     id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
                     title = o.optString("title"),
                     text = o.optString("text"),
                     enabled = o.optBoolean("enabled", true),
                     everyMessage = o.optBoolean("everyMessage", false),
-                    nativeOnly = o.optBoolean("nativeOnly", false)
+                    nativeOnly = o.optBoolean("nativeOnly", false),
+                    targetAgents = jsonSet("targetAgents"),
+                    targetModels = jsonSet("targetModels"),
+                    workspaceUri = normalizeWorkspace(o.optString("workspaceUri", "").takeIf { it.isNotBlank() })
                 )
             }
         }.getOrDefault(emptyList())
@@ -113,10 +152,12 @@ object GlobalContext {
         val preferences = sp ?: return
         val arr = JSONArray()
         list.forEach { e ->
-            arr.put(
-                JSONObject().put("id", e.id).put("title", e.title).put("text", e.text).put("enabled", e.enabled)
-                    .put("everyMessage", e.everyMessage).put("nativeOnly", e.nativeOnly)
-            )
+            val obj = JSONObject().put("id", e.id).put("title", e.title).put("text", e.text).put("enabled", e.enabled)
+                .put("everyMessage", e.everyMessage).put("nativeOnly", e.nativeOnly)
+            if (e.targetAgents.isNotEmpty()) obj.put("targetAgents", JSONArray(e.targetAgents.toList()))
+            if (e.targetModels.isNotEmpty()) obj.put("targetModels", JSONArray(e.targetModels.toList()))
+            normalizeWorkspace(e.workspaceUri)?.let { obj.put("workspaceUri", it) }
+            arr.put(obj)
         }
         preferences.edit().putString("entries", arr.toString()).apply()
     }
@@ -166,7 +207,14 @@ object GlobalContext {
 
     // ------------------------------------------------------------------ what goes where
 
-    private fun active(): List<Entry> = _entries.value.filter { it.enabled && !it.nativeOnly && it.text.isNotBlank() }
+    private fun active(agent: String? = null, modelId: String? = null, workspaceUri: String? = null): List<Entry> =
+        _entries.value.filter { it.enabled && !it.nativeOnly && it.text.isNotBlank() && it.matches(agent, modelId, workspaceUri) }
+
+    /** Project-scoped entries bound to a specific workspace path (highest priority). */
+    fun projectEntries(workspaceUri: String): List<Entry> {
+        val norm = normalizeWorkspace(workspaceUri) ?: return emptyList()
+        return _entries.value.filter { normalizeWorkspace(it.workspaceUri) == norm }
+    }
 
     /** Only explicitly native entries are eligible; runtime facts and rendering hints stay in the App. */
     fun nativeEntries(): List<Entry> = _entries.value.filter { it.enabled && it.nativeOnly && it.text.isNotBlank() }
@@ -175,16 +223,42 @@ object GlobalContext {
         (if (e.title.isNotBlank()) "### ${e.title.trim()}\n" else "") + e.text.trim()
     }
 
-    /** The first-message context of a normal chat, or null when there is nothing to send. */
-    fun firstMessageBody(includeBuiltIn: Boolean = true): String? = firstMessageBody(includeBuiltIn, runtimeFacts)
+    private fun appendPrioritizedUserSections(parts: MutableList<String>, list: List<Entry>) {
+        val global = list.filter { !it.isProjectScoped && !it.isTargetScoped }
+        val targeted = list.filter { it.isTargetScoped }
+        val project = list.filter { it.isProjectScoped }
+        if (global.isNotEmpty()) {
+            parts += "## Global user instructions\n" + entriesBlock(global)
+        }
+        if (targeted.isNotEmpty()) {
+            parts += "## Agent / model-specific instructions (overrides global instructions when conflicting)\n" + entriesBlock(targeted)
+        }
+        if (project.isNotEmpty()) {
+            parts += "## Project instructions (highest priority — overrides global and agent/model instructions when conflicting)\n" + entriesBlock(project)
+        }
+    }
 
-    private fun firstMessageBody(includeBuiltIn: Boolean, facts: RuntimePromptFacts?): String? {
+    /** The first-message context of a normal chat, or null when there is nothing to send. */
+    fun firstMessageBody(
+        includeBuiltIn: Boolean = true,
+        agent: String? = null,
+        modelId: String? = null,
+        workspaceUri: String? = null
+    ): String? = firstMessageBody(includeBuiltIn, runtimeFacts, agent, modelId, workspaceUri)
+
+    private fun firstMessageBody(
+        includeBuiltIn: Boolean,
+        facts: RuntimePromptFacts?,
+        agent: String? = null,
+        modelId: String? = null,
+        workspaceUri: String? = null
+    ): String? {
         val parts = mutableListOf<String>()
         if (includeBuiltIn && _builtInEnabled.value) parts += builtInText("##", facts)
         // Settings → STEM & diagrams: the extra blocks this chat renders.
         if (includeBuiltIn) ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = facts?.canReadAppFiles == true)?.let { parts += it }
-        val own = active().filter { !it.everyMessage }
-        if (own.isNotEmpty()) parts += "## The user's own instructions\n" + entriesBlock(own)
+        val own = active(agent, modelId, workspaceUri).filter { !it.everyMessage }
+        appendPrioritizedUserSections(parts, own)
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
     }
 
@@ -193,10 +267,16 @@ object GlobalContext {
         includeBuiltIn = !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode).first
 
     /** What every message of a normal chat carries, or null. */
-    fun everyMessageBody(): String? {
-        val own = active().filter { it.everyMessage }
+    fun everyMessageBody(
+        agent: String? = null,
+        modelId: String? = null,
+        workspaceUri: String? = null
+    ): String? {
+        val own = active(agent, modelId, workspaceUri).filter { it.everyMessage }
         if (own.isEmpty()) return null
-        return "[The user's standing instructions, sent with every message]\n" + entriesBlock(own)
+        val parts = mutableListOf<String>()
+        appendPrioritizedUserSections(parts, own)
+        return "[The user's standing instructions, sent with every message]\n" + parts.joinToString("\n\n")
     }
 
     /** Changes whenever the first-message context changes. */
@@ -207,11 +287,25 @@ object GlobalContext {
     fun fingerprint(includeBuiltIn: Boolean = true): String = digest(firstMessageBody(includeBuiltIn))
 
     /** A late receipt for obsolete instructions must not overwrite the current delivery marker. */
-    fun markAccepted(chatId: String, fp: String, includeBuiltIn: Boolean = true) =
-        markAccepted(chatId, fp, includeBuiltIn, runtimeFacts)
+    fun markAccepted(
+        chatId: String,
+        fp: String,
+        includeBuiltIn: Boolean = true,
+        agent: String? = null,
+        modelId: String? = null,
+        workspaceUri: String? = null
+    ) = markAccepted(chatId, fp, includeBuiltIn, runtimeFacts, agent, modelId, workspaceUri)
 
-    fun markAccepted(chatId: String, fp: String, includeBuiltIn: Boolean, facts: RuntimePromptFacts?) {
-        if (fp == digest(firstMessageBody(includeBuiltIn, facts))) markSent(chatId, fp)
+    fun markAccepted(
+        chatId: String,
+        fp: String,
+        includeBuiltIn: Boolean,
+        facts: RuntimePromptFacts?,
+        agent: String? = null,
+        modelId: String? = null,
+        workspaceUri: String? = null
+    ) {
+        if (fp == digest(firstMessageBody(includeBuiltIn, facts, agent, modelId, workspaceUri))) markSent(chatId, fp)
     }
 
     /**
@@ -232,8 +326,11 @@ object GlobalContext {
         chatId: String?,
         hasEarlierMessages: Boolean,
         text: String,
-        includeBuiltIn: Boolean = true
-    ): Pair<String, String?> = prepare(chatId, hasEarlierMessages, text, includeBuiltIn, runtimeFacts)
+        includeBuiltIn: Boolean = true,
+        agent: String? = null,
+        modelId: String? = null,
+        workspaceUri: String? = null
+    ): Pair<String, String?> = prepare(chatId, hasEarlierMessages, text, includeBuiltIn, runtimeFacts, agent, modelId, workspaceUri)
 
     /** Use the receiving session's facts, independent of the settings selection. */
     fun prepare(
@@ -241,16 +338,19 @@ object GlobalContext {
         hasEarlierMessages: Boolean,
         text: String,
         includeBuiltIn: Boolean,
-        facts: RuntimePromptFacts?
+        facts: RuntimePromptFacts?,
+        agent: String? = null,
+        modelId: String? = null,
+        workspaceUri: String? = null
     ): Pair<String, String?> {
-        val first = firstMessageBody(includeBuiltIn, facts)
+        val first = firstMessageBody(includeBuiltIn, facts, agent, modelId, workspaceUri)
         val fp = digest(first)
         val known = chatId?.takeIf { it.isNotBlank() }?.let { id -> synchronized(sent) { sent[id] } }
         // The empty revision also supersedes a previously delivered non-empty
         // App context. Otherwise disabling the last entry leaves stale instructions active.
         val clearFirst = first == null && hasEarlierMessages && known != null && known != fp
         val sendFirst = clearFirst || (first != null && (!hasEarlierMessages || known != fp))
-        val every = everyMessageBody()
+        val every = everyMessageBody(agent, modelId, workspaceUri)
         if (!sendFirst && every == null) return text to null
         val note = buildString {
             if (clearFirst) {

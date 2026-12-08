@@ -1523,12 +1523,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val contextKey = "acp:${current.runtimeId}:${current.provider.id}:$id:${current.conversation.sessionId}:$accountKey"
         val facts = runtimeForSession(id)?.promptFacts
         val localFacts = facts != null && !AuthPreferences.isRemoteEndpoint()
+        val ctxAgent = current.conversation.agent.name
+        val ctxModel = controls(id)?.modelId?.takeIf { it.isNotBlank() } ?: current.conversation.modelId.takeIf { it.isNotBlank() }
+        val ctxWorkspace = current.conversation.workspaceUri
         val context = if (wireText.isNotBlank() && !wireText.trimStart().startsWith("/")) {
             ai.antigem.data.context.GlobalContext.prepare(
                 contextKey,
                 !current.continuationPending && current.messages.any { it.role == MessageRole.USER },
                 wireText,
-                includeBuiltIn = localFacts, facts = facts
+                includeBuiltIn = localFacts, facts = facts,
+                agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
             )
         } else wireText to null
         val blocks = buildJsonArray {
@@ -1651,7 +1655,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             client.prompt(current.conversation.sessionId, blocks)
         }
         if (result.str("stopReason") == "end_turn") {
-            context.second?.let { ai.antigem.data.context.GlobalContext.markAccepted(contextKey, it, includeBuiltIn = localFacts, facts = facts) }
+            context.second?.let {
+                ai.antigem.data.context.GlobalContext.markAccepted(
+                    contextKey, it, includeBuiltIn = localFacts, facts = facts,
+                    agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
+                )
+            }
         }
         transcriptStore.append(id, buildJsonObject { put("method", "session/prompt"); put("result", result) })
         change(id, persist = true) {

@@ -123,46 +123,39 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
                 onClick = { editing = GlobalContext.Entry(title = "", text = "") },
                 kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.Add)
         }
-        if (entries.isEmpty()) {
+        Text(
+            "优先级：项目上下文（工作区菜单内配置） > 指定 Agent / 模型 > 全局通用",
+            style = AntiGemDesign.typography.rowSubtitle,
+            color = muted
+        )
+        val globalEntries = remember(entries) { entries.filter { !it.isProjectScoped } }
+        if (globalEntries.isEmpty()) {
             DsEmptyState(icon = DsRoundedIcons.Context, title = stringResource(R.string.agclio_chat_no_context))
         } else {
-            DsSettingsGroup(entries.size) { index ->
-                val e = entries[index]
+            DsSettingsGroup(globalEntries.size) { index ->
+                val e = globalEntries[index]
+                val scopeLabel = when {
+                    e.targetModels.isNotEmpty() -> "模型: ${e.targetModels.joinToString(", ")}"
+                    e.targetAgents.isNotEmpty() -> e.targetAgents.joinToString(" / ") { code ->
+                        when (code.uppercase()) {
+                            "AGY" -> "Antigravity"
+                            "CLAUDE" -> "Claude Code"
+                            "CODEX" -> "Codex"
+                            "OPENCODE" -> "OpenCode"
+                            else -> code
+                        }
+                    }
+                    else -> "全部通用"
+                }
+                val freqLabel = if (e.everyMessage) stringResource(R.string.agclio_chat_every_message)
+                    else stringResource(R.string.agclio_chat_first_message)
                 DsSettingsRow(
                     title = e.title.ifBlank { stringResource(R.string.agclio_chat_untitled) },
-                    subtitle = if (e.nativeOnly) "原生文件 · 不拼接消息" else if (e.everyMessage) stringResource(R.string.agclio_chat_every_message) else stringResource(R.string.agclio_chat_first_message),
+                    subtitle = "$scopeLabel · $freqLabel",
                     trailing = { DsSwitch(e.enabled, { GlobalContext.upsert(e.copy(enabled = it)) }) },
                     showChevron = true,
                     onClick = { editing = e }
                 )
-            }
-        }
-        DsSectionHeader("CLI 全局指令")
-        val nativeTargets = NativeGlobalContextTarget.entries
-        DsSettingsGroup(nativeTargets.size) { index ->
-            val item = nativeTargets[index]
-            DsSettingsRow(title = item.label, subtitle = "~/" + item.kind.relativePath,
-                icon = DsRoundedIcons.File, showChevron = true, onClick = { nativeFile = item.label to AgyNativeConfigTarget(item.kind) })
-        }
-        SettingsSection(title = "高级与同步") {
-            DsSettingsGroup(if (codex != null) 2 else 1) { index ->
-                if (codex != null && index == 0) {
-                    DsSettingsRow(
-                        title = "Codex 原生上下文配置",
-                        subtitle = "开发者指令、基础提示词文件及动态上下文",
-                        icon = DsRoundedIcons.Context,
-                        showChevron = true,
-                        onClick = { codexConfig = true }
-                    )
-                } else {
-                    DsSettingsRow(
-                        title = "原生全局指令同步",
-                        subtitle = "预览、发布及撤销各 CLI 用户级指令",
-                        icon = DsRoundedIcons.Context,
-                        showChevron = true,
-                        onClick = { nativePage = true }
-                    )
-                }
             }
         }
     }
@@ -368,7 +361,7 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
 }
 
 @Composable
-private fun EntryEditor(
+internal fun EntryEditor(
     entry: GlobalContext.Entry,
     isNew: Boolean,
     onSave: (GlobalContext.Entry) -> Unit,
@@ -378,14 +371,53 @@ private fun EntryEditor(
     var title by remember { mutableStateOf(entry.title) }
     var text by remember { mutableStateOf(entry.text) }
     var everyMessage by remember { mutableStateOf(entry.everyMessage) }
-    var nativeOnly by remember { mutableStateOf(entry.nativeOnly) }
+    var scopeMode by remember {
+        mutableStateOf(
+            when {
+                entry.targetModels.isNotEmpty() -> "model"
+                entry.targetAgents.isNotEmpty() -> "agent"
+                else -> "all"
+            }
+        )
+    }
+    var selectedAgents by remember { mutableStateOf(entry.targetAgents) }
+    var modelKeywordsText by remember { mutableStateOf(entry.targetModels.joinToString(", ")) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val isProject = entry.isProjectScoped
+    val parsedModels = remember(modelKeywordsText) {
+        modelKeywordsText.split(',', '，', '\n').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+    val scopeValid = isProject || scopeMode == "all" ||
+        (scopeMode == "agent" && selectedAgents.isNotEmpty()) ||
+        (scopeMode == "model" && parsedModels.isNotEmpty())
+
     SettingsEditor(
-        title = stringResource(if (isNew) R.string.global_context_screen_new_context else R.string.global_context_screen_edit_context),
+        title = if (isProject) {
+            if (isNew) "新建项目上下文" else "编辑项目上下文"
+        } else {
+            stringResource(if (isNew) R.string.global_context_screen_new_context else R.string.global_context_screen_edit_context)
+        },
         onBack = onDismiss,
-        canSave = text.isNotBlank(),
-        onSave = { onSave(entry.copy(title = title.trim(), text = text.trim(), everyMessage = everyMessage && !nativeOnly, nativeOnly = nativeOnly)) }
+        canSave = text.isNotBlank() && scopeValid,
+        onSave = {
+            onSave(
+                entry.copy(
+                    title = title.trim(),
+                    text = text.trim(),
+                    everyMessage = everyMessage,
+                    nativeOnly = false,
+                    targetAgents = if (!isProject && scopeMode == "agent") selectedAgents else emptySet(),
+                    targetModels = if (!isProject && scopeMode == "model") parsedModels else emptySet()
+                )
+            )
+        }
     ) {
+        if (isProject) {
+            DsHintBanner(
+                text = "项目上下文具有最高优先级，冲突时会覆盖全局通用与 Agent / 模型专属上下文。",
+                tone = DsStatusTone.NEUTRAL
+            )
+        }
         DsTextField(
             value = title,
             onValueChange = { title = it },
@@ -402,21 +434,79 @@ private fun EntryEditor(
             minLines = 5,
             maxLines = 12,
             modifier = Modifier.fillMaxWidth(),
-            placeholder = "输入全局指令或背景信息…",
+            placeholder = if (isProject) "输入仅对当前项目生效的规则或背景信息…" else "输入全局指令或背景信息…",
             colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         )
+        if (!isProject) {
+            Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Text("生效范围", style = MaterialTheme.typography.titleSmall)
+                SettingsSegments(
+                    options = listOf("all" to "全部通用", "agent" to "指定 Agent", "model" to "指定模型"),
+                    selected = scopeMode,
+                    onSelect = { scopeMode = it }
+                )
+                when (scopeMode) {
+                    "agent" -> {
+                        val agentChoices = listOf(
+                            "AGY" to "Antigravity",
+                            "CLAUDE" to "Claude Code",
+                            "CODEX" to "Codex",
+                            "OPENCODE" to "OpenCode"
+                        )
+                        DsSettingsGroup(agentChoices.size) { index ->
+                            val (code, label) = agentChoices[index]
+                            val checked = code in selectedAgents
+                            DsSettingsRow(
+                                title = label,
+                                trailing = {
+                                    DsSwitch(checked = checked, onCheckedChange = { on ->
+                                        selectedAgents = if (on) selectedAgents + code else selectedAgents - code
+                                    })
+                                },
+                                onClick = {
+                                    selectedAgents = if (checked) selectedAgents - code else selectedAgents + code
+                                }
+                            )
+                        }
+                    }
+                    "model" -> {
+                        DsTextField(
+                            value = modelKeywordsText,
+                            onValueChange = { modelKeywordsText = it },
+                            singleLine = false,
+                            minLines = 2,
+                            maxLines = 4,
+                            label = "目标模型（逗号分隔）",
+                            placeholder = "例如：claude-sonnet-5-5, gpt-5.4, gemini-3",
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            "支持模型 ID 或名称关键词（不区分大小写），命中当前会话模型时自动注入。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    else -> {
+                        Text(
+                            "对所有 Agent 与所有模型自动生效；若同会话命中专属或项目上下文，后者优先级更高。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             Text(stringResource(R.string.global_context_screen_when_to_send), style = MaterialTheme.typography.titleSmall)
-            if (isNew || !entry.nativeOnly) {
-                val options = listOf("first" to stringResource(R.string.agclio_context_first),
-                    "every" to stringResource(R.string.agclio_context_every)) +
-                    if (isNew) listOf("native" to "原生文件") else emptyList()
-                SettingsSegments(options, if (nativeOnly) "native" else if (everyMessage) "every" else "first",
-                    { nativeOnly = it == "native"; everyMessage = it == "every" })
-            }
-            Text(if (nativeOnly) "只通过用户确认后发布到原生文件，不拼接到聊天消息。修改、停用或删除后需重新同步所有已发布的目标。"
-                else stringResource(if (everyMessage) R.string.agclio_context_every_desc else R.string.agclio_context_first_desc),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsSegments(
+                listOf("first" to stringResource(R.string.agclio_context_first), "every" to stringResource(R.string.agclio_context_every)),
+                if (everyMessage) "every" else "first",
+                { everyMessage = it == "every" }
+            )
+            Text(
+                stringResource(if (everyMessage) R.string.agclio_context_every_desc else R.string.agclio_context_first_desc),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         if (!isNew) {
             DsButton(
@@ -433,7 +523,7 @@ private fun EntryEditor(
     if (confirmDelete) {
         DsConfirmDialog(
             title = stringResource(R.string.run_screen_delete, (entry.title.ifBlank { "无标题" }).toString()),
-            message = if (entry.nativeOnly) "删除应用条目不会自动修改已发布的原生文件；请重新同步或撤销对应 CLI 的管理区块。" else stringResource(R.string.global_context_screen_new_messages_will_no_longer_carry_it),
+            message = stringResource(R.string.global_context_screen_new_messages_will_no_longer_carry_it),
             confirmLabel = stringResource(R.string.browser_screen_delete),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = { confirmDelete = false; onDelete() },

@@ -1277,9 +1277,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val dispatched = runCatching {
                 paseoBackend.sendMessage(content, paseoTurnBehavior, batchAttachments) { server, id ->
                     val gc = ai.antigem.data.context.GlobalContext
-                    val (prompt, fp) = gc.prepare("paseo:$server:$id", hasEarlier, content, includeBuiltIn = false)
+                    val ctxAgent = origin.agent.name
+                    val ctxModel = selectedModelId.value.takeIf { it.isNotBlank() }
+                    val ctxWorkspace = currentConversation.value?.workspaceUri
+                    val (prompt, fp) = gc.prepare(
+                        "paseo:$server:$id", hasEarlier, content, includeBuiltIn = false,
+                        agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
+                    )
                     prompt to { acceptedId: String ->
-                        fp?.let { gc.markAccepted("paseo:$server:$acceptedId", it, includeBuiltIn = false) }
+                        fp?.let {
+                            gc.markAccepted(
+                                "paseo:$server:$acceptedId", it, includeBuiltIn = false,
+                                agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
+                            )
+                        }
                     }
                 }
             }.getOrDefault(false)
@@ -1337,12 +1348,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val localFacts = facts != null
         // Expanded custom prompts are model input, not a CLI slash operation.
         val nativeSlash = typed.trimStart().startsWith("/") && (typed == content || origin.agent == AgentKind.AGY)
+        val ctxAgent = origin.agent.name
+        val ctxModel = backendRegistry.backendOf(origin.agent).selectedModelId.value.takeIf { it.isNotBlank() }
+        val ctxWorkspace = currentConversation.value?.workspaceUri
         val (prompt, fp) = if (nativeSlash) expanded to null else
-            gc.prepare(chatId, messages.value.any { it.role == MessageRole.USER }, expanded, includeBuiltIn = localFacts, facts = facts)
+            gc.prepare(
+                chatId, messages.value.any { it.role == MessageRole.USER }, expanded,
+                includeBuiltIn = localFacts, facts = facts,
+                agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
+            )
         val dispatched = runCatching {
             backendRegistry.backendOf(origin.agent).sendMessageWithReceipt(prompt, onNotSent = recoverUnsent) { acceptedId ->
                 if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
-                    gc.markAccepted(acceptedId, fp, includeBuiltIn = localFacts, facts = facts)
+                    gc.markAccepted(
+                        acceptedId, fp, includeBuiltIn = localFacts, facts = facts,
+                        agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
+                    )
             }
         }.getOrDefault(false)
         if (!dispatched) return SendMessageResult.REJECTED
