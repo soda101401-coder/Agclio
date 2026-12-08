@@ -771,16 +771,13 @@ class AgyChatBackend(
         ) { url, remote, status, host -> listOf(url, remote, status, host) }.distinctUntilChanged()
         val security = hubTarget.flatMapLatest {
             flow<List<AgentControl>> {
-                val ownsLocalHub = LocalServerManager.ownsAgyHub()
-                if (ownsLocalHub &&
-                    LocalServerManager.agyHubPreviewStatus.value.phase != LocalServerManager.AgyHubPreviewPhase.READY) {
+                // The pinned RPC resolves the actual local port. The settings manager
+                // takes the configured endpoint identity, not the transient RPC address.
+                if (LocalServerManager.ownsAgyHub() && LocalServerManager.currentAgyHubRpcBinding() == null) {
                     emit(emptyList())
                     return@flow
                 }
-                val url = if (ownsLocalHub) {
-                    LocalServerManager.currentAgyHubRpcBinding()?.let { "http://127.0.0.1:${it.port}" }
-                        ?: AuthPreferences.currentHubUrl
-                } else AuthPreferences.currentHubUrl
+                val url = AuthPreferences.currentHubUrl
                 // Join the initial settings read so we never expose an old account snapshot,
                 // but avoid clearing and blocking when settings for the active Hub are already loaded
                 // (e.g. while sliding between AGY model reasoning tiers).
@@ -791,11 +788,7 @@ class AgyChatBackend(
                     securityManager.loadSecurityAndProjectSettings(url)
                 }
                 val settings = combine(currentConversation, securityManager.globalSecuritySettings, securityManager.projectsList) { conv, global, _ ->
-                    val activeUrl = if (LocalServerManager.ownsAgyHub()) {
-                        LocalServerManager.currentAgyHubRpcBinding()?.let { "http://127.0.0.1:${it.port}" }
-                            ?: AuthPreferences.currentHubUrl
-                    } else AuthPreferences.currentHubUrl
-                    if (activeUrl != url || !canConfigureConversationSecurity(conv)) null
+                    if (AuthPreferences.currentHubUrl != url || !canConfigureConversationSecurity(conv)) null
                     else global?.let { conversationSecurityProject(conv) to it }
                 }.distinctUntilChanged()
                 val permissions = settings.map { pair ->
@@ -847,21 +840,7 @@ class AgyChatBackend(
                         confirmedWrite = true, placement = AgentControlPlacement.QUICK,
                         quickChoiceIds = setOf("manual", "smart", "auto")))
                 } }
-                val reviews = settings.map { pair ->
-                    pair?.let { (project, global) ->
-                        val review = project?.artifactReviewMode ?: global.artifactReviewMode
-                        val title = if (review == "ARTIFACT_REVIEW_MODE_AUTO") "成果审阅 · 智能" else "成果审阅"
-                        AgentControl("review", if (project == null) "$title · 全局" else title,
-                            review, listOf(AgentControlChoice("ARTIFACT_REVIEW_MODE_ALWAYS", "询问"),
-                                AgentControlChoice("ARTIFACT_REVIEW_MODE_AUTO", "智能", "由 AGY 决定是否请求审阅"),
-                                AgentControlChoice("ARTIFACT_REVIEW_MODE_TURBO", "自动")),
-                            category = "review", scope = if (project == null) AgentControlScope.GLOBAL else AgentControlScope.WORKSPACE,
-                            confirmedWrite = true, placement = AgentControlPlacement.MORE)
-                    }
-                }.distinctUntilChanged()
-                emitAll(combine(permissions, reviews) { permission, review ->
-                    listOfNotNull(permission, review).filter { it.choices.isNotEmpty() }
-                })
+                emitAll(permissions.map { permission -> listOfNotNull(permission).filter { it.choices.isNotEmpty() } })
             }
         }
         return combine(reasoning, security) { effort, controls -> listOfNotNull(effort) + controls }

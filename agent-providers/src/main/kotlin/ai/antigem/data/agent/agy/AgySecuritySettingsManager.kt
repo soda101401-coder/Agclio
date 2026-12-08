@@ -309,7 +309,7 @@ class AgySecuritySettingsManager(
         val owner = local.agyHubCascadeRuntimeId(context, conversation.id)
         val binding = local.currentAgyHubRpcBinding() ?: return false
         return (owner == null || owner == binding.runtimeId) &&
-            settingsHub == "http://127.0.0.1:${binding.port}"
+            currentSettingsOrigin()?.runtimeId == binding.runtimeId
     }
 
     fun projectFor(conversation: Conversation?, unstarted: Boolean = false): AgyHubClient.ProjectItem? {

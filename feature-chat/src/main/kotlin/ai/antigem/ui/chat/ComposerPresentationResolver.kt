@@ -4,7 +4,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.AgentControl
-import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentControlPlacement
 import ai.antigem.data.agent.claude.ClaudeStatus
 import ai.antigem.data.agent.codex.CodexState
@@ -99,13 +98,6 @@ internal fun resolveComposerAvailability(
     )
 }
 
-internal val CORE_COMPOSER_CATEGORIES: Set<AgentControlCategory> = setOf(
-    AgentControlCategory.MODE,
-    AgentControlCategory.REASONING,
-    AgentControlCategory.PERMISSION,
-    AgentControlCategory.SPEED,
-)
-
 /**
  * Projects raw backend [AgentControl]s into [ComposerOptionGroup]s using one shared rule
  * across both routed (ACP/Paseo) and native-options (AGY Hub/Codex/Claude/OpenCode) paths.
@@ -133,7 +125,7 @@ internal fun projectComposerControlGroups(
                 onSelect = { onSelect(raw, choice.id) },
             )
         },
-        advanced = raw.placement == AgentControlPlacement.MORE || raw.semantic !in CORE_COMPOSER_CATEGORIES,
+        advanced = raw.placement == AgentControlPlacement.MORE,
         id = raw.id,
         type = raw.type,
     )

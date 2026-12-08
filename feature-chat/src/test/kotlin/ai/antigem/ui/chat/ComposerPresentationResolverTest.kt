@@ -70,6 +70,16 @@ class ComposerPresentationResolverTest {
     }
 
     @Test
+    fun explicitQuickPlacementKeepsModelVariantsVisible() {
+        val variant = AgentControl("reasoning", "Model variant", "low",
+            listOf(AgentControlChoice("low", "Low"), AgentControlChoice("high", "High")),
+            category = "model_config", placement = AgentControlPlacement.QUICK)
+        val group = projectComposerControlGroups(listOf(variant), { it }, onSelect = { _, _ -> }).single()
+        assertFalse(group.advanced)
+        assertEquals("low", group.options.single { it.selected }.id)
+    }
+
+    @Test
     fun partitionsCoreAndAdvancedConsistentlyAndDropsSettingsPlacement() {
         val controls = listOf(
             AgentControl("reasoning", "推理", "medium", listOf(AgentControlChoice("medium", "中"), AgentControlChoice("high", "高")), category = "reasoning"),
