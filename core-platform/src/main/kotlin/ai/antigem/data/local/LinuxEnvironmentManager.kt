@@ -222,8 +222,8 @@ object LinuxEnvironmentManager {
                 .getSerializable("report", LinuxNetworkReport::class.java))
         }
 
-    private val http = OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS).build()
     private const val MAX_COMPRESSED = 200L * 1024 * 1024
     private const val MAX_EXPANDED = 2L * 1024 * 1024 * 1024
     private const val MAX_ENTRIES = 250_000
@@ -440,7 +440,7 @@ object LinuxEnvironmentManager {
         block: suspend (okhttp3.Response) -> T): T {
         val job = checkNotNull(currentCoroutineContext()[Job])
         val call = http.newCall(request)
-        if (metadata) call.timeout().timeout(15, TimeUnit.SECONDS)
+        if (metadata) call.timeout().timeout(10, TimeUnit.SECONDS)
         synchronized(lock) {
             job.ensureActive()
             check(job !in activeCalls)
@@ -463,13 +463,13 @@ object LinuxEnvironmentManager {
     private data class RegistrySource(val label: String, val registryBase: String, val tokenUrl: String?)
 
     private fun registrySources(repo: String): List<RegistrySource> = listOf(
-        RegistrySource("Docker Hub", "https://registry-1.docker.io",
-            "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull"),
         RegistrySource("DaoCloud Mirror", "https://docker.m.daocloud.io",
             "https://m.daocloud.io/auth/token?service=docker.m.daocloud.io&scope=repository:$repo:pull"),
+        RegistrySource("Docker Hub", "https://registry-1.docker.io",
+            "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull"),
+        RegistrySource("GCR Mirror", "https://mirror.gcr.io", null),
         RegistrySource("1ms Mirror", "https://docker.1ms.run",
             "https://docker.1ms.run/openapi/v1/auth/token?service=docker.1ms.run&scope=repository:$repo:pull"),
-        RegistrySource("GCR Mirror", "https://mirror.gcr.io", null),
     )
 
     private suspend fun fetchToken(source: RegistrySource): String? {
@@ -550,6 +550,7 @@ object LinuxEnvironmentManager {
                 }
                 val layerUrl = "${source.registryBase}/v2/$repo/blobs/${layer.first}"
                 var resumed = false
+                val bytesBeforeSource = partial.length()
                 try {
                     while (true) {
                         try {
@@ -560,7 +561,9 @@ object LinuxEnvironmentManager {
                             break
                         } catch (failure: RegistryTransportFailure) {
                             currentCoroutineContext().ensureActive()
-                            if (resumed) throw failure
+                            // Only retry the same registry when it actually made progress;
+                            // otherwise fail over immediately to the next mirror instead of stalling at 0%.
+                            if (resumed || partial.length() <= bytesBeforeSource) throw failure
                             resumed = true
                             val pct = (partial.length().coerceIn(0L, layer.second) * 100 / layer.second).toInt()
                             stage("${source.label} · reconnecting", pct)
