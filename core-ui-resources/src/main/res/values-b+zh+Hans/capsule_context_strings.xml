@@ -4,7 +4,7 @@
     <string name="agclio_context_position">上下文显示位置</string>
     <string name="agclio_context_position_capsule">顶部胶囊</string>
     <string name="agclio_context_position_upper">输入框上沿</string>
-    <string name="agclio_context_position_bottom">底部横线</string>
+    <string name="agclio_context_position_bottom">输入框底部</string>
     <string name="agclio_capsule_long_press">胶囊长按</string>
     <string name="agclio_capsule_action_context">上下文</string>
     <string name="agclio_capsule_action_model">切换模型</string>
