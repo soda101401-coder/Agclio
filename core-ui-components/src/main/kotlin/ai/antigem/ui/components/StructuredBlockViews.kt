@@ -332,12 +332,15 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
             }
         }
         if (entry.path.isNotBlank()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 if (entry.diffPreview.isNotBlank() && links.onOpenAgentDiff != null) {
-                    DsButton(text = stringResource(R.string.agclio_execution_open_diff), onClick = { links.onOpenAgentDiff?.invoke(eventId, entry) }, kind = DsButtonKind.OUTLINE)
+                    DsButton(text = stringResource(R.string.agclio_execution_open_diff), onClick = { links.onOpenAgentDiff?.invoke(eventId, entry) }, kind = DsButtonKind.OUTLINE, size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT)
                 }
                 if (!entry.changeType.equals("delete", ignoreCase = true)) {
-                    DsButton(text = stringResource(R.string.agclio_execution_open_file), onClick = { links.onOpenFile(entry.path) }, kind = DsButtonKind.TEXT)
+                    DsButton(text = stringResource(R.string.agclio_execution_open_file), onClick = { links.onOpenFile(entry.path) }, kind = DsButtonKind.TEXT, size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT)
                 }
             }
         }

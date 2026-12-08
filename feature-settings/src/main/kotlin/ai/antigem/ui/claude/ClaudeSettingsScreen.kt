@@ -304,7 +304,10 @@ private fun HooksPage(deps: ClaudeSettingsDeps) {
             )
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         DsButton(
             text = stringResource(R.string.browser_screen_reload),
             kind = DsButtonKind.SECONDARY,
@@ -313,6 +316,7 @@ private fun HooksPage(deps: ClaudeSettingsDeps) {
         DsButton(
             text = "官方文档",
             kind = DsButtonKind.TEXT,
+            size = ai.antigem.ui.designsystem.DsButtonSize.STANDARD,
             onClick = { uri.openUri("https://code.claude.com/docs/en/hooks") }
         )
     }

@@ -298,7 +298,8 @@ fun CodexSettingsScreen(
                         DsButton(
                             text = stringResource(R.string.accounts_ui_cancel),
                             onClick = { backend.cancelLogin() },
-                            kind = DsButtonKind.TEXT
+                            kind = DsButtonKind.TEXT,
+                            size = ai.antigem.ui.designsystem.DsButtonSize.STANDARD
                         )
                     }
                     Text(l.url, style = AntiGemDesign.typography.codeInline, maxLines = 2, overflow = TextOverflow.Ellipsis,

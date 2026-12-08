@@ -167,7 +167,7 @@ internal fun CodexGoalCardContent(
                     DsButton(
                         text = "取消",
                         kind = DsButtonKind.TEXT,
-                        minHeight = 30.dp,
+                        size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
                         onClick = { editing = false; confirmClear = false }
                     )
                 }
@@ -331,7 +331,7 @@ internal fun CodexGoalCardContent(
                     DsButton(
                         text = if (goal.status == "active") "暂停" else "恢复",
                         kind = DsButtonKind.PRIMARY,
-                        minHeight = 32.dp,
+                        size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
                         enabled = loaded && !busy,
                         onClick = {
                             confirmClear = false
@@ -342,7 +342,7 @@ internal fun CodexGoalCardContent(
                 DsButton(
                     text = "编辑",
                     kind = DsButtonKind.TEXT,
-                    minHeight = 32.dp,
+                    size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
                     enabled = loaded && !busy,
                     onClick = {
                         confirmClear = false
@@ -354,7 +354,7 @@ internal fun CodexGoalCardContent(
                 DsButton(
                     text = "确认清除？",
                     kind = DsButtonKind.DANGER,
-                    minHeight = 32.dp,
+                    size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
                     enabled = loaded && !busy,
                     onClick = {
                         confirmClear = false
@@ -365,7 +365,7 @@ internal fun CodexGoalCardContent(
                 DsButton(
                     text = "清除",
                     kind = DsButtonKind.TEXT,
-                    minHeight = 32.dp,
+                    size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
                     enabled = loaded && !busy,
                     onClick = { confirmClear = true }
                 )

@@ -250,7 +250,7 @@ internal fun AgyNativePluginsScreen() {
                                 DsButton(
                                     text = if (isInstallingThis) "安装中" else "安装",
                                     kind = DsButtonKind.SECONDARY,
-                                    minHeight = 34.dp,
+                                    size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
                                     enabled = !busy && snapshot != null,
                                     onClick = { confirmMarketplacePlugin = item }
                                 )

@@ -439,7 +439,7 @@ internal fun ManageSpaceScreen(
                             DsButton(
                                 text = stringResource(R.string.manage_space_activity_clean_item),
                                 kind = DsButtonKind.TEXT,
-                                minHeight = 32.dp,
+                                size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
                                 enabled = !isCalculating,
                                 onClick = { pendingDeleteItem = item }
                             )

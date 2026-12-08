@@ -129,7 +129,7 @@ fun ChrootBuildScreen(onClose: () -> Unit) {
                         text = "打开发布页面（Agclio-v…-chroot.apk）",
                         kind = DsButtonKind.SECONDARY,
                         modifier = Modifier.fillMaxWidth(),
-                        minHeight = 46.dp,
+                        minHeight = 48.dp,
                         onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
                     )
                 }

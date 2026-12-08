@@ -859,7 +859,7 @@ internal fun ChatTopBar(
                                             text = if (contextState.isCompacting) "正在压缩上下文…" else "压缩上下文 (/compact)",
                                             kind = ai.antigem.ui.designsystem.DsButtonKind.OUTLINE,
                                             enabled = !contextState.isCompacting,
-                                            minHeight = 34.dp,
+                                            size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
                                             modifier = Modifier.fillMaxWidth(),
                                             onClick = {
                                                 onDismissSessionStats()

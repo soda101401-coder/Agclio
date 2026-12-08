@@ -1851,11 +1851,15 @@ private fun ClipboardBar(count: Int, firstName: String, move: Boolean, enabled: 
             DsButton(
                 text = stringResource(R.string.accounts_ui_cancel),
                 onClick = onCancel,
-                kind = DsButtonKind.TEXT
+                kind = DsButtonKind.TEXT,
+                size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT
             )
-            DsPrimaryPillButton(
+            Spacer(Modifier.width(AntiGemDesign.spacing.xs))
+            DsButton(
                 text = stringResource(R.string.paste_text),
                 leadingIcon = DsRoundedIcons.Paste,
+                kind = DsButtonKind.PRIMARY,
+                size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
                 enabled = enabled,
                 onClick = onPaste
             )
@@ -1927,8 +1931,7 @@ private fun SaveBar(name: String, folderName: String, onName: (String) -> Unit, 
                         text = stringResource(R.string.claude_providers_page_save),
                         onClick = onSave,
                         enabled = enabled,
-                        leadingIcon = DsRoundedIcons.Save,
-                        minHeight = 50.dp
+                        leadingIcon = DsRoundedIcons.Save
                     )
                 }
             }

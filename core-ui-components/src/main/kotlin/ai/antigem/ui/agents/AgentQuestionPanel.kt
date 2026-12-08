@@ -222,7 +222,8 @@ internal fun QuestionnaireRequestPanel(
                         }
                     },
                     kind = DsButtonKind.TEXT,
-                    enabled = !submitted
+                    enabled = !submitted,
+                    size = ai.antigem.ui.designsystem.DsButtonSize.STANDARD
                 )
                 Spacer(Modifier.weight(1f))
                 if (page > 0) {

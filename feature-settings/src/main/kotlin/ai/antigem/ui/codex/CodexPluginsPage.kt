@@ -464,16 +464,17 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                     items(installed.size, key = { "i_${installed[it].id}_$it" }) { i ->
                         val p = installed[i]
                         PluginCard(p, ops[p.id]) {
-                            DsButton(text = "能力", onClick = { showDetail(p) }, kind = DsButtonKind.TEXT)
+                            DsButton(text = "能力", onClick = { showDetail(p) }, kind = DsButtonKind.TEXT, size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT)
                             if (p.enabled != null && p.canInstall && p.disabledReason == null)
                                 DsButton(text = if (p.enabled) "停用" else "启用",
-                                    onClick = { toggle(p) }, kind = DsButtonKind.TEXT)
+                                    onClick = { toggle(p) }, kind = DsButtonKind.TEXT, size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT)
                             DsButton(
                                 text = stringResource(R.string.claude_settings_screen_uninstall),
                                 onClick = {
                                     run(p.id, "uninstall", "plugin/uninstall", buildJsonObject { put("pluginId", p.id) }) { "${AgentCatalogText.name(p.title)} 已卸载" }
                                 },
                                 kind = DsButtonKind.SECONDARY,
+                                size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
                                 enabled = ops[p.id] == null,
                                 contentColor = QuotaRed
                             )
@@ -787,6 +788,6 @@ private fun PluginCard(p: CxPlugin, op: String?, action: @Composable () -> Unit)
         }
         if (p.description.isNotBlank()) Text(AgentCatalogText.description(p.description), style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (op == null) Row(Modifier.padding(top = 6.dp)) { action() }
+        if (op == null) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { action() }
     }
 }

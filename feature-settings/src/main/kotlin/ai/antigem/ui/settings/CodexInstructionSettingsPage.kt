@@ -133,8 +133,12 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                         minLines = if (field.key.endsWith("_file")) 1 else 5,
                         maxLines = if (field.key.endsWith("_file")) 1 else 18, modifier = Modifier.fillMaxWidth())
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     DsButton(text = "撤销编辑", kind = DsButtonKind.TEXT, enabled = !busy && dirty,
+                        size = ai.antigem.ui.designsystem.DsButtonSize.STANDARD,
                         onClick = { draft = field.userValue.orEmpty() })
                     DsButton(text = "恢复原生默认", kind = DsButtonKind.SECONDARY,
                         enabled = !busy && canEdit && field.userValue != null, onClick = { reset = true })

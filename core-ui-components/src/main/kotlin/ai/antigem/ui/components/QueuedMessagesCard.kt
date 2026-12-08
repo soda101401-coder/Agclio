@@ -136,7 +136,7 @@ private fun QueuedRow(
                 kind = DsButtonKind.TEXT,
                 contentColor = chatContentColors().interaction,
                 leadingIcon = DsRoundedIcons.SendEarly,
-                minHeight = 28.dp
+                size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT
             )
         }
     }

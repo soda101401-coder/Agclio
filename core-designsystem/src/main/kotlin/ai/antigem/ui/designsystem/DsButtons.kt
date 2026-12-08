@@ -25,6 +25,9 @@ import androidx.compose.ui.unit.sp
 // OUTLINE retains its existing call-site contract as a secondary filled action.
 enum class DsButtonKind { PRIMARY, SECONDARY, OUTLINE, TEXT, DANGER }
 
+/** Orthogonal button geometry: STANDARD (48dp) for primary/dialog rows, COMPACT (36dp) for inline/card rows. */
+enum class DsButtonSize { STANDARD, COMPACT }
+
 /** Neutral opaque tonal fills, independent of the selected accent color. */
 internal fun dsTonalActionFill(surface: Color, foreground: Color, lightweight: Boolean): Color =
     foreground.copy(alpha = if (lightweight) 0.07f else 0.14f).compositeOver(surface)
@@ -44,14 +47,14 @@ internal fun dsDisabledActionFill(fill: Color, surface: Color, strength: Float):
 
 // Rendering and adaptive action-group measurement share the same visual defaults.
 @Composable
-private fun buttonLabelStyle(kind: DsButtonKind) = MaterialTheme.typography.labelLarge.copy(
-    fontSize = if (kind == DsButtonKind.TEXT) 13.sp else 14.sp,
+private fun buttonLabelStyle(kind: DsButtonKind, compact: Boolean) = MaterialTheme.typography.labelLarge.copy(
+    fontSize = if (compact) 13.sp else 14.sp,
     fontWeight = if (kind == DsButtonKind.TEXT) FontWeight.Medium else FontWeight.SemiBold
 )
 
 @Composable
-private fun buttonHorizontalPadding(kind: DsButtonKind): Dp =
-    if (kind == DsButtonKind.TEXT) AntiGemDesign.spacing.md
+private fun buttonHorizontalPadding(compact: Boolean): Dp =
+    if (compact) AntiGemDesign.spacing.md
     else AntiGemDesign.spacing.lg + AntiGemDesign.spacing.xxs
 
 /** Shared action presentation. Loading suppresses repeat submissions but never owns the request. */
@@ -66,11 +69,17 @@ fun DsButton(
     leadingIcon: ImageVector? = null,
     containerColor: Color? = null,
     contentColor: Color? = null,
-    minHeight: Dp = if (kind == DsButtonKind.TEXT) 36.dp else AntiGemDesign.sizes.touchTarget,
-    leadingContent: (@Composable () -> Unit)? = null
+    minHeight: Dp? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
+    size: DsButtonSize? = null
 ) {
     val scheme = MaterialTheme.colorScheme
-    val lightweight = kind == DsButtonKind.TEXT
+    val compact = when (size) {
+        DsButtonSize.COMPACT -> true
+        DsButtonSize.STANDARD -> false
+        null -> kind == DsButtonKind.TEXT
+    }
+    val resolvedMinHeight = minHeight ?: if (compact) 36.dp else AntiGemDesign.sizes.touchTarget
     val base = containerColor ?: when (kind) {
         DsButtonKind.PRIMARY -> dsHighContrastFill()
         DsButtonKind.SECONDARY, DsButtonKind.OUTLINE ->
@@ -89,16 +98,16 @@ fun DsButton(
     val tint = if (enabled) dsReadableForeground(paintedFill, preferredForeground)
         else dsReadableForeground(paintedFill, scheme.onSurfaceVariant.copy(alpha = AntiGemDesign.alpha.disabled), minimum = 3f)
     val interaction = remember { MutableInteractionSource() }
-    val padding = buttonHorizontalPadding(kind)
+    val padding = buttonHorizontalPadding(compact)
     Surface(
         onClick = onClick, enabled = enabled && !loading, interactionSource = interaction,
-        modifier = modifier.heightIn(min = minHeight).pressScaleFeedback(interaction),
+        modifier = modifier.heightIn(min = resolvedMinHeight).pressScaleFeedback(interaction),
         shape = CircleShape,
         color = paintedFill,
         contentColor = tint
     ) {
         Row(
-            Modifier.padding(horizontal = padding, vertical = if (lightweight) AntiGemDesign.spacing.xs else AntiGemDesign.spacing.sm),
+            Modifier.padding(horizontal = padding, vertical = if (compact) AntiGemDesign.spacing.xs else AntiGemDesign.spacing.sm),
             horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -109,7 +118,7 @@ fun DsButton(
             } else if (leadingIcon != null) {
                 Icon(leadingIcon, null, Modifier.size(AntiGemDesign.iconSizes.sm), tint)
             }
-            Text(text, style = buttonLabelStyle(kind),
+            Text(text, style = buttonLabelStyle(kind, compact),
                 color = tint, textAlign = TextAlign.Center)
         }
     }
@@ -129,15 +138,17 @@ data class DsAction(
 @Composable
 fun DsActionGroup(
     actions: List<DsAction>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    size: DsButtonSize = DsButtonSize.STANDARD
 ) {
     if (actions.isEmpty()) return
     val gap = AntiGemDesign.spacing.sm
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
+    val compact = size == DsButtonSize.COMPACT
     val needed = actions.maxOf { action ->
-        val style = buttonLabelStyle(action.kind)
-        val padding = buttonHorizontalPadding(action.kind) * 2
+        val style = buttonLabelStyle(action.kind, compact)
+        val padding = buttonHorizontalPadding(compact) * 2
         val iconAllowance = if (action.loading || action.leadingIcon != null)
             AntiGemDesign.iconSizes.sm + AntiGemDesign.spacing.xs else 0.dp
         measurer.measure(action.label, style = style, maxLines = 1, softWrap = false).size.width +
@@ -147,10 +158,14 @@ fun DsActionGroup(
         val horizontal = with(density) { ((maxWidth - gap * (actions.size - 1)) / actions.size).roundToPx() } >= needed
         val actionButton: @Composable (DsAction, Modifier) -> Unit = { action, m ->
             DsButton(action.label, action.onClick, m, action.kind,
-                enabled = action.enabled, loading = action.loading, leadingIcon = action.leadingIcon)
+                enabled = action.enabled, loading = action.loading, leadingIcon = action.leadingIcon, size = size)
         }
         if (horizontal) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 actions.forEach { actionButton(it, Modifier.weight(1f)) }
             }
         } else {

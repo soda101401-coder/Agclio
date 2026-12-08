@@ -802,7 +802,7 @@ private fun CommandsSubScreen(
                                                     },
                                                     modifier = Modifier.fillMaxWidth(),
                                                     kind = DsButtonKind.PRIMARY,
-                                                    minHeight = 38.dp
+                                                    size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT
                                                 )
                                             }
                                             Row(

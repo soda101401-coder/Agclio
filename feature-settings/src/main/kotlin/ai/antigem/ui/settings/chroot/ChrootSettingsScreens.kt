@@ -440,6 +440,7 @@ fun ChrootManageScreen(
                     text = "刷新",
                     enabled = busy == null,
                     kind = DsButtonKind.TEXT,
+                    size = ai.antigem.ui.designsystem.DsButtonSize.STANDARD,
                     onClick = { action("刷新") { ChrootManager.refreshStatus(context, install); null } }
                 )
             }

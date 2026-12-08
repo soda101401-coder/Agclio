@@ -241,14 +241,14 @@ fun ChrootSetupScreen(
                                     text = "后台继续",
                                     kind = DsButtonKind.SECONDARY,
                                     modifier = Modifier.weight(1f),
-                                    minHeight = 46.dp,
+                                    minHeight = AntiGemDesign.sizes.touchTarget,
                                     onClick = onClose
                                 )
                                 if (canCancel) {
                                     DsButton(
                                         text = "取消",
                                         kind = DsButtonKind.DANGER,
-                                        minHeight = 46.dp,
+                                        minHeight = AntiGemDesign.sizes.touchTarget,
                                         onClick = { ChrootInstaller.cancel() }
                                     )
                                 }
@@ -258,14 +258,14 @@ fun ChrootSetupScreen(
                             DsButton(
                                 text = "重试",
                                 modifier = Modifier.weight(1f),
-                                minHeight = 46.dp,
+                                minHeight = AntiGemDesign.sizes.touchTarget,
                                 onClick = { ChrootInstaller.retry(context) }
                             )
                             DsButton(
                                 text = "更改选项",
                                 kind = DsButtonKind.SECONDARY,
                                 modifier = Modifier.weight(1f),
-                                minHeight = 46.dp,
+                                minHeight = AntiGemDesign.sizes.touchTarget,
                                 onClick = { ChrootInstaller.reset() }
                             )
                         }
@@ -296,7 +296,7 @@ fun ChrootSetupScreen(
                                 text = "安装 Ubuntu chroot",
                                 enabled = problem == null,
                                 modifier = Modifier.fillMaxWidth(),
-                                minHeight = 50.dp,
+                                minHeight = AntiGemDesign.sizes.touchTarget,
                                 onClick = {
                                     val binds = sharedFolders.map { b ->
                                         val m = Regex("^/home/[^/]+(/.*)$").find(b.target)
