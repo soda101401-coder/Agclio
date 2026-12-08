@@ -388,6 +388,28 @@ object SharedTools {
         }
     }
 
+    fun remove(context: Context, tool: SharedTool) {
+        val app = context.applicationContext
+        startJob(tool) {
+            if (supported(app)) {
+                runCatching { componentCommand(app, tool.id, "--deactivate") }
+                runCatching { componentCommand(app, tool.id, "--clear-cache") }
+            }
+            withContext(Dispatchers.IO) {
+                val base = root(app)
+                val baseCanon = base.canonicalFile
+                val toolDir = File(base, tool.id)
+                if (toolDir.exists() && !Files.isSymbolicLink(toolDir.toPath())) {
+                    val canon = toolDir.canonicalFile
+                    if (canon.parentFile == baseCanon) {
+                        canon.deleteRecursively()
+                    }
+                }
+            }
+            SharedToolState(message = "已卸载并删除 ${tool.title}")
+        }
+    }
+
     fun cancel(tool: SharedTool) { ComponentTasks.cancel(tool.id) }
 
     internal data class Mount(val source: String, val guest: String, val pathEntry: String = "$guest/bin")

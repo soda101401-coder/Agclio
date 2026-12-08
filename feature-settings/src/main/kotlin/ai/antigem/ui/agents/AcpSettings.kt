@@ -61,6 +61,12 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsSwitch
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Icon
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -359,44 +365,76 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     val running = sessions.values.count {
                         it.transcript.provider.id == provider.id && (it.busy || it.connected)
                     }
-                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Text(
-                            text = if (running == 0) provider.name else "${provider.name} · $running 个运行会话",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            DsButton(text = "编辑", onClick = { editing = provider }, kind = DsButtonKind.TEXT)
-                            DsButton(
-                                text = if (provider.enabled) "停用" else "启用",
-                                onClick = { preferences.save(provider.copy(enabled = !provider.enabled)) },
-                                kind = DsButtonKind.TEXT
-                            )
-                            DsButton(
-                                text = "验证连接",
-                                enabled = !checking,
-                                kind = DsButtonKind.TEXT,
-                                onClick = {
-                                    check {
-                                        val result = backend.probe(provider)
-                                        val auth = result.authState ?: if (result.offersLogin) "提供登录方式，当前账号未知" else "未报告登录状态"
-                                        listOfNotNull(provider.name, result.version, "ACP v${result.protocol}", auth).joinToString(" · ")
-                                    }
-                                }
+                    var providerMenuOpen by remember(provider.id) { mutableStateOf(false) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = provider.name,
+                                style = AntiGemDesign.typography.rowTitle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (running > 0) {
-                                DsButton(text = "断开会话", onClick = { backend.disconnectProvider(provider.id) }, kind = DsButtonKind.TEXT)
+                                Text(
+                                    text = "$running 个运行会话",
+                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            DsButton(
-                                text = "移除",
-                                onClick = { deleting = provider },
-                                kind = DsButtonKind.TEXT,
-                                contentColor = AppColors.danger
+                        }
+                        DsSwitch(
+                            checked = provider.enabled,
+                            onCheckedChange = { preferences.save(provider.copy(enabled = it)) }
+                        )
+                        Box {
+                            DsIconButton(
+                                icon = DsRoundedIcons.More,
+                                label = provider.name,
+                                onClick = { providerMenuOpen = true },
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            DsAnchoredPopup(
+                                expanded = providerMenuOpen,
+                                onDismissRequest = { providerMenuOpen = false },
+                                fitContent = true
+                            ) {
+                                DsActionItem(
+                                    text = { Text("验证连接") },
+                                    leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
+                                    enabled = !checking,
+                                    onClick = {
+                                        providerMenuOpen = false
+                                        check {
+                                            val result = backend.probe(provider)
+                                            val auth = result.authState ?: if (result.offersLogin) "提供登录方式，当前账号未知" else "未报告登录状态"
+                                            listOfNotNull(provider.name, result.version, "ACP v${result.protocol}", auth).joinToString(" · ")
+                                        }
+                                    }
+                                )
+                                DsActionItem(
+                                    text = { Text("编辑") },
+                                    leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
+                                    onClick = { providerMenuOpen = false; editing = provider }
+                                )
+                                if (running > 0) {
+                                    DsActionItem(
+                                        text = { Text("断开会话") },
+                                        leadingIcon = { Icon(DsRoundedIcons.Stop, null) },
+                                        onClick = { providerMenuOpen = false; backend.disconnectProvider(provider.id) }
+                                    )
+                                }
+                                DsHairlineDivider()
+                                DsActionItem(
+                                    text = { Text("移除", color = AppColors.danger) },
+                                    leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
+                                    onClick = { providerMenuOpen = false; deleting = provider }
+                                )
+                            }
                         }
                     }
                 }

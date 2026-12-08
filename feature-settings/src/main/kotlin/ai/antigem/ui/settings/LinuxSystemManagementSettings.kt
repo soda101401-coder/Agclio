@@ -8,6 +8,11 @@ import ai.antigem.data.files.ExplorerNav
 import ai.antigem.navigation.AppRoute
 import ai.antigem.navigation.LocalAppNavigator
 import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsIconButton
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Icon
 import ai.antigem.ui.designsystem.*
 import android.text.format.Formatter
 import androidx.compose.material3.Text
@@ -285,28 +290,48 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             val paths = LinuxSystemManagement.systemPaths(distro)
             if (paths.isNotEmpty()) DsSettingsGroup(paths.size, containerColor = cardBg) { index ->
                 val path = paths[index]
-                DsSettingsRow(title = path, icon = DsRoundedIcons.Folder,
-                    enabled = !busy, showChevron = true, onClick = { selectedPath = path })
-            }
-            selectedPath?.let { path ->
-                DsBottomSheet(onDismiss = { selectedPath = null }, skipPartiallyExpanded = true) {
-                    DsSectionHeader(path)
-                    DsSettingsGroup(2, containerColor = cardBg) { index ->
-                        if (index == 0) DsSettingsRow(title = stringResource(R.string.linux_settings_open_files),
-                            icon = DsRoundedIcons.Folder, onClick = {
+                Box {
+                    DsSettingsRow(
+                        title = path,
+                        icon = DsRoundedIcons.Folder,
+                        enabled = !busy,
+                        trailing = {
+                            DsIconButton(
+                                icon = DsRoundedIcons.More,
+                                label = path,
+                                enabled = !busy,
+                                onClick = { selectedPath = path },
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        onClick = { selectedPath = path }
+                    )
+                    DsAnchoredPopup(
+                        expanded = selectedPath == path,
+                        onDismissRequest = { if (selectedPath == path) selectedPath = null },
+                        fitContent = true
+                    ) {
+                        DsActionItem(
+                            text = { Text(stringResource(R.string.linux_settings_open_files)) },
+                            leadingIcon = { Icon(DsRoundedIcons.Folder, null) },
+                            onClick = {
                                 selectedPath = null
                                 perform {
                                     val scoped = withContext(Dispatchers.IO) { RustPublicServices.systemExplorerPath(context, distro, path) }
                                     ExplorerNav.open("screen", scoped)
                                     navigator.navigateTo(AppRoute.Files)
                                 }
-                            })
-                        else DsSettingsRow(title = stringResource(R.string.linux_independent_open),
-                            icon = DsRoundedIcons.Terminal, onClick = {
+                            }
+                        )
+                        DsActionItem(
+                            text = { Text(stringResource(R.string.linux_independent_open)) },
+                            leadingIcon = { Icon(DsRoundedIcons.Terminal, null) },
+                            onClick = {
                                 selectedPath = null
                                 LocalTerminalManager.openLinuxSystemDirectory(context, distro, policy, path)
                                 onOpenTerminal()
-                            })
+                            }
+                        )
                     }
                 }
             }

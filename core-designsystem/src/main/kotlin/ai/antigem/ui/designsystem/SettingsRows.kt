@@ -109,8 +109,7 @@ private fun SettingsRow(item: SettingsRowItem) {
     val iconTint = when {
         item.destructive -> AppColors.danger
         item.useBrandTint -> item.tint
-        roundedIcon -> DsRoundedIcons.foreground()
-        item.neutralizeUnbranded -> colors.onSurface.copy(alpha = 0.86f)
+        roundedIcon || item.neutralizeUnbranded -> colors.onSurfaceVariant
         else -> item.tint
     }
     DsSettingsRow(
@@ -142,7 +141,7 @@ private fun SettingsRow(item: SettingsRowItem) {
                 }
             }
         } else null,
-        showChevron = !item.destructive,
+        showChevron = false,
         destructive = item.destructive,
         onClick = item.onClick
     )

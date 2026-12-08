@@ -172,8 +172,7 @@ internal fun ChatSettingsScreen(
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(
                 title = stringResource(SettingsSection.STEM_RENDERING.titleRes),
-                subtitle = stringResource(SettingsSection.STEM_RENDERING.subtitleRes),
-                icon = DsRoundedIcons.Code, showChevron = true,
+                icon = DsRoundedIcons.Code,
                 trailingText = if (stemInstalled) stringResource(R.string.claude_settings_screen_installed) else null,
                 onClick = { onNavigate(SettingsSection.STEM_RENDERING) }
             )
@@ -220,7 +219,6 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
                             style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
-                showChevron = true,
                 onClick = {
                     val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                         .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -295,8 +293,7 @@ internal fun DataAndSecurityMenuScreen(
                     SettingsRowItem(
                         DsRoundedIcons.BackupRestore,
                         c.info,
-                        stringResource(SettingsSection.BACKUPS.titleRes),
-                        subtitle = stringResource(SettingsSection.BACKUPS.subtitleRes)
+                        stringResource(SettingsSection.BACKUPS.titleRes)
                     ) { onNavigate(SettingsSection.BACKUPS) }
                 } else null,
                 SettingsRowItem(
@@ -309,24 +306,21 @@ internal fun DataAndSecurityMenuScreen(
                         null -> null
                         else -> stringResource(R.string.settings_off)
                     },
-                    valueColor = if (checkpointSettings?.isOn == true) QuotaGreen else null,
-                    subtitle = stringResource(SettingsSection.PROJECT_CHECKPOINTS.subtitleRes)
+                    valueColor = if (checkpointSettings?.isOn == true) QuotaGreen else null
                 ) { onNavigate(SettingsSection.PROJECT_CHECKPOINTS) }
             ),
             listOf(
                 SettingsRowItem(
                     DsRoundedIcons.Memory,
                     c.accentAlt,
-                    stringResource(SettingsSection.AGENT_MEMORY.titleRes),
-                    subtitle = stringResource(SettingsSection.AGENT_MEMORY.subtitleRes)
+                    stringResource(SettingsSection.AGENT_MEMORY.titleRes)
                 ) { onNavigate(SettingsSection.AGENT_MEMORY) }
             ),
             listOf(
                 SettingsRowItem(
                     DsRoundedIcons.Security,
                     c.success,
-                    stringResource(SettingsSection.DATA_PROTECTION.titleRes),
-                    subtitle = stringResource(SettingsSection.DATA_PROTECTION.subtitleRes)
+                    stringResource(SettingsSection.DATA_PROTECTION.titleRes)
                 ) { onNavigate(SettingsSection.DATA_PROTECTION) }
             )
         )

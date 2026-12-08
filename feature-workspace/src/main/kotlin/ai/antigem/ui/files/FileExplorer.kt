@@ -89,6 +89,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsFloatingPopover
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import ai.antigem.ui.designsystem.DsProgressRing
 
 /** Files picked with Copy / Cut, shared by every explorer (copy in the Files screen, paste in a picker). */
@@ -878,6 +882,10 @@ fun FileExplorer(
         }
     }
 
+    val isStandaloneExplorer = !inDialog && onSave == null && onConfirmFolder == null && onPickFiles == null
+    val hasActiveClipboard = showClipboard && ExplorerClipboard.entries.isNotEmpty()
+    val showFloatingBottomDock = isStandaloneExplorer && !selecting && !searching && loaded && !hasActiveClipboard && busy == null
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
@@ -944,49 +952,70 @@ fun FileExplorer(
                                 }
                             }
                         )
-                        else -> Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            DsIconButton(
+                        else -> Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DsCircleIconButton(
                                 icon = if (inDialog && history.isEmpty()) DsRoundedIcons.Close else DsRoundedIcons.Back,
-                                label = stringResource(R.string.agent_approval_panel_back),
+                                contentDescription = stringResource(R.string.agent_approval_panel_back),
                                 onClick = { if (!goBack()) onClose() },
-                                tint = LocalContentColor.current,
-                                iconSize = 24.dp
+                                size = 40.dp,
+                                iconSize = 20.dp,
+                                separatedSurface = true
                             )
                             Column(Modifier.weight(1f).padding(start = 2.dp)) {
                                 if (title != null) Text(title, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(folderName, fontSize = if (title != null) 18.sp else 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(folderName, style = AntiGemDesign.typography.pageTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            DsIconButton(
-                                icon = DsRoundedIcons.Search,
-                                label = stringResource(R.string.browser_screen_search),
-                                onClick = { searching = true },
-                                tint = LocalContentColor.current,
-                                iconSize = 24.dp
-                            )
-                            // phone-only mode: tabs on demand (server / PC mode always shows them)
-                            if (multiTab && !phoneTab) {
-                                DsIconButton(
-                                    icon = DsRoundedIcons.Tabs,
-                                    label = if (tabMode) stringResource(R.string.file_explorer_turn_off_tabs) else stringResource(R.string.file_explorer_open_folders_in_tabs),
-                                    onClick = { setTabsOn(!tabMode) },
-                                    tint = if (tabMode) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                                    iconSize = 24.dp
+                            if (showFloatingBottomDock) {
+                                DsCircleIconButton(
+                                    icon = DsRoundedIcons.FolderAdd,
+                                    contentDescription = stringResource(R.string.workspace_folder_browser_dialog_create),
+                                    onClick = { createOpen = true },
+                                    size = 40.dp,
+                                    iconSize = 20.dp,
+                                    separatedSurface = true
+                                )
+                            } else {
+                                DsCircleIconButton(
+                                    icon = DsRoundedIcons.Search,
+                                    contentDescription = stringResource(R.string.browser_screen_search),
+                                    onClick = { searching = true },
+                                    size = 40.dp,
+                                    iconSize = 20.dp,
+                                    separatedSurface = true
                                 )
                             }
-                            DsIconButton(
+                            // phone-only mode: tabs on demand (server / PC mode always shows them)
+                            if (multiTab && !phoneTab) {
+                                DsCircleIconButton(
+                                    icon = DsRoundedIcons.Tabs,
+                                    contentDescription = if (tabMode) stringResource(R.string.file_explorer_turn_off_tabs) else stringResource(R.string.file_explorer_open_folders_in_tabs),
+                                    onClick = { setTabsOn(!tabMode) },
+                                    size = 40.dp,
+                                    iconSize = 20.dp,
+                                    contentColor = if (tabMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    separatedSurface = true
+                                )
+                            }
+                            DsCircleIconButton(
                                 icon = if (settings.grid) DsRoundedIcons.List else DsRoundedIcons.Grid,
-                                label = if (settings.grid) stringResource(R.string.file_explorer_list_view) else stringResource(R.string.file_explorer_grid_view),
+                                contentDescription = if (settings.grid) stringResource(R.string.file_explorer_list_view) else stringResource(R.string.file_explorer_grid_view),
                                 onClick = { ExplorerPrefs.update { it.copy(grid = !it.grid) } },
-                                tint = LocalContentColor.current,
-                                iconSize = 24.dp
+                                size = 40.dp,
+                                iconSize = 20.dp,
+                                separatedSurface = true
                             )
                             Box {
-                                DsIconButton(
+                                DsCircleIconButton(
                                     icon = DsRoundedIcons.More,
-                                    label = stringResource(R.string.text_selection_more),
+                                    contentDescription = stringResource(R.string.text_selection_more),
                                     onClick = { viewOptionsOpen = false; menuOpen = true },
-                                    tint = LocalContentColor.current,
-                                    iconSize = 24.dp
+                                    size = 40.dp,
+                                    iconSize = 20.dp,
+                                    separatedSurface = true
                                 )
                                 DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false; viewOptionsOpen = false },
                                     fitContent = true) {
@@ -1040,7 +1069,7 @@ fun FileExplorer(
                             onClose = ::closeTab,
                             onAdd = ::addTab
                         )
-                    } else if (phoneTab && !multiTab && !selecting && !searching) {
+                    } else if (phoneTab && !multiTab && !selecting && !searching && !showFloatingBottomDock) {
                         SideTabs(
                             side = side,
                             bridgeName = bridgeTabName(context),
@@ -1156,7 +1185,7 @@ fun FileExplorer(
             }
         },
         floatingActionButton = {
-            AnimatedVisibility(!selecting && !searching && loaded, enter = AppMotion.Transitions.selectionEnter(AntiGemDesign.reducedMotion), exit = AppMotion.Transitions.selectionExit(AntiGemDesign.reducedMotion)) {
+            AnimatedVisibility(!selecting && !searching && loaded && !showFloatingBottomDock, enter = AppMotion.Transitions.selectionEnter(AntiGemDesign.reducedMotion), exit = AppMotion.Transitions.selectionExit(AntiGemDesign.reducedMotion)) {
                 DsCircleIconButton(
                     icon = DsRoundedIcons.Add,
                     contentDescription = stringResource(R.string.workspace_folder_browser_dialog_create),
@@ -1330,6 +1359,83 @@ fun FileExplorer(
                             }
                         }
                     }
+                }
+            }
+            if (showFloatingBottomDock) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    DsFloatingPopover(
+                        cornerRadius = 999.dp,
+                        contentPadding = PaddingValues(4.dp),
+                        backdrop = true
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            if (phoneTab) {
+                                val bridgeSelected = side == ExplorerSide.BRIDGE
+                                val phoneSelected = side == ExplorerSide.PHONE
+                                val switchFloatingSide: (ExplorerSide) -> Unit = { target ->
+                                    if (target != side && busy == null) {
+                                        if (showTabs) {
+                                            val existing = tabs.indexOfFirst { it.side == target }
+                                            if (existing >= 0) openTab(existing) else addTab(target)
+                                        } else {
+                                            switchSide(target)
+                                        }
+                                    }
+                                }
+                                FloatingExplorerTab(
+                                    icon = if (isRemote) DsRoundedIcons.Monitor else DsRoundedIcons.Terminal,
+                                    label = bridgeTabName(context),
+                                    selected = bridgeSelected,
+                                    enabled = busy == null,
+                                    onClick = { switchFloatingSide(ExplorerSide.BRIDGE) }
+                                )
+                                FloatingExplorerTab(
+                                    icon = DsRoundedIcons.Device,
+                                    label = phoneTabName(context),
+                                    selected = phoneSelected,
+                                    enabled = busy == null,
+                                    onClick = { switchFloatingSide(ExplorerSide.PHONE) }
+                                )
+                            } else {
+                                val atHome = path == home || path == "~"
+                                FloatingExplorerTab(
+                                    icon = DsRoundedIcons.Home,
+                                    label = stringResource(R.string.workspace_file_home),
+                                    selected = atHome,
+                                    enabled = busy == null,
+                                    onClick = { if (!atHome) go("~") }
+                                )
+                                FloatingExplorerTab(
+                                    icon = DsRoundedIcons.Folder,
+                                    label = stringResource(R.string.agy_cloud_ui_projects),
+                                    selected = !atHome,
+                                    enabled = busy == null,
+                                    onClick = {
+                                        placesOpen = true
+                                        scope.launch { roots = src().roots().second }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    DsCircleIconButton(
+                        icon = DsRoundedIcons.Search,
+                        contentDescription = stringResource(R.string.browser_screen_search),
+                        onClick = { searching = true },
+                        size = 52.dp,
+                        iconSize = 22.dp,
+                        separatedSurface = true
+                    )
                 }
             }
         }
@@ -2073,5 +2179,39 @@ private fun FolderTabs(
                     onClick = { addMenu = false; onAdd(ExplorerSide.PHONE) })
             }
         }
+    }
+}
+
+@Composable
+private fun FloatingExplorerTab(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val bg = if (selected) dsSoftSelectedFill() else androidx.compose.ui.graphics.Color.Transparent
+    val fg = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier = Modifier
+            .widthIn(min = 76.dp)
+            .heightIn(min = 46.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

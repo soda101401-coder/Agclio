@@ -22,7 +22,7 @@ internal fun DevToolMenu(entries: List<DevToolEntry>, cardBg: Color) {
                         lifecycleDot = true)
                 }
             },
-            showChevron = !entry.statusOnly, onClick = if (entry.statusOnly) null else entry.onClick)
+            showChevron = false, onClick = if (entry.statusOnly) null else entry.onClick)
     }
 }
 

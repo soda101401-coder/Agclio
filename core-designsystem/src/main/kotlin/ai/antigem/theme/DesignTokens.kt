@@ -63,7 +63,7 @@ data class AppRadii(
 data class AppComponentSizes(
     val touchTarget: Dp = 48.dp,
     val listRow: Dp = 56.dp,
-    val settingsRowMinHeight: Dp = 58.dp,
+    val settingsRowMinHeight: Dp = 54.dp,
     val topBarCircleButton: Dp = 44.dp,
     val primaryPillHeight: Dp = 40.dp,
     val composerActionButton: Dp = 36.dp,
@@ -132,23 +132,23 @@ data class AppTypographyTokens(
     ),
     val sectionTitle: TextStyle = TextStyle(
         fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 13.5.sp,
+        fontWeight = FontWeight.Medium,
+        fontSize = 13.sp,
         lineHeight = 18.sp,
         letterSpacing = 0.1.sp
     ),
     val pageTitle: TextStyle = TextStyle(
         fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = (-0.2).sp
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+        letterSpacing = (-0.1).sp
     ),
     val rowTitle: TextStyle = TextStyle(
         fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.5.sp,
+        lineHeight = 21.sp
     ),
     val rowSubtitle: TextStyle = TextStyle(
         fontFamily = FontFamily.Default,

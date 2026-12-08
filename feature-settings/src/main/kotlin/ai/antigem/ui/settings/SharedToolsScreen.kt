@@ -30,6 +30,19 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsActionSheet
 import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.theme.AppColors
+import ai.antigem.theme.QuotaGreen
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -91,10 +104,30 @@ internal fun SharedToolsScreen(cardBg: Color) {
             }
         }
     }
-    var expanded by remember { mutableStateOf<SharedTool?>(null) }
+    var menuTool by remember { mutableStateOf<SharedTool?>(null) }
     var licenseTool by remember { mutableStateOf<SharedTool?>(null) }
     var versionTool by remember { mutableStateOf<SharedTool?>(null) }
     var advancedTool by remember { mutableStateOf<SharedTool?>(null) }
+    var confirmRemoveTool by remember { mutableStateOf<SharedTool?>(null) }
+    confirmRemoveTool?.let { tool ->
+        val sizeText = inventory?.get(tool)?.takeIf { it.bytes > 0L }?.let { Formatter.formatFileSize(context, it.bytes) }
+        DsConfirmDialog(
+            title = "卸载并删除 ${tool.title}",
+            message = buildString {
+                append("将停用挂载并永久删除已下载的 ${tool.title} 文件")
+                if (sizeText != null) append("（释放约 $sizeText）")
+                append("，之后随时可重新安装。")
+            },
+            confirmLabel = "卸载并删除",
+            dismissLabel = "取消",
+            destructive = true,
+            onDismiss = { confirmRemoveTool = null },
+            onConfirm = {
+                confirmRemoveTool = null
+                SharedTools.remove(context, tool)
+            }
+        )
+    }
     advancedTool?.let { tool ->
         val info = inventory?.get(tool)
         val envTool = currentEnvDevTools[tool]
@@ -303,124 +336,243 @@ internal fun SharedToolsScreen(cardBg: Color) {
                         })
                 }
             }
-            DsSettingsGroup(tools.size, containerColor = cardBg) { index ->
-                val tool = tools[index]
-                val state = states[tool]
-                val info = inventory?.get(tool)
-                val version = info?.active
-                val busy = state?.running == true
-                val downloadedBytes = state?.downloadedBytes
-                val totalBytes = state?.totalBytes
-                val extracting = state?.extracting == true
-                val downloadFraction = if (downloadedBytes != null && totalBytes != null && totalBytes > 0L && !extracting) {
-                    (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                } else null
-                val opened = expanded == tool
-                val envTool = currentEnvDevTools[tool]
-                val status = when {
-                    busy && extracting -> "解压中"
-                    busy && downloadFraction != null -> "${(downloadFraction * 100).toInt()}%"
-                    busy && downloadedBytes != null -> stringResource(R.string.shared_tools_downloaded,
-                        Formatter.formatFileSize(context, downloadedBytes))
-                    busy -> stringResource(R.string.shared_tools_working)
-                    envTool?.installed == true && envTool.compatible ->
-                        envTool.version ?: "已就绪"
-                    inventoryResult?.isFailure == true -> "—"
-                    inventory == null -> stringResource(R.string.shared_tools_loading)
-                    version != null -> version
-                    info?.releases?.isNotEmpty() == true -> stringResource(R.string.shared_tools_disabled)
-                    else -> stringResource(R.string.shared_tools_not_installed)
-                }
-                val sizeLabel = info?.takeIf { it.bytes > 0L }?.let { Formatter.formatFileSize(context, it.bytes) }
-                val rowSubtitle = buildList {
-                    add(tool.source)
-                    if (envTool?.installed == true && envTool.compatible) add("当前环境已就绪")
-                    if (sizeLabel != null) add(sizeLabel)
-                }.joinToString(" · ")
-                val alreadyInStore = envTool?.version != null &&
-                    info?.releases?.any { it.version == envTool.version } == true
-                val hasAdvancedActions = SharedTools.canImportPortableTool(context, tool) ||
-                    (envTool?.path?.startsWith("/opt/agclio/kernel-tools/") == true && !alreadyInStore) ||
-                    SharedTools.canInstallNative(context, tool)
-                Column {
-                    DsSettingsRow(title = tool.title, subtitle = rowSubtitle,
-                        trailingText = status, expanded = opened,
-                        onClick = { expanded = if (opened) null else tool })
-                    if (busy) {
-                        val barModifier = Modifier.fillMaxWidth()
-                            .padding(horizontal = SettingsDesign.PageGutter)
-                            .padding(bottom = AntiGemDesign.spacing.sm)
-                        when {
-                            extracting -> DsIndeterminateProgress("正在校验并解压…", modifier = barModifier)
-                            downloadFraction != null && downloadedBytes != null && totalBytes != null ->
-                                DsProgress(
-                                    progress = downloadFraction,
-                                    label = "${Formatter.formatFileSize(context, downloadedBytes)} / ${Formatter.formatFileSize(context, totalBytes)}",
-                                    modifier = barModifier,
-                                    showPercent = true
-                                )
-                            else -> DsIndeterminateProgress(status, modifier = barModifier)
-                        }
+            Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                tools.forEach { tool ->
+                    val state = states[tool]
+                    val info = inventory?.get(tool)
+                    val version = info?.active
+                    val hasReleases = info?.releases?.isNotEmpty() == true
+                    val busy = state?.running == true
+                    val retry = state?.retryInstall == true
+                    val downloadedBytes = state?.downloadedBytes
+                    val totalBytes = state?.totalBytes
+                    val extracting = state?.extracting == true
+                    val downloadFraction = if (downloadedBytes != null && totalBytes != null && totalBytes > 0L && !extracting) {
+                        (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                    } else null
+                    val envTool = currentEnvDevTools[tool]
+                    val readyInEnv = envTool?.installed == true && envTool.compatible
+                    val installedAny = version != null || readyInEnv || hasReleases
+                    val status = when {
+                        busy && extracting -> "解压中"
+                        busy && downloadFraction != null -> "${(downloadFraction * 100).toInt()}%"
+                        busy && downloadedBytes != null -> stringResource(R.string.shared_tools_downloaded,
+                            Formatter.formatFileSize(context, downloadedBytes))
+                        busy -> stringResource(R.string.shared_tools_working)
+                        readyInEnv -> envTool?.version ?: version ?: "已安装"
+                        version != null -> version
+                        hasReleases -> "已暂停挂载"
+                        inventoryResult?.isFailure == true -> "读取失败"
+                        inventory == null -> stringResource(R.string.shared_tools_loading)
+                        else -> tool.source
                     }
-                    DsExpandableContent(expanded = opened) {
-                        if (info != null && info.releases.size > 1) {
-                            DsSectionHeader(stringResource(R.string.shared_tools_versions,
-                                Formatter.formatFileSize(context, info.bytes)))
-                            info.releases.forEach { release ->
-                                DsSettingsRow(title = release.version,
-                                    subtitle = Formatter.formatFileSize(context, release.bytes),
-                                    trailingText = stringResource(if (version == release.version)
-                                        R.string.shared_tools_active else R.string.shared_tools_activate),
-                                    enabled = !busy && version != release.version,
-                                    onClick = { SharedTools.select(context, tool, release.version) })
+                    val sizeLabel = info?.takeIf { it.bytes > 0L }?.let { Formatter.formatFileSize(context, it.bytes) }
+                    val metaLine = buildList {
+                        add(status)
+                        if (sizeLabel != null && installedAny) add(sizeLabel)
+                    }.joinToString(" · ")
+                    val alreadyInStore = envTool?.version != null &&
+                        info?.releases?.any { it.version == envTool.version } == true
+                    val hasAdvancedActions = SharedTools.canImportPortableTool(context, tool) ||
+                        (envTool?.path?.startsWith("/opt/agclio/kernel-tools/") == true && !alreadyInStore) ||
+                        SharedTools.canInstallNative(context, tool)
+                    val cacheBytes = info?.cacheBytes ?: 0L
+                    val hasMenuItems = installedAny || tool.onlineVersions || hasAdvancedActions || cacheBytes > 0L
+
+                    SettingsContentCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    if (readyInEnv || version != null) {
+                                        Box(
+                                            Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(QuotaGreen)
+                                        )
+                                    }
+                                    Text(
+                                        text = tool.title,
+                                        style = AntiGemDesign.typography.rowTitle,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = metaLine,
+                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            when {
+                                busy -> DsButton(
+                                    text = stringResource(R.string.shared_tools_cancel),
+                                    kind = DsButtonKind.SECONDARY,
+                                    minHeight = 34.dp,
+                                    onClick = { SharedTools.cancel(tool) }
+                                )
+                                retry -> DsButton(
+                                    text = stringResource(R.string.shared_tools_retry),
+                                    kind = DsButtonKind.PRIMARY,
+                                    minHeight = 34.dp,
+                                    enabled = SharedTools.supported(context),
+                                    onClick = {
+                                        if (tool.sdkData) licenseTool = tool
+                                        else SharedTools.install(context, tool, requestedVersion = state?.requestedVersion)
+                                    }
+                                )
+                                !installedAny -> DsButton(
+                                    text = stringResource(R.string.shared_tools_install),
+                                    kind = DsButtonKind.PRIMARY,
+                                    minHeight = 34.dp,
+                                    enabled = SharedTools.supported(context),
+                                    onClick = {
+                                        if (tool.sdkData) licenseTool = tool
+                                        else SharedTools.install(context, tool)
+                                    }
+                                )
+                                version == null && hasReleases -> DsButton(
+                                    text = "恢复挂载",
+                                    kind = DsButtonKind.SECONDARY,
+                                    minHeight = 34.dp,
+                                    onClick = {
+                                        info?.releases?.firstOrNull()?.version?.let { v ->
+                                            SharedTools.select(context, tool, v)
+                                        }
+                                    }
+                                )
+                            }
+
+                            if (hasMenuItems && !busy) {
+                                Box {
+                                    DsIconButton(
+                                        icon = DsRoundedIcons.More,
+                                        label = "${tool.title} 更多操作",
+                                        onClick = { menuTool = tool },
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    DsAnchoredPopup(
+                                        expanded = menuTool == tool,
+                                        onDismissRequest = { if (menuTool == tool) menuTool = null },
+                                        fitContent = true
+                                    ) {
+                                        if (installedAny) {
+                                            DsActionItem(
+                                                text = { Text("更新到最新版") },
+                                                leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
+                                                enabled = SharedTools.supported(context),
+                                                onClick = {
+                                                    menuTool = null
+                                                    if (tool.sdkData) licenseTool = tool
+                                                    else SharedTools.install(context, tool)
+                                                }
+                                            )
+                                        }
+                                        if (info != null && info.releases.size > 1) {
+                                            info.releases.forEach { release ->
+                                                DsActionItem(
+                                                    text = { Text("切换为 ${release.version}") },
+                                                    leadingIcon = {
+                                                        if (version == release.version) Icon(DsRoundedIcons.Check, null)
+                                                        else Icon(DsRoundedIcons.Download, null)
+                                                    },
+                                                    selected = version == release.version,
+                                                    onClick = {
+                                                        menuTool = null
+                                                        if (version != release.version) {
+                                                            SharedTools.select(context, tool, release.version)
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        if (tool.onlineVersions) {
+                                            DsActionItem(
+                                                text = { Text(if (installedAny) "安装其他版本…" else "选择版本安装…") },
+                                                leadingIcon = { Icon(DsRoundedIcons.Download, null) },
+                                                enabled = SharedTools.supported(context),
+                                                onClick = { menuTool = null; versionTool = tool }
+                                            )
+                                        }
+                                        if (version != null) {
+                                            DsActionItem(
+                                                text = { Text("暂停挂载") },
+                                                leadingIcon = { Icon(DsRoundedIcons.Stop, null) },
+                                                onClick = { menuTool = null; SharedTools.select(context, tool, null) }
+                                            )
+                                        }
+                                        if (cacheBytes > 0L) {
+                                            DsActionItem(
+                                                text = { Text("清理缓存（${Formatter.formatFileSize(context, cacheBytes)}）") },
+                                                leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
+                                                enabled = SharedTools.supported(context),
+                                                onClick = { menuTool = null; SharedTools.clearDownloadCache(context, tool) }
+                                            )
+                                        }
+                                        if (hasAdvancedActions) {
+                                            DsActionItem(
+                                                text = { Text("高级安装方式…") },
+                                                leadingIcon = { Icon(DsRoundedIcons.Settings, null) },
+                                                onClick = { menuTool = null; advancedTool = tool }
+                                            )
+                                        }
+                                        if (hasReleases || version != null) {
+                                            DsHairlineDivider()
+                                            DsActionItem(
+                                                text = { Text("卸载并删除", color = AppColors.danger) },
+                                                leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
+                                                onClick = { menuTool = null; confirmRemoveTool = tool }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
-                        val retry = state?.retryInstall == true
-                        if (!busy && !retry && version != null) {
-                            ComponentUpdateActions(tool, version, SharedTools.supported(context), busy,
-                                state?.inventoryRevision, queryLatest = { SharedTools.latestComponentVersion(context, tool) }) {
-                                if (tool.sdkData) licenseTool = tool
-                                else SharedTools.install(context, tool)
+
+                        if (busy) {
+                            val barModifier = Modifier.fillMaxWidth().padding(top = AntiGemDesign.spacing.sm)
+                            when {
+                                extracting -> DsIndeterminateProgress("正在校验并解压…", modifier = barModifier)
+                                downloadFraction != null && downloadedBytes != null && totalBytes != null ->
+                                    DsProgress(
+                                        progress = downloadFraction,
+                                        label = "${Formatter.formatFileSize(context, downloadedBytes)} / ${Formatter.formatFileSize(context, totalBytes)}",
+                                        modifier = barModifier,
+                                        showPercent = true
+                                    )
+                                else -> DsIndeterminateProgress(status, modifier = barModifier)
                             }
-                        } else {
-                            DsSettingsRow(title = stringResource(if (busy) R.string.shared_tools_cancel
-                                else if (retry) R.string.shared_tools_retry else R.string.shared_tools_install),
-                                icon = if (busy) DsRoundedIcons.Stop else DsRoundedIcons.Download,
-                                enabled = busy || SharedTools.supported(context),
-                                onClick = {
-                                    if (busy) SharedTools.cancel(tool)
-                                    else if (tool.sdkData) licenseTool = tool
-                                    else SharedTools.install(context, tool, requestedVersion = state?.requestedVersion)
-                                })
                         }
-                        if (tool.onlineVersions) {
-                            DsSettingsRow(title = stringResource(R.string.shared_tools_choose_version),
-                                enabled = !busy && SharedTools.supported(context),
-                                onClick = { versionTool = tool })
-                        }
-                        val cacheBytes = info?.cacheBytes ?: 0L
-                        if (cacheBytes > 0L) {
-                            DsSettingsRow(title = stringResource(R.string.shared_tools_clear_cache),
-                                subtitle = Formatter.formatFileSize(context, cacheBytes),
-                                enabled = !busy && SharedTools.supported(context),
-                                onClick = { SharedTools.clearDownloadCache(context, tool) })
-                        }
-                        if (version != null) {
-                            DsSettingsRow(title = stringResource(R.string.shared_tools_disable),
-                                subtitle = stringResource(R.string.shared_tools_disable_note),
-                                enabled = !busy, onClick = { SharedTools.select(context, tool, null) })
-                        }
-                        if (hasAdvancedActions) {
-                            DsSettingsRow(title = "高级操作",
-                                subtitle = "离线复制、原生包管理器安装等",
-                                enabled = !busy,
-                                onClick = { advancedTool = tool })
-                        }
+
                         if (!state?.message.isNullOrBlank()) {
-                            if (state?.failed == true) DsHintBanner(text = state?.message.orEmpty(), tone = DsStatusTone.DANGER,
-                                modifier = Modifier.padding(AntiGemDesign.spacing.sm))
-                            else Text(state?.message.orEmpty(), modifier = Modifier.padding(AntiGemDesign.spacing.md),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = AntiGemDesign.typography.rowSubtitle)
+                            if (state?.failed == true) {
+                                DsHintBanner(
+                                    text = state?.message.orEmpty(),
+                                    tone = DsStatusTone.DANGER,
+                                    modifier = Modifier.padding(top = AntiGemDesign.spacing.sm)
+                                )
+                            } else {
+                                Text(
+                                    text = state?.message.orEmpty(),
+                                    modifier = Modifier.padding(top = AntiGemDesign.spacing.xs),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = AntiGemDesign.typography.rowSubtitle
+                                )
+                            }
                         }
                     }
                 }

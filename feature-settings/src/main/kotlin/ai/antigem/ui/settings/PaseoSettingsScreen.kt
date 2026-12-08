@@ -4,6 +4,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsActionSheet
 import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsIconButton
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.produceState
 
 import ai.antigem.data.agent.paseo.PaseoStartupPhase
@@ -337,46 +342,86 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 if (hosts.isEmpty()) {
                     DsEmptyState(icon = DsRoundedIcons.Hub, title = stringResource(R.string.agclio_paseo_no_hosts))
                 } else {
-                    DsGroupedCard {
-                        hosts.forEachIndexed { index, host ->
-                            if (index > 0) DsHairlineDivider()
+                    var hostMenuId by remember { mutableStateOf<String?>(null) }
+                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                        hosts.forEach { host ->
                             val isSelected = selection.hostId == host.registrationId
-                            val expanded = host.registrationId in expandedHosts
-                            DsDisclosureHeader(
-                                title = host.label ?: host.targetDescription,
-                                expanded = expanded,
-                                onToggle = {
-                                    expandedHosts = if (expanded) expandedHosts - host.registrationId else expandedHosts + host.registrationId
-                                },
-                                summary = if (isSelected) stringResource(R.string.agclio_paseo_selected_host_status, host.status) else host.status,
-                                leading = { Icon(DsRoundedIcons.Hub, contentDescription = null, modifier = Modifier.size(DsRoundedIcons.settingsSize), tint = DsRoundedIcons.foreground()) }
-                            )
-                            DsExpandableContent(expanded = expanded) {
-                                Column(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
-                                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                                    Mono(host.targetDescription)
-                                    host.error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-                                }
-                                DsSettingsRow(
-                                    title = if (isSelected) stringResource(R.string.agclio_paseo_current_host) else stringResource(R.string.agclio_paseo_switch_host),
-                                    icon = DsRoundedIcons.Hub,
-                                    trailing = if (isSelected) { { DsSelectionCheck() } } else null,
-                                    enabled = !isSelected,
-                                    onClick = {
-                                        backend.selectHost(host.registrationId)
-                                        backend.refreshHosts()
+                            SettingsContentCard {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = host.label ?: host.targetDescription,
+                                            style = AntiGemDesign.typography.rowTitle,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = listOfNotNull(
+                                                host.targetDescription.takeIf { it != host.label },
+                                                host.status
+                                            ).joinToString(" · "),
+                                            style = AntiGemDesign.typography.rowSubtitle,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
-                                )
-                                DsSettingsRow(title = stringResource(R.string.agclio_paseo_edit), icon = DsRoundedIcons.Edit, showChevron = true, onClick = {
-                                    editingHostId = host.registrationId
-                                    hostLabel = host.label.orEmpty()
-                                    hostConnection = host.targetDescription
-                                    hostFormError = null
-                                    showHostDialog = true
-                                })
-                                DsSettingsRow(title = stringResource(R.string.browser_screen_delete), icon = DsRoundedIcons.Delete, destructive = true, onClick = {
-                                    hostToDelete = host.registrationId to (host.label ?: host.targetDescription)
-                                })
+                                    if (isSelected) {
+                                        DsStatusPill(label = stringResource(R.string.agclio_paseo_current_host), tone = DsStatusTone.SUCCESS)
+                                    } else {
+                                        DsButton(
+                                            text = stringResource(R.string.agclio_paseo_switch_host),
+                                            kind = DsButtonKind.PRIMARY,
+                                            minHeight = 34.dp,
+                                            onClick = {
+                                                backend.selectHost(host.registrationId)
+                                                backend.refreshHosts()
+                                            }
+                                        )
+                                    }
+                                    Box {
+                                        DsIconButton(
+                                            icon = DsRoundedIcons.More,
+                                            label = host.label ?: host.targetDescription,
+                                            onClick = { hostMenuId = host.registrationId },
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        DsAnchoredPopup(
+                                            expanded = hostMenuId == host.registrationId,
+                                            onDismissRequest = { if (hostMenuId == host.registrationId) hostMenuId = null },
+                                            fitContent = true
+                                        ) {
+                                            DsActionItem(
+                                                text = { Text(stringResource(R.string.agclio_paseo_edit)) },
+                                                leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
+                                                onClick = {
+                                                    hostMenuId = null
+                                                    editingHostId = host.registrationId
+                                                    hostLabel = host.label.orEmpty()
+                                                    hostConnection = host.targetDescription
+                                                    hostFormError = null
+                                                    showHostDialog = true
+                                                }
+                                            )
+                                            DsHairlineDivider()
+                                            DsActionItem(
+                                                text = { Text(stringResource(R.string.browser_screen_delete), color = AppColors.danger) },
+                                                leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
+                                                onClick = {
+                                                    hostMenuId = null
+                                                    hostToDelete = host.registrationId to (host.label ?: host.targetDescription)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                host.error?.let {
+                                    DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(top = AntiGemDesign.spacing.sm))
+                                }
                             }
                         }
                     }

@@ -246,8 +246,7 @@ fun DsSettingsRow(
     val iconTint = when {
         destructive -> AppColors.danger
         !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AntiGemDesign.alpha.disabled)
-        roundedIcon -> DsRoundedIcons.foreground()
-        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(
         modifier = modifier

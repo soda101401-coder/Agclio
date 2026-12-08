@@ -322,8 +322,8 @@ internal fun SettingsDetailRow(
     @Suppress("UNUSED_PARAMETER") valueColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onClick: (() -> Unit)? = null,
     @Suppress("UNUSED_PARAMETER") foreground: Color = MaterialTheme.colorScheme.onSurface,
-    iconTint: Color = if (icon != null && DsRoundedIcons.contains(icon)) DsRoundedIcons.foreground() else MaterialTheme.colorScheme.onSurfaceVariant,
-    showChevron: Boolean = true,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    showChevron: Boolean = false,
     trailing: (@Composable () -> Unit)? = null
 ) {
     DsSettingsRow(
@@ -403,7 +403,7 @@ internal fun AgentSettingAction(title: String, icon: ImageVector, enabled: Boole
     busy: Boolean = false, destructive: Boolean = false, onClick: () -> Unit) {
     DsSettingsRow(title = title, icon = icon,
         trailing = if (busy) { { DsActivityIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) } } else null,
-        showChevron = !busy, destructive = destructive, enabled = enabled && !busy, onClick = onClick)
+        showChevron = false, destructive = destructive, enabled = enabled && !busy, onClick = onClick)
 }
 
 @Composable

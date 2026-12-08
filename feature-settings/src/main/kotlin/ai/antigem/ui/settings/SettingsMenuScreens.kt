@@ -240,8 +240,7 @@ private fun MainSettingsMenu(
             tint = tint,
             title = resources.getString(section.titleRes),
             value = value,
-            valueColor = valueColor,
-            subtitle = resources.getString(section.subtitleRes)
+            valueColor = valueColor
         ) { onNavigate(section) }
 
     fun agentRow(kind: ai.antigem.domain.model.AgentKind, section: SettingsSection): SettingsRowItem {
@@ -252,7 +251,6 @@ private fun MainSettingsMenu(
             title = resources.getString(section.titleRes),
             value = if (on) resources.getString(R.string.agclio_agent_enabled) else resources.getString(R.string.agclio_agent_disabled),
             valueColor = if (on) QuotaGreen else null,
-            subtitle = resources.getString(section.subtitleRes),
             leading = { ai.antigem.ui.components.AgentBrandLogo(kind, size = 24.dp) }
         ) { onNavigate(section) }
     }
@@ -289,8 +287,7 @@ private fun MainSettingsMenu(
                 agentRow(ai.antigem.domain.model.AgentKind.OPENCODE, SettingsSection.OPENCODE),
                 row(SettingsSection.PASEO, DsRoundedIcons.Team, c.info),
                 SettingsRowItem(DsRoundedIcons.Hub, MaterialTheme.colorScheme.primary, "自定义 ACP",
-                    acpProviders.size.takeIf { it > 0 }?.let { "$it 个提供商" },
-                    subtitle = "添加、发现与管理第三方 ACP 提供商") { onNavigate(SettingsSection.AGENTS) },
+                    acpProviders.size.takeIf { it > 0 }?.let { "$it 个提供商" }) { onNavigate(SettingsSection.AGENTS) },
                 row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt),
                 row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt),
                 row(SettingsSection.SLASH_COMMANDS, DsRoundedIcons.Slash, c.accentAlt)
@@ -321,7 +318,6 @@ private fun MainSettingsMenu(
                 SettingsRowItem(
                     DsIconKind.About.vector, c.accentAlt, resources.getString(SettingsSection.ABOUT.titleRes),
                     "v${ai.antigem.data.preferences.AppBuildConfig.versionName}",
-                    subtitle = resources.getString(SettingsSection.ABOUT.subtitleRes),
                     leading = { ai.antigem.ui.components.AppIconImage(contentDescription = null,
                         modifier = Modifier.size(24.dp).clip(RoundedCornerShape(AntiGemDesign.radii.xs))) }
                 ) { onNavigate(SettingsSection.ABOUT) }
@@ -380,26 +376,21 @@ internal fun AntigravitySettingsMenu(
         groups = listOf(
             listOf(
                 SettingsRowItem(DsRoundedIcons.Terminal, AppColors.info, stringResource(SettingsSection.AGY_CLI.titleRes), cliValue, cliColor,
-                    subtitle = stringResource(SettingsSection.AGY_CLI.subtitleRes),
                     leading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) }
                 ) { onNavigate(SettingsSection.AGY_CLI) }
             ),
             listOf(
-                SettingsRowItem(DsRoundedIcons.Security, c.warning, stringResource(SettingsSection.COMMANDS.titleRes), policyValue, policyColor,
-                    subtitle = stringResource(SettingsSection.COMMANDS.subtitleRes)) {
+                SettingsRowItem(DsRoundedIcons.Security, c.warning, stringResource(SettingsSection.COMMANDS.titleRes), policyValue, policyColor) {
                     onNavigate(SettingsSection.COMMANDS)
                 }
             ),
             listOf(
-                SettingsRowItem(DsRoundedIcons.Mcp, AppColors.info, stringResource(SettingsSection.MCP.titleRes), mcpValue, mcpColor,
-                    subtitle = stringResource(SettingsSection.MCP.subtitleRes)) { onNavigate(SettingsSection.MCP) },
-                SettingsRowItem(DsRoundedIcons.Skills, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes),
-                    subtitle = stringResource(SettingsSection.SKILLS_PLUGINS.subtitleRes)) { onNavigate(SettingsSection.SKILLS_PLUGINS) }
+                SettingsRowItem(DsRoundedIcons.Mcp, AppColors.info, stringResource(SettingsSection.MCP.titleRes), mcpValue, mcpColor) { onNavigate(SettingsSection.MCP) },
+                SettingsRowItem(DsRoundedIcons.Skills, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes)) { onNavigate(SettingsSection.SKILLS_PLUGINS) }
             ),
             listOf(
                 SettingsRowItem(DsRoundedIcons.Cloud, AppColors.info, stringResource(SettingsSection.AGY_CLOUD.titleRes),
-                    if (cloudOn) stringResource(R.string.settings_on) else stringResource(R.string.settings_off), if (cloudOn) QuotaGreen else null,
-                    subtitle = stringResource(SettingsSection.AGY_CLOUD.subtitleRes)) { onNavigate(SettingsSection.AGY_CLOUD) }
+                    if (cloudOn) stringResource(R.string.settings_on) else stringResource(R.string.settings_off), if (cloudOn) QuotaGreen else null) { onNavigate(SettingsSection.AGY_CLOUD) }
             )
         )
     )
@@ -431,7 +422,6 @@ internal fun rememberGitHubRow(onNavigate: (SettingsSection) -> Unit): SettingsR
         stringResource(SettingsSection.GITHUB.titleRes),
         value,
         color,
-        subtitle = stringResource(SettingsSection.GITHUB.subtitleRes),
         leading = {
             ai.antigem.ui.components.BrandLogo(
                 spec = ai.antigem.ui.components.BrandMarks.forProvider("github", "GitHub"),
@@ -476,13 +466,11 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
                 adb.adbInstalled == false -> stringResource(R.string.android_dev_screen_not_installed)
                 else -> null
             },
-            if (connected != null) QuotaGreen else if (adb.adbInstalled == false) c.warning else null,
-            subtitle = stringResource(SettingsSection.ADB_CONNECT.subtitleRes)
+            if (connected != null) QuotaGreen else if (adb.adbInstalled == false) c.warning else null
         ) { onNavigate(SettingsSection.ADB_CONNECT) },
         automation = SettingsRowItem(
             DsRoundedIcons.Touch, c.accentAlt, stringResource(SettingsSection.ANDROID_AUTOMATION.titleRes),
-            if (automationAllowed) stringResource(R.string.app_permissions_dialog_allowed) else stringResource(R.string.settings_off), if (automationAllowed) QuotaGreen else null,
-            subtitle = stringResource(SettingsSection.ANDROID_AUTOMATION.subtitleRes)
+            if (automationAllowed) stringResource(R.string.app_permissions_dialog_allowed) else stringResource(R.string.settings_off), if (automationAllowed) QuotaGreen else null
         ) { onNavigate(SettingsSection.ANDROID_AUTOMATION) }
     )
 }

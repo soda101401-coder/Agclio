@@ -674,7 +674,7 @@ fun ChatHistoryDrawer(
                         }
 
                         Column(
-                            Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp),
+                            Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             val shortcutCount = if (onFiles != null) 4 else 3
@@ -1274,12 +1274,12 @@ private fun DrawerShortcut(
             .clip(ai.antigem.ui.designsystem.dsGroupedRowShape(index, count, 22.dp, 3.dp))
             .background(if (selected) dsSoftSelectedFill() else dsGroupedCardColor())
             .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
-        Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+        Icon(icon, null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+        Text(label, style = AntiGemDesign.typography.rowTitle)
     }
 }
 

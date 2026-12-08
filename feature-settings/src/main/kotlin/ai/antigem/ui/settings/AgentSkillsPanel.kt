@@ -1,5 +1,12 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsPresetChip
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AntiGemDesign
@@ -334,77 +341,123 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         visibleSkills.forEachIndexed { index, s ->
             if (index > 0) DsHairlineDivider()
             val op = busy[s.id]
-            DsSettingsRow(title = AgentCatalogText.name(s.name), icon = DsRoundedIcons.Skills,
-                subtitle = s.source?.repo ?: if (s.kind == "plugin") "插件" else "本地",
-                expanded = s.id in expandedSkills, onClick = {
-                    expandedSkills = if (s.id in expandedSkills) expandedSkills - s.id else expandedSkills + s.id
-                })
-            DsExpandableContent(expanded = s.id in expandedSkills) {
-            Row(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    if (s.description.isNotBlank()) Text(AgentCatalogText.description(s.description), style = AntiGemDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        s.source?.let { src -> "github.com/${src.repo}" + (if (src.path.isNotBlank()) " · ${src.path}" else "") + (if (src.ref.isNotBlank()) " @${src.ref}" else "") }
-                            ?: stringResource(R.string.agent_skills_panel_added_by_hand),
-                        style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (op != null) {
-                    DsLoadingRow(label = stringResource(
-                        when (op) {
-                            "update" -> R.string.claude_settings_screen_updating
-                            "assign" -> R.string.shared_tools_working
-                            else -> R.string.claude_settings_screen_removing
-                        }
-                    ))
-                } else {
-                    if (s.source != null && !s.shared) DsIconButton(
-                        icon = DsRoundedIcons.Refresh,
-                        label = stringResource(R.string.agent_skills_panel_update_from_github),
-                        onClick = {
-                            busy[s.id] = "update"
-                            scope.launch {
-                                AgentSkillsClient.update(agent, s.id, skillsTarget)
-                                    .onSuccess { toast("${s.name} 已更新。开始新对话即可使用。"); reload(); onChanged() }
-                                    .onFailure { toast(it.message ?: "无法更新 ${s.name}", ok = false) }
-                                busy.remove(s.id)
+            Column(Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.sm)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = AgentCatalogText.name(s.name),
+                            style = AntiGemDesign.typography.rowTitle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = s.source?.repo ?: if (s.kind == "plugin") "插件" else "本地",
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (op != null) {
+                        DsLoadingRow(label = stringResource(
+                            when (op) {
+                                "update" -> R.string.claude_settings_screen_updating
+                                "assign" -> R.string.shared_tools_working
+                                else -> R.string.claude_settings_screen_removing
                             }
-                        }
-                    )
-                    DsIconButton(
-                        icon = DsRoundedIcons.Delete,
-                        label = stringResource(R.string.browser_screen_remove),
-                        tint = dsStatusContentColor(DsStatusTone.DANGER),
-                        onClick = { confirmRemove = s }
-                    )
-                }
-            }
-            if (agent == null) {
-                AgentKind.entries.forEach { target ->
-                    DsHairlineDivider()
-                    val enabled = AgentSkillsClient.agentId(target) in s.assigned
-                    DsSettingsRow(title = when (target) {
-                        AgentKind.CLAUDE -> "Claude Code"
-                        AgentKind.CODEX -> "Codex"
-                        AgentKind.AGY -> "Antigravity"
-                        AgentKind.OPENCODE -> "OpenCode"
-                    }, leading = { ai.antigem.ui.components.AgentBrandLogo(target, size = 24.dp) }, trailing = {
-                        ai.antigem.ui.designsystem.DsSwitch(checked = enabled, enabled = busy[s.id] == null, onCheckedChange = { next ->
-                            if (busy[s.id] == null) {
-                                busy[s.id] = "assign"
-                                scope.launch {
-                                    AgentSkillsClient.assignShared(target, s.id, next, target = skillsTarget)
-                                        .onSuccess { reload(); onChanged() }
-                                        .onFailure { toast(it.message ?: "无法修改技能分配", ok = false) }
-                                    busy.remove(s.id)
+                        ))
+                    } else {
+                        Box {
+                            DsIconButton(
+                                icon = DsRoundedIcons.More,
+                                label = s.name,
+                                onClick = { expandedSkills = expandedSkills + s.id },
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            DsAnchoredPopup(
+                                expanded = s.id in expandedSkills,
+                                onDismissRequest = { expandedSkills = expandedSkills - s.id },
+                                fitContent = true
+                            ) {
+                                if (s.source != null && !s.shared) {
+                                    DsActionItem(
+                                        text = { Text(stringResource(R.string.agent_skills_panel_update_from_github)) },
+                                        leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
+                                        onClick = {
+                                            expandedSkills = expandedSkills - s.id
+                                            busy[s.id] = "update"
+                                            scope.launch {
+                                                AgentSkillsClient.update(agent, s.id, skillsTarget)
+                                                    .onSuccess { toast("${s.name} 已更新。开始新对话即可使用。"); reload(); onChanged() }
+                                                    .onFailure { toast(it.message ?: "无法更新 ${s.name}", ok = false) }
+                                                busy.remove(s.id)
+                                            }
+                                        }
+                                    )
+                                    DsHairlineDivider()
                                 }
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.browser_screen_remove), color = dsStatusContentColor(DsStatusTone.DANGER)) },
+                                    leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = dsStatusContentColor(DsStatusTone.DANGER)) },
+                                    onClick = {
+                                        expandedSkills = expandedSkills - s.id
+                                        confirmRemove = s
+                                    }
+                                )
                             }
-                        })
-                    })
+                        }
+                    }
+                }
+                if (s.description.isNotBlank()) {
+                    Text(
+                        text = AgentCatalogText.description(s.description),
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                if (agent == null) {
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(top = AntiGemDesign.spacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AgentKind.entries.forEach { target ->
+                            val enabled = AgentSkillsClient.agentId(target) in s.assigned
+                            val label = when (target) {
+                                AgentKind.CLAUDE -> "Claude Code"
+                                AgentKind.CODEX -> "Codex"
+                                AgentKind.AGY -> "Antigravity"
+                                AgentKind.OPENCODE -> "OpenCode"
+                            }
+                            DsPresetChip(
+                                label = label,
+                                selected = enabled,
+                                enabled = busy[s.id] == null,
+                                onClick = {
+                                    if (busy[s.id] == null) {
+                                        busy[s.id] = "assign"
+                                        scope.launch {
+                                            AgentSkillsClient.assignShared(target, s.id, !enabled, target = skillsTarget)
+                                                .onSuccess { reload(); onChanged() }
+                                                .onFailure { toast(it.message ?: "无法修改技能分配", ok = false) }
+                                            busy.remove(s.id)
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
                 }
             }
-        }
         }
         if (!list.isNullOrEmpty()) PanelHint("添加、更新或移除后，新对话生效。")
     }

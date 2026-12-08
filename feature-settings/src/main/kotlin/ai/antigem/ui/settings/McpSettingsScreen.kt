@@ -5,6 +5,10 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import androidx.compose.foundation.layout.Box
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import androidx.compose.material.icons.outlined.Hub
@@ -420,127 +424,134 @@ private fun McpSubScreen(
                     }
                 }
 
-                DsGroupedCard(containerColor = cardBg) {
-                    Column(Modifier.fillMaxWidth()) {
-                        DsSettingsRow(title = server.name, icon = DsRoundedIcons.Mcp,
-                            subtitle = statusLabel,
-                            trailing = { DsSwitch(server.isEnabled, { onToggleServer(server.name, it) }) },
-                            expanded = detailsExpanded,
-                            onClick = {
-                                expandedServers = if (detailsExpanded) expandedServers - server.name else expandedServers + server.name
-                            })
-                        DsExpandableContent(expanded = detailsExpanded) {
-                        Column(Modifier.padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
-                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                            DsStatusPill(label = statusLabel, tone = statusTone)
-                            DsStatusPill(label = if (isSse) "HTTP" else stringResource(R.string.claude_settings_screen_stdio), tone = DsStatusTone.NEUTRAL)
-                            HubMcpOAuthPanel(server, onRefreshAll)
-                            server.serverVersion?.let { Text("服务器版本：$it", style = AntiGemDesign.typography.rowSubtitle) }
-                            if (server.toolErrors.isNotEmpty()) DsHintBanner(text = "部分工具加载失败（${server.toolErrors.size}）", tone = DsStatusTone.WARNING)
-                        val cmdText = if (isSse) {
-                            server.spec?.serverUrl ?: ""
-                        } else {
-                            val baseCmd = server.spec?.command ?: ""
-                            val argsJoined = server.spec?.args?.joinToString(" ") ?: ""
-                            "$baseCmd $argsJoined".trim()
-                        }
-                        if (cmdText.isNotBlank()) {
-                            Mono(if (isSse) stringResource(R.string.claude_settings_screen_url, cmdText) else "> $cmdText")
-                        }
-
-                        if (isSse && !server.spec?.headers.isNullOrEmpty()) {
+                SettingsContentCard {
+                    val isThisRefreshing = isRefreshing && (refreshingServerName == server.name)
+                    val transportLabel = if (isSse) "HTTP" else stringResource(R.string.claude_settings_screen_stdio)
+                    val cmdText = if (isSse) {
+                        server.spec?.serverUrl ?: ""
+                    } else {
+                        val baseCmd = server.spec?.command ?: ""
+                        val argsJoined = server.spec?.args?.joinToString(" ") ?: ""
+                        "$baseCmd $argsJoined".trim()
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = stringResource(R.string.settings_dialog_headers, server.spec!!.headers.keys.joinToString(", ")),
-                                style = AntiGemDesign.typography.codeInline,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = server.name,
+                                style = AntiGemDesign.typography.rowTitle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        } else if (!isSse && !server.spec?.cwd.isNullOrBlank()) {
                             Text(
-                                text = stringResource(R.string.settings_dialog_cwd, server.spec!!.cwd),
-                                style = AntiGemDesign.typography.codeInline,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = listOfNotNull(
+                                    statusLabel,
+                                    transportLabel,
+                                    server.serverVersion?.let { "v$it" },
+                                    server.tools.takeIf { it.isNotEmpty() }?.let { "${it.size} 个工具" }
+                                ).joinToString(" · "),
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-
-                        if (!server.error.isNullOrBlank()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                DsDisclosureHeader(
-                                    title = stringResource(R.string.settings_dialog_connection_issue),
-                                    expanded = isErrorExpanded,
-                                    onToggle = {
-                                        expandedErrors = if (isErrorExpanded) expandedErrors - server.name else expandedErrors + server.name
-                                    },
-                                    compact = true
+                        DsSwitch(server.isEnabled, { onToggleServer(server.name, it) })
+                        Box {
+                            DsIconButton(
+                                icon = DsRoundedIcons.More,
+                                label = server.name,
+                                onClick = { expandedServers = expandedServers + server.name },
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            DsAnchoredPopup(
+                                expanded = detailsExpanded,
+                                onDismissRequest = { expandedServers = expandedServers - server.name },
+                                fitContent = true
+                            ) {
+                                DsActionItem(
+                                    text = { Text(if (isThisRefreshing) stringResource(R.string.settings_dialog_testing) else stringResource(R.string.agent_sheet_ui_refresh)) },
+                                    leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
+                                    enabled = !isRefreshing && !isLoading,
+                                    onClick = {
+                                        expandedServers = expandedServers - server.name
+                                        onRefreshServer(server.name)
+                                    }
                                 )
-                                DsHintBanner(
-                                    text = if (isErrorExpanded) server.error.orEmpty() else server.error.orEmpty().take(160),
-                                    icon = DsRoundedIcons.Warning,
-                                    tone = DsStatusTone.DANGER
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.chat_screen_edit)) },
+                                    leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
+                                    onClick = {
+                                        expandedServers = expandedServers - server.name
+                                        serverToEdit = server.spec ?: ai.antigem.domain.model.McpServerSpec(serverName = server.name)
+                                        showDialog = true
+                                    }
+                                )
+                                DsHairlineDivider()
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.browser_screen_remove), color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        expandedServers = expandedServers - server.name
+                                        serverToDelete = server.name
+                                    }
                                 )
                             }
                         }
+                    }
 
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = AntiGemDesign.spacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                    ) {
+                        HubMcpOAuthPanel(server, onRefreshAll)
+                        if (cmdText.isNotBlank()) {
+                            Mono(if (isSse) stringResource(R.string.claude_settings_screen_url, cmdText) else "> $cmdText")
+                        }
+                        if (server.toolErrors.isNotEmpty()) {
+                            DsHintBanner(text = "部分工具加载失败（${server.toolErrors.size}）", tone = DsStatusTone.WARNING)
+                        }
+                        if (!server.error.isNullOrBlank()) {
+                            DsDisclosureHeader(
+                                title = stringResource(R.string.settings_dialog_connection_issue),
+                                expanded = isErrorExpanded,
+                                onToggle = {
+                                    expandedErrors = if (isErrorExpanded) expandedErrors - server.name else expandedErrors + server.name
+                                },
+                                compact = true
+                            )
+                            DsHintBanner(
+                                text = if (isErrorExpanded) server.error.orEmpty() else server.error.orEmpty().take(160),
+                                icon = DsRoundedIcons.Warning,
+                                tone = DsStatusTone.DANGER
+                            )
+                        }
                         if (server.tools.isNotEmpty()) {
-                            Column {
-                                DsDisclosureHeader(
-                                    title = stringResource(R.string.settings_dialog_discovered_tool, server.tools.size.toString(), if (server.tools.size > 1) "s" else ""),
-                                    expanded = isExpanded,
-                                    onToggle = {
-                                        expandedTools = if (isExpanded) expandedTools - server.name else expandedTools + server.name
-                                    },
-                                    compact = true
-                                )
-                                DsExpandableContent(expanded = isExpanded) {
-                                    Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                                        DsHairlineDivider(Modifier.padding(vertical = 4.dp))
-                                        server.tools.forEach { tool ->
-                                            Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                                                Text(tool.name, style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurface)
-                                                if (tool.description.isNotBlank()) {
-                                                    Text(tool.description, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-                                                }
+                            DsDisclosureHeader(
+                                title = stringResource(R.string.settings_dialog_discovered_tool, server.tools.size.toString(), if (server.tools.size > 1) "s" else ""),
+                                expanded = isExpanded,
+                                onToggle = {
+                                    expandedTools = if (isExpanded) expandedTools - server.name else expandedTools + server.name
+                                },
+                                compact = true
+                            )
+                            DsExpandableContent(expanded = isExpanded) {
+                                Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
+                                    DsHairlineDivider(Modifier.padding(vertical = 4.dp))
+                                    server.tools.forEach { tool ->
+                                        Column(modifier = Modifier.padding(vertical = 3.dp)) {
+                                            Text(tool.name, style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurface)
+                                            if (tool.description.isNotBlank()) {
+                                                Text(tool.description, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val isThisRefreshing = isRefreshing && (refreshingServerName == server.name)
-                            DsButton(
-                                text = if (isThisRefreshing) stringResource(R.string.settings_dialog_testing) else stringResource(R.string.agent_sheet_ui_refresh),
-                                kind = DsButtonKind.TEXT,
-                                enabled = !isRefreshing && !isLoading,
-                                loading = isThisRefreshing,
-                                leadingIcon = DsRoundedIcons.Refresh,
-                                minHeight = 36.dp,
-                                onClick = { onRefreshServer(server.name) }
-                            )
-                            DsButton(
-                                text = stringResource(R.string.chat_screen_edit),
-                                kind = DsButtonKind.TEXT,
-                                leadingIcon = DsRoundedIcons.Edit,
-                                minHeight = 36.dp,
-                                onClick = {
-                                    serverToEdit = server.spec ?: ai.antigem.domain.model.McpServerSpec(serverName = server.name)
-                                    showDialog = true
-                                }
-                            )
-                            DsButton(
-                                text = stringResource(R.string.browser_screen_remove),
-                                kind = DsButtonKind.TEXT,
-                                contentColor = MaterialTheme.colorScheme.error,
-                                leadingIcon = DsRoundedIcons.Delete,
-                                minHeight = 36.dp,
-                                onClick = { serverToDelete = server.name }
-                            )
-                        }
-                        }
                         }
                     }
                 }

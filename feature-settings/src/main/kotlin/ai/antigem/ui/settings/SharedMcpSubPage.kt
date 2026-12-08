@@ -1,5 +1,25 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsPresetChip
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.AgyMcpManager
 import ai.antigem.data.agent.claude.ClaudeConfigManager
@@ -97,9 +117,36 @@ internal fun SharedMcpContent(
         DsSettingsGroup(3) { index ->
             when (index) {
                 0 -> DsSettingsRow(title = stringResource(R.string.shared_mcp_add), icon = DsRoundedIcons.Add,
-                    showChevron = true, enabled = !busy, onClick = { editing = null; draft = McpDraft() })
-                1 -> DsSettingsRow(title = stringResource(R.string.shared_mcp_presets), icon = DsRoundedIcons.Mcp,
-                    showChevron = true, enabled = !busy, onClick = { showPresets = true })
+                    enabled = !busy, onClick = { editing = null; draft = McpDraft() })
+                1 -> Box {
+                    DsSettingsRow(title = stringResource(R.string.shared_mcp_presets), icon = DsRoundedIcons.Mcp,
+                        enabled = !busy, onClick = { showPresets = true })
+                    DsAnchoredPopup(
+                        expanded = showPresets,
+                        onDismissRequest = { showPresets = false },
+                        fitContent = true
+                    ) {
+                        val presets = listOf(
+                            Triple("terminal", "/terminal", R.string.shared_mcp_terminal),
+                            Triple("android", "/android", R.string.shared_mcp_android),
+                            Triple("theme", "/theme", R.string.shared_mcp_theme)
+                        )
+                        presets.forEach { (name, path, label) ->
+                            DsActionItem(
+                                text = { Text(stringResource(label)) },
+                                leadingIcon = { Icon(DsRoundedIcons.Mcp, null) },
+                                onClick = {
+                                    showPresets = false
+                                    val deviceId = android.provider.Settings.Secure.getString(context.contentResolver,
+                                        android.provider.Settings.Secure.ANDROID_ID).orEmpty()
+                                    editing = null
+                                    draft = McpDraft(name = name, url = "http://127.0.0.1:" + AndroidLocalBridgeServer.instance.boundPort + path,
+                                        headers = if (deviceId.isBlank()) "" else "X-Device-Id: " + deviceId)
+                                }
+                            )
+                        }
+                    }
+                }
                 else -> DsSettingsRow(title = stringResource(R.string.shared_mcp_refresh), icon = DsRoundedIcons.Refresh,
                     enabled = !busy, onClick = { perform { } })
             }
@@ -111,79 +158,125 @@ internal fun SharedMcpContent(
         if (list.isEmpty() && snapshot != null) DsEmptyState(icon = DsRoundedIcons.Mcp,
             title = stringResource(R.string.shared_mcp_empty))
         list.forEach { def ->
-            val opened = expanded == def.id
-            DsGroupedCard {
-                DsSettingsRow(title = def.name, subtitle = def.nativeName, icon = DsRoundedIcons.Mcp,
-                    expanded = opened, onClick = { expanded = if (opened) null else def.id })
-                DsExpandableContent(expanded = opened) {
-                    AgentKind.entries.forEach { agent ->
-                        DsHairlineDivider()
-                        val state = snapshot?.states?.get(def.id)?.get(agent) ?: SharedMcpState.UNAVAILABLE
-                        val label = stringResource(when (state) {
-                            SharedMcpState.OFF -> R.string.shared_mcp_off
-                            SharedMcpState.ASSIGNED -> R.string.shared_mcp_assigned
-                            SharedMcpState.PENDING_SESSION -> R.string.shared_mcp_pending_session
-                            SharedMcpState.MISSING -> R.string.shared_mcp_missing
-                            SharedMcpState.CONFLICT -> R.string.shared_mcp_conflict
-                            SharedMcpState.UNAVAILABLE -> R.string.shared_mcp_unavailable
-                        })
-                        DsSettingsRow(title = agentName(agent), subtitle = label,
-                            leading = { ai.antigem.ui.components.AgentBrandLogo(agent, size = 24.dp) }, trailing = {
-                            DsSwitch(checked = state == SharedMcpState.ASSIGNED || state == SharedMcpState.PENDING_SESSION || state == SharedMcpState.MISSING,
-                                enabled = !busy && state in listOf(SharedMcpState.OFF, SharedMcpState.ASSIGNED, SharedMcpState.PENDING_SESSION, SharedMcpState.MISSING),
-                                onCheckedChange = { next -> perform { manager.assign(def.id, agent, next, agyWorkspace) } })
-                        })
-                        if (agent == AgentKind.AGY && snapshot?.nativeAgyScope == true) {
-                            if (state == SharedMcpState.MISSING) DsSettingsRow(title = "同步到 CLI", enabled = !busy,
-                                onClick = { perform { manager.assign(def.id, agent, true, agyWorkspace) } })
-                            val enabled = snapshot?.nativeAgyEnabled?.get(def.id)
-                            if (state == SharedMcpState.ASSIGNED && enabled != null) DsSettingsRow(title = "原生服务器启用", subtitle = "仅配置状态 · 连接未知", trailing = {
-                                DsSwitch(checked = enabled, enabled = !busy,
-                                    onCheckedChange = { next -> perform { manager.setNativeAgyEnabled(def.id, next, agyWorkspace) } })
-                            })
+            val canEdit = def.id in snapshot?.editable.orEmpty()
+            val canRemove = def.assignments.isEmpty()
+            val agyState = snapshot?.states?.get(def.id)?.get(AgentKind.AGY)
+            val agyMissing = snapshot?.nativeAgyScope == true && agyState == SharedMcpState.MISSING
+            val agyNativeEnabled = if (snapshot?.nativeAgyScope == true && agyState == SharedMcpState.ASSIGNED) {
+                snapshot?.nativeAgyEnabled?.get(def.id)
+            } else null
+            val hasMenu = canEdit || canRemove || agyMissing || agyNativeEnabled != null
+            SettingsContentCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = def.name,
+                            style = AntiGemDesign.typography.rowTitle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (def.nativeName.isNotBlank() && def.nativeName != def.name) {
+                            Text(
+                                text = def.nativeName,
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
-                    if (def.id in snapshot?.editable.orEmpty()) {
-                        DsHairlineDivider()
-                        DsSettingsRow(title = stringResource(R.string.shared_mcp_edit), icon = DsRoundedIcons.Edit, enabled = !busy,
-                            onClick = {
-                                editing = def
-                                draft = McpDraft(name = def.name, remote = def.remote, url = def.url,
-                                    headers = def.headers.entries.joinToString("\n") { it.key + ": " + it.value },
-                                    command = def.command.joinToString(" ") { "'" + it.replace("'", "'\"'\"'") + "'" },
-                                    env = def.env.entries.joinToString("\n") { it.key + "=" + it.value }, isNew = false)
-                            })
+                    if (hasMenu) {
+                        Box {
+                            DsIconButton(
+                                icon = DsRoundedIcons.More,
+                                label = def.name,
+                                enabled = !busy,
+                                onClick = { expanded = def.id },
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            DsAnchoredPopup(
+                                expanded = expanded == def.id,
+                                onDismissRequest = { if (expanded == def.id) expanded = null },
+                                fitContent = true
+                            ) {
+                                if (agyMissing) {
+                                    DsActionItem(
+                                        text = { Text("同步到 AGY CLI") },
+                                        leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
+                                        enabled = !busy,
+                                        onClick = {
+                                            expanded = null
+                                            perform { manager.assign(def.id, AgentKind.AGY, true, agyWorkspace) }
+                                        }
+                                    )
+                                }
+                                if (agyNativeEnabled != null) {
+                                    DsActionItem(
+                                        text = { Text(if (agyNativeEnabled) "停用 AGY 原生配置" else "启用 AGY 原生配置") },
+                                        leadingIcon = { Icon(DsRoundedIcons.Mcp, null) },
+                                        enabled = !busy,
+                                        onClick = {
+                                            expanded = null
+                                            perform { manager.setNativeAgyEnabled(def.id, !agyNativeEnabled, agyWorkspace) }
+                                        }
+                                    )
+                                }
+                                if (canEdit) {
+                                    DsActionItem(
+                                        text = { Text(stringResource(R.string.shared_mcp_edit)) },
+                                        leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
+                                        enabled = !busy,
+                                        onClick = {
+                                            expanded = null
+                                            editing = def
+                                            draft = McpDraft(name = def.name, remote = def.remote, url = def.url,
+                                                headers = def.headers.entries.joinToString("\n") { it.key + ": " + it.value },
+                                                command = def.command.joinToString(" ") { "'" + it.replace("'", "'\"'\"'") + "'" },
+                                                env = def.env.entries.joinToString("\n") { it.key + "=" + it.value }, isNew = false)
+                                        }
+                                    )
+                                }
+                                if (canRemove) {
+                                    DsHairlineDivider()
+                                    DsActionItem(
+                                        text = { Text(stringResource(R.string.shared_mcp_remove), color = AppColors.danger) },
+                                        leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
+                                        enabled = !busy,
+                                        onClick = { expanded = null; removing = def }
+                                    )
+                                }
+                            }
+                        }
                     }
-                    if (def.assignments.isEmpty()) {
-                        DsHairlineDivider()
-                        DsSettingsRow(title = stringResource(R.string.shared_mcp_remove), icon = DsRoundedIcons.Delete,
-                            destructive = true, enabled = !busy, onClick = { removing = def })
+                }
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(top = AntiGemDesign.spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AgentKind.entries.forEach { agent ->
+                        val state = snapshot?.states?.get(def.id)?.get(agent) ?: SharedMcpState.UNAVAILABLE
+                        val checked = state == SharedMcpState.ASSIGNED || state == SharedMcpState.PENDING_SESSION || state == SharedMcpState.MISSING
+                        val canToggle = !busy && state in listOf(SharedMcpState.OFF, SharedMcpState.ASSIGNED, SharedMcpState.PENDING_SESSION, SharedMcpState.MISSING)
+                        DsPresetChip(
+                            label = agentName(agent),
+                            selected = checked,
+                            enabled = canToggle,
+                            onClick = { perform { manager.assign(def.id, agent, !checked, agyWorkspace) } }
+                        )
                     }
                 }
             }
         }
         SettingsSectionFooter(stringResource(R.string.shared_mcp_scope))
 
-    if (showPresets) {
-        DsActionSheet(onDismiss = { showPresets = false }) { launch ->
-            val presets = listOf(
-                Triple("terminal", "/terminal", R.string.shared_mcp_terminal),
-                Triple("android", "/android", R.string.shared_mcp_android),
-                Triple("theme", "/theme", R.string.shared_mcp_theme)
-            )
-            DsSectionHeader(stringResource(R.string.shared_mcp_presets))
-            presets.forEach { (name, path, label) ->
-                DsActionItem(text = { androidx.compose.material3.Text(stringResource(label)) }, onClick = launch {
-                    showPresets = false
-                    val deviceId = android.provider.Settings.Secure.getString(context.contentResolver,
-                        android.provider.Settings.Secure.ANDROID_ID).orEmpty()
-                    editing = null
-                    draft = McpDraft(name = name, url = "http://127.0.0.1:" + AndroidLocalBridgeServer.instance.boundPort + path,
-                        headers = if (deviceId.isBlank()) "" else "X-Device-Id: " + deviceId)
-                })
-            }
-        }
-    }
+
     draft?.let { value ->
         AgentMcpServerEditor(value, serverHint = stringResource(R.string.shared_mcp_scope), onDismiss = { draft = null }) { saved, done ->
             val old = editing

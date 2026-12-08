@@ -159,10 +159,8 @@ internal fun TerminalSettingsScreen(
             SettingsGroupCard {
                 SettingsDetailRow(
                     title = "SSH 连接配置",
-                    description = "与「运行环境」共用同一组 SSH 凭据，统一维护避免覆盖",
                     value = "$sshUser@$sshHost:$sshPort",
                     icon = DsRoundedIcons.Server,
-                    showChevron = true,
                     onClick = onOpenSshConfig
                 )
             }

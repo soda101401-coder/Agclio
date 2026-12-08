@@ -1,5 +1,8 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.designsystem.DsContentDialog
+import androidx.compose.ui.window.DialogProperties
+
 import ai.antigem.ui.designsystem.DsSettingsRow
 
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -406,8 +409,12 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
 @Composable
 private fun AllProvidersSheet(list: List<OpenCodeAuth.Integration>, onDismiss: () -> Unit, onPick: (OpenCodeAuth.Integration) -> Unit) {
     var query by remember { mutableStateOf("") }
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
+    DsContentDialog(
+        onDismiss = onDismiss,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Text(stringResource(R.string.open_code_providers_page_connect_a_provider), style = AntiGemDesign.typography.rowTitle)
             Spacer(Modifier.height(10.dp))
             DsSearchField(
@@ -509,8 +516,12 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
         }
     }
 
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 22.dp).navigationBarsPadding()) {
+    DsContentDialog(
+        onDismiss = onDismiss,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ai.antigem.ui.agents.AgentMark(ai.antigem.domain.model.AgentKind.OPENCODE, size = 36.dp)
                 Spacer(Modifier.width(12.dp))
@@ -530,7 +541,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                         DsGroupedCard {
                             DsSettingsRow(title = OpenCodeAuth.methodTitle(opt),
                                 subtitle = methodHint(opt, remote), icon = methodIcon(opt),
-                                showChevron = true, onClick = { method = opt; failed = null })
+                                onClick = { method = opt; failed = null })
                         }
                     }
                 }

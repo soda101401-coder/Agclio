@@ -482,7 +482,6 @@ internal fun FeatureGuideRow(
             title = title,
             subtitle = subtitle,
             icon = DsRoundedIcons.Skills,
-            showChevron = true,
             onClick = onClick
         )
     }
