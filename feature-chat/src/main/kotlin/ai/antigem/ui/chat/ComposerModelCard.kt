@@ -526,7 +526,6 @@ private fun ControlSelector(
             modifier = (if (scroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth())
                 .semantics { if (options.any { it.confirming } || localPendingId != null) stateDescription = "正在确认设置" },
             style = DsSlidingSelectorStyle.HighContrast,
-            containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
             equalWidth = false,
             size = DsSlidingSelectorSize.Compact,
             itemSpacing = spacing,

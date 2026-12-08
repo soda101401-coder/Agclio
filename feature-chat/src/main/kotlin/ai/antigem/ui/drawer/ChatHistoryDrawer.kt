@@ -767,8 +767,7 @@ fun ChatHistoryDrawer(
                                 agentFilter = agent
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.Soft,
-                            containerColor = card,
+                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                             equalWidth = true,
                             size = DsSlidingSelectorSize.Compact,
                             itemContentPadding = PaddingValues(horizontal = 2.dp, vertical = DsSlidingSelectorSize.Compact.verticalPadding)

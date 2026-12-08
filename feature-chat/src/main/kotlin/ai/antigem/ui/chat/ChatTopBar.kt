@@ -337,6 +337,7 @@ internal fun ChatTopBar(
                                         indicatorCornerRadius = AntiGemDesign.radii.pill,
                                         style = DsSlidingSelectorStyle.HighContrast,
                                         containerColor = Color.Transparent,
+                                        border = null,
                                         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                         size = DsSlidingSelectorSize.Compact,
                                         itemSpacing = 2.dp,

@@ -660,22 +660,35 @@ private fun CodePreviewSelector(
     onSelect: (Int) -> Unit,
     onCodeSurface: Boolean
 ) {
-    val colors = MaterialTheme.colorScheme
-    DsSlidingSelector(
-        options = listOf(
-            DsSegmentOption(0, stringResource(R.string.code_block_code)),
-            DsSegmentOption(1, stringResource(R.string.cloud_preview_preview))
-        ),
-        selected = selected,
-        onSelect = onSelect,
-        containerColor = if (onCodeSurface) AppColors.codeText.copy(alpha = 0.08f) else colors.surfaceVariant,
-        indicatorColor = if (onCodeSurface) AppColors.codeText.copy(alpha = 0.16f) else colors.surface,
-        indicatorBorderColor = Color.Transparent,
-        selectedContentColor = if (onCodeSurface) AppColors.codeText else colors.onSurface,
-        unselectedContentColor = if (onCodeSurface) AppColors.codeText.copy(alpha = 0.7f) else colors.onSurfaceVariant,
-        contentPadding = PaddingValues(2.dp),
-        itemSpacing = 2.dp,
-        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-        textStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp)
+    val options = listOf(
+        DsSegmentOption(0, stringResource(R.string.code_block_code)),
+        DsSegmentOption(1, stringResource(R.string.cloud_preview_preview))
     )
+    if (onCodeSurface) {
+        DsSlidingSelector(
+            options = options,
+            selected = selected,
+            onSelect = onSelect,
+            containerColor = AppColors.codeText.copy(alpha = 0.08f),
+            border = null,
+            indicatorColor = AppColors.codeText.copy(alpha = 0.16f),
+            indicatorBorderColor = Color.Transparent,
+            selectedContentColor = AppColors.codeText,
+            unselectedContentColor = AppColors.codeText.copy(alpha = 0.7f),
+            contentPadding = PaddingValues(2.dp),
+            itemSpacing = 2.dp,
+            itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            textStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp)
+        )
+    } else {
+        DsSlidingSelector(
+            options = options,
+            selected = selected,
+            onSelect = onSelect,
+            contentPadding = PaddingValues(2.dp),
+            itemSpacing = 2.dp,
+            itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            textStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp)
+        )
+    }
 }

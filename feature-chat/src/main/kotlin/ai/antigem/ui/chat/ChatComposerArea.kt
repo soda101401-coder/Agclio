@@ -600,8 +600,7 @@ internal fun ChatComposerArea(
                                                             selected = workspaceRuntimeTab,
                                                             onSelect = { workspaceRuntimeTab = it },
                                                             modifier = Modifier.fillMaxWidth().padding(8.dp),
-                                                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.Soft,
-                                                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                                                             equalWidth = true,
                                                             size = ai.antigem.ui.designsystem.DsSlidingSelectorSize.Compact
                                                         )
