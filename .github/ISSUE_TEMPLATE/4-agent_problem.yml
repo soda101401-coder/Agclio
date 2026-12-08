@@ -6,15 +6,15 @@ body:
   - type: markdown
     attributes:
       value: |
-        Many agent problems come from the provider, not from AntiGem (an expired key, no quota, a model the provider removed, a region block).
-        Please check that your account / key works **outside AntiGem** first, and tell us below.
+        Many agent problems come from the provider, not from Agclio (an expired key, no quota, a model the provider removed, a region block).
+        Please check that your account / key works **outside Agclio** first, and tell us below.
 
   - type: checkboxes
     id: checks
     attributes:
       label: Before you start
       options:
-        - label: I searched the [existing issues](https://github.com/Soda14615/Agclio/issues?q=is%3Aissue) and this is not a duplicate.
+        - label: I searched the [existing issues](https://github.com/soda101401-coder/Agclio/issues?q=is%3Aissue) and this is not a duplicate.
           required: true
         - label: I removed every API key, token and password from what I paste here.
           required: true
@@ -88,12 +88,12 @@ body:
   - type: dropdown
     id: works_elsewhere
     attributes:
-      label: Does the same account / key / model work outside AntiGem?
+      label: Does the same account / key / model work outside Agclio?
       description: For example the same CLI on a PC, the provider's website, or a curl request.
       options:
-        - Yes, it works on PC / elsewhere, only AntiGem fails
+        - Yes, it works on PC / elsewhere, only Agclio fails
         - No, it fails there too
-        - I haven't tested it outside AntiGem
+        - I haven't tested it outside Agclio
     validations:
       required: true
 

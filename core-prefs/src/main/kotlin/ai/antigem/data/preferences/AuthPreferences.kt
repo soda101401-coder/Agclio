@@ -58,21 +58,9 @@ class AuthPreferences(context: Context) {
         val TERMUX_SSH_USER = stringPreferencesKey("termux_ssh_user")
         val TERMUX_SSH_PASS = stringPreferencesKey("termux_ssh_pass")
         val IS_TERMINAL_TOOL_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_terminal_tool_enabled")
-        val AUTO_EXECUTE_TERMINAL = androidx.datastore.preferences.core.booleanPreferencesKey("auto_execute_terminal")
-        val IS_WEB_SEARCH_TOOL_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_web_search_tool_enabled")
-        val IS_WEB_READER_TOOL_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_web_reader_tool_enabled")
-        val IS_CHOICES_TOOL_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_choices_tool_enabled")
-        val IS_FILE_TOOL_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_file_tool_enabled")
-        val IS_AUTOMATION_TOOL_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_automation_tool_enabled")
-        val IS_MATH_TOOL_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_math_tool_enabled")
-        val IS_INTERACTIVE_UI_TOOL_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_interactive_ui_tool_enabled")
-        val CONTEXT_WINDOW_LIMIT = androidx.datastore.preferences.core.intPreferencesKey("context_window_limit")
-        val SUMMARY_MODEL_ID = stringPreferencesKey("summary_model_id")
         val ENABLED_MODELS = androidx.datastore.preferences.core.stringSetPreferencesKey("enabled_models")
         val IS_DEV_MODE_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_dev_mode_enabled")
         val CHAT_FONT_SCALE = androidx.datastore.preferences.core.floatPreferencesKey("chat_font_scale")
-        val WORKING_ANIMATION_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("working_animation_enabled")
-        val CHAT_DIVIDERS_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("chat_dividers_enabled")
         val IS_LOCAL_TOOLS_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_local_tools_enabled")
         val AGY_BRIDGE_HTTP_URL = stringPreferencesKey("agy_bridge_http_url")
         val AGY_HUB_URL = stringPreferencesKey("agy_hub_url")
@@ -342,12 +330,6 @@ class AuthPreferences(context: Context) {
 
     private val syncPrefs = context.getSharedPreferences("anti_gem_sync_prefs", Context.MODE_PRIVATE)
 
-    fun useRustStdioSync(): Boolean = syncPrefs.getBoolean("rust_stdio_backend", false)
-
-    fun setUseRustStdio(useRust: Boolean) {
-        syncPrefs.edit().putBoolean("rust_stdio_backend", useRust).apply()
-    }
-
     init {
         if (processStateHydrated.compareAndSet(false, true)) {
             val savedHub = syncPrefs.getString("agy_hub_url", null)
@@ -393,7 +375,6 @@ class AuthPreferences(context: Context) {
         currentBridgeHttpUrl = url
         url
     }
-    val agyBridgeWsUrl: Flow<String> = agyBridgeHttpUrl.map { toWsUrl(it) }
     val agyHubUrl: Flow<String> = context.dataStore.data.map { 
         val url = it[AGY_HUB_URL]?.let(::migrateHubUrl) ?: DEFAULT_HUB_URL
         currentHubUrl = url
@@ -438,11 +419,6 @@ class AuthPreferences(context: Context) {
     val isDevModeEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_DEV_MODE_ENABLED] ?: false }
     val chatFontScale: Flow<Float> = context.dataStore.data.map { it[CHAT_FONT_SCALE] ?: 1.0f }
 
-    /** The Claude Code-style "working" row under a running reply; off = only the "…" dots before the first output. */
-    val workingAnimationEnabled: Flow<Boolean> = context.dataStore.data.map { it[WORKING_ANIMATION_ENABLED] ?: true }
-
-    /** Wavy-line dividers in chats: a new day ("Sat, Oct 10") and model switches ("Switched to …"). */
-    val chatDividersEnabled: Flow<Boolean> = context.dataStore.data.map { it[CHAT_DIVIDERS_ENABLED] ?: true }
     val themeMode: Flow<String> = context.dataStore.data.map { prefs ->
         val mode = prefs[APP_THEME_MODE] ?: "DARK"
         if (syncPrefs.getString("app_theme_mode", null) != mode) {
@@ -451,9 +427,6 @@ class AuthPreferences(context: Context) {
         mode
     }
     fun getTerminalFontSizeSync(): Int = syncPrefs.getInt("terminal_font_size", 14)
-    fun getTerminalCursorStyleSync(): String = syncPrefs.getString("terminal_cursor_style", "BAR") ?: "BAR"
-    fun getTerminalBufferSizeSync(): Int = syncPrefs.getInt("terminal_buffer_size", 20000)
-    fun getTerminalThemeSync(): String = syncPrefs.getString("terminal_theme", "DEFAULT") ?: "DEFAULT"
 
     val terminalFontSize: Flow<Int> = context.dataStore.data.map { prefs ->
         val size = prefs[TERMINAL_FONT_SIZE] ?: 14
@@ -489,95 +462,9 @@ class AuthPreferences(context: Context) {
     val termuxSshUser: Flow<String> = sshSettings.map { it.user }
     val termuxSshPass: Flow<String> = sshSettings.map { it.password }
     val isTerminalToolEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_TERMINAL_TOOL_ENABLED] ?: false }
-    val isAutoExecuteTerminal: Flow<Boolean> = context.dataStore.data.map { it[AUTO_EXECUTE_TERMINAL] ?: true }
-
-    val isWebSearchToolEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_WEB_SEARCH_TOOL_ENABLED] ?: true }
-    val isWebReaderToolEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_WEB_READER_TOOL_ENABLED] ?: true }
-    val isChoicesToolEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_CHOICES_TOOL_ENABLED] ?: true }
-    val isFileToolEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_FILE_TOOL_ENABLED] ?: false }
-    val isAutomationToolEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_AUTOMATION_TOOL_ENABLED] ?: false }
-    val isMathToolEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_MATH_TOOL_ENABLED] ?: true }
-    val isInteractiveUiToolEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_INTERACTIVE_UI_TOOL_ENABLED] ?: false }
-    val contextWindowLimit: Flow<Int> = context.dataStore.data.map { it[CONTEXT_WINDOW_LIMIT] ?: 10 }
-    val summaryModelId: Flow<String> = context.dataStore.data.map { it[SUMMARY_MODEL_ID] ?: "always_ask" }
 
     val defaultApprovalScope: Flow<String> = context.dataStore.data.map {
         it[DEFAULT_APPROVAL_SCOPE] ?: "PERMISSION_SCOPE_ONCE"
-    }
-
-    suspend fun setWebSearchToolEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[IS_WEB_SEARCH_TOOL_ENABLED] = enabled
-        }
-    }
-
-    suspend fun setWebReaderToolEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[IS_WEB_READER_TOOL_ENABLED] = enabled
-        }
-    }
-
-    suspend fun setChoicesToolEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[IS_CHOICES_TOOL_ENABLED] = enabled
-        }
-    }
-
-    suspend fun setFileToolEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[IS_FILE_TOOL_ENABLED] = enabled
-        }
-    }
-
-    suspend fun setAutomationToolEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[IS_AUTOMATION_TOOL_ENABLED] = enabled
-        }
-    }
-
-    suspend fun setMathToolEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[IS_MATH_TOOL_ENABLED] = enabled
-        }
-    }
-
-    suspend fun setInteractiveUiToolEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[IS_INTERACTIVE_UI_TOOL_ENABLED] = enabled
-        }
-    }
-
-    suspend fun setContextWindowLimit(limit: Int) {
-        context.dataStore.edit { prefs ->
-            prefs[CONTEXT_WINDOW_LIMIT] = limit
-        }
-    }
-
-    suspend fun setSummaryModelId(modelId: String) {
-        context.dataStore.edit { prefs ->
-            prefs[SUMMARY_MODEL_ID] = modelId
-        }
-    }
-
-    suspend fun setDevModeEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[IS_DEV_MODE_ENABLED] = enabled
-        }
-    }
-
-    suspend fun saveTermuxSshConfig(
-        host: String,
-        port: Int,
-        user: String,
-        pass: String,
-        enabled: Boolean,
-        autoExecute: Boolean
-    ) {
-        context.dataStore.edit { prefs ->
-            prefs.setSshTarget(host, port, user, pass)
-            prefs[IS_TERMINAL_TOOL_ENABLED] = enabled
-            prefs[AUTO_EXECUTE_TERMINAL] = autoExecute
-        }
     }
 
     suspend fun setTerminalToolEnabled(enabled: Boolean) {
@@ -611,28 +498,6 @@ class AuthPreferences(context: Context) {
         }
     }
 
-    suspend fun saveTokens(accessToken: String, refreshToken: String?, email: String? = null, expiresInSeconds: Long? = 3600) {
-        context.dataStore.edit { prefs ->
-            prefs[ACCESS_TOKEN] = accessToken
-            if (refreshToken != null) {
-                prefs[REFRESH_TOKEN] = refreshToken
-            }
-            if (email != null) {
-                prefs[USER_EMAIL] = email
-            }
-            if (expiresInSeconds != null) {
-                prefs[EXPIRES_AT] = System.currentTimeMillis() + (expiresInSeconds * 1000)
-            }
-        }
-    }
-
-    suspend fun saveProjectInfo(projectId: String, tier: String) {
-        context.dataStore.edit { prefs ->
-            prefs[PROJECT_ID] = projectId
-            prefs[SUBSCRIPTION_TIER] = tier
-        }
-    }
-
     suspend fun saveEnabledModelIds(ids: Set<String>) {
         context.dataStore.edit { prefs ->
             prefs[ENABLED_MODELS] = ids
@@ -646,18 +511,6 @@ class AuthPreferences(context: Context) {
         }
     }
 
-    suspend fun saveWorkingAnimationEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[WORKING_ANIMATION_ENABLED] = enabled
-        }
-    }
-
-    suspend fun saveChatDividersEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[CHAT_DIVIDERS_ENABLED] = enabled
-        }
-    }
-
     fun isRemoteModeSync(): Boolean = currentRemoteMode
 
     fun getEnvironmentTypeSync(): String = syncPrefs.getString("environment_type", "TERMUX") ?: "TERMUX"
@@ -667,8 +520,6 @@ class AuthPreferences(context: Context) {
     fun observeEnvironmentType(): Flow<String> = observeSyncPreference("environment_type", ::getEnvironmentTypeSync)
 
     fun observeRemoteMode(): Flow<Boolean> = observeSyncPreference("remote_mode", ::isRemoteModeSync)
-
-    fun observeChrootMode(): Flow<Boolean> = observeSyncPreference("environment_type", ::isChrootModeSync)
 
     /** Observe the effective headers for the selected remote connection. */
     fun observeRemoteRequestHeaders(): Flow<Pair<String, Pair<String, String>?>> =
@@ -702,10 +553,6 @@ class AuthPreferences(context: Context) {
         syncPrefs.edit().commit()
     }
 
-    fun saveEnvironmentTypeSync(type: String) {
-        syncPrefs.edit().putString("environment_type", type).commit()
-    }
-
     suspend fun setEnvironmentType(type: String) {
         commitSyncPrefs { putString("environment_type", type) }
         context.dataStore.edit { prefs ->
@@ -714,10 +561,6 @@ class AuthPreferences(context: Context) {
     }
 
     fun getChrootUsernameSync(): String = syncPrefs.getString("chroot_username", "ubuntu") ?: "ubuntu"
-
-    fun saveChrootUsernameSync(username: String) {
-        syncPrefs.edit().putString("chroot_username", username).commit()
-    }
 
     suspend fun setChrootUsername(username: String) {
         commitSyncPrefs { putString("chroot_username", username) }
@@ -998,10 +841,6 @@ class AuthPreferences(context: Context) {
 
     fun getDefaultAgyBinaryPath(): String =
         DEFAULT_AGY_BINARY_PATH
-
-    val agyBinaryPath: Flow<String> = context.dataStore.data.map {
-        it[AGY_BINARY_PATH] ?: getAgyBinaryPathSync()
-    }
 
     fun getAgyBinaryPathSync(): String =
         syncPrefs.getString("agy_binary_path", getDefaultAgyBinaryPath()) ?: getDefaultAgyBinaryPath()

@@ -10,7 +10,7 @@ body:
         "It doesn't work" or "App not working" without details will be **closed**.
         Tell us **what** you did, **when** it happened, **what** you expected and **what** happened instead.
 
-        - App **crashed** (the "AntiGem stopped" screen)? Use **💥 Crash** instead.
+        - App **crashed** (the "Agclio stopped" screen)? Use **💥 Crash** instead.
         - Problem **installing** the APK or **setting up** the Linux environment? Use **📦 Install / setup problem**.
         - Problem with an **agent, model, sign-in or API key**? Use **🤖 Agent / model problem**.
 
@@ -19,7 +19,7 @@ body:
     attributes:
       label: Before you start
       options:
-        - label: I searched the [existing issues](https://github.com/Soda14615/Agclio/issues?q=is%3Aissue) and this is not a duplicate.
+        - label: I searched the [existing issues](https://github.com/soda101401-coder/Agclio/issues?q=is%3Aissue) and this is not a duplicate.
           required: true
         - label: I am on the [latest release](https://github.com/Soda14615/Agclio/releases/latest), or I wrote below why I can't update.
           required: true
@@ -37,9 +37,10 @@ body:
     id: build
     attributes:
       label: Build
-      description: "Which AntiGem app is installed."
+      description: "Which Agclio app is installed."
       options:
-        - ai.antigem (the current app)
+        - ai.antigcn (official release)
+        - ai.antidev (debug / preview)
         - com.termux (the old build)
         - I built it from source myself
         - I don't know

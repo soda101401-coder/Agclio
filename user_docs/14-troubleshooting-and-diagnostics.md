@@ -1,6 +1,6 @@
 # 14 — Self-Help, Troubleshooting & Diagnostics
 
-When something in AntiGem doesn’t work as expected, you don’t need to be a developer to diagnose and fix it. This guide provides plain-language troubleshooting steps for the most common issues, along with guidance for reporting problems.
+When something in Agclio doesn’t work as expected, you don’t need to be a developer to diagnose and fix it. This guide provides plain-language troubleshooting steps for the most common issues, along with guidance for reporting problems.
 
 ---
 
@@ -18,9 +18,9 @@ Before troubleshooting, check the status indicators across the app:
 ### ❌ Symptom: Red status dot or "Failed to connect to daemon".
 - **What to check**: Check whether the background Android service is active.
 - **How to fix**:
-  1. Swipe down your Android notification shade: check if the persistent **"AntiGem Service"** notification is visible. If not, open Android **Settings → Apps → AntiGem → Battery** and set to **Unrestricted**.
+  1. Swipe down your Android notification shade: check if the persistent **"Agclio Service"** notification is visible. If not, open Android **Settings → Apps → Agclio → Battery** and set to **Unrestricted**.
   2. If you are running locally on your phone, open **Settings → Servers & Connectivity** and make sure **Remote Mode** is turned **OFF**.
-  3. Open **Android Settings → Apps → AntiGem → Storage → "Manage space" → AntiGem Space Manager**, tap **Clear Temporary Cache**, force-close the app from your Android Recent Apps switcher, and reopen it.
+  3. Open **Android Settings → Apps → Agclio → Storage → "Manage space" → Agclio Space Manager**, tap **Clear Temporary Cache**, force-close the app from your Android Recent Apps switcher, and reopen it.
 
 ### ❌ Symptom: Remote Server Mode says "Connection Refused" or "Host Unreachable".
 - **What to check**: Verify Wi-Fi network and firewall settings on your host machine.
@@ -55,7 +55,7 @@ Before troubleshooting, check the status indicators across the app:
 
 ### ❌ Symptom: "No space left on device" error in the terminal.
 - **What to check**: Check available internal storage in your phone's Android Settings.
-- **How to fix**: Ensure you have at least 1 GB of free phone storage. Go to **Android Settings → Apps → AntiGem → Storage → "Manage space" → AntiGem Space Manager** and tap **Clear Temporary Cache**.
+- **How to fix**: Ensure you have at least 1 GB of free phone storage. Go to **Android Settings → Apps → Agclio → Storage → "Manage space" → Agclio Space Manager** and tap **Clear Temporary Cache**.
 
 ---
 
@@ -65,7 +65,7 @@ Before troubleshooting, check the status indicators across the app:
 - **What to check**: Check internet connection and Android "Install unknown apps" permission.
 - **How to fix**:
   1. In the **App Update Dialog**, check the download progress bar.
-  2. If the package installer fails to launch, grant AntiGem permission to install APKs in Android **Settings → Apps → AntiGem → Install unknown apps**.
+  2. If the package installer fails to launch, grant Agclio permission to install APKs in Android **Settings → Apps → Agclio → Install unknown apps**.
   3. Alternatively, tap the browser link inside the update dialog to download the latest APK directly from GitHub Releases.
 
 ---

@@ -566,7 +566,6 @@ class AcpConnectionTest {
         onDiagnostic: (String) -> Unit,
         terminateTree: () -> Unit = { process.destroyForcibly() },
         onOrderedInteraction: (suspend (JsonObject, () -> Unit) -> JsonObject)? = null,
-        terminals: AcpV1TerminalHandler? = null,
         onElicitation: (suspend (JsonObject) -> JsonObject)? = null,
         urlElicitation: Boolean = false,
     ): AcpConnection {
@@ -612,7 +611,7 @@ class AcpConnectionTest {
             }
         }
         return AcpConnection(transport, onNotification, onPermission, onDiagnostic,
-            onOrderedInteraction = onOrderedInteraction, terminals = terminals,
+            onOrderedInteraction = onOrderedInteraction,
             onElicitation = onElicitation, urlElicitation = urlElicitation)
     }
 

@@ -1,6 +1,6 @@
 # 10 — Skills, Plugins & Slash Commands
 
-AntiGem provides an extensible customization system that lets you equip AI agents with specialized knowledge, install supported agent plugins, and create productivity slash shortcuts.
+Agclio provides an extensible customization system that lets you equip AI agents with specialized knowledge, install supported agent plugins, and create productivity slash shortcuts.
 
 ---
 
@@ -76,7 +76,7 @@ Save time on frequent instructions by setting up custom trigger commands under *
 - Tap **Delete** next to any custom command and confirm in the dialog: **Delete /name?**.
 
 ### Using Commands in Chat:
-- In the chat box, type `/` followed by your keyword (e.g. `/audit main.py`) and tap Send. AntiGem automatically replaces the shortcut with your full expanded prompt template!
+- In the chat box, type `/` followed by your keyword (e.g. `/audit main.py`) and tap Send. Agclio automatically replaces the shortcut with your full expanded prompt template!
 
 ---
 

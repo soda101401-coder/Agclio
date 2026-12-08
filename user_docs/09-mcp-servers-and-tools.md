@@ -1,6 +1,6 @@
 # 09 — Tools & MCP Servers
 
-AntiGem features deep integration with the open-source **Model Context Protocol (MCP)**. MCP standardizes how AI agents communicate with local processes and remote services, giving agents the ability to run shell commands, automate mobile apps, browse the web, read files, and trigger assistant actions.
+Agclio features deep integration with the open-source **Model Context Protocol (MCP)**. MCP standardizes how AI agents communicate with local processes and remote services, giving agents the ability to run shell commands, automate mobile apps, browse the web, read files, and trigger assistant actions.
 
 ---
 
@@ -9,9 +9,9 @@ AntiGem features deep integration with the open-source **Model Context Protocol 
 Large Language Models on their own can only generate text based on training data. An **MCP Server** acts as a bridge between the AI model and external tools:
 - The server declares what functions or tools it can perform (for example, taking a browser screenshot or running a bash command).
 - The agent calls these functions with arguments when reasoning through your prompt.
-- AntiGem routes the requests to the local bridge or process, enforces user permissions, and sends the structured response back to the agent.
+- Agclio routes the requests to the local bridge or process, enforces user permissions, and sends the structured response back to the agent.
 
-AntiGem manages MCP configurations through the global `mcp_config.json` file and provides a clean graphical interface in **Settings → MCP Servers**. At the top of the screen, you will see the overview: *"Configure local process (Stdio) or remote (SSE) MCP servers"*.
+Agclio manages MCP configurations through the global `mcp_config.json` file and provides a clean graphical interface in **Settings → MCP Servers**. At the top of the screen, you will see the overview: *"Configure local process (Stdio) or remote (SSE) MCP servers"*.
 
 ---
 
@@ -40,7 +40,7 @@ Below the header card, tap **Browse MCP Catalog / Marketplace (1-Click)** to ope
   - Clear plain-language description of what capabilities the package adds.
   - Connection mode indicator: **⚡ Stdio** (showing CLI command and template arguments) or **🌐 Remote** (showing the SSE endpoint URL).
 - **README Documentation**: Tap **README** on any package card to open a full markdown preview of the documentation, setup requirements, and available tools without leaving the app.
-- **1-Click Install**: Tap the terracotta **Install** button. AntiGem downloads the package configuration and writes it to your configuration file. When completed, the button updates to a green checkmark with an **Installed** badge.
+- **1-Click Install**: Tap the terracotta **Install** button. Agclio downloads the package configuration and writes it to your configuration file. When completed, the button updates to a green checkmark with an **Installed** badge.
 
 ---
 
@@ -66,7 +66,7 @@ To add any custom local or remote MCP server:
 - **SSE Endpoint URL \***: Full HTTP/HTTPS address (e.g. `https://stitch.googleapis.com/mcp` or `http://127.0.0.1:8000/sse`).
 - **HTTP Headers (Header: Value per line)**: Authentication and authorization headers (e.g. `Authorization: Bearer token` or `X-Goog-Api-Key: AQ...`).
 
-*(Note: MCP in AntiGem connects via local process Stdio or remote SSE HTTP streams; raw WebSockets are not used by the standard dialog).*
+*(Note: MCP in Agclio connects via local process Stdio or remote SSE HTTP streams; raw WebSockets are not used by the standard dialog).*
 
 4. Tap **Save**.
 

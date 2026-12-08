@@ -1,13 +1,13 @@
 # 08 — GitHub Integration
 
-GitHub is the world's most popular platform for hosting and sharing code. AntiGem integrates directly with the official GitHub CLI (`gh`), allowing you to authenticate, clone your repositories into local or server workspaces, configure Git credentials and commit signatures, and launch new repositories.
+GitHub is the world's most popular platform for hosting and sharing code. Agclio integrates directly with the official GitHub CLI (`gh`), allowing you to authenticate, clone your repositories into local or server workspaces, configure Git credentials and commit signatures, and launch new repositories.
 
 ---
 
 ## 🧭 Overview & Environment Detection
 
 
-When you navigate to **Settings → GitHub**, AntiGem checks whether the GitHub CLI is available:
+When you navigate to **Settings → GitHub**, Agclio checks whether the GitHub CLI is available:
 - **Checking**: You will see *"Checking the terminal for the GitHub CLI…"* (or *"Checking the server for the GitHub CLI…"* when connected in Server mode).
 - **Environment Badge**: An indicator pill displays **Runs on: This phone** or **Runs on: Server**, ensuring you know whether commands and credentials live locally in Termux or on your remote server.
 - **CLI Not Installed**: If `gh` is missing, an **Install GitHub CLI** card appears. On your phone, tap **Install gh** to install the package automatically via `pkg`. On a remote server, commands are suggested (`sudo apt install gh`, `sudo dnf install gh`, or `brew install gh`) alongside an **Install guide** button and a **Refresh** button.
@@ -20,10 +20,10 @@ Once `gh` is detected (showing its version, e.g. **gh version** `2.x.x`), the **
 
 ### Method A: Browser Sign-In (Recommended)
 1. Tap **Sign in with browser**.
-2. AntiGem contacts GitHub and displays **Your one-time code** — a large, bold monospace code.
+2. Agclio contacts GitHub and displays **Your one-time code** — a large, bold monospace code.
 3. Tap **Copy code & open GitHub**. The one-time code is immediately copied to your clipboard and your browser opens to `github.com/login/device`.
-4. In your browser, paste the one-time code and approve access for AntiGem.
-5. Return to AntiGem: the prompt changes from *"Waiting for you to approve in the browser…"* to *"Finishing sign-in and setting up git…"*, and automatically loads your profile.
+4. In your browser, paste the one-time code and approve access for Agclio.
+5. Return to Agclio: the prompt changes from *"Waiting for you to approve in the browser…"* to *"Finishing sign-in and setting up git…"*, and automatically loads your profile.
 
 ### Method B: Personal Access Token Sign-In
 1. Below the browser button, tap **Use a personal access token instead** (tap **Hide token sign-in** to collapse it).
@@ -69,7 +69,7 @@ The **Repositories** card lists your repositories:
 - **Reloading & Search**: Tap the refresh icon (**Reload repositories**) to fetch recent changes. Type into the **Search repositories** bar to filter your projects by name, language, or description.
 - **Repository Badges**: Every repository lists its privacy status (**Private** or public), whether it is a **Fork**, or if it is **Archived**, along with its programming language, star count (`★`), and last updated date.
 - **Repository Actions**: Tap any repository in the list to reveal its action menu:
-  - **Clone and open**: Downloads the repository to your workspace storage and opens it directly in the AntiGem IDE as an active project.
+  - **Clone and open**: Downloads the repository to your workspace storage and opens it directly in the Agclio IDE as an active project.
   - **Open on GitHub**: Opens the repository's GitHub web page in your external browser.
   - **Copy clone URL**: Copies the HTTPS Git URL to your clipboard for use in scripts or terminal commands.
 - **Paging**: Tap **Show more** at the bottom of the list to load additional repositories in batches of 30.
@@ -78,7 +78,7 @@ The **Repositories** card lists your repositories:
 
 ## 🚀 5. Creating New Repositories
 
-AntiGem does not have a manual "New repository" form button on the GitHub settings screen. Instead, repository creation is streamlined through the assistant or the command line:
+Agclio does not have a manual "New repository" form button on the GitHub settings screen. Instead, repository creation is streamlined through the assistant or the command line:
 
 1. **Via Terminal**:
    - Open the **Terminal** screen and run:

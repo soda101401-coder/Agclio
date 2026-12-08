@@ -1,8 +1,8 @@
-# AntiGem User Guide & Documentation
+# Agclio User Guide & Documentation
 
-Welcome to the **AntiGem** documentation! AntiGem is an all-in-one mobile development environment and AI assistant studio for Android. It combines coding agents, Paseo team sessions, a complete Linux terminal environment, a full-featured code editor (IDE), a run configuration screen and a file manager—running directly on your phone or connected to your computer.
+Welcome to the **Agclio** documentation! Agclio is an all-in-one mobile development environment and AI assistant studio for Android. It combines coding agents, Paseo team sessions, a complete Linux terminal environment, a full-featured code editor (IDE), a run configuration screen and a file manager—running directly on your phone or connected to your computer.
 
-This documentation is written for everyday, non-technical users. You do not need to be a software developer or a command-line expert to use AntiGem. Every guide explains concepts in plain language, walks you through each screen step-by-step, describes what you should see, and shows you how to fix things when something doesn’t go as expected.
+This documentation is written for everyday, non-technical users. You do not need to be a software developer or a command-line expert to use Agclio. Every guide explains concepts in plain language, walks you through each screen step-by-step, describes what you should see, and shows you how to fix things when something doesn’t go as expected.
 
 Looking for a chapter's sections at a glance? The full table of contents for every guide is in **[index.md](index.md)**.
 
@@ -13,8 +13,8 @@ Looking for a chapter's sections at a glance? The full table of contents for eve
 If you are experiencing an immediate issue, check these fast solutions:
 
 - **Can't connect or red dot in top bar?**
-  1. Swipe down your Android notification shade: check if the persistent "AntiGem Service" notification is active.
-  2. Open Android **Settings → Apps → AntiGem → Battery** and set to **Unrestricted** so Android does not kill background processes.
+  1. Swipe down your Android notification shade: check if the persistent "Agclio Service" notification is active.
+  2. Open Android **Settings → Apps → Agclio → Battery** and set to **Unrestricted** so Android does not kill background processes.
   3. If running locally on phone, open **Settings → Servers & Connectivity** and ensure **Remote Mode** is turned **OFF**.
 - **The AI agent won't answer or is stuck thinking?**
   1. Look at the bottom-right corner of the chat input bar: while generating, the send button becomes a **Red Square (Stop button)**. Tap it to stop execution.
@@ -25,7 +25,7 @@ If you are experiencing an immediate issue, check these fast solutions:
 
 ## 🗺️ Documentation Directory
 
-Explore the guides below to learn how each part of AntiGem works:
+Explore the guides below to learn how each part of Agclio works:
 
 | # | Guide | What You Will Learn |
 |---|---|---|
@@ -40,16 +40,16 @@ Explore the guides below to learn how each part of AntiGem works:
 | **08** | [GitHub Integration](08-github-integration.md) | Signing in to GitHub (web device code or token), downloading (cloning) repositories, and publishing new projects. |
 | **09** | [Tools & MCP Servers](09-mcp-servers-and-tools.md) | Connecting extra capabilities (browser, terminal, device automation) safely using Model Context Protocol (MCP) presets and custom servers. |
 | **10** | [Skills & Plugins](10-plugins-and-skills.md) | Expanding what your AI agents can do with custom skills (`SKILL.md`), plugin repositories, and custom slash commands. |
-| **12** | [Server Mode & Remote Access](12-server-mode-and-remote-access.md) | Running AntiGem on your phone while letting a powerful desktop or cloud server handle heavy computing and conserve battery. |
+| **12** | [Server Mode & Remote Access](12-server-mode-and-remote-access.md) | Running Agclio on your phone while letting a powerful desktop or cloud server handle heavy computing and conserve battery. |
 | **13** | [Complete Settings Reference](13-settings-reference.md) | An exhaustive walkthrough of active settings pages: Themes, Appearance, Servers, Backups, Protection, ADB Connect, Automation, Termux:API, Changelog, and About. |
 | **14** | [Troubleshooting & Diagnostics](14-troubleshooting-and-diagnostics.md) | Plain-language self-help for connection errors, audio/mic issues, terminal freezes, and problem reporting. |
 | **15** | [FAQ & Glossary](15-faq-and-glossary.md) | Answers to common questions and plain-English definitions of technical terms used throughout the app. |
 
 ---
 
-## 📱 Quick Concept: How AntiGem is Organized
+## 📱 Quick Concept: How Agclio is Organized
 
-AntiGem is designed so you can switch between doing different tasks without losing your place:
+Agclio is designed so you can switch between doing different tasks without losing your place:
 
 1. **Persistent Screens**: The app has five main screens: **Chat**, **IDE**, **Terminal**, **Files**, and **Run**. Project web URLs open in the system browser.
 2. **Workspace navigation**: Switch between Chat, IDE, Terminal, Files and Run through the in-app navigation.
@@ -61,7 +61,7 @@ AntiGem is designed so you can switch between doing different tasks without losi
 
 ### ❌ Symptom: The app feels slow, or UI lag occurs after long sessions.
 - **What to check**: Check how many terminal sessions and agent tasks are running.
-- **How to fix**: Close unused terminal sessions by typing `exit`, and navigate to **Android Settings → Apps → AntiGem → Storage → "Manage space" → AntiGem Space Manager → "Clear Temporary Cache"**.
+- **How to fix**: Close unused terminal sessions by typing `exit`, and navigate to **Android Settings → Apps → Agclio → Storage → "Manage space" → Agclio Space Manager → "Clear Temporary Cache"**.
 
 ### ❌ Symptom: An AI agent produced code, but it doesn't appear in my project files.
 - **What to check**: Check if the agent paused waiting for an approval, or if it ran in Sandbox mode outside the active directory.

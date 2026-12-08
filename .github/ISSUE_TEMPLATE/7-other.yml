@@ -7,7 +7,7 @@ body:
       value: |
         ⚠️ **Use this only if you have no other choice.**
         Bug, crash, install problem, agent / model problem, improvement or new feature? Go back and pick that template instead: issues here that fit one of them will be **closed**.
-        Questions ("how do I…?") go to the [WhatsApp community](https://chat.whatsapp.com/IGQX8q9zSVV0RarG70sclV).
+        Questions ("how do I…?") should first check the [User guide](https://github.com/soda101401-coder/Agclio/blob/main/user_docs/README.md).
 
   - type: checkboxes
     id: checks
@@ -16,7 +16,7 @@ body:
       options:
         - label: I checked the other templates and none of them fits.
           required: true
-        - label: I searched the [existing issues](https://github.com/Soda14615/Agclio/issues?q=is%3Aissue) and this is not a duplicate.
+        - label: I searched the [existing issues](https://github.com/soda101401-coder/Agclio/issues?q=is%3Aissue) and this is not a duplicate.
           required: true
 
   - type: textarea

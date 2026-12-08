@@ -45,7 +45,7 @@ Settings & Preferences (MAIN)
 ---
 
 ## 1. Settings & Preferences (`MAIN`)
-*Subtitle: "Configure your AntiGem experience"*
+*Subtitle: "Configure your Agclio experience"*
 The root settings menu. Displays clean, rounded groups of rows for quick navigation to all sub-screens, including current status indicators (e.g. server online status, active agent count, theme mode, and GitHub sign-in state).
 
 ---
@@ -58,7 +58,7 @@ The root settings menu. Displays clean, rounded groups of rows for quick navigat
   - `Dark`: Dark theme optimized for night use and OLED battery savings.
 - **Built-in Color Themes** (`BuiltInThemes.all` — 25 palettes):
   - *Light Themes (8)*: **Porcelain** (Default light with amber accent), **Lavender** (Soft lilac with violet accent), **Sky** (Crisp airy light blue), **Sakura** (Soft cherry blossom pink), **Mint** (Fresh light green), **Linen** (Warm minimal off-white), **Paper** (Warm sepia paper), and **Solarized Light** (Classic low-glare cream).
-  - *Dark Themes (17)*: **Midnight Aurora** (Default dark with ink-blue, violet and aurora teal), **Obsidian** (Deep black with periwinkle glow), **Graphite** (Warm charcoal with glowing amber), **Midnight** (Pure OLED black with electric cyan), **High Contrast** (Maximum readability: white on black with bold yellow), **Amber Night** (Original AntiGem dark look), **Mocha** (Pastel cocoa-blue with lavender and pink), **Neon City** (Nighttime blues with electric violet), **Aurora** (Teal and violet over night sky), **Nord** (Calm arctic blue-grey), **Dracula** (Dark purple with vivid pink, green and cyan), **Velvet** (Dusky rose and soft violet on deep plum), **Deep Ocean** (Deep navy with sky-blue accent), **Ember** (Retro warm dark with toasted browns and orange), **Forest** (Dark pine green with leaf accent), **Sunset** (Warm plum dusk with orange glow), and **Solarized Dark** (Classic teal-black).
+  - *Dark Themes (17)*: **Midnight Aurora** (Default dark with ink-blue, violet and aurora teal), **Obsidian** (Deep black with periwinkle glow), **Graphite** (Warm charcoal with glowing amber), **Midnight** (Pure OLED black with electric cyan), **High Contrast** (Maximum readability: white on black with bold yellow), **Amber Night** (Original Agclio dark look), **Mocha** (Pastel cocoa-blue with lavender and pink), **Neon City** (Nighttime blues with electric violet), **Aurora** (Teal and violet over night sky), **Nord** (Calm arctic blue-grey), **Dracula** (Dark purple with vivid pink, green and cyan), **Velvet** (Dusky rose and soft violet on deep plum), **Deep Ocean** (Deep navy with sky-blue accent), **Ember** (Retro warm dark with toasted browns and orange), **Forest** (Dark pine green with leaf accent), **Sunset** (Warm plum dusk with orange glow), and **Solarized Dark** (Classic teal-black).
 
 ---
 
@@ -110,7 +110,7 @@ A comprehensive configuration screen for managing local and remote agent daemons
 - **Security Token (Header Obfuscation)**:
   - 12-Character Secret Token, HTTP Framed Header display, **Randomize** button, **Copy Header** button.
 - **Save Server & Security Settings**:
-  - Validates all fields and prompts with **Reopen AntiGem?** (**Reopen Now** / **Later**).
+  - Validates all fields and prompts with **Reopen Agclio?** (**Reopen Now** / **Later**).
 
 ---
 
@@ -208,7 +208,7 @@ The settings row badge displays `<N> skills · <M> plugins`. Tapping it opens th
   - Description: *"Pick projects from the IDE and chat workspaces. Choose a clean git-aware archive (skips node_modules and build output) or a full copy. Restores map back to the right folders, with a safety backup."*
   - Button: **Manage projects**
   - Dialog options: Tabs for **Backup** and **Restore**, selection of **Git-Aware (Clean)** (*Excludes node_modules & build caches*) or **Full Raw Archive** (*All files, symlinks & permissions as-is*), select all/deselect, and project item tree.
-*(Note: "Clear Temporary Cache" is not in Backups & Restore; it is located in AntiGem Space Manager).*
+*(Note: "Clear Temporary Cache" is not in Backups & Restore; it is located in Agclio Space Manager).*
 
 ---
 
@@ -219,20 +219,20 @@ Banner: **Data Loss Prevention** (*"Protect your local Linux environment, CLI to
   - Status: Displays **"Status: Protected (Device Admin Active)"** (green) or **"Status: Inactive (Optional)"** (gray).
   - Protection: Activating Android Device Administrator greys out the "Uninstall" button at the OS level across phone launchers, preventing accidental deletion of project repos and Linux packages.
   - Buttons: **Activate Uninstall Protection** (or **Deactivate Uninstall Protection**), and **Open System Device Admin Apps List**.
-  - Confirmation Dialog: Tapping deactivate prompts **"Disable Uninstall Protection?"** (*"This will remove AntiGem's Device Admin status. The app will become vulnerable to accidental home-screen uninstallation."*) with buttons **Deactivate** and **Cancel**.
+  - Confirmation Dialog: Tapping deactivate prompts **"Disable Uninstall Protection?"** (*"This will remove Agclio's Device Admin status. The app will become vulnerable to accidental home-screen uninstallation."*) with buttons **Deactivate** and **Cancel**.
   - Sideloaded App Tip (Android 13+): *"If your phone shows 'Restricted setting', open App Info > tap the 3 dots in the top right > select 'Allow restricted settings'."* with button **Open App Info**.
 - **Card 2: App Info Clear Data Shield**:
   - Status: Displays **"Enabled (Replaces Clear Data with Space Manager)"** (blue) or **"Disabled (Standard OS Clear Data)"** (gray).
-  - Switch Toggle: When enabled (default), tapping "Clear Data" inside Android system Settings > App Info routes directly to AntiGem's Safe Space Manager instead of wiping everything instantly with one tap.
-  - Buttons: **Open App Info** and **Open Space Manager Preview** (which opens AntiGem Space Manager directly).
+  - Switch Toggle: When enabled (default), tapping "Clear Data" inside Android system Settings > App Info routes directly to Agclio's Safe Space Manager instead of wiping everything instantly with one tap.
+  - Buttons: **Open App Info** and **Open Space Manager Preview** (which opens Agclio Space Manager directly).
 
 ---
 
-## 🗄️ AntiGem Space Manager (Standalone System Screen)
+## 🗄️ Agclio Space Manager (Standalone System Screen)
 *Subtitle: "Safe storage and data loss protection"*
 
-Opened from **Android Settings → Apps → AntiGem → Storage → "Manage space"** (when App Info Clear Data Shield is active) or via **Open Space Manager Preview** in Data Loss Protection settings.
-- **Header**: **"AntiGem Space Manager"** with subtitle *"Safe storage and data loss protection"*.
+Opened from **Android Settings → Apps → Agclio → Storage → "Manage space"** (when App Info Clear Data Shield is active) or via **Open Space Manager Preview** in Data Loss Protection settings.
+- **Header**: **"Agclio Space Manager"** with subtitle *"Safe storage and data loss protection"*.
 - **Card 1: Total App Footprint**:
   - Storage calculation: Displays formatted disk footprint (e.g. `1.8 GB`) or *"Calculating storage..."*.
   - Note: *"This includes your Termux Linux packages, AI configuration, and local SQLite data."*.
@@ -244,7 +244,7 @@ Opened from **Android Settings → Apps → AntiGem → Storage → "Manage spac
   - Note: *"Performs a complete wipe of all app data, removing Linux packages, accounts, and chats."*.
   - Button: **Wipe All App Data**.
   - Multi-Step Confirmation Sequence:
-    1. **"Confirm Full Reset"** dialog: *"Are you sure you want to factory reset AntiGem? This will permanently delete all installed Linux packages, workspaces, accounts, and chats."* Tap **Proceed to Confirmation** (or **Cancel**).
+    1. **"Confirm Full Reset"** dialog: *"Are you sure you want to factory reset Agclio? This will permanently delete all installed Linux packages, workspaces, accounts, and chats."* Tap **Proceed to Confirmation** (or **Cancel**).
     2. **"Confirm Destruction"** dialog: *"To confirm and permanently wipe all app data and local Linux storage, type the confirmation phrase exactly as shown below: `iknowwhatiamdoing`"*.
     3. Type `iknowwhatiamdoing` into the input field.
     4. Button **Delete Everything** becomes active. Tapping it permanently wipes all user data and resets the app.
@@ -354,7 +354,7 @@ Connects the terminal's built-in `adb` (Android Debug Bridge) command to this ph
 1. Tap **Install android-tools** (or **Repair ADB**) if adb is not ready.
 2. Tap **Open Wireless debugging** (or **Open About phone** to enable Developer Options by tapping Build number 7 times).
 3. Under Wireless Debugging, tap **Pair device with pairing code**.
-4. Tap **Pair manually instead** in AntiGem, enter the 6-digit **Code** and 5-digit **Port**, then tap **Pair**.
+4. Tap **Pair manually instead** in Agclio, enter the 6-digit **Code** and 5-digit **Port**, then tap **Pair**.
 5. Once paired, enter the connection **Port** (or leave Auto) and tap **Connect**.
 6. Toggle **Reconnect automatically** to stay connected across Wi-Fi sessions.
 ### What to Expect:
@@ -366,14 +366,14 @@ Under **Devices**, your phone appears (e.g. `127.0.0.1:port device`). You or the
 *Subtitle: "Let AI agents see and control this phone"*
 ### What it is:
 Allows AI agents to interact with your phone's Android operating system (inspecting the accessibility UI hierarchy, tapping buttons, scrolling, and entering text) via the `android_automation_mcp` server.
-- **Service Name**: **AntiGem Android Automation**
+- **Service Name**: **Agclio Android Automation**
 - **Status Indicator**:
   - **Not allowed**: Subtitle *"Grant the permissions below to use it"*.
   - **Allowed**: Subtitle *"Agents with the Android Automation MCP can control this phone"*.
   - **Not running**: Subtitle *"The service is on but Android hasn't started it. Turn it off and on again."*.
 ### Setup Steps:
 1. **1. Accessibility service** (Required):
-   - Tap **Open Accessibility**, find **AntiGem Android Automation**, and turn it on.
+   - Tap **Open Accessibility**, find **Agclio Android Automation**, and turn it on.
    - Alternatively, if ADB is connected, tap **Turn on with ADB** to enable in one tap.
    - If already running, tap **Turn off in Accessibility** to disable.
    - *Switch greyed out, or "Restricted setting"?*: Android 13+ blocks accessibility for sideloaded APKs. Tap **Open App info**, tap the three dots (⋮) in the top-right corner, select **Allow restricted settings**, and then enable the service.
@@ -397,17 +397,17 @@ Allows AI agents to interact with your phone's Android operating system (inspect
 ### What it is:
 Bridges Android hardware capabilities (battery level, camera, clipboard, notifications, vibrate, location) to command-line shell scripts.
 ### Modes (one at a time):
-1. **Built-in** (Default, *No app needed*): AntiGem handles clipboard, toast, torch, vibration, text to speech, battery, volume and notifications. Other commands (location, camera, sensors, SMS, …) say they need AntiGem's Termux:API app.
-2. **AntiGem's Termux:API app**: every `termux-*` command goes to the app (`ai.antigem.api`, built for AntiGem and sharing its Linux user). It can be chosen once the app is installed; if it is removed later, the commands say so until it is installed again or Built-in is chosen.
+1. **Built-in** (Default, *No app needed*): Agclio handles clipboard, toast, torch, vibration, text to speech, battery, volume and notifications. Other commands (location, camera, sensors, SMS, …) say they need Agclio's Termux:API app.
+2. **Agclio's Termux:API app**: every `termux-*` command goes to the app (`ai.antigem.api`, built for Agclio and sharing its Linux user). It can be chosen once the app is installed; if it is removed later, the commands say so until it is installed again or Built-in is chosen.
 ### Status:
-- **termux-api package**: the `termux-*` commands themselves. AntiGem installs it during setup (or on the next start of an older install); **Install** runs `pkg install termux-api` when it is missing.
-- **AntiGem's Termux:API app**: installed or not; **Get the app** opens its releases page.
+- **termux-api package**: the `termux-*` commands themselves. Agclio installs it during setup (or on the next start of an older install); **Install** runs `pkg install termux-api` when it is missing.
+- **Agclio's Termux:API app**: installed or not; **Get the app** opens its releases page.
 
 ---
 
 ## 24. What's New (`CHANGELOG`)
-*Subtitle: "Every AntiGem version and what changed"*
-An interactive timeline of every release of AntiGem. Changes are organized by version cards with color-coded tags:
+*Subtitle: "Every Agclio version and what changed"*
+An interactive timeline of every release of Agclio. Changes are organized by version cards with color-coded tags:
 - 🟩 **NEW**: New features and capabilities.
 - 🟨 **FIXED**: Bug fixes and stability improvements.
 - 🟦 **IMPROVED**: Performance enhancements and UI polish.
@@ -438,4 +438,4 @@ An interactive timeline of every release of AntiGem. Changes are organized by ve
 
 ### ❌ Symptom: Download & Install Local Tools fails with "Storage full".
 - **What to check**: Check available phone storage in Android Settings.
-- **How to fix**: Open **Android Settings → Apps → AntiGem → Storage → "Manage space" → AntiGem Space Manager**, tap **Clear Temporary Cache**, and ensure you have at least 2 GB of free space before tapping Download & Install Local Tools.
+- **How to fix**: Open **Android Settings → Apps → Agclio → Storage → "Manage space" → Agclio Space Manager**, tap **Clear Temporary Cache**, and ensure you have at least 2 GB of free space before tapping Download & Install Local Tools.

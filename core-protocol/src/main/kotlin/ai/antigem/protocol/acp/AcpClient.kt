@@ -209,18 +209,11 @@ class AcpClient private constructor(
                             })
                         })
                         if (supportsSubagents) put("subagents", buildJsonObject {})
-                        if (connection.canAdvertiseTerminals) put("terminal", true)
                         if (connection.supportsFormElicitation || connection.supportsUrlElicitation) put("elicitation", buildJsonObject {
                             if (connection.supportsFormElicitation) put("form", buildJsonObject {})
                             if (connection.supportsUrlElicitation) put("url", buildJsonObject {})
                         })
                     })
-                }, beforeReply = { response ->
-                    // Commit negotiation at the reader boundary, before any
-                    // following agent-originated request can be dispatched.
-                    if ((response as? JsonObject)?.get("protocolVersion") == JsonPrimitive(1)) {
-                        connection.enableNegotiatedTerminals()
-                    }
                 }) as? JsonObject ?: throw IOException("Invalid ACP initialize response")
                 if (result["protocolVersion"] != JsonPrimitive(1)) {
                     throw IOException("Unsupported ACP version: ${result["protocolVersion"]}")

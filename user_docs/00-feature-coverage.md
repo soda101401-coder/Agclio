@@ -51,7 +51,7 @@ The settings dialog dynamically filters visible rows based on build flavor, inst
 
 | Enum Name | Title & Subtitle in Code | Visibility Condition | Documented In | Section Reference |
 | :--- | :--- | :--- | :--- | :--- |
-| `MAIN` | **Settings & Preferences** (*"Configure your AntiGem experience"*) | Always visible | [13-settings-reference.md](13-settings-reference.md) | Overview |
+| `MAIN` | **Settings & Preferences** (*"Configure your Agclio experience"*) | Always visible | [13-settings-reference.md](13-settings-reference.md) | Overview |
 | `THEMES` | **Themes** (*"Light and dark mode, and the theme gallery"*) | Always visible | [13-settings-reference.md](13-settings-reference.md) | Section 2a |
 | `APPEARANCE` | **Appearance** (*"Chat text size, chat list, header icons and the app switcher"*) | Always visible | [13-settings-reference.md](13-settings-reference.md) | Section 2b |
 | `SERVERS` | **Servers & Connectivity** (*"Configure AGY Hub and IDE Bridge endpoints"*) | Always visible | [12-server-mode-and-remote-access.md](12-server-mode-and-remote-access.md) | Whole document & Section 2 |
@@ -70,11 +70,11 @@ The settings dialog dynamically filters visible rows based on build flavor, inst
 | `GITHUB` | **GitHub** (*"Sign in with the GitHub CLI, your repositories and git credentials"*) | Always visible. | [08-github-integration.md](08-github-integration.md) & [13-settings-reference.md](13-settings-reference.md) | Section 19 |
 | `ADB_CONNECT` | **ADB Connect** (*"Connect the terminal's adb to this phone over Wireless debugging"*) | Always visible | [13-settings-reference.md](13-settings-reference.md) | Section 20 |
 | `ANDROID_AUTOMATION`| **Android Automation** (*"Let AI agents see and control this phone"*) | Always visible | [13-settings-reference.md](13-settings-reference.md) | Section 21 |
-| `TERMUX_API` | **Termux:API** (*"How termux-api commands are handled"*) | Accessible from Termux Support (the external app is AntiGem's Termux:API build) | [13-settings-reference.md](13-settings-reference.md) | Section 23 |
-| `CHANGELOG` | **What's new** (*"Every AntiGem version and what changed"*) | Always visible | [13-settings-reference.md](13-settings-reference.md) | Section 24 |
+| `TERMUX_API` | **Termux:API** (*"How termux-api commands are handled"*) | Accessible from Termux Support (the external app is Agclio's Termux:API build) | [13-settings-reference.md](13-settings-reference.md) | Section 23 |
+| `CHANGELOG` | **What's new** (*"Every Agclio version and what changed"*) | Always visible | [13-settings-reference.md](13-settings-reference.md) | Section 24 |
 | `ABOUT` | **About & Info** (*"App version and package details"*) | Always visible | [13-settings-reference.md](13-settings-reference.md) | Section 25 |
 
-*(Note on `Manage space`: The AntiGem Space Manager (`ManageSpaceActivity.kt`) is a dedicated system activity accessed via Android Settings → Apps → AntiGem → Storage → Manage space. It is not an enum in `SettingsSection`, but is a real app screen fully documented in [13-settings-reference.md](13-settings-reference.md) and [14-troubleshooting-and-diagnostics.md](14-troubleshooting-and-diagnostics.md)).*
+*(Note on `Manage space`: The Agclio Space Manager (`ManageSpaceActivity.kt`) is a dedicated system activity accessed via Android Settings → Apps → Agclio → Storage → Manage space. It is not an enum in `SettingsSection`, but is a real app screen fully documented in [13-settings-reference.md](13-settings-reference.md) and [14-troubleshooting-and-diagnostics.md](14-troubleshooting-and-diagnostics.md)).*
 
 
 ---

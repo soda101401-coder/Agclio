@@ -5,7 +5,7 @@
 Gradle 版本由仓库中的 Wrapper 固定。
 
 ```sh
-git clone https://github.com/Soda14615/Agclio.git
+git clone https://github.com/soda101401-coder/Agclio.git
 cd Agclio
 git submodule update --init --depth 1 termux-am
 sdkmanager 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'

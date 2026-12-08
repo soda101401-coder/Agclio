@@ -11,7 +11,6 @@ from importlib.util import spec_from_file_location, module_from_spec
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 LOCK = REPO / "native/proot/source-lock.json"
-LEGACY_LOCK = REPO / "native/proot/source-lock-legacy.json"
 NAMES = ("libagclio_proot.so", "libagclio_proot_loader.so",
          "libagclio_proot_talloc.so", "libagclio_proot_shmem.so")
 spec = spec_from_file_location("agclio_verify_elf", REPO / "native/runtime-core/verify_elf.py")
@@ -55,9 +54,9 @@ def verify(root, apk=None, expected_profile=None, expected_provenance=None):
               "Candidate builder/verifier does not match the current checkout")
         check(set(p.name for p in (root / "jniLibs").iterdir()) == {"arm64-v8a"}, "Unexpected candidate ABI")
         check(set(p.name for p in (root / "assets").iterdir()) == {"proot"}, "Unexpected candidate asset directory")
-    lock_path = LOCK if profile in ("upstream", "enhanced", "socket-review", "hardlink-review", "enhanced-hardlink") else LEGACY_LOCK
+    lock_path = LOCK
     lock = json.loads(lock_path.read_text())
-    if lock_path == LOCK and expected_profile is not None:
+    if expected_profile is not None:
         gradle = (REPO / "app/build.gradle.kts").read_text()
         check(re.findall(r"(?m)^\s*minSdk\s*=\s*(\d+)\s*$", gradle) == [str(lock["app_min_sdk"])],
               "App minSdk changed; review source lock before reusing PRoot")
@@ -71,8 +70,7 @@ def verify(root, apk=None, expected_profile=None, expected_provenance=None):
     check(selected == sorted([known[p] for p in ids], key=lambda p: p["order"]), "Patch metadata/order mismatch")
     check(all(set(p["requires"]) <= set(ids) and not set(p["exclusive_with"]) & set(ids)
               for p in selected), "Incompatible patches")
-    effective_profile = "upstream" if profile == "legacy-upstream" else profile
-    check((profile == "selected" and ids) or (effective_profile in lock["profiles"] and ids == lock["profiles"][effective_profile]),
+    check(profile in lock["profiles"] and ids == lock["profiles"][profile],
           "Profile mismatch")
     check({p.name for p in jni.iterdir()} == set(NAMES), "Unexpected native file set")
     expected = {f"jniLibs/arm64-v8a/{name}": hash_file(jni / name) for name in NAMES}

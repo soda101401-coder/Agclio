@@ -1,6 +1,6 @@
-# AntiGem User Documentation — Master Index
+# Agclio User Documentation — Master Index
 
-This is the table of contents for the whole AntiGem user guide. Every chapter is listed below with all of its sections, so you can jump straight to the part you need.
+This is the table of contents for the whole Agclio user guide. Every chapter is listed below with all of its sections, so you can jump straight to the part you need.
 
 If you are new, start with the [front page](README.md), then [Getting Started](01-getting-started-and-onboarding.md). If something is broken right now, go to [Troubleshooting & Diagnostics](14-troubleshooting-and-diagnostics.md).
 
@@ -26,7 +26,7 @@ Quick fixes for the three most common problems, the chapter directory, and how t
 
 - 🆘 Quick Help: Start Here
 - 🗺️ Documentation Directory
-- 📱 Quick Concept: How AntiGem is Organized
+- 📱 Quick Concept: How Agclio is Organized
 - 🛠️ General Troubleshooting
 
 ### [00 — Feature Coverage & Verification Proof](00-feature-coverage.md)
@@ -38,7 +38,7 @@ Quick fixes for the three most common problems, the chapter directory, and how t
 ### [01 — Getting Started & First Launch](01-getting-started-and-onboarding.md)
 First launch, permissions, choosing your agents, installing the Linux tools, and workspace navigation.
 
-- 🚀 1. Welcome to AntiGem & Permissions (`AppPermissionsDialog`)
+- 🚀 1. Welcome to Agclio & Permissions (`AppPermissionsDialog`)
 - 🤖 2. Step 1: Choose Your Agents (`AgentsSetupUi`)
 - 📦 3. Setting Up the Local Linux Environment (`FullScreenLocalToolsInstaller`)
 - 🔘 4. Terminal App Setup (`TerminalLauncherOnboardingDialog`)
@@ -138,7 +138,7 @@ Running the heavy work on your own server: the three modes, saved profiles, addr
 - 🔀 5. Port Forwards (Server → This Phone)
 - 🛡️ 6. Security: Tokens & Proxy Access Headers
 - 🕹️ 7. Live Server Control & Logs
-- 💾 8. Saving Changes & Reopening AntiGem
+- 💾 8. Saving Changes & Reopening Agclio
 - 🛠️ Troubleshooting Server & Remote Connection Issues
 
 ### [13 — Complete Settings Reference](13-settings-reference.md)
@@ -155,7 +155,7 @@ A reference for settings and common operations.
 - 8. Terminal & Shell (`TERMINAL`)
 - 9. Backups & Restore (`BACKUPS`)
 - 10. Data Loss Protection (`DATA_PROTECTION`)
-- 🗄️ AntiGem Space Manager (Standalone System Screen)
+- 🗄️ Agclio Space Manager (Standalone System Screen)
 - 11. Commands & Permissions (`COMMANDS`)
 - 12. Antigravity (`ANTIGRAVITY`)
 - 13. Antigravity CLI (`AGY_CLI`)
