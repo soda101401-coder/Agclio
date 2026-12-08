@@ -13,6 +13,7 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -36,8 +37,9 @@ object GitHubNetworkHelper {
         "GitHub 加速 3 (ghfast.top)" to "https://ghfast.top/"
     )
 
-    val ipv4PreferredDns: Dns = Dns { hostname ->
-        Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
+    val ipv4PreferredDns: Dns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> =
+            Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
     }
 
     val sharedConnectionPool: ConnectionPool = ConnectionPool(5, 3, TimeUnit.MINUTES)
