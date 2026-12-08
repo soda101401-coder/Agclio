@@ -359,7 +359,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     }
 
     // Attachment Selector Anchored Floating Popover
-    if (showAttachmentSelector && attachmentAnchor != null) {
+    if (showAttachmentSelector) {
         AttachmentSelectorBottomSheet(
             onPickImage = { photoPickerLauncher.launch("image/*") },
             onTakePhoto = onTakePhotoClick,

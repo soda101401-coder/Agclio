@@ -77,7 +77,8 @@ fun rememberBouncyOverscrollEffect(): BouncyOverscrollEffect {
  * the finger has moved up or down past the touch slop).
  */
 fun Modifier.bounceWhenNotScrollable(active: Boolean, effect: BouncyOverscrollEffect): Modifier =
-    if (!active) this else pointerInput(effect) {
+    pointerInput(active, effect) {
+        if (!active) return@pointerInput
         try {
             val tracker = VelocityTracker()
             detectVerticalDragGestures(

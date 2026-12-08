@@ -58,6 +58,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -252,7 +254,17 @@ fun SettingsDialog(
     // every list in settings bounces at its ends like iOS instead of Android's stretch
     ai.antigem.ui.components.ProvideBouncyOverscroll {
         Surface(
-            modifier = Modifier.fillMaxSize().appPredictiveBackForeground(rootBackProgress),
+            modifier = Modifier
+                .fillMaxSize()
+                .appPredictiveBackForeground(rootBackProgress)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Final)
+                            event.changes.forEach { if (!it.isConsumed) it.consume() }
+                        }
+                    }
+                },
             color = canvasBg
         ) {
             AppPageNavDisplay(

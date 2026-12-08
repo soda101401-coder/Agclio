@@ -2173,7 +2173,7 @@ fun ChatScreen(
         onOpenCloudRunCommand = { showCloudRunCommand = true },
         onOpenModelSelector = { showModelSelector = true },
         onSetModelPopoverOpen = { showModelPopover = it },
-        onOpenAttachmentSelector = { if (attachmentAnchor != null) showAttachmentSelector = true },
+        onOpenAttachmentSelector = { showAttachmentSelector = true },
         onOpenStopConfirm = { showStopConfirmDialog = true },
         onSetPaseoDelegateParent = { paseoDelegateParent = it },
         onSetPaseoFoldOverride = { fold ->
@@ -2210,7 +2210,7 @@ fun ChatScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             ModalNavigationDrawer(
                 drawerState = drawerState,
-                gesturesEnabled = isVisible,
+                gesturesEnabled = isVisible && settingsRequest == null,
                 drawerContent = {
                     ChatHistoryDrawerHost(
                         viewModel = viewModel,
