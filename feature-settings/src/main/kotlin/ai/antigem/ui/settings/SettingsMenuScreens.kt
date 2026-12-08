@@ -244,12 +244,20 @@ private fun MainSettingsMenu(
         scrollState = scrollState,
         cardBg = cardBg,
         edgeToEdgeBottom = true,
-        groupLabels = listOf(stringResource(R.string.settings_group_personal), stringResource(R.string.settings_group_runtime), stringResource(R.string.settings_group_extensions), stringResource(R.string.settings_group_system), null),
+        groupLabels = listOf(
+            stringResource(R.string.settings_group_personal),
+            stringResource(R.string.settings_group_agents),
+            stringResource(R.string.settings_group_environment),
+            stringResource(R.string.settings_group_tools),
+            stringResource(R.string.settings_group_system)
+        ),
         groups = listOf(
+            // 1. Personalization
             listOf(
                 row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo, ai.antigem.theme.ThemeManager.current.name),
                 row(SettingsSection.CHAT, DsIconKind.Chat.vector, c.accentAlt)
             ),
+            // 2. Agents (models, global context, memory, MCP/skills, slash commands)
             listOf(
                 row(SettingsSection.AGENTS, DsIconKind.Agent.vector, MaterialTheme.colorScheme.primary, when {
                     enabledAgents.size == ai.antigem.domain.model.AgentKind.entries.size -> stringResource(R.string.settings_all_agents)
@@ -268,8 +276,14 @@ private fun MainSettingsMenu(
                     codexOn -> "Codex"
                     else -> "Antigravity"
                 }),
+                row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt),
+                row(SettingsSection.AGENT_MEMORY, DsRoundedIcons.Memory, c.accentAlt),
+                row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt),
+                row(SettingsSection.SLASH_COMMANDS, DsRoundedIcons.Slash, c.accentAlt)
+            ),
+            // 3. Runtime environment (Termux / Linux / Chroot / SSH & Terminal)
+            listOf(
                 row(SettingsSection.SERVERS, DsIconKind.Runtime.vector, c.info, runtimeLabel),
-                row(SettingsSection.SHARED_TOOLS, DsRoundedIcons.Download, c.accentTeal),
                 row(
                     SettingsSection.TERMINAL,
                     DsIconKind.Terminal.vector,
@@ -277,17 +291,14 @@ private fun MainSettingsMenu(
                     if (useSshTerminal || ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) "SSH" else stringResource(R.string.settings_local)
                 )
             ),
+            // 4. Tools (shared CLI tools & sandbox, dev/device tools)
             listOf(
-                row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt),
-                row(SettingsSection.AGENT_MEMORY, DsRoundedIcons.Memory, c.accentAlt),
-                row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt),
-                row(SettingsSection.SLASH_COMMANDS, DsRoundedIcons.Slash, c.accentAlt)
+                row(SettingsSection.SHARED_TOOLS, DsRoundedIcons.Download, c.accentTeal),
+                row(SettingsSection.DEV_TOOLS, DsIconKind.Code.vector, c.accentTeal)
             ),
+            // 5. System (data security & about)
             listOf(
-                row(SettingsSection.DEV_TOOLS, DsIconKind.Code.vector, c.accentTeal),
-                row(SettingsSection.DATA_SECURITY, DsIconKind.Security.vector, c.success)
-            ),
-            listOf(
+                row(SettingsSection.DATA_SECURITY, DsIconKind.Security.vector, c.success),
                 SettingsRowItem(
                     DsIconKind.About.vector, c.accentAlt, resources.getString(SettingsSection.ABOUT.titleRes),
                     "v${ai.antigem.data.preferences.AppBuildConfig.versionName}",

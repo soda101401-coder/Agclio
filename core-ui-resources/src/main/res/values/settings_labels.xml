@@ -206,6 +206,9 @@
     <string name="settings_section_context_memory_subtitle">"Global instructions, shared memory &amp; history"</string>
     <string name="settings_shared_skills_title">"Shared skills"</string>
     <string name="settings_group_personal">"Personalization"</string>
+    <string name="settings_group_agents">"Agents"</string>
+    <string name="settings_group_environment">"Environment"</string>
+    <string name="settings_group_tools">"Tools"</string>
     <string name="settings_group_runtime">"Agents &amp; environment"</string>
     <string name="settings_group_shared">"Shared capabilities"</string>
     <string name="settings_group_system">"System"</string>
