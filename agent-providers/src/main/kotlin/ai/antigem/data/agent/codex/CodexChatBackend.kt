@@ -14,11 +14,10 @@ import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.local.LocalServerManager
-import ai.antigem.data.agent.withUpdatedConversation
 import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.AgentCoalescingTask
-import ai.antigem.data.agent.mergeAgentConversations
+import ai.antigem.data.agent.NativeConversationCatalog
 import ai.antigem.data.agent.AgentCliJobObserver
 import ai.antigem.data.agent.HistoryReadTracker
 import ai.antigem.data.agent.claude.BridgeStartup
@@ -466,11 +465,10 @@ class CodexChatBackend(
     private val created = java.util.Collections.synchronizedSet(HashSet<String>())
     private val running = HashSet<String>()
     private val directoryPreferences = application.getSharedPreferences("codex_working_directories", android.content.Context.MODE_PRIVATE)
-    private val localConversations = LinkedHashMap<String, Conversation>()
+    private val conversationCatalog = NativeConversationCatalog(_conversations, store, running, projectLocalRunning = true)
     private val pendingAll = LinkedHashMap<String, CodexPending>()
     private val _answeringRequests = MutableStateFlow<Set<String>>(emptySet())
     val answeringRequests = _answeringRequests.asStateFlow()
-    private var lastServerList: List<Conversation> = emptyList()
     private class EventStream(val binding: RustCodexRuntime.Binding?) {
         var lastSeq = -1L
         var generation: Long? = null
@@ -610,8 +608,8 @@ class CodexChatBackend(
             startingLogin.clear()
             earlyLoginCompletions.clear()
             if (!RustCodexRuntime.isAgentEnabled(application)) {
-                localConversations.clear()
-                lastServerList = emptyList()
+                conversationCatalog.localRows.clear()
+                conversationCatalog.nativeRows = emptyList()
                 pendingAll.clear()
                 running.clear()
                 shadows.clear()
@@ -1173,26 +1171,18 @@ class CodexChatBackend(
             created.addAll(listedIds)
             running.removeAll { it !in active && it in listedIds }
             running.addAll(active.intersect(listedIds))
-            localConversations.keys.removeAll(listedIds)
+            conversationCatalog.localRows.keys.removeAll(listedIds)
             val normalComplete = res.obj().str("nextCursor").let { it.isNullOrBlank() || it == "null" }
             val archiveComplete = archived != null && archived.obj().str("nextCursor").let { it.isNullOrBlank() || it == "null" }
-            val retained = lastServerList.filter { old ->
+            val retained = conversationCatalog.nativeRows.filter { old ->
                 old.id !in listedIds && (!threadOnBinding(old.id, binding) ||
                     if (old.archived) !archiveComplete else !normalComplete)
             }
-            publishConversations(retained + scoped)
+            conversationCatalog.publish(retained + scoped)
             if (binding != null) historyReads.record(binding, startedAt)
         }
     }
 
-    private fun publishConversations(serverList: List<Conversation>? = null) {
-        if (serverList != null) lastServerList = serverList
-        // a new chat is local until Codex lists it: it is running too while its first reply runs
-        _conversations.value = mergeAgentConversations(
-            localConversations.values.map { c -> val active = c.id in running; if (c.isRunning == active) c else c.copy(isRunning = active) },
-            lastServerList.map { c -> val active = c.id in running; if (c.isRunning == active) c else c.copy(isRunning = active) },
-        )
-    }
 
     /** Only native ancestry establishes ownership; a fork or a similar title is not a child. */
     private fun nativeParentId(t: JsonObject?): String? {
@@ -1207,11 +1197,10 @@ class CodexChatBackend(
     private fun updateThreadSummary(id: String, thread: JsonObject?, binding: RustCodexRuntime.Binding?): Boolean {
         if (thread.str("id") != id || !threadOnBinding(id, binding)) return false
         if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) return false
-        val previous = lastServerList.firstOrNull { it.id == id }
+        val previous = conversationCatalog.nativeRows.firstOrNull { it.id == id }
         val summary = conversationOf(thread, previous?.archived ?: false) ?: return false
         created.add(id)
-        localConversations.remove(id)
-        publishConversations(lastServerList.filterNot { it.id == id } + summary)
+        conversationCatalog.acknowledge(summary)
         return true
     }
 
@@ -1475,7 +1464,7 @@ class CodexChatBackend(
         }
         if (active) running.add(id) else running.remove(id)
         val catalogUpdated = updateThreadSummary(id, read, binding)
-        if (!catalogUpdated) publishConversations()
+        if (!catalogUpdated) conversationCatalog.publish()
         refreshQueue(id)
         emitNow()
         // Optional feature discovery must not block chat history or mark it as failed.
@@ -1677,8 +1666,8 @@ class CodexChatBackend(
             emitNow()
             var threadId = conv.id
             if (isNew) {
-                localConversations[conv.id] = updated
-                publishConversations()
+                conversationCatalog.localRows[conv.id] = updated
+                conversationCatalog.publish()
                 val mode = requestedMode
                 val threadPermParams = resolveRustPermissionParams(mode, forTurn = false).getOrElse { err ->
                     onNotSent(conv.id)
@@ -1704,7 +1693,7 @@ class CodexChatBackend(
             }
             running.add(threadId)
             sentTo.add(threadId)
-            publishConversations()
+            conversationCatalog.publish()
             // the turn runs on the model picked now (its card and the "Switched to" divider show it)
             selectedModel.takeIf { it.isNotBlank() }?.let { transcript.model = it }
             // project checkpoint (when on): the files right before Codex gets the message
@@ -1789,7 +1778,7 @@ class CodexChatBackend(
     private fun remap(tempId: String, threadId: String) {
         created.add(threadId)
         client.forgetDraftRuntime(tempId)
-        val local = localConversations.remove(tempId)
+        val local = conversationCatalog.localRows.remove(tempId)
         if (attachedId == tempId) {
             attachedId = threadId
             transcript.threadId = threadId
@@ -1800,13 +1789,13 @@ class CodexChatBackend(
         }
         val cur = store.currentConversation.value
         if (cur?.id == tempId) store.currentConversation.value = cur.copy(id = threadId, sessionId = threadId)
-        localConversations[threadId] = (local ?: cur ?: Conversation(id = threadId, agent = AgentKind.CODEX)).copy(id = threadId, sessionId = threadId)
-        localConversations[threadId]?.let(::saveWorkingDirectory)
+        conversationCatalog.localRows[threadId] = (local ?: cur ?: Conversation(id = threadId, agent = AgentKind.CODEX)).copy(id = threadId, sessionId = threadId)
+        conversationCatalog.localRows[threadId]?.let(::saveWorkingDirectory)
         // thread/start only creates the thread. Delivery is confirmed by turn/start.
         ai.antigem.data.context.GlobalContext.forget(tempId)
         // files copied for the first message were kept under the temporary id
         ai.antigem.data.files.AttachedFiles.moveCopies(application, tempId, threadId)
-        publishConversations()
+        conversationCatalog.publish()
     }
 
     private suspend fun attachmentInput(a: ChatAttachment, project: String, inputs: MutableList<JsonObject>, notes: MutableList<String>,
@@ -1846,7 +1835,7 @@ class CodexChatBackend(
         transcript.removeLocalPrompt(clientId)
         transcript.addError(title, e?.message ?: "未知错误")
         attachedId?.let { running.remove(it) }
-        publishConversations()
+        conversationCatalog.publish()
         emitNow()
     }
 
@@ -1973,13 +1962,13 @@ class CodexChatBackend(
                 }
             }
             backendScope.launch(worker) {
-                localConversations.remove(id)
+                conversationCatalog.localRows.remove(id)
                 sessionPermissionChoices.remove(id)
                 client.forgetDraftRuntime(id)
                 directoryPreferences.edit().remove("cwd:$id").remove("workspace:$id").apply()
-                lastServerList = lastServerList.filter { it.id != id }
+                conversationCatalog.nativeRows = conversationCatalog.nativeRows.filter { it.id != id }
                 created.remove(id)
-                publishConversations()
+                conversationCatalog.publish()
             }
             if (store.currentConversation.value?.id == id) startNewChat()
             ai.antigem.data.files.AttachedFiles.deleteChatCopies(application, id, connection)
@@ -2006,14 +1995,14 @@ class CodexChatBackend(
         backendScope.launch {
             if (id !in created) {
                 backendScope.launch(worker) {
-                    localConversations[id]?.let { localConversations[id] = it.copy(title = title) }
-                    publishConversations()
+                    conversationCatalog.localRows[id]?.let { conversationCatalog.localRows[id] = it.copy(title = title) }
+                    conversationCatalog.publish()
                 }
                 store.currentConversation.value?.takeIf { it.id == id }?.let { store.currentConversation.value = it.copy(title = title) }
                 return@launch
             }
             client.rpc("thread/name/set", buildJsonObject { put("threadId", id); put("name", title) })
-                .onSuccess { backendScope.launch(worker) { applyTitle(id, title) } }
+                .onSuccess { backendScope.launch(worker) { conversationCatalog.rename(id, title) } }
                 .onFailure { _toasts.tryEmit("无法重命名：${it.message}") }
         }
     }
@@ -2026,7 +2015,7 @@ class CodexChatBackend(
                 .onSuccess {
                     // Local app-server also emits one event for each affected child.
                     // Preserve the list refresh for older remote deployments.
-                    if (!client.usesRustRuntime() || !withContext(worker) { applyArchive(id, archived) }) refreshThreads()
+                    if (!client.usesRustRuntime() || !withContext(worker) { conversationCatalog.archive(id, archived) }) refreshThreads()
                 }
                 .onFailure { _toasts.tryEmit("无法${if (archived) "归档" else "取消归档"}聊天：${it.message}") }
         }
@@ -2138,9 +2127,7 @@ class CodexChatBackend(
     private fun observeThreadControls(threadId: String, settings: JsonObject?) {
         val model = settings.str("model")?.takeIf { it.isNotBlank() }
         if (model != null) {
-            lastServerList = lastServerList.withUpdatedConversation(threadId) { it.copy(modelId = model) }
-            localConversations[threadId]?.let { localConversations[threadId] = it.copy(modelId = model) }
-            publishConversations()
+            conversationCatalog.update(threadId, updateFocus = false) { it.copy(modelId = model) }
         }
         if (wantedId != threadId || store.currentConversation.value?.id != threadId || settings == null) return
         nativeControlsRevision++
@@ -3526,7 +3513,7 @@ class CodexChatBackend(
             _toasts.tryEmit("无法启动 Codex 聊天：${r.exceptionOrNull()?.message}")
             return null
         }
-        localConversations[conv.id] = conv
+        conversationCatalog.localRows[conv.id] = conv
         client.rememberThreadBinding(tid, newSessionBinding)
         remap(conv.id, tid)
         recordEffectivePermission(tid, r.getOrNull().obj(), fromSettings = false, binding = newSessionBinding)
@@ -4088,7 +4075,7 @@ class CodexChatBackend(
                             stream.lastSeq = next - 1
                             if (changed || missed) {
                                 running.removeAll { threadOnBinding(it, binding) }
-                                publishConversations()
+                                conversationCatalog.publish()
                                 resync(binding)
                             }
                             scheduleHistoryRefresh(binding)
@@ -4112,7 +4099,7 @@ class CodexChatBackend(
                         }
                         // every running turn ended with the process
                         running.removeAll { threadOnBinding(it, binding) }
-                        publishConversations()
+                        conversationCatalog.publish()
                         resync(binding)
                         f.str("error")?.takeIf { it.isNotBlank() }?.let { _toasts.tryEmit("Codex 已停止：${it.take(160)}") }
                     }
@@ -4178,7 +4165,7 @@ class CodexChatBackend(
             }
             "thread/status/changed" -> if (tid != null) {
                 val active = p.o("status").str("type") == "active"
-                if (if (active) running.add(tid) else running.remove(tid)) publishConversations()
+                if (if (active) running.add(tid) else running.remove(tid)) conversationCatalog.publish()
                 if (!active && tid == attachedId && transcript.isTurnActive && p.o("status").str("type") == "idle") {
                     transcript.settleAll()
                     messagePublisher.schedule()
@@ -4186,7 +4173,7 @@ class CodexChatBackend(
             }
             "thread/started", "thread/deleted" -> scheduleHistoryRefresh(binding)
             "thread/archived", "thread/unarchived" -> {
-                if (tid == null || !applyArchive(tid, method == "thread/archived")) scheduleHistoryRefresh(binding)
+                if (tid == null || !conversationCatalog.archive(tid, method == "thread/archived")) scheduleHistoryRefresh(binding)
             }
             "skills/changed" -> {
                 val focused = store.currentConversation.value?.takeIf { isFocusedNativeChat(it) }
@@ -4204,7 +4191,7 @@ class CodexChatBackend(
                 observeThreadControls(tid, settings)
                 recordEffectivePermission(tid, settings, fromSettings = true, binding = binding)
             }
-            "thread/name/updated" -> if (tid != null) p.str("threadName")?.let { applyTitle(tid, it) }
+            "thread/name/updated" -> if (tid != null) p.str("threadName")?.let { conversationCatalog.rename(tid, it) }
             "account/rateLimits/updated" -> limitsOf(p.o("rateLimits"))?.let { limits ->
                 if (controlsDefault(binding)) _rateLimits.value = limits
                 val current = _focusedNativeAccount.value
@@ -4352,7 +4339,7 @@ class CodexChatBackend(
                     ?.let { ai.antigem.data.remote.PromptExpansion.cleanTitle(it).trim().take(60) }
                     ?.takeIf { it.isNotBlank() } ?: return@launch
                 client.rpc("thread/name/set", buildJsonObject { put("threadId", threadId); put("name", title) }, binding = binding)
-                    .onSuccess { backendScope.launch(worker) { applyTitle(threadId, title) } }
+                    .onSuccess { backendScope.launch(worker) { conversationCatalog.rename(threadId, title) } }
             } finally {
                 titleRuns.remove(temp)
                 titleAnswers.remove(temp)
@@ -4379,21 +4366,6 @@ class CodexChatBackend(
         return prefix + sb
     }
 
-    private fun applyArchive(id: String, archived: Boolean): Boolean {
-        if (lastServerList.none { it.id == id }) return false
-        lastServerList = lastServerList.withUpdatedConversation(id) { it.copy(archived = archived) }
-        localConversations[id]?.let { localConversations[id] = it.copy(archived = archived) }
-        publishConversations()
-        store.currentConversation.updateFocusedConversation(id) { it.copy(archived = archived) }
-        return true
-    }
-
-    private fun applyTitle(id: String, title: String) {
-        lastServerList = lastServerList.withUpdatedConversation(id) { it.copy(title = title) }
-        localConversations[id]?.let { localConversations[id] = it.copy(title = title) }
-        publishConversations()
-        store.currentConversation.updateFocusedConversation(id) { it.copy(title = title) }
-    }
 
     /** Everything that may have been missed while the event stream was down (on [worker]). */
     private suspend fun resync(binding: RustCodexRuntime.Binding?) {

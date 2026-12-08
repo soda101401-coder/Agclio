@@ -12,12 +12,10 @@ import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalServerManager
-import ai.antigem.data.agent.withUpdatedConversation
-import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.AgentCoalescingTask
 import ai.antigem.data.agent.HistoryReadTracker
-import ai.antigem.data.agent.mergeAgentConversations
+import ai.antigem.data.agent.NativeConversationCatalog
 import ai.antigem.data.agent.AgentCliJobObserver
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.AgentKind
@@ -702,7 +700,7 @@ class OpenCodeChatBackend(
     private val transcript = OpenCodeTranscript(attachmentContext = application)
     private var attachedId: String? = null
     private val running = HashSet<String>()
-    private val localConversations = LinkedHashMap<String, Conversation>()
+    private val conversationCatalog = NativeConversationCatalog(_conversations, store, running, projectLocalRunning = false)
     private var loopJob: Job? = null
     private var eventsJob: Job? = null
     private val messagePublisher = AgentCoalescingTask(backendScope, worker, 80, ::emitNow)
@@ -952,8 +950,8 @@ class OpenCodeChatBackend(
             val attempts = _providerSignIns.value
             _providerSignIns.value = emptyList()
             attempts.forEach { it.observation?.cancel() }
-            localConversations.clear()
-            lastServerList = emptyList()
+            conversationCatalog.localRows.clear()
+            conversationCatalog.nativeRows = emptyList()
             running.clear()
             created.clear()
             runCatching { ai.antigem.data.local.RustOpenCodeRuntime.stopIfDisabled(application) }
@@ -1516,24 +1514,17 @@ class OpenCodeChatBackend(
                 running.addAll(active.keys.filter { onScope(it) })
             }
             val current = list.filter { onScope(it.id) }
-            val previous = if (!snapshot.complete) lastServerList else lastServerList.filterNot { onScope(it.id) }
+            val previous = if (!snapshot.complete) conversationCatalog.nativeRows else conversationCatalog.nativeRows.filterNot { onScope(it.id) }
             val merged = (current + previous).distinctBy { it.id }
             val listedIds = current.mapTo(HashSet()) { it.id }
             created.addAll(listedIds)
-            localConversations.keys.removeAll(listedIds)
-            publishConversations(merged)
+            conversationCatalog.localRows.keys.removeAll(listedIds)
+            conversationCatalog.publish(merged)
             if (scope.native) historyReads.record(scope, startedAt)
         }
     }
 
-    private var lastServerList: List<Conversation> = emptyList()
 
-    private fun publishConversations(serverList: List<Conversation>? = null) {
-        if (serverList != null) lastServerList = serverList
-        _conversations.value = mergeAgentConversations(
-            localConversations.values, lastServerList.map { c -> val active = c.id in running; if (c.isRunning == active) c else c.copy(isRunning = active) },
-        )
-    }
 
     // Reuse the detail and active-status response already read by reload.
     private fun updateSessionSummary(id: String, session: JsonObject?, active: JsonObject,
@@ -1542,8 +1533,7 @@ class OpenCodeChatBackend(
             (scope.native && client.sessionRuntimeId(id) != scope.runtimeId)) return false
         val summary = conversationOf(session, active) ?: return false
         created.add(id)
-        localConversations.remove(id)
-        publishConversations(lastServerList.filterNot { it.id == id } + summary)
+        conversationCatalog.acknowledge(summary)
         return true
     }
 
@@ -1575,7 +1565,7 @@ class OpenCodeChatBackend(
         var child: Conversation? = null
         val seen = mutableSetOf<String>()
         while (id != root && seen.add(id)) {
-            val existing = lastServerList.firstOrNull {
+            val existing = conversationCatalog.nativeRows.firstOrNull {
                 it.id == id && (!scope.native || client.sessionRuntimeId(id) == scope.runtimeId)
             }
             val session = existing ?: client.get("/session/$id", scope).getOrNull().obj().o("data")
@@ -1613,7 +1603,7 @@ class OpenCodeChatBackend(
             ?: old?.needsInput ?: false
         val others = _childInteractions.value.filter { it.parentId == root && it.sessionId != childId }
         _childInteractions.value = if (approval || input) others + ChildInteraction(root, childId, child.title, approval, input) else others
-        if (lastServerList.none { it.id == childId }) publishConversations(lastServerList + child)
+        if (conversationCatalog.nativeRows.none { it.id == childId }) conversationCatalog.publish(conversationCatalog.nativeRows + child)
     }
 
     /** A new child can be linked by its tool event before the next history inventory. */
@@ -1790,11 +1780,11 @@ class OpenCodeChatBackend(
             startWatchdog()
         } else running.remove(id)
         val catalogUpdated = updateSessionSummary(id, sessionInfo, activeStatus, scope)
-        if (!catalogUpdated) publishConversations()
+        if (!catalogUpdated) conversationCatalog.publish()
         emitNow()
         // Only active or previously observed requests need recovery; idle children are not queried.
         val candidates = activeStatus.keys.filter { childId ->
-            lastServerList.any { it.id == childId && it.parentConversationId != null }
+            conversationCatalog.nativeRows.any { it.id == childId && it.parentConversationId != null }
         } + _childInteractions.value.filter { it.parentId == id }.map { it.sessionId }
         for (childId in candidates.distinct()) {
             if (!isCurrentNativeSession(id)) break
@@ -1911,9 +1901,9 @@ class OpenCodeChatBackend(
             startWatchdog()
             emitNow()
             if (conv.id !in created) {
-                localConversations[conv.id] = updated
+                conversationCatalog.localRows[conv.id] = updated
                 running.add(conv.id)
-                publishConversations()
+                conversationCatalog.publish()
                 val requestedPermission = effectivePermissionMode.value.ifBlank { prefs.permissionMode.value }
                 val sessionRules = resolveRustPermissionRules(requestedPermission, _agent.value).getOrElse { err ->
                     onNotSent(conv.id)
@@ -1939,7 +1929,7 @@ class OpenCodeChatBackend(
                 if (store.currentConversation.value?.id == conv.id) effectivePermissionMode.value = requestedPermission
             } else {
                 running.add(conv.id)
-                publishConversations()
+                conversationCatalog.publish()
             }
             // project checkpoint (when on): the files right before OpenCode gets the message
             val checkpointRuntime = client.sessionRuntimeId(conv.id)
@@ -2016,7 +2006,7 @@ class OpenCodeChatBackend(
         transcript.removeLocalPrompt(msgId)
         transcript.addError(title, e?.message ?: "未知错误")
         attachedId?.let { running.remove(it) }
-        publishConversations()
+        conversationCatalog.publish()
         emitNow()
         _isStreaming.value = false
     }
@@ -2041,10 +2031,10 @@ class OpenCodeChatBackend(
                 return@launch
             }
             backendScope.launch(worker) {
-                localConversations.remove(id)
-                lastServerList = lastServerList.filter { it.id != id }
+                conversationCatalog.localRows.remove(id)
+                conversationCatalog.nativeRows = conversationCatalog.nativeRows.filter { it.id != id }
                 created.remove(id)
-                publishConversations()
+                conversationCatalog.publish()
             }
             if (store.currentConversation.value?.id == id) startNewChat()
             ai.antigem.data.files.AttachedFiles.deleteChatCopies(application, id, connection)
@@ -2096,27 +2086,11 @@ class OpenCodeChatBackend(
             val title = ai.antigem.data.remote.PromptExpansion.cleanTitle(text).lines().firstOrNull { it.isNotBlank() }
                 ?.trim()?.trim('"', '\'', '`')?.removeSuffix(".")?.take(60)?.takeIf { it.isNotBlank() } ?: return@launch
             client.api("PATCH", "/session/$sessionId", buildJsonObject { put("title", title) })
-                .onSuccess { backendScope.launch(worker) { applyTitle(sessionId, title) } }
+                .onSuccess { backendScope.launch(worker) { conversationCatalog.rename(sessionId, title) } }
                 .onFailure { Log.w(TAG, "could not save the title of $sessionId: ${it.message}") }
         }
     }
 
-    /** A chat's new title, in the list and on the open chat. */
-    private fun applyArchive(id: String, archived: Boolean): Boolean {
-        if (lastServerList.none { it.id == id }) return false
-        lastServerList = lastServerList.withUpdatedConversation(id) { it.copy(archived = archived) }
-        localConversations[id]?.let { localConversations[id] = it.copy(archived = archived) }
-        publishConversations()
-        store.currentConversation.updateFocusedConversation(id) { it.copy(archived = archived) }
-        return true
-    }
-
-    private fun applyTitle(sessionId: String, title: String) {
-        lastServerList = lastServerList.withUpdatedConversation(sessionId) { it.copy(title = title) }
-        localConversations[sessionId]?.let { localConversations[sessionId] = it.copy(title = title) }
-        publishConversations()
-        store.currentConversation.updateFocusedConversation(sessionId) { it.copy(title = title) }
-    }
 
     override fun renameConversation(id: String, title: String) {
         backendScope.launch {
@@ -2125,7 +2099,7 @@ class OpenCodeChatBackend(
                     val session = response.obj().o("data")
                     val nativeTitle = session.str("title")?.let { ai.antigem.data.remote.PromptExpansion.cleanTitle(it) }?.takeIf { it.isNotBlank() }
                     if (session.str("id") == id && nativeTitle != null) {
-                        withContext(worker) { applyTitle(id, nativeTitle) }
+                        withContext(worker) { conversationCatalog.rename(id, nativeTitle) }
                     } else if (!client.usesRustRuntime()) refreshSessions()
                     // Native session.renamed is authoritative when the response has no summary.
                 }
@@ -2139,7 +2113,7 @@ class OpenCodeChatBackend(
             if (id !in created) return@launch
             client.api("PATCH", "/session/$id", buildJsonObject { put("archived", archived) })
                 .onSuccess {
-                    if (!client.usesRustRuntime() || !withContext(worker) { applyArchive(id, archived) }) refreshSessions()
+                    if (!client.usesRustRuntime() || !withContext(worker) { conversationCatalog.archive(id, archived) }) refreshSessions()
                 }
                 .onFailure { _toasts.tryEmit("无法${if (archived) "归档" else "取消归档"}聊天：${it.message}") }
         }
@@ -2149,7 +2123,7 @@ class OpenCodeChatBackend(
     suspend fun exportNativeSession(id: String, sanitize: Boolean): Result<String> = withContext(worker) {
         runCatching {
             val scope = client.mcpLocation(null, id)
-            check(client.sameServer(sessionListScopes[scope.runtimeId], scope) && lastServerList.any { it.id == id }) {
+            check(client.sameServer(sessionListScopes[scope.runtimeId], scope) && conversationCatalog.nativeRows.any { it.id == id }) {
                 "会话列表已失效或该会话尚未建立，请刷新后重试。"
             }
             client.exportNativeSession(id, sanitize, scope).getOrThrow()
@@ -2208,7 +2182,7 @@ class OpenCodeChatBackend(
     }
 
     private suspend fun readMoveSource(id: String, location: OpenCodeBridgeClient.McpLocation): JsonObject {
-        check(client.sameServer(sessionListScopes[location.runtimeId], location) && lastServerList.any { it.id == id }) {
+        check(client.sameServer(sessionListScopes[location.runtimeId], location) && conversationCatalog.nativeRows.any { it.id == id }) {
             "原生会话列表已失效，请刷新。"
         }
         check(store.currentConversation.value?.id != id) { "请先离开要移动的聊天，再操作历史记录。" }
@@ -2262,13 +2236,13 @@ class OpenCodeChatBackend(
         val id = session.str("id") ?: return
         val directory = session.o("location").str("directory")?.takeIf { it.startsWith("/") } ?: return
         val uri = "file://$directory"
-        lastServerList = lastServerList.map {
+        conversationCatalog.nativeRows = conversationCatalog.nativeRows.map {
             if (it.id == id) it.copy(workspaceUri = uri, workingDirectory = directory) else it
         }
         store.currentConversation.value?.takeIf { it.id == id && it.agent == AgentKind.OPENCODE }?.let {
             store.currentConversation.value = it.copy(workspaceUri = uri, workingDirectory = directory)
         }
-        publishConversations()
+        conversationCatalog.publish()
     }
 
     class NativePluginInventory internal constructor(
@@ -2970,33 +2944,30 @@ class OpenCodeChatBackend(
             "skill.updated", "command.updated" -> refreshSlashCommands()
             "session.created", "session.deleted", "session.forked" -> scheduleHistoryRefresh(scope)
             "session.archived", "session.unarchived" -> {
-                if (sid == null || !applyArchive(sid, type == "session.archived")) scheduleHistoryRefresh(scope)
+                if (sid == null || !conversationCatalog.archive(sid, type == "session.archived")) scheduleHistoryRefresh(scope)
             }
             "session.moved" -> {
                 scheduleHistoryRefresh(scope)
                 if (sid != null && sid == attachedId) backendScope.launch(worker) { if (attachedId == sid) reload(sid) }
             }
             "session.execution.started", "session.retry.scheduled" -> sid?.let {
-                if (running.add(it)) publishConversations()
+                if (running.add(it)) conversationCatalog.publish()
             }
             "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted", "session.idle" ->
-                sid?.let { if (running.remove(it)) publishConversations() }
+                sid?.let { if (running.remove(it)) conversationCatalog.publish() }
             "session.status" -> sid?.let {
                 when ((d.o("status") ?: d).str("type")) {
-                    "busy", "retry" -> if (running.add(it)) publishConversations()
-                    "idle" -> if (running.remove(it)) publishConversations()
+                    "busy", "retry" -> if (running.add(it)) conversationCatalog.publish()
+                    "idle" -> if (running.remove(it)) conversationCatalog.publish()
                 }
             }
             "session.renamed" -> {
                 val title = d.str("title")?.let { ai.antigem.data.remote.PromptExpansion.cleanTitle(it) }?.takeIf { it.isNotBlank() }
-                if (sid != null && title != null) applyTitle(sid, title)
+                if (sid != null && title != null) conversationCatalog.rename(sid, title)
             }
             "session.model.selected" -> if (sid != null) {
                 OpenCodeTranscript.modelRef(d.o("model"))?.let { model ->
-                    lastServerList = lastServerList.withUpdatedConversation(sid) { it.copy(modelId = model) }
-                    localConversations[sid]?.let { localConversations[sid] = it.copy(modelId = model) }
-                    publishConversations()
-                    store.currentConversation.updateFocusedConversation(sid) { it.copy(modelId = model) }
+                    conversationCatalog.update(sid) { it.copy(modelId = model) }
                 }
             }
         }
