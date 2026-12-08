@@ -3004,7 +3004,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
                 foreground -> reduce(transcript.messages, update, knownChild, transcript.provider.id)
                 transcript.provider.id == "agy" && (!state.connecting || executor.client?.isOpen == true) &&
-                    update.str("sessionUpdate") in setOf("agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan") -> {
+                    update.str("sessionUpdate") in setOf("agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan", "plan_update", "plan_removed") -> {
                     // AGY can report background work after the foreground prompt has ended.
                     // Do not reopen or overwrite its completed prompt/usage.
                     val last = transcript.messages.lastOrNull()
@@ -3069,7 +3069,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             state.copy(transcript = next, turnPhase = phase, nativeRootTools = nativeTools,
                 openCodeRetry = retry, openCodeCompactionId = compaction,
                 nativeActivityAtMs = if (liveRootUpdate && updateKind in setOf(
-                    "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan"))
+                    "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan", "plan_update", "plan_removed"))
                     System.currentTimeMillis() else state.nativeActivityAtMs)
         }
     }
@@ -3166,7 +3166,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val type = update.str("sessionUpdate")
         val role = when (type) {
             "user_message_chunk" -> MessageRole.USER
-            "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan" -> MessageRole.ASSISTANT
+            "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan", "plan_update", "plan_removed" -> MessageRole.ASSISTANT
             else -> return
         }
         if (startNew || history.lastOrNull()?.role != role) {

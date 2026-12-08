@@ -138,10 +138,20 @@ internal fun AcpChatBackend.SessionState.mapControls(
             val name = child?.metadata?.text("title")?.takeIf { it.isNotBlank() }
             "原生会话 ${name?.let { "$it · " }.orEmpty()}$sessionId：$title"
         } else title
+        val autoReviewMeta = params.obj("_meta")?.obj("antigravity")?.obj("autoReview")
+            ?: tool?.obj("_meta")?.obj("antigravity")?.obj("autoReview")
+            ?: params.obj("_meta")?.obj("autoReview")
+        val autoReviewNote = autoReviewMeta?.let { meta ->
+            val trigger = meta.text("trigger") ?: meta.text("reason") ?: meta.text("escalationTrigger")
+            if (trigger != null) "自动审查升级：$trigger" else "自动审查已升级为人工确认"
+        }
+        val rawDetail = tool?.get("rawInput")?.toString()
+        val detail = listOfNotNull(autoReviewNote, rawDetail).joinToString("
+").takeIf { it.isNotBlank() }
         AgentApproval(
             this.approval?.id.orEmpty(),
             attributedTitle,
-            tool?.get("rawInput")?.toString(),
+            detail,
             choices.mapNotNull { choice -> choice.text("optionId")?.let {
                 AgentControlChoice(it, choice.text("name") ?: it, description = choice.text("description").orEmpty(),
                     approvalKind = choice.text("kind"))

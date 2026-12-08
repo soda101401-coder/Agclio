@@ -150,7 +150,7 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
     val delta = event.obj("content")?.text("text").orEmpty()
     when (type) {
         "agent_message_chunk", "agent_thought_chunk" -> if (delta.isEmpty()) return after
-        "tool_call", "tool_call_update", "plan" -> Unit
+        "tool_call", "tool_call_update", "plan", "plan_update", "plan_removed" -> Unit
         else -> return after
     }
     val blocks = before.structuredBlocks.toMutableList()
@@ -300,6 +300,43 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
                 PlanStepItem(text, entry.text("status") ?: "unknown")
             }
             putPlan(steps)
+        }
+        "plan_update" -> {
+            val plan = event.obj("plan") ?: return after
+            val planId = plan.text("planId")?.takeIf { it.isNotBlank() } ?: return after
+            val blockId = "${before.id}:plan:$planId"
+            val previous = blocks.firstOrNull { it.id == blockId }
+            when (plan.text("type")) {
+                "items" -> {
+                    val steps = plan.objects("entries").mapNotNull { entry ->
+                        val text = entry.text("content") ?: return@mapNotNull null
+                        PlanStepItem(text, entry.text("status") ?: "unknown")
+                    }
+                    put(StructuredBlock.PlanProgress(
+                        id = blockId,
+                        sequence = previous?.sequence ?: blocks.size,
+                        status = if (steps.isEmpty() || steps.all { it.status == "completed" })
+                            ExecutionState.SUCCESS else ExecutionState.RUNNING,
+                        steps = steps
+                    ))
+                }
+                "markdown" -> {
+                    val content = plan.text("content").orEmpty()
+                    val title = plan.text("path")?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "任务计划"
+                    put(StructuredBlock.PlanProgress(
+                        id = blockId,
+                        sequence = previous?.sequence ?: blocks.size,
+                        status = ExecutionState.SUCCESS,
+                        title = title,
+                        steps = emptyList(),
+                        markdownSummary = content
+                    ))
+                }
+            }
+        }
+        "plan_removed" -> {
+            val planId = event.text("planId")?.takeIf { it.isNotBlank() } ?: return after
+            blocks.removeAll { it.id == "${before.id}:plan:$planId" }
         }
         else -> return after
     }

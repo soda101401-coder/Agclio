@@ -167,7 +167,7 @@ internal class AcpSubagentProjection(
                 val updates = if (setup == AcpChildSetup.LOAD) transcript.historical else transcript.current
                 updates[type] = event
             }
-            "user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan" -> {
+            "user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan", "plan_update", "plan_removed" -> {
                 val nativeMessageId = if (type in setOf("user_message_chunk", "agent_message_chunk", "agent_thought_chunk"))
                     event.string("messageId") else null
                 val previousId = nativeMessageId?.let { transcript.nativeMessageIds[it] }

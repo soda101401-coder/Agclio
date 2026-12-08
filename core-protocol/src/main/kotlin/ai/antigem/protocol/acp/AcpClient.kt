@@ -202,7 +202,13 @@ class AcpClient private constructor(
             try {
                 val result = connection.request("initialize", buildJsonObject {
                     put("protocolVersion", 1)
+                    put("clientInfo", buildJsonObject {
+                        put("name", "agclio")
+                        put("title", "Agclio")
+                        put("version", "1.0.0")
+                    })
                     put("clientCapabilities", buildJsonObject {
+                        put("plan", buildJsonObject {})
                         put("session", buildJsonObject {
                             put("configOptions", buildJsonObject {
                                 put("boolean", buildJsonObject {})
