@@ -305,12 +305,16 @@ private fun cardCategoryOrder(category: AgentControlCategory): Int = when (categ
     AgentControlCategory.OTHER -> 7
 }
 
-private fun unifiedCardTitle(group: ComposerOptionGroup): String = when (group.category) {
-    AgentControlCategory.MODE -> "模式"
-    AgentControlCategory.REASONING -> "推理"
-    AgentControlCategory.PERMISSION -> "权限"
-    AgentControlCategory.SPEED -> "速度"
-    else -> group.title
+private fun unifiedCardTitle(group: ComposerOptionGroup): String {
+    val title = group.title.trim()
+    if (title.contains("·") || title.contains("下一轮") || title.contains("待同步")) return title
+    return when (group.category) {
+        AgentControlCategory.MODE -> "模式"
+        AgentControlCategory.REASONING -> "推理"
+        AgentControlCategory.PERMISSION -> "权限"
+        AgentControlCategory.SPEED -> "速度"
+        else -> title
+    }
 }
 
 /** One renderer for native and ACP controls. Native labels and choice IDs are preserved. */

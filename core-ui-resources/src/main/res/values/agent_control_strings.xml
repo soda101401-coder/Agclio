@@ -29,6 +29,7 @@
     <string name="agent_control_desc_fast">Lower latency at higher token cost.</string>
     <string name="agent_control_desc_ultracode">Let Claude plan workflows for substantive tasks.</string>
     <string name="agent_control_desc_flex">Slower processing, reduced usage.</string>
+    <string name="agent_control_desc_agy_default">Ask before edits and commands, per your permission settings.</string>
     <string name="agent_control_profile">Agent profile</string>
     <string name="agent_control_select_provider_model">Select a model from this provider first.</string>
     <string name="agent_control_provider_options">Native provider options</string>

@@ -29,6 +29,7 @@
     <string name="agent_control_desc_fast">响应更快，但 Token 成本更高。</string>
     <string name="agent_control_desc_ultracode">让 Claude 为复杂任务规划工作流程。</string>
     <string name="agent_control_desc_flex">处理速度较慢，用量较低。</string>
+    <string name="agent_control_desc_agy_default">按当前权限设置，在编辑文件和执行命令前先询问确认。</string>
     <string name="agent_control_profile">Agent 配置</string>
     <string name="agent_control_select_provider_model">请先选择此提供方的模型</string>
     <string name="agent_control_provider_options">原生提供方选项</string>

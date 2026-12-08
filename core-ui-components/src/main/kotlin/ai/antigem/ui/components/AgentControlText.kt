@@ -128,6 +128,7 @@ object AgentControlText {
         "Lower latency responses at higher token cost" -> R.string.agent_control_desc_fast
         "Let Claude plan workflows for substantive tasks" -> R.string.agent_control_desc_ultracode
         "Slower processing, reduced usage" -> R.string.agent_control_desc_flex
+        "Ask before edits and commands, per your permission settings." -> R.string.agent_control_desc_agy_default
         else -> null
     }
 }

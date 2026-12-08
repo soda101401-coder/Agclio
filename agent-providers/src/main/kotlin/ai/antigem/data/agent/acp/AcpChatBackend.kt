@@ -1322,11 +1322,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val owner = session?.let(::sessionAgyAccount)
             fun matches(snapshot: QuotaState) = owner?.verifiedSession == true &&
                 snapshot.runtimeId == owner.runtimeId && snapshot.accountIdentity == owner.email
-            if (transcript?.provider?.id != "agy") null
-            else if (matches(observed)) observed.toChatQuota()
-            else if (matches(settings) && account?.state == "authenticated" &&
-                account.runtimeId == owner?.runtimeId && account.email == owner?.email) settings.toChatQuota()
-            else QuotaState(error = "尚未确认本会话对应的 CLI 额度。").toChatQuota()
+            when {
+                transcript?.provider?.id != "agy" -> null
+                session?.connected != true || owner?.verifiedSession != true -> null
+                matches(observed) -> observed.toChatQuota()
+                matches(settings) && account?.state == "authenticated" &&
+                    account.runtimeId == owner.runtimeId && account.email == owner.email -> settings.toChatQuota()
+                else -> null
+            }
         }.distinctUntilChanged()
 
     override fun refreshQuotas(conversationId: String) {
