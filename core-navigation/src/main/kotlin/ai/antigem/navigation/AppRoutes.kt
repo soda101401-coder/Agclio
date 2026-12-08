@@ -40,8 +40,6 @@ interface AppNavigator {
     val settingsRoute: AppRoute.Settings? get() = null
     fun dismissSettings() = Unit
     fun navigateTo(route: AppRoute)
-    fun openSettings(sectionId: String? = null, detailId: String? = null) =
-        navigateTo(AppRoute.Settings(sectionId, detailId))
     fun navigateBack(): Boolean = false
 }
 

@@ -84,7 +84,6 @@ impl Host {
         Router::new()
             .route("/api/local/paseo/bind", post(bind))
             .route("/api/local/paseo/owns", post(owns))
-            .route("/api/local/paseo/wait", post(wait))
             .route("/api/local/paseo/stop", post(stop))
             .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
             .with_state(self)
@@ -308,21 +307,6 @@ async fn owns(State(host): State<Host>, Json(request): Json<Ownership>) -> impl 
         }
     }
     Json(json!({"success": true, "owned": found}))
-}
-
-async fn wait(State(host): State<Host>, Json(request): Json<Stop>) -> Json<Value> {
-    let exit = match host.slot(&request.runtime_id) {
-        Some(slot) => slot.lock().await.as_ref()
-            .filter(|daemon| daemon.execution_id == request.execution_id)
-            .map(|daemon| daemon.exit.clone()),
-        None => None,
-    };
-    let running = if let Some(mut exit) = exit {
-        tokio::time::timeout(Duration::from_secs(55), exit.wait_for(Option::is_some)).await.is_err()
-    } else {
-        false
-    };
-    Json(json!({"success": true, "running": running}))
 }
 
 async fn stop(State(host): State<Host>, Json(request): Json<Stop>) -> impl IntoResponse {

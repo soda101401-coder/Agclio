@@ -507,24 +507,6 @@ class OpenCodeTranscriptTest {
         assertFalse(t.apply("session.status", obj("""{"sessionID":"$sid","status":{"type":"idle"}}""")))
     }
 
-    @Test
-    fun warmingStatusParsesOfficialConfigFormats() {
-        val defaultStatus = OpenCodeWarmingStatus()
-        assertFalse(defaultStatus.enabled)
-        assertTrue(defaultStatus.costWarning.contains("Token"))
-
-        val boolOn = OpenCodeChatBackend.parseWarmingStatus(OpenCodeJson.parseToJsonElement("true"))
-        assertTrue(boolOn.enabled)
-        assertTrue(boolOn.supported)
-
-        val objCfg = OpenCodeChatBackend.parseWarmingStatus(obj("""{"enabled":true,"interval":"4m","duration":"30m"}"""))
-        assertTrue(objCfg.enabled)
-        assertEquals("4m", objCfg.interval)
-        assertEquals("30m", objCfg.duration)
-        assertTrue(objCfg.supported)
-        assertEquals(OpenCodeWarmingStatus.DEFAULT_COST_WARNING, objCfg.costWarning)
-    }
-
     private fun obj(json: String) = OpenCodeJson.parseToJsonElement(json).jsonObject
 
     @Test fun retryReportsHttpFailureInsteadOfGenericProviderBusy() {

@@ -2,23 +2,15 @@
 <resources>
     <string name="accounts_ui_accounts">"账号"</string>
     <string name="accounts_ui_close">"关闭"</string>
-    <string name="accounts_ui_each_agent_signs_in_on_its_own">"每个智能体均自行登录。"</string>
     <string name="accounts_ui_sign_out">"退出登录"</string>
     <string name="accounts_ui_cancel">"取消"</string>
-    <string name="accounts_ui_claude_settings">"Claude 设置"</string>
-    <string name="accounts_ui_codex_settings">"Codex 设置"</string>
-    <string name="accounts_ui_providers_settings">"提供者和设置"</string>
-    <string name="accounts_ui_opencode_settings">"OpenCode 设置"</string>
     <string name="agent_approval_panel_1_of">"第 1 个，共 %1$s 个"</string>
     <string name="agent_approval_panel_allow_all">"允许所有 %1$s"</string>
     <string name="agent_approval_panel_deny_all">"拒绝所有 %1$s"</string>
     <string name="agent_approval_panel_back">"返回"</string>
     <string name="agent_approval_panel_always">"总是……"</string>
-    <string name="agent_question_panel_has">"%1$s 有 %2$s"</string>
-    <string name="agent_question_panel_of">"%2$s 的 %1$s"</string>
     <string name="agent_question_panel_dismiss_question">"忽略问题"</string>
     <string name="agent_question_panel_choose_any">"选择任意"</string>
-    <string name="agent_question_panel_choose_one">"选择一个"</string>
     <string name="agent_question_panel_your_answer">"你的答案"</string>
     <string name="agent_question_panel_skip_all">"全部跳过"</string>
     <string name="agent_question_panel_skip">"跳过"</string>
@@ -29,12 +21,8 @@
     <string name="agent_status_ui_server_logs">"服务器日志"</string>
     <string name="agent_status_ui_restart_server">"重启服务器"</string>
     <string name="agents_setup_ui_with_several_agents_on_pick_the_agent">"打开多个智能体后，在空白聊天屏幕上为每个新聊天选择智能体。"</string>
-    <string name="agents_setup_ui_agents_you_turn_off_do_not_run">"你关闭的智能体根本不运行：本地服务器在没有它们的情况下启动，并且它们的设置和聊天被隐藏（聊天保留在磁盘上）。"</string>
     <string name="agents_setup_ui_restarting">"正在重新启动…"</string>
-    <string name="agents_setup_ui_no_changes">"没有变化"</string>
     <string name="agents_setup_ui_apply_and_restart_app">"应用并重新启动应用程序"</string>
-    <string name="agents_setup_ui_vibrate_when_a_chat_finishes">"聊天结束时振动"</string>
-    <string name="agents_setup_ui_one_light_buzz_when_a_chat_stops">"当聊天停止运行时，指示灯会发出蜂鸣声（聊天列表中的点消失）。"</string>
     <string name="agents_setup_ui_restart_to_apply">"重启以应用更改？"</string>
     <string name="agents_setup_ui_restart_app">"重新启动应用程序"</string>
     <string name="agents_setup_ui_applying_agents">"正在应用"</string>

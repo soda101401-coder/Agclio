@@ -7,13 +7,6 @@ import androidx.compose.ui.graphics.Color
 // always picked by the current mode (`if (isDark) …Dark else …Light`): both names of a pair give the theme's color.
 // New code should use AppColors or MaterialTheme.colorScheme directly.
 
-/** Background of code blocks in chats. */
-val CodeBlockBgDark: Color get() = AppColors.codeBg
-val TextPrimaryLight: Color get() = AppColors.onBackground
-val TextSecondaryLight: Color get() = AppColors.textSecondary
-val TextPrimaryDark: Color get() = AppColors.onBackground
-val TextSecondaryDark: Color get() = AppColors.textSecondary
-
 /** Status colors (named after the quota pill where they started). */
 val QuotaGreen: Color get() = AppColors.success
 val QuotaAmber: Color get() = AppColors.warning

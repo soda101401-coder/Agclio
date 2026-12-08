@@ -101,11 +101,6 @@ object FlexibleAskQuestionOptionSerializer : kotlinx.serialization.KSerializer<A
 }
 
 @Serializable
-data class CancelCascadeInvocationRequestDto(
-    val cascadeId: String
-)
-
-@Serializable
 data class PermissionResolutionDto(
     val allow: Boolean,
     val scope: String = PermissionScopes.ONCE,

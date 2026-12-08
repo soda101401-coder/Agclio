@@ -7,8 +7,6 @@ data class PaseoRequestSpec(
     val fields: Map<String, Any?> = emptyMap()
 )
 
-enum class PaseoLegacySupport { OFFICIAL, LEGACY_COMPATIBLE, UNSUPPORTED }
-
 enum class PaseoStartupPolicy {
     DISCOVERY_ONLY,
     MANAGED;
@@ -440,27 +438,6 @@ object PaseoProtocol {
         request("diagnostics.request", "diagnostics.response"),
         profileList()
     )
-
-    fun legacySupport(type: String): PaseoLegacySupport = when (type) {
-        "agent.create.request", "create_agent_request" -> PaseoLegacySupport.LEGACY_COMPATIBLE
-        "hosts.list.request", "hosts.add.request", "hosts.update.request", "hosts.remove.request",
-        "workspace.create.request", "workspace.title.set.request", "agent.config.apply.request",
-        "agent.detach.request", "provider.controls.list.request", "daemon.get_status.request" ->
-            PaseoLegacySupport.UNSUPPORTED
-        else -> PaseoLegacySupport.OFFICIAL
-    }
-
-    fun unsupportedLegacyReason(type: String): String? = when (type) {
-        "hosts.list.request", "hosts.add.request", "hosts.update.request", "hosts.remove.request" ->
-            "旧版 Paseo Daemon 不支持官方 Host 目录操作"
-        "workspace.create.request", "workspace.title.set.request" ->
-            "旧版 Paseo Daemon 不支持官方 workspace 创建或标题操作"
-        "agent.config.apply.request" -> "旧版 Paseo Daemon 不支持原子 Agent 设置更新"
-        "agent.detach.request" -> "旧版 Paseo Daemon 不支持 Agent detach"
-        "provider.controls.list.request" -> "旧版 Paseo Daemon 不支持 Provider controls"
-        "daemon.get_status.request" -> "旧版 Paseo Daemon 不支持状态 RPC"
-        else -> null
-    }
 
     private fun request(type: String, response: String, fields: Map<String, Any?> = emptyMap()) =
         PaseoRequestSpec(type, response, fields)

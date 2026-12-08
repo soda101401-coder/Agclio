@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agy_cloud_ui_cloud_agents">"Cloud agents"</string>
-    <string name="agy_cloud_ui_off_the_app_does_not_ask_the">"Off: the app does not ask the Antigravity server for cloud projects or cloud chats."</string>
     <string name="agy_cloud_ui_antigravity_remote_agents_google_ai_pro_ultra">"Antigravity Remote Agents · Google AI Pro / Ultra"</string>
     <string name="agy_cloud_ui_projects">"Projects"</string>
     <string name="agy_cloud_ui_connections">"Connections"</string>
@@ -12,21 +11,10 @@
     <string name="agy_cloud_ui_no_repos_the_agent_starts_in_an">"No repos: the agent starts in an empty folder."</string>
     <string name="agy_cloud_ui_private">"Private"</string>
     <string name="agy_cloud_ui_new_chat_here">"New chat here"</string>
-    <string name="agy_cloud_ui_repos">"Repos"</string>
     <string name="agy_cloud_ui_project_name">"Project name"</string>
-    <string name="agy_cloud_ui_github_repos">"GitHub repos"</string>
-    <string name="agy_cloud_ui_connect_github">"Connect GitHub"</string>
-    <string name="agy_cloud_ui_loading_your_repos">"Loading your repos…"</string>
-    <string name="agy_cloud_ui_no_repos_are_shared_with_antigravity_add">"No repos are shared with Antigravity. Add some in GitHub's settings for the Antigravity app."</string>
-    <string name="agy_cloud_ui_private_2">"private"</string>
-    <string name="agy_cloud_ui_private_repos_in_one_project_must_have">"Private repos in one project must have the same owner."</string>
     <string name="agy_cloud_ui_connect_opens_antigravity_s_page_for_it">"Connect opens Antigravity's page for it in your browser, as your Antigravity Google account. Connect it there, then come back here."</string>
-    <string name="agy_cloud_ui_expired_connect_again">"Expired: connect again"</string>
-    <string name="agy_cloud_ui_not_connected">"Not connected"</string>
     <string name="agy_cloud_ui_disconnect">"Disconnect"</string>
     <string name="agy_cloud_ui_connect">"Connect"</string>
-    <string name="agy_cloud_ui_disconnect_2">"Disconnect %1$s?"</string>
-    <string name="agy_cloud_ui_cloud_agents_can_no_longer_use_until">"Cloud agents can no longer use %1$s until you connect it again."</string>
     <string name="agy_cloud_ui_cloud">"Cloud"</string>
     <string name="agy_cloud_ui_run_a_command_in_the_cloud_vm">"Run a command in the cloud VM"</string>
     <string name="agy_cloud_ui_command">"Command"</string>
@@ -43,9 +31,6 @@
     <string name="cloud_preview_path">"Path"</string>
     <string name="agy_cloud_ui_projects_and_repos">"Cloud projects &amp; repos"</string>
     <string name="agy_cloud_ui_connections_row">"Connections (GitHub, Drive…)"</string>
-    <string name="agy_cloud_ui_runs_in_google_cloud">"Runs in Google's cloud with your GitHub repos, also while the phone is off"</string>
-    <string name="agy_cloud_ui_manage">"Manage"</string>
-    <string name="agy_cloud_ui_repos_of">"Repos of %1$s"</string>
     <string name="agy_cloud_ui_loading">"Loading…"</string>
     <string name="agy_cloud_ui_not_ready">"Not ready"</string>
     <string name="agy_cloud_ui_one_project">"1 project"</string>

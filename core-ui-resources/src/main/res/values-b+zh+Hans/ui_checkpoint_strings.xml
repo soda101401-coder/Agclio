@@ -16,7 +16,6 @@
     <string name="checkpoint_restore_sheet_files_restored">"文件已恢复"</string>
     <string name="checkpoint_restore_sheet_files_restored_with_problems">"文件已恢复，但有问题"</string>
     <string name="checkpoint_restore_sheet_nothing_had_to_change">"没有什么需要改变的。"</string>
-    <string name="checkpoint_restore_sheet_the_chat_went_back_too_the_message">"聊天也回去了：消息出现在输入框中。"</string>
     <string name="checkpoint_restore_sheet_undo_files">"撤销文件"</string>
     <string name="checkpoint_restore_sheet_undo_restore">"撤销恢复"</string>
     <string name="checkpoint_restore_sheet_undo_brings_the_files_back_the_chat">"撤销将文件恢复；聊天部分无法撤销。"</string>

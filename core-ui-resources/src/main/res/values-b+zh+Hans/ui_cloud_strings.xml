@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agy_cloud_ui_cloud_agents">"云智能体"</string>
-    <string name="agy_cloud_ui_off_the_app_does_not_ask_the">"关闭：应用程序不会向 Antigravity 服务器请求云项目或云聊天。"</string>
     <string name="agy_cloud_ui_antigravity_remote_agents_google_ai_pro_ultra">"Antigravity 远程智能体· Google AI Pro / Ultra"</string>
     <string name="agy_cloud_ui_projects">"项目"</string>
     <string name="agy_cloud_ui_connections">"连接"</string>
@@ -12,21 +11,10 @@
     <string name="agy_cloud_ui_no_repos_the_agent_starts_in_an">"无仓库：智能体在空文件夹中启动。"</string>
     <string name="agy_cloud_ui_private">"私有"</string>
     <string name="agy_cloud_ui_new_chat_here">"在此新建聊天"</string>
-    <string name="agy_cloud_ui_repos">"仓库"</string>
     <string name="agy_cloud_ui_project_name">"项目名称"</string>
-    <string name="agy_cloud_ui_github_repos">"GitHub 仓库"</string>
-    <string name="agy_cloud_ui_connect_github">"连接 GitHub"</string>
-    <string name="agy_cloud_ui_loading_your_repos">"正在加载你的仓库…"</string>
-    <string name="agy_cloud_ui_no_repos_are_shared_with_antigravity_add">尚未与 Antigravity 共享任何仓库。请在 GitHub 上的 Antigravity App 设置中添加。</string>
-    <string name="agy_cloud_ui_private_2">"私有"</string>
-    <string name="agy_cloud_ui_private_repos_in_one_project_must_have">"一个项目中的私有仓库必须具有相同的所有者。"</string>
     <string name="agy_cloud_ui_connect_opens_antigravity_s_page_for_it">"连接会以你的 Antigravity Google 账户身份，在浏览器中打开 Antigravity 的页面。在那里完成连接后回到这里。"</string>
-    <string name="agy_cloud_ui_expired_connect_again">"已过期：重新连接"</string>
-    <string name="agy_cloud_ui_not_connected">"未连接"</string>
     <string name="agy_cloud_ui_disconnect">"断开连接"</string>
     <string name="agy_cloud_ui_connect">"连接"</string>
-    <string name="agy_cloud_ui_disconnect_2">"断开 %1$s？"</string>
-    <string name="agy_cloud_ui_cloud_agents_can_no_longer_use_until">"云智能体无法再使用 %1$s，直到再次连接为止。"</string>
     <string name="agy_cloud_ui_cloud">"云"</string>
     <string name="agy_cloud_ui_run_a_command_in_the_cloud_vm">"在云虚拟机中运行命令"</string>
     <string name="agy_cloud_ui_command">"命令"</string>
@@ -43,9 +31,6 @@
     <string name="cloud_preview_path">"路径"</string>
     <string name="agy_cloud_ui_projects_and_repos">"云端项目与仓库"</string>
     <string name="agy_cloud_ui_connections_row">"外部连接（GitHub、Drive…）"</string>
-    <string name="agy_cloud_ui_runs_in_google_cloud">"在 Google 云端使用你的 GitHub 仓库运行，手机息屏离线时也可继续"</string>
-    <string name="agy_cloud_ui_manage">"管理"</string>
-    <string name="agy_cloud_ui_repos_of">"%1$s 的仓库"</string>
     <string name="agy_cloud_ui_loading">"加载中…"</string>
     <string name="agy_cloud_ui_not_ready">"未就绪"</string>
     <string name="agy_cloud_ui_one_project">"1 个项目"</string>

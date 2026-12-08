@@ -7,7 +7,6 @@
         <item quantity="other">%1$d agent tasks running</item>
     </plurals>
     <string name="agent_live_update_steps">%1$d/%2$d steps</string>
-    <string name="agent_live_update_elapsed">Elapsed %1$s</string>
     <string name="agent_live_update_read">Read %1$d</string>
     <string name="agent_live_update_edit">Edit %1$d</string>
     <string name="agent_live_update_command">Cmd %1$d</string>

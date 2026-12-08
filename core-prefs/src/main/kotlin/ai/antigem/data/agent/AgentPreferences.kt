@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Which agents the app runs. Antigravity is on and Claude Code off until the user picks on first launch; at least
- * one always stays on. The bridge is started with the matching flags (see [bridgeFlags]).
+ * one always stays on.
  */
 class AgentPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -49,16 +49,5 @@ class AgentPreferences(context: Context) {
         /** Enabled agents, read synchronously (bridge launch). */
         fun enabledSync(context: Context): Set<AgentKind> =
             read(context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
-
-        /** Bridge flags that keep a disabled agent from running at all. */
-        fun bridgeFlags(context: Context): String {
-            val enabled = enabledSync(context)
-            return buildString {
-                if (AgentKind.AGY !in enabled) append(" --no-hub")
-                if (AgentKind.CLAUDE !in enabled) append(" --no-claude")
-                if (AgentKind.OPENCODE !in enabled) append(" --no-opencode")
-                if (AgentKind.CODEX !in enabled) append(" --no-codex")
-            }
-        }
     }
 }

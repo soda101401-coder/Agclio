@@ -5,7 +5,6 @@
     <string name="app_update_dialog_release_update">"Release Update"</string>
     <string name="app_update_dialog_what_s_new">"WHAT'S NEW"</string>
     <string name="app_update_dialog_downloading">"Downloading..."</string>
-    <string name="app_update_dialog_downloaded_launching_installer">"Downloaded! Launching installer..."</string>
     <string name="app_update_dialog_download_failed">"Download failed: %1$s"</string>
     <string name="app_update_dialog_install">Install</string>
     <string name="app_update_dialog_ready_to_install">Download complete. Tap Install to continue.</string>

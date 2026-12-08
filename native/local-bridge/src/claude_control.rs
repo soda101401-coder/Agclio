@@ -454,7 +454,6 @@ pub(super) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:watch::Rec
     Router::new()
         .route("/api/local/claude/control/query/{kind}",post(query_route))
         .route("/api/local/claude/control/abandon-record",post(abandon_record))
-        .route("/api/local/claude/control/status",post(status_route))
         .route("/api/local/claude/control/logout",post(logout_route))
         .route("/api/local/claude/control/login",post(login_start))
         .route("/api/local/claude/control/login/{id}",get(login_state).delete(login_cancel))

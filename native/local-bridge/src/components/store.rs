@@ -432,7 +432,6 @@ impl Store {
             .join(&key.version))
     }
 
-    #[allow(dead_code)]
     pub fn active(&self, name: &str, target: &str) -> io::Result<PathBuf> {
         let dummy = Key {
             name: name.to_owned(),

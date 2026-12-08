@@ -432,19 +432,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         ai.antigem.data.preferences.ChatDisplayPrefs.init(application)
     }
 
-    fun setChatDisplayMode(mode: ai.antigem.domain.model.ChatDisplayMode) {
-        ai.antigem.data.preferences.ChatDisplayPrefs.setMode(mode)
-    }
-
     fun updateChatDisplayPolicy(policy: ai.antigem.domain.model.ChatDisplayPolicy) {
         ai.antigem.data.preferences.ChatDisplayPrefs.update(policy)
-    }
-
-    fun refreshCurrentConversation() {
-        val conv = store.currentConversation.value ?: return
-        if (conv.id.isNotBlank()) {
-            selectConversation(conv.id)
-        }
     }
     private fun chatModels(backend: AgentChatBackend) =
         if (backend.kind == AgentKind.OPENCODE) openCodeBackend.chatAvailableModels else backend.availableModels
@@ -1055,38 +1044,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (ai.antigem.data.agent.acp.AcpPreferences.builtIn(agent) != null) add(ai.antigem.data.agent.AgentControlChoice("acp", "ACP"))
         for (provider in acpProviders.value.filter { it.enabled }) {
             add(ai.antigem.data.agent.AgentControlChoice(provider.id, provider.name))
-        }
-    }
-
-    fun draftProtocolSelection(conversation: Conversation?): String =
-        conversation?.acpProvider?.let { id ->
-            if (ai.antigem.data.agent.acp.AcpPreferences.builtIn(conversation.agent)?.id == id) "acp" else id
-        }.orEmpty()
-
-    fun changeDraftProtocol(agent: AgentKind, protocol: String) {
-        val current = store.currentConversation.value
-        if (current?.paseo == true || current?.cloudProjectId != null || !messages.value.isEmpty()) return
-        if (current != null && current.title != "New Chat") return
-        val acpSession = current?.let { acpBackend.sessions.value[it.id] }
-        if (acpSession?.transcript?.messages?.isNotEmpty() == true || (acpSession?.busy == true && !acpSession.connecting)) return
-        if (protocol.isNotEmpty()) acpBackend.executionUnavailable()?.let { agentUiHooks.onErrorMessage(it); return }
-        if (draftProtocolChoices(agent).none { it.id == protocol }) return
-        val oldKey = current?.id ?: "new"
-        val draft = getDraft(oldKey)
-        val previousAttachments = _attachments.value
-        val provider = when (protocol) {
-            "" -> null
-            "acp" -> ai.antigem.data.agent.acp.AcpPreferences.builtIn(agent) ?: return
-            else -> acpPrefs.registered(protocol) ?: return
-        }
-        startNewChat(agent, nativeOnly = provider == null, provider = provider)
-        if (current?.id != null && store.currentConversation.value?.id == current.id) return
-        setDraft(store.currentConversation.value?.id ?: "new", draft)
-        _attachments.value = previousAttachments
-        if (current?.acpProvider != null) {
-            clearDraft(current.id)
-            _conversationAttachments.remove(current.id)
-            acpBackend.delete(current.id)
         }
     }
 
@@ -2206,18 +2163,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val groupChatsByWorkspace: StateFlow<Boolean> = authPreferences.groupChatsByWorkspace
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-
-    fun setGroupChatsByWorkspace(enabled: Boolean) {
-        viewModelScope.launch {
-            authPreferences.saveGroupChatsByWorkspace(enabled)
-        }
-    }
-
-    fun setThemeMode(mode: String) {
-        viewModelScope.launch {
-            authPreferences.saveThemeMode(mode)
-        }
-    }
 
     /** Remote hub sign-in: hands the pasted localhost redirect address to the server (see AgyBridgeService.forwardLoginCallback). */
     fun forwardLoginCallback(url: String, onResult: (Result<String>) -> Unit) {

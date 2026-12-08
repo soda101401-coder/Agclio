@@ -5,7 +5,6 @@
     <string name="upgrade_201_saved_accounts">已保存的账号</string>
     <string name="upgrade_201_loading">正在加载…</string>
     <string name="upgrade_201_keychain_accounts_unavailable">这台电脑上的 Agy 将登录信息保存在系统钥匙串中，因此无法在此切换账号。</string>
-    <string name="upgrade_201_accounts_explanation">保存多个 Google 账号并在它们之间切换。Antigravity 会立即使用新账号。</string>
     <string name="upgrade_201_signed_in_account">已登录账号</string>
     <string name="upgrade_201_signed_in_not_saved">当前已登录，尚未保存</string>
     <string name="upgrade_201_save">保存</string>
@@ -33,7 +32,6 @@
     <string name="upgrade_201_signed_in_now">当前已登录</string>
     <string name="upgrade_201_last_used">上次使用：%1$s</string>
     <string name="upgrade_201_delete_saved_copy_label">删除已保存副本</string>
-    <string name="accounts_ui_agy_settings">Antigravity 设置</string>
     <string name="upgrade_201_install_agy_then_sign_in">请先在上方安装 agy，然后在此使用 Google 登录。</string>
     <string name="upgrade_201_sign_in_google_button">使用 Google 登录</string>
     <string name="upgrade_201_signin_when_antigravity_running">Antigravity 运行后即可登录。</string>

@@ -92,8 +92,6 @@
     <string name="slash_export_description">导出当前会话</string>
     <string name="slash_copy_label">复制回复</string>
     <string name="slash_copy_description">复制最近的回复</string>
-    <string name="slash_codex_interrupt_label">中断回复</string>
-    <string name="slash_codex_interrupt_description">中断当前 Agent 回复</string>
     <string name="slash_statusline_label">状态栏</string>
     <string name="slash_statusline_description">设置原生状态栏</string>
     <string name="slash_agents_claude_label">Agent 定义</string>

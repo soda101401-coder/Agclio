@@ -275,81 +275,6 @@ async fn settings_patch(State(host):State<ControlHost>,Json(req):Json<SettingsPa
         tokio::task::spawn_blocking(move || settings_write(req)).await.map_err(|_|invalid("Settings write stopped"))?
     }).await)
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SandboxProbe {
-    config_dir:PathBuf,
-    plan:Plan,
-    bwrap:Option<PathBuf>,
-    socat:Option<PathBuf>,
-    shell:Option<PathBuf>,
-    temp_dir:PathBuf,
-}
-struct ProbeDir(PathBuf);
-impl Drop for ProbeDir {
-    fn drop(&mut self){let _=std::fs::remove_dir_all(&self.0);}
-}
-async fn sandbox(State(host):State<ControlHost>,Json(req):Json<SandboxProbe>)->Response {
-    outcome(tokio::spawn(async move {
-        let _permit=permit(&host)?;
-        let path=settings_path(&req.config_dir)?;
-        let (settings,_)=read_settings(&path)?;
-        let enabled=settings["sandbox"]["enabled"].as_bool().unwrap_or(false);
-        let mut result=json!({"success":true,"enabled":enabled,"available":false,"verified":false});
-        let evidence=async {
-            let executable=|p:Option<&PathBuf>,reason:&'static str|->io::Result<PathBuf>{
-                let p=p.ok_or_else(||invalid(reason))?;
-                if !p.is_absolute()||!p.is_file(){return Err(invalid(reason));}
-                Ok(p.clone())
-            };
-            let bwrap=executable(req.bwrap.as_ref(),"bubblewrap (bwrap) is not installed")?;
-            executable(req.socat.as_ref(),"socat is not installed")?;
-            let shell=executable(req.shell.as_ref(),"Runtime shell is unavailable")?;
-            let temp=std::fs::canonicalize(&req.temp_dir)?;
-            if !temp.is_dir(){return Err(invalid("Sandbox diagnostic directory unavailable"));}
-            let dir=temp.join(format!("agclio-claude-sandbox-{}",generation()));
-            use std::os::unix::fs::DirBuilderExt;
-            std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
-            let fixture=ProbeDir(dir);
-            let canary=fixture.0.join("canary");
-            let mut file=std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&canary)?;
-            file.write_all(b"original")?;drop(file);
-            let mount=std::fs::read_link("/proc/self/ns/mnt")?;
-            let net=std::fs::read_link("/proc/self/ns/net")?;
-            let str_path=|p:&FsPath|p.to_str().map(str::to_owned).ok_or_else(||invalid("Invalid sandbox diagnostic path"));
-            let dir=str_path(&fixture.0)?;
-            let canary_str=str_path(&canary)?;
-            let shell=str_path(&shell)?;
-            let mount=str_path(&mount)?;
-            let net=str_path(&net)?;
-            let mut plan=req.plan;
-            plan.argv_prefix=vec![str_path(&bwrap)?];
-            // Identical disposable boundary test to legacy Go; use the
-            // actual runtime shell instead of assuming /bin/sh on Android.
-            let script=r#"set -eu
-test "$(cat "$1")" = original
-if (printf changed > "$1") 2>/dev/null; then exit 11; fi
-mnt="$(readlink /proc/self/ns/mnt)"
-net="$(readlink /proc/self/ns/net)"
-test -n "$mnt"
-test "$mnt" != "$2"
-test -n "$net"
-test "$net" != "$3"
-printf agclio-boundary"#;
-            let (code,out)=cli(&host,&plan,&["--die-with-parent","--ro-bind","/","/","--dev","/dev","--proc","/proc",
-                "--unshare-net","--ro-bind",&dir,&dir,"--",&shell,"-c",script,"agclio",&canary_str,&mount,&net],Duration::from_secs(15)).await?;
-            if code!=0||out.as_slice()!=b"agclio-boundary"||std::fs::read(&canary)?!=b"original"{
-                return Err(invalid("bubblewrap read-only or namespace behavior could not be verified"));
-            }
-            Ok::<_,io::Error>(())
-        }.await;
-        match evidence{
-            Ok(())=>{result["available"]=json!(true);result["verified"]=json!(true);},
-            Err(e)=>result["reason"]=json!(e.to_string()),
-        }
-        Ok(result)
-    }).await)
-}
 fn outcome(result:Result<io::Result<Value>,tokio::task::JoinError>)->Response {
     match result {
         Ok(Ok(v))=>response(StatusCode::OK,v),
@@ -425,7 +350,6 @@ pub(super) fn routes()->Router<ControlHost> {
         .route("/api/local/claude/control/plugins/{action}",post(plugin_route))
         .route("/api/local/claude/control/settings/read",post(settings_read))
         .route("/api/local/claude/control/settings/patch",post(settings_patch))
-        .route("/api/local/claude/control/sandbox",post(sandbox))
 }
 
 #[cfg(test)]

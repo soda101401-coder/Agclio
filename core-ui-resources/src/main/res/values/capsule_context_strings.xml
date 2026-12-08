@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="agclio_context_capsule">Context on top capsule</string>
     <string name="agclio_context_long_press">View context and usage</string>
     <string name="agclio_context_position">Context indicator position</string>
     <string name="agclio_context_position_capsule">Top capsule</string>

@@ -92,8 +92,6 @@
     <string name="slash_export_description">Export the conversation</string>
     <string name="slash_copy_label">Copy response</string>
     <string name="slash_copy_description">Copy the last response</string>
-    <string name="slash_codex_interrupt_label">Interrupt turn</string>
-    <string name="slash_codex_interrupt_description">Interrupt the current agent turn</string>
     <string name="slash_statusline_label">Status line</string>
     <string name="slash_statusline_description">Configure the native status line</string>
     <string name="slash_agents_claude_label">Agent definitions</string>

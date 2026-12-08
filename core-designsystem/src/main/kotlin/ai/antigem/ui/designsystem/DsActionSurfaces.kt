@@ -44,10 +44,6 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.BorderStroke
 import kotlinx.coroutines.launch
 
-/** Menu width follows its longest option, bounded by the available window and menu cap. */
-fun Modifier.dsAdaptivePopoverWidth(maxWidth: Dp = 320.dp): Modifier =
-    widthIn(min = minOf(112.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max)
-
 /** An exiting action surface remains visible, but no longer accepts new row actions. */
 private val LocalActionSurfaceInteractive = compositionLocalOf { true }
 

@@ -854,51 +854,6 @@ fun ApplyPlainPopoverWindow(
     }
 }
 
-/**
- * Applies Android 12+ (API 31-37+) native **card-local** frosted glass blur (`setBackgroundBlurRadius`)
- * to a compact `WRAP_CONTENT` Dialog popover without blurring or dimming the rest of the screen.
- */
-@Composable
-fun ApplyPopoverWindowBlur(
-    blurRadiusPx: Int = 40,
-    gravity: Int = android.view.Gravity.CENTER,
-    xOffsetDp: Dp = 0.dp,
-    yOffsetDp: Dp = 0.dp,
-    cornerRadiusDp: Dp = AntiGemDesign.radii.popover
-) {
-    val view = androidx.compose.ui.platform.LocalView.current
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val isDark = isAppInDarkTheme()
-    val xPx = with(density) { xOffsetDp.roundToPx() }
-    val yPx = with(density) { yOffsetDp.roundToPx() }
-    val cornerPx = with(density) { cornerRadiusDp.toPx() }
-    androidx.compose.runtime.SideEffect {
-        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: return@SideEffect
-        window.setDimAmount(0f)
-        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-        window.setLayout(
-            android.view.WindowManager.LayoutParams.WRAP_CONTENT,
-            android.view.WindowManager.LayoutParams.WRAP_CONTENT
-        )
-        window.setGravity(gravity)
-        window.attributes = window.attributes.apply {
-            x = xPx
-            y = yPx
-        }
-        val bg = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = cornerPx
-            setColor(
-                if (isDark) android.graphics.Color.argb(180, 27, 27, 30)
-                else android.graphics.Color.argb(205, 255, 255, 255)
-            )
-        }
-        window.setBackgroundDrawable(bg)
-        runCatching {
-            window.setBackgroundBlurRadius(blurRadiusPx)
-        }
-    }
-}
-
 enum class DsEmptyStateKind { PAGE, SEARCH, INLINE }
 
 /**

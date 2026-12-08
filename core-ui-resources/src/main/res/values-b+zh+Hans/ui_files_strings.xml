@@ -40,7 +40,6 @@
     <string name="explorer_dialogs_lets_scripts_and_programs_run_chmod_x">"让脚本和程序运行 (chmod +x)"</string>
     <string name="explorer_dialogs_already_exists">"“%1$s”已存在"</string>
     <string name="explorer_dialogs_items_already_exist_here">"此处已有 %1$s 个同名条目"</string>
-    <string name="explorer_dialogs_what_should_happen_to_the_items_with">"同名的 %1$s 个条目如何处理？"</string>
     <string name="explorer_dialogs_reading">"正在读取…"</string>
     <string name="explorer_dialogs_files_unpacked">%1$s 个文件 · %3$s 已解压</string>
     <string name="explorer_dialogs_sort_view">"排序和查看"</string>

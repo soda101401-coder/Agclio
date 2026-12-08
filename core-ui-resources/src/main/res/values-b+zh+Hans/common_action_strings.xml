@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="browser_screen_add">"添加"</string>
-    <string name="browser_screen_clear_all_2">"全部清除"</string>
     <string name="browser_screen_close_tab">"关闭标签页"</string>
     <string name="browser_screen_delete">"删除"</string>
     <string name="browser_screen_delete_all">"全部删除"</string>

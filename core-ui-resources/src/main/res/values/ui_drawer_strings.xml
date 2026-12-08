@@ -13,10 +13,6 @@
     <string name="chat_history_drawer_terminate_this_instance_to_immediately_free_ram">"Terminate this instance to immediately free RAM?"</string>
     <string name="chat_history_drawer_terminate_free_ram">"Terminate &amp; Free RAM"</string>
     <string name="chat_history_drawer_keep_running">"Keep Running"</string>
-    <string name="chat_history_drawer_sign_in_in_progress">"Sign-In in Progress"</string>
-    <string name="chat_history_drawer_a_sign_in_request_is_currently_pending">"A sign-in request is currently pending. If you already completed authentication in your browser, tap 'Check Status'. You can also restart sign-in if needed."</string>
-    <string name="chat_history_drawer_check_status">"Check Status"</string>
-    <string name="chat_history_drawer_sign_in_again">"Sign In Again"</string>
     <string name="chat_history_drawer_exit_antigem">"Exit Agclio?"</string>
     <string name="chat_history_drawer_exit_keeps_chroot_running">"Do you want to exit the app? Its background services and terminals stop."</string>
     <string name="chat_history_drawer_also_stop_chroot">Also stop the Ubuntu chroot (its bridge and agents)</string>
@@ -25,12 +21,6 @@
     <string name="chat_history_drawer_exit_app">"Exit App"</string>
     <string name="chat_history_drawer_delete_conversation">"Delete Conversation?"</string>
     <string name="chat_history_drawer_are_you_sure_you_want_to_delete">"Are you sure you want to delete \"%1$s\"? This will permanently remove all messages and trajectory data."</string>
-    <string name="chat_history_drawer_search_chats">"Search chats"</string>
-    <string name="chat_history_drawer_advanced_search">"Advanced Search"</string>
-    <string name="chat_history_drawer_chat_found">"%1$s chat%2$s found"</string>
-    <string name="chat_history_drawer_advanced_search_2">"Advanced Search ›"</string>
-    <string name="chat_history_drawer_archived_chats">"Archived chats · %1$s"</string>
-    <string name="chat_history_drawer_back_to_chats">"Back to chats"</string>
     <string name="chat_history_drawer_unable_to_load_chats">"Unable to load chats"</string>
     <string name="chat_history_drawer_connection_error">"Connection error"</string>
     <string name="chat_history_drawer_no_chats_found_matching">"No %1$schats found matching \"%2$s\""</string>
@@ -39,12 +29,8 @@
     <string name="chat_history_drawer_show_less">"Show less"</string>
     <string name="chat_history_drawer_show_more">"Show %1$s more"</string>
     <string name="chat_history_drawer_settings">"Settings"</string>
-    <string name="chat_history_drawer_signing_in">"Signing In..."</string>
     <string name="chat_history_drawer_subagent">"Subagent"</string>
     <string name="chat_history_drawer_cloud_chat">"Cloud chat"</string>
-    <string name="chat_history_drawer_claude_code_chat">"Claude Code chat"</string>
-    <string name="chat_history_drawer_opencode_chat">"OpenCode chat"</string>
-    <string name="chat_history_drawer_codex_chat">"Codex chat"</string>
     <string name="chat_history_drawer_collapse_subagents">"Collapse subagents"</string>
     <string name="chat_history_drawer_expand_subagents">"Expand subagents"</string>
     <string name="chat_history_drawer_rename_chat">"Rename chat"</string>
@@ -65,14 +51,10 @@
     <string name="chat_history_drawer_no_chats_match_try_different_keywords_or">"No chats match \"%1$s\". Try different keywords or reset filters."</string>
     <string name="chat_history_drawer_no_chats_in_this_category">"No chats in this category."</string>
     <string name="chat_history_drawer_turns">"%1$s turns"</string>
-    <string name="chat_history_drawer_any_agent_and_model_give_it_a">"Any agent and model. Give it a big job: it plans, runs teams of agents and keeps going"</string>
-    <string name="native_team_title">New Paseo Agent</string>
     <string name="profile_detail_dialog_email">"Email"</string>
-    <string name="chat_history_drawer_connected_services">%1$d services connected</string>
     <string name="chat_history_drawer_back_to_conversation">Back to conversation</string>
     <string name="chat_history_drawer_team">Team</string>
     <string name="chat_history_drawer_files">Files</string>
     <string name="chat_history_drawer_history_title">Conversations</string>
-    <string name="chat_history_drawer_no_team_chats">No team conversations yet.</string>
     <string name="chat_history_drawer_no_workspace">No workspace</string>
 </resources>

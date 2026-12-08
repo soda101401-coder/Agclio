@@ -1008,41 +1008,6 @@ fun MermaidFullscreenDialog(
 
 
 /**
- * Intelligent LaTeX syntax highlighter that colorizes mathematical components
- * (numbers in warm amber/orange, calculus operators in cyan/teal, Greek letters in yellow/purple, functions in green/blue)
- * to provide a rich, visually stunning textbook appearance.
- */
-fun colorizeLatexEquation(latex: String, isDark: Boolean): String {
-    // If the input already has manual color tags, don't double colorize
-    if (latex.contains("\\color") || latex.contains("\\textcolor")) {
-        return latex
-    }
-
-    val numColor = if (isDark) "orange" else "orange"
-    val opColor = if (isDark) "cyan" else "teal"
-    val greekColor = if (isDark) "yellow" else "purple"
-    val funcColor = if (isDark) "green" else "blue"
-
-    var result = latex
-
-    // 1. Colorize Big operators: \int, \iint, \iiint, \oint, \sum, \prod, \coprod, \lim
-    result = result.replace(Regex("(\\\\(?:int|iint|iiint|oint|sum|prod|coprod|lim)\\b)"), "\\\\textcolor{$opColor}{$1}")
-
-    // 2. Colorize Greek Letters
-    val greekRegex = Regex("(\\\\(?:alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|vartheta|iota|kappa|lambda|mu|nu|xi|pi|varpi|rho|varrho|sigma|varsigma|tau|upsilon|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Upsilon|Phi|Psi|Omega)\\b)")
-    result = result.replace(greekRegex, "\\\\textcolor{$greekColor}{$1}")
-
-    // 3. Colorize Math Functions: \sin, \cos, \tan, \cot, \sec, \csc, \log, \ln, \exp, \det
-    val funcRegex = Regex("(\\\\(?:sin|cos|tan|cot|sec|csc|log|ln|exp|det|max|min)\\b)")
-    result = result.replace(funcRegex, "\\\\textcolor{$funcColor}{$1}")
-
-    // 4. Colorize Numbers and constants (not preceded by backslash or letters)
-    result = result.replace(Regex("(?<![a-zA-Z\\\\])(\\b\\d+(?:\\.\\d+)?\\b)"), "\\\\textcolor{$numColor}{$1}")
-
-    return result
-}
-
-/**
  * Fast Native LaTeX Math formatter:
  * Converts LaTeX commands, Greek letters, operators, superscripts, subscripts, and symbols
  * into crisp Unicode mathematical typography natively without any JavaScript or WebViews.

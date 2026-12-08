@@ -6,7 +6,6 @@
         <item quantity="other">%1$d 个 Agent 任务正在运行</item>
     </plurals>
     <string name="agent_live_update_steps">%1$d/%2$d 步</string>
-    <string name="agent_live_update_elapsed">耗时 %1$s</string>
     <string name="agent_live_update_read">读取 %1$d</string>
     <string name="agent_live_update_edit">修改 %1$d</string>
     <string name="agent_live_update_command">命令 %1$d</string>

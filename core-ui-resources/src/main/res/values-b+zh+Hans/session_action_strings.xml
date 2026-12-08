@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="agclio_session_actions">会话操作</string>
-    <string name="agclio_session_context">上下文与用量</string>
     <string name="agclio_display_thinking">思考过程</string>
     <string name="agclio_display_tool_calls">工具调用</string>
     <string name="agclio_display_tool_results">工具结果</string>

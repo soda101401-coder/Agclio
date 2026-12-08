@@ -13,10 +13,6 @@
     <string name="chat_history_drawer_terminate_this_instance_to_immediately_free_ram">"终止此实例以立即释放 RAM？"</string>
     <string name="chat_history_drawer_terminate_free_ram">"终止并释放 RAM"</string>
     <string name="chat_history_drawer_keep_running">"保持运行"</string>
-    <string name="chat_history_drawer_sign_in_in_progress">"登录正在进行中"</string>
-    <string name="chat_history_drawer_a_sign_in_request_is_currently_pending">"登录请求当前正在等待处理。如果你已在浏览器中完成身份验证，请点击“检查状态”。如果需要，你还可以重新启动登录。"</string>
-    <string name="chat_history_drawer_check_status">"检查状态"</string>
-    <string name="chat_history_drawer_sign_in_again">"再次登录"</string>
     <string name="chat_history_drawer_exit_antigem">"退出 Agclio？"</string>
     <string name="chat_history_drawer_exit_keeps_chroot_running">"你想退出应用程序吗？它的后台服务和终端会停止。"</string>
     <string name="chat_history_drawer_also_stop_chroot">同时停止 Ubuntu chroot（它的桥接和智能体）</string>
@@ -25,12 +21,6 @@
     <string name="chat_history_drawer_exit_app">"退出应用程序"</string>
     <string name="chat_history_drawer_delete_conversation">"删除对话？"</string>
     <string name="chat_history_drawer_are_you_sure_you_want_to_delete">"你确定要删除“%1$s”吗？这将永久删除所有消息和轨迹数据。"</string>
-    <string name="chat_history_drawer_search_chats">"搜索聊天记录"</string>
-    <string name="chat_history_drawer_advanced_search">"高级搜索"</string>
-    <string name="chat_history_drawer_chat_found">"找到 %1$s 个聊天"</string>
-    <string name="chat_history_drawer_advanced_search_2">"高级搜索 ›"</string>
-    <string name="chat_history_drawer_archived_chats">"存档聊天记录 · %1$s"</string>
-    <string name="chat_history_drawer_back_to_chats">"返回聊天"</string>
     <string name="chat_history_drawer_unable_to_load_chats">"无法加载聊天内容"</string>
     <string name="chat_history_drawer_connection_error">"连接错误"</string>
     <string name="chat_history_drawer_no_chats_found_matching">未找到与“%2$s”匹配的聊天记录</string>
@@ -39,12 +29,8 @@
     <string name="chat_history_drawer_show_less">"收起"</string>
     <string name="chat_history_drawer_show_more">"显示 %1$s 更多"</string>
     <string name="chat_history_drawer_settings">"设置"</string>
-    <string name="chat_history_drawer_signing_in">"正在登录…"</string>
     <string name="chat_history_drawer_subagent">"子智能体"</string>
     <string name="chat_history_drawer_cloud_chat">"云聊天"</string>
-    <string name="chat_history_drawer_claude_code_chat">"Claude Code 聊天"</string>
-    <string name="chat_history_drawer_opencode_chat">"OpenCode 聊天"</string>
-    <string name="chat_history_drawer_codex_chat">"Codex 聊天"</string>
     <string name="chat_history_drawer_collapse_subagents">"折叠子智能体"</string>
     <string name="chat_history_drawer_expand_subagents">"展开子智能体"</string>
     <string name="chat_history_drawer_rename_chat">"重命名聊天"</string>
@@ -65,14 +51,10 @@
     <string name="chat_history_drawer_no_chats_match_try_different_keywords_or">"没有匹配“%1$s”的聊天记录。尝试不同的关键字或重置过滤器。"</string>
     <string name="chat_history_drawer_no_chats_in_this_category">"此类别中没有聊天。"</string>
     <string name="chat_history_drawer_turns">"%1$s 转"</string>
-    <string name="chat_history_drawer_any_agent_and_model_give_it_a">"任意智能体与模型。给它一项艰巨的任务：它会规划、运行智能体团队并持续推进"</string>
-    <string name="native_team_title">新建 Paseo Agent</string>
     <string name="profile_detail_dialog_email">"电子邮件"</string>
-    <string name="chat_history_drawer_connected_services">%1$d 个服务已连接</string>
     <string name="chat_history_drawer_back_to_conversation">返回对话</string>
     <string name="chat_history_drawer_team">团队</string>
     <string name="chat_history_drawer_files">文件</string>
     <string name="chat_history_drawer_history_title">对话</string>
-    <string name="chat_history_drawer_no_team_chats">暂无团队对话。</string>
     <string name="chat_history_drawer_no_workspace">无工作区</string>
 </resources>

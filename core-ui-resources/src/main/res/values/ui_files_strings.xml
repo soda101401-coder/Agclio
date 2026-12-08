@@ -40,7 +40,6 @@
     <string name="explorer_dialogs_lets_scripts_and_programs_run_chmod_x">"Lets scripts and programs run (chmod +x)"</string>
     <string name="explorer_dialogs_already_exists">"\"%1$s\" already exists"</string>
     <string name="explorer_dialogs_items_already_exist_here">"%1$s items already exist here"</string>
-    <string name="explorer_dialogs_what_should_happen_to_the_items_with">"What should happen to the %1$s items with the same name?"</string>
     <string name="explorer_dialogs_reading">"Reading…"</string>
     <string name="explorer_dialogs_files_unpacked">"%1$s%2$s files  ·  %3$s unpacked"</string>
     <string name="explorer_dialogs_sort_view">"Sort &amp; view"</string>

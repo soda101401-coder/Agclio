@@ -5,13 +5,8 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
-import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsAnchoredPopup
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
@@ -82,108 +77,6 @@ fun ActiveContextSummaryCard(
             },
             onDismiss = { showEditDialog = false }
         )
-    }
-}
-
-/**
- * In-Chat Alert Banner displayed when message threshold X is exceeded.
- */
-@Composable
-fun ContextSummarizeAlertBanner(
-    messageCount: Int,
-    windowLimit: Int,
-    onSummarizeNow: () -> Unit,
-    onPostpone: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var showPostponeMenu by remember { mutableStateOf(false) }
-
-    DsGroupedCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm)
-    ) {
-        Column(modifier = Modifier.padding(AntiGemDesign.spacing.md)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = DsRoundedIcons.Context,
-                    contentDescription = null,
-                    tint = DsRoundedIcons.foreground(),
-                    modifier = Modifier.size(DsRoundedIcons.messageSize)
-                )
-                Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
-                Text(
-                    text = stringResource(R.string.context_summary_card_context_threshold_reached_msgs, messageCount.toString()),
-                    style = AntiGemDesign.typography.sectionTitle,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
-            Text(
-                text = stringResource(R.string.context_summary_card_summarizing_older_conversation_turns_keeps_replies_fas, windowLimit.toString()),
-                style = AntiGemDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box {
-                    DsButton(
-                        text = stringResource(R.string.context_summary_card_not_now),
-                        onClick = { showPostponeMenu = true },
-                        kind = DsButtonKind.TEXT,
-                        minHeight = AntiGemDesign.sizes.composerActionButton
-                    )
-
-                    DsAnchoredPopup(
-                        expanded = showPostponeMenu,
-                        onDismissRequest = { showPostponeMenu = false }
-                    ) {
-                        DsActionItem(
-                            text = { Text(stringResource(R.string.context_summary_card_ask_after_5_messages)) },
-                            onClick = {
-                                onPostpone(5)
-                                showPostponeMenu = false
-                            }
-                        )
-                        DsActionItem(
-                            text = { Text(stringResource(R.string.context_summary_card_ask_after_10_messages)) },
-                            onClick = {
-                                onPostpone(10)
-                                showPostponeMenu = false
-                            }
-                        )
-                        DsActionItem(
-                            text = { Text(stringResource(R.string.context_summary_card_ask_after_20_messages)) },
-                            onClick = {
-                                onPostpone(20)
-                                showPostponeMenu = false
-                            }
-                        )
-                        DsActionItem(
-                            text = { Text(stringResource(R.string.context_summary_card_never_for_this_session)) },
-                            onClick = {
-                                onPostpone(1000)
-                                showPostponeMenu = false
-                            }
-                        )
-                    }
-                }
-
-                DsButton(
-                    text = stringResource(R.string.context_summary_card_summarize),
-                    onClick = onSummarizeNow,
-                    kind = DsButtonKind.PRIMARY,
-                    leadingIcon = DsRoundedIcons.Agent,
-                    minHeight = AntiGemDesign.sizes.composerActionButton
-                )
-            }
-        }
     }
 }
 

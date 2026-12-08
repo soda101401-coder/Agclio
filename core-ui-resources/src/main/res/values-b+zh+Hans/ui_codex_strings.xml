@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="codex_chat_ui_codex_account_and_settings">"Codex 帐户和设置"</string>
-    <string name="codex_mcp_page_tools_codex_can_call">"Codex 可以调用的工具"</string>
-    <string name="codex_mcp_page_servers_added_here_go_into_codex_s">"此处添加的服务器会写入 Codex 自己的配置，因此每个 Codex 聊天（以及服务器上的 Codex CLI）都可以使用它们。聊天启动时它们会连接。"</string>
     <string name="codex_mcp_page_servers">"服务器（%1$s）"</string>
-    <string name="codex_mcp_page_none_yet_add_one_from_the_presets">"还没有。从上面的预设中添加一项。"</string>
     <string name="codex_mcp_page_add_an_mcp_server">"添加 MCP 服务器"</string>
     <string name="codex_mcp_page_remote_http">"远程（HTTP）"</string>
     <string name="codex_mcp_page_local_command">"本地（命令）"</string>
@@ -24,15 +20,11 @@
     <string name="codex_settings_screen_sign_in_with_the_chatgpt_account_whose">"使用其计划 Codex 应使用的 ChatGPT 帐户登录（免费、Plus、Pro、Business…）。"</string>
     <string name="codex_settings_screen_sign_in_with_chatgpt">"使用 ChatGPT 登录"</string>
     <string name="codex_settings_screen_use_a_code">"使用代码"</string>
-    <string name="codex_settings_screen_the_server_is_remote_you_get_a">"服务器是远程的：你需要在登录页面上输入一个代码。"</string>
-    <string name="codex_settings_screen_use_a_code_works_when_the_browser">"当浏览器无法返回应用程序时，“使用代码”有效。可能首先需要在 ChatGPT → 设置 → 安全中允许。"</string>
     <string name="codex_settings_screen_usage_limits">"使用限制"</string>
     <string name="codex_settings_screen_plan_every_codex_model_counts_toward_the">"%1$s 套餐 · 每个 Codex 模型都计入同一限额"</string>
     <string name="codex_settings_screen_no_usage_information_yet">"尚无使用信息。"</string>
     <string name="codex_settings_screen_sign_in_to_codex_to_see_your">"登录 Codex 查看你的限制。"</string>
     <string name="codex_settings_screen_no_limits_reported_for_this_account">"该帐户没有报告限制。"</string>
-    <string name="codex_settings_screen_approvals">"审批"</string>
-    <string name="codex_settings_screen_what_codex_asks_before_acting_each_chat">"Codex 在行动之前询问什么。每次聊天都可以通过消息框上方的芯片进行更改。"</string>
     <string name="codex_settings_screen_server_install">"服务器和安装"</string>
     <string name="codex_settings_screen_codex_is_not_installed_on_this_phone">"此手机上未安装 Codex。在此处安装它（Termux 软件包：pkg install codex）。"</string>
     <string name="codex_settings_screen_codex_is_not_installed_on_the_server">服务器上未安装 Codex。请在此处安装：应用会将 OpenAI 官方 Linux 版本下载到 ~/.local/bin。</string>
@@ -44,10 +36,7 @@
     <string name="codex_chat_ui_run_command">"运行命令？"</string>
     <string name="codex_chat_ui_change_files">"修改文件？"</string>
     <string name="codex_chat_ui_grant_more_access">"授予更多权限？"</string>
-    <string name="codex_chat_ui_mcp_server_default">"某个 MCP 服务器"</string>
-    <string name="codex_chat_ui_mcp_server_asks">"%1$s 请求确认"</string>
     <string name="codex_chat_ui_allow_this">"允许此操作？"</string>
-    <string name="codex_chat_ui_select_model">"选择模型"</string>
     <string name="codex_chat_ui_all_models">"全部模型"</string>
     <string name="codex_chat_ui_default_suffix">" · 默认"</string>
     <string name="codex_chat_ui_allow">"允许"</string>
@@ -59,7 +48,6 @@
     <string name="codex_chat_ui_write_access_to">"写入权限：%1$s"</string>
     <string name="codex_chat_ui_allow_edits_for_session">"本次会话始终允许编辑"</string>
     <string name="codex_chat_ui_allow_for_turn">"本轮允许"</string>
-    <string name="codex_chat_ui_continue">"继续"</string>
     <string name="codex_hooks_title">Hooks</string>
     <string name="codex_hooks_subtitle">原生生命周期钩子与信任管理</string>
     <string name="codex_features_title">原生功能</string>

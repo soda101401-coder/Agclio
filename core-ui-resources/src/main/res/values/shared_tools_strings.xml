@@ -3,7 +3,6 @@
     <string name="shared_tools_title">Components &amp; tools</string>
     <string name="shared_tools_description">Install and update tools independently. Compatible Linux sessions mount the installed version at launch.</string>
     <string name="shared_tools_install">Install</string>
-    <string name="shared_tools_update">%1$s · Check for updates</string>
     <string name="shared_tools_retry">Retry</string>
     <string name="shared_tools_cancel">Installing · Tap to cancel</string>
     <string name="shared_tools_scope">Experimental: independent ARM64 glibc Linux sessions using Crest only. Termux, PRoot, Alpine and existing Agent defaults are unchanged.</string>
@@ -21,7 +20,6 @@
     <string name="shared_tools_versions">Installed versions · %1$s</string>
     <string name="shared_tools_active">Active</string>
     <string name="shared_tools_activate">Use</string>
-    <string name="shared_tools_check_updates">Check for updates</string>
     <string name="shared_tools_disable">Disable for new sessions</string>
     <string name="shared_tools_disable_note">Keep files and running sessions intact.</string>
     <string name="shared_tools_sdk_license">Android SDK license</string>
@@ -30,7 +28,6 @@
     <string name="shared_tools_sdk_accept">I accept · Download</string>
     <string name="shared_tools_sdk_cancel">Cancel</string>
     <string name="shared_tools_sdk_view">SDK directory</string>
-    <string name="shared_tools_sdk_view_note">Linked to installed releases. Runtime mounting and build validation are pending.</string>
     <string name="shared_tools_sdk_assembled">Assembled</string>
     <string name="shared_tools_sdk_pending">Incomplete</string>
     <string name="shared_tools_cached_downloads">Download cache · %1$s</string>

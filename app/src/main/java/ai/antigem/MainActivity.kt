@@ -293,6 +293,7 @@ class MainActivity : ComponentActivity() {
                         var previousModeForFocus by remember { mutableStateOf(currentViewMode) }
 
                         LaunchedEffect(currentViewMode) {
+                            chatViewModel.setNativeTerminalOpen(currentViewMode == AppViewMode.TERMINAL)
                             if (previousModeForFocus != currentViewMode) {
                                 val isKeyboardOpen = imeInsets.getBottom(density) > 0
                                 focusCoordinator.transition(previousModeForFocus, currentViewMode, isKeyboardOpen)

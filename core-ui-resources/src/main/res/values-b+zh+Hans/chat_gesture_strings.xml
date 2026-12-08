@@ -2,7 +2,6 @@
 <resources>
     <string name="agclio_gesture_recent">最近对话</string>
     <string name="agclio_gesture_no_recent">暂无对话</string>
-    <string name="agclio_gesture_running">运行中</string>
     <string name="agclio_gesture_timeline">消息定位</string>
     <string name="agclio_gesture_next_prompt">下一条提问</string>
     <string name="agclio_gesture_previous_prompt">上一条提问</string>

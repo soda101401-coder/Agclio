@@ -16,7 +16,6 @@
     <string name="checkpoint_restore_sheet_files_restored">"Files restored"</string>
     <string name="checkpoint_restore_sheet_files_restored_with_problems">"Files restored, with problems"</string>
     <string name="checkpoint_restore_sheet_nothing_had_to_change">"Nothing had to change."</string>
-    <string name="checkpoint_restore_sheet_the_chat_went_back_too_the_message">"The chat went back too: the message is in the input box."</string>
     <string name="checkpoint_restore_sheet_undo_files">"Undo files"</string>
     <string name="checkpoint_restore_sheet_undo_restore">"Undo restore"</string>
     <string name="checkpoint_restore_sheet_undo_brings_the_files_back_the_chat">"Undo brings the files back; the chat part can't be undone."</string>

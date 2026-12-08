@@ -9,7 +9,6 @@
     <string name="linux_independent_extracting">Extracting · Tap to cancel</string>
     <string name="linux_independent_failed">Failed: %1$s · Tap to retry</string>
     <string name="linux_independent_cancelled">Cancelled · Tap to retry</string>
-    <string name="runtime_linux_acp">Local ACP CLI</string>
     <string name="linux_independent_no_root">ARM64 · No root</string>
     <string name="linux_independent_setup_description">Install Ubuntu as the local environment for the terminal and compatible agents.</string>
     <string name="rust_host_title">Local Rust host</string>
@@ -32,7 +31,6 @@
     <string name="linux_tool_probe_boundary">Helper launch and a disposable read-only canary do not prove kernel isolation. This does not test a model turn or a real MCP server.</string>
     <string name="linux_maintenance_verifying">Verifying image and guest files</string>
     <string name="linux_maintenance_working">Maintenance in progress</string>
-    <string name="linux_maintenance_inspect">Inspect environment</string>
     <string name="linux_maintenance_absent">Not installed</string>
     <string name="linux_maintenance_installed">Installed · structural checks passed</string>
     <string name="linux_maintenance_old">Installed · newer base image available</string>
@@ -73,7 +71,6 @@
     <string name="linux_backup_done">Backup operation completed</string>
     <string name="linux_backup_cancelled">Backup operation cancelled; any external partial file must be discarded</string>
     <string name="linux_backup_failed">Backup operation failed: %1$s</string>
-    <string name="linux_backup_select">Select backup</string>
     <string name="linux_backup_unknown">Backup source unverified</string>
     <string name="linux_settings_distribution">Environment</string>
     <string name="linux_settings_reading">Reading status…</string>
@@ -117,7 +114,6 @@
     <string name="linux_save_runtime_settings">Save runtime settings</string>
     <string name="linux_guide_guest_cli">Independent Linux resolves CLIs in the selected distribution rather than using manual Termux or Ubuntu chroot paths.</string>
     <string name="linux_settings_local_management">Local environment management</string>
-    <string name="linux_settings_install_builtin">Install built-in environment</string>
     <string name="linux_settings_connection_group">Runtime connection &amp; configuration</string>
     <string name="linux_settings_package_history">Package transactions</string>
     <string name="linux_install_guide_title">Environment installation guide</string>
@@ -138,7 +134,6 @@
     <string name="linux_executor_not_available">Not available in this installation</string>
     <string name="linux_executor_auto_description">Automatically select a compatible executor</string>
     <string name="linux_executor_explicit_description">Use this executor without automatic fallback</string>
-    <string name="linux_executor_selected">Selected</string>
     <string name="linux_executor_new_processes">Applies to new terminals, CLI processes and package operations in this distribution. Running processes are not changed.</string>
     <string name="linux_executor_auto_resolved">Selected for new launches: %1$s</string>
     <string name="linux_executor_format_incompatible">This environment uses a different executor filesystem format</string>

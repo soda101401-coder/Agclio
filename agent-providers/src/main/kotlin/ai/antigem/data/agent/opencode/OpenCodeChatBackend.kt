@@ -62,10 +62,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
 import java.security.SecureRandom
@@ -90,22 +88,6 @@ data class OpenCodeAgent(val id: String, val name: String, val description: Stri
 
 /** A provider OpenCode knows (built-in integration or a custom one). */
 data class OpenCodeProviderInfo(val id: String, val name: String)
-
-/**
- * Official OpenCode cache warming (`warming`) config status read from OpenCode's `/config` endpoint.
- * Never fabricates client-side warming prompts.
- */
-data class OpenCodeWarmingStatus(
-    val enabled: Boolean = false,
-    val interval: String? = null,
-    val duration: String? = null,
-    val supported: Boolean = false,
-    val costWarning: String = DEFAULT_COST_WARNING
-) {
-    companion object {
-        const val DEFAULT_COST_WARNING = "开启缓存保温会在空闲期间发送轻量保活请求，产生少量额外 Token 费用"
-    }
-}
 
 /**
  * OpenCode chat backend. The bridge runs one `opencode serve` for every OpenCode chat; this class reads sessions and
@@ -181,9 +163,6 @@ class OpenCodeChatBackend(
     @Volatile private var modelLimits: Map<String, OpenCodeModelLimits> = emptyMap()
     /** Compaction buffer config from OpenCode's `/config` endpoint (if exposed). */
     @Volatile private var compactionConfig: OpenCodeCompactionConfig? = null
-    private val _warmingState = MutableStateFlow(OpenCodeWarmingStatus())
-    /** Official server-side cache warming (`warming`) status from OpenCode's `/config` endpoint. */
-    val warmingState: StateFlow<OpenCodeWarmingStatus> = _warmingState.asStateFlow()
     private val _variant = MutableStateFlow<String?>(null)
     private val draftVariantChoice = MutableStateFlow<String?>(null)
     /** Thinking level of the chat on screen (a variant of its model); null = the model's default. */
@@ -1441,32 +1420,7 @@ class OpenCodeChatBackend(
             if (scope.native && sessionId == null &&
                 scope.runtimeId != ai.antigem.data.local.RuntimeEnvironments.current(application).id) return@launch
             compactionConfig = OpenCodeTranscript.parseCompactionConfig(root.o("compaction"))
-            _warmingState.value = parseWarmingStatus(root["warming"])
             backendScope.launch(worker) { if (attachedId != null) emitNow() }
-        }
-    }
-
-    /** Legacy compatibility only: current native v2 config patch exposes shell, not warming. */
-    fun setWarmingEnabled(enabled: Boolean, interval: String? = null, duration: String? = null) {
-        backendScope.launch {
-            val scope = client.mcpLocation(null)
-            if (scope.isNative) {
-                _toasts.tryEmit("当前 OpenCode 原生配置接口不支持修改缓存保温，请通过原生配置管理。")
-                return@launch
-            }
-            val current = _warmingState.value
-            val effInterval = interval ?: current.interval
-            val effDuration = duration ?: current.duration
-            val body = buildJsonObject {
-                put("warming", buildJsonObject {
-                    put("enabled", enabled)
-                    if (!effInterval.isNullOrBlank()) put("interval", effInterval)
-                    if (!effDuration.isNullOrBlank()) put("duration", effDuration)
-                })
-            }
-            client.api("PATCH", "/config", body, scope)
-                .onSuccess { refreshConfig() }
-                .onFailure { _toasts.tryEmit("无法更新缓存保温设置：${it.message}") }
         }
     }
 
@@ -3136,26 +3090,6 @@ class OpenCodeChatBackend(
         private const val BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
         private var lastMs = 0L
         private var counter = 0L
-
-        /** Parses OpenCode's official `warming` config field (boolean or object `{enabled, interval, duration}`). */
-        fun parseWarmingStatus(el: JsonElement?): OpenCodeWarmingStatus {
-            if (el == null || el is JsonNull) {
-                return OpenCodeWarmingStatus(enabled = false, supported = true)
-            }
-            if (el is JsonPrimitive) {
-                return OpenCodeWarmingStatus(enabled = el.booleanOrNull == true, supported = true)
-            }
-            val obj = el.obj() ?: return OpenCodeWarmingStatus(enabled = false, supported = true)
-            val enabled = obj.bool("enabled") ?: false
-            val interval = (obj["interval"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull?.takeIf { it.isNotBlank() }
-            val duration = (obj["duration"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull?.takeIf { it.isNotBlank() }
-            return OpenCodeWarmingStatus(
-                enabled = enabled,
-                interval = interval,
-                duration = duration,
-                supported = true
-            )
-        }
 
         /**
          * An id in OpenCode's own format ("ses_" / "msg_" + 12 hex digits of time + 14 random characters), so ids made

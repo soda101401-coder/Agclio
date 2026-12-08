@@ -5,7 +5,6 @@
     <string name="upgrade_201_saved_accounts">Saved accounts</string>
     <string name="upgrade_201_loading">Loading…</string>
     <string name="upgrade_201_keychain_accounts_unavailable">Agy on this computer keeps its login in the system keychain, so accounts can\'t be switched here.</string>
-    <string name="upgrade_201_accounts_explanation">Keep several Google accounts and switch between them. Antigravity uses the new one right away.</string>
     <string name="upgrade_201_signed_in_account">Signed-in account</string>
     <string name="upgrade_201_signed_in_not_saved">Signed in now, not saved</string>
     <string name="upgrade_201_save">Save</string>
@@ -33,7 +32,6 @@
     <string name="upgrade_201_signed_in_now">Signed in now</string>
     <string name="upgrade_201_last_used">Last used %1$s</string>
     <string name="upgrade_201_delete_saved_copy_label">Delete saved copy</string>
-    <string name="accounts_ui_agy_settings">Antigravity settings</string>
     <string name="upgrade_201_install_agy_then_sign_in">Install agy above, then sign in here with Google.</string>
     <string name="upgrade_201_sign_in_google_button">Sign in with Google</string>
     <string name="upgrade_201_signin_when_antigravity_running">Sign-in is available once Antigravity is running.</string>

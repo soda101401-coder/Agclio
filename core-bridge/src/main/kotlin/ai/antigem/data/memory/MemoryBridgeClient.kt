@@ -3,7 +3,6 @@ package ai.antigem.data.memory
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.remote.BridgeHttpClient
-import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -20,7 +19,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -129,25 +127,6 @@ object MemoryBridgeClient {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     // ------------------------------------------------------------------ chats
-
-    /** The memory text for a chat's first message; the call gives up after [timeoutMs]. */
-    suspend fun context(project: String?, agent: AgentKind, message: String, limit: Int, history: Boolean, timeoutMs: Long): Result<String> {
-        val http = client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
-        val body = JSONObject()
-            .put("project", project.orEmpty()).put("agent", agent.name.lowercase()).put("message", message)
-            .put("limit", limit).put("history", history)
-        return post("/context", body, http).mapCatching { it["text"]?.jsonPrimitive?.contentOrNull.orEmpty() }
-    }
-
-    /** A chat after a turn: the bridge applies its new memory blocks and (with [history]) rewrites its history file. */
-    suspend fun sync(project: String?, agent: AgentKind, chatId: String, title: String, history: Boolean, turns: List<Turn>): Result<List<Applied>> {
-        val arr = JSONArray()
-        turns.forEach { t -> arr.put(JSONObject().put("role", t.role).put("text", t.text).put("at", t.at)) }
-        val body = JSONObject()
-            .put("project", project.orEmpty()).put("agent", agent.name.lowercase()).put("chat_id", chatId)
-            .put("title", title).put("history", history).put("turns", arr)
-        return post("/sync", body, syncClient).mapCatching { it.field<List<Applied>>("applied").orEmpty() }
-    }
 
     /** Removes a chat's history file; that chat is not saved again (new chats are). */
     suspend fun deleteHistory(chatId: String, scope: String = storageScope(), expected: Pair<HistoryChat, String>? = null): Result<Unit> =

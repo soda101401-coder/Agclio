@@ -951,20 +951,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         if (!r.success) error(r.error ?: "无法移除提供商")
     }
 
-    /** Legacy server compatibility only. Normal chat uses the shared FileExplorerApi
-     * streaming attachment path; never upload a native guest file to the old bridge. */
-    suspend fun upload(fileName: String, base64: String, projectPath: String): Result<String> = runCatching {
-        check(!usesRustRuntime()) { "原生 OpenCode 附件请使用公共文件上传服务。" }
-        val body = kotlinx.serialization.json.buildJsonObject {
-            put("filename", kotlinx.serialization.json.JsonPrimitive(fileName))
-            put("base64Data", kotlinx.serialization.json.JsonPrimitive(base64))
-            if (projectPath.isNotBlank()) put("projectPath", kotlinx.serialization.json.JsonPrimitive(projectPath))
-        }
-        val req = Request.Builder().url(AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/upload")
-            .post(OpenCodeJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build()
-        OpenCodeJson.parseToJsonElement(execute(req)).obj().str("path") ?: error("the server did not save the file")
-    }
-
     /** The model ids an endpoint lists (`GET {base}/models`). [savedId]: use that provider's saved key when [apiKey] is blank. */
     suspend fun fetchModels(kind: String, baseUrl: String, apiKey: String, savedId: String = ""): Result<List<OpenCodeCustomModel>> = runCatching {
         val body = OpenCodeJson.encodeToString(FetchModelsRequest(kind, baseUrl, apiKey, savedId)).toRequestBody(jsonType)

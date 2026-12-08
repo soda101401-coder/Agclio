@@ -516,7 +516,6 @@ val packagedAssets = tasks.register<PackagedAssetsTask>("packageSharedGeneratedA
         rename { it.removeSuffix(".sh") }
         into("bin")
     }
-    from(rootProject.layout.projectDirectory.dir("extension_docs")) { into("extension-docs") }
 }
 
 androidComponents {

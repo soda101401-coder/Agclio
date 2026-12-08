@@ -2,7 +2,6 @@
 <resources>
     <string name="agclio_gesture_recent">Recent conversations</string>
     <string name="agclio_gesture_no_recent">No conversations yet</string>
-    <string name="agclio_gesture_running">Running</string>
     <string name="agclio_gesture_timeline">Message navigator</string>
     <string name="agclio_gesture_next_prompt">Next prompt</string>
     <string name="agclio_gesture_previous_prompt">Previous prompt</string>

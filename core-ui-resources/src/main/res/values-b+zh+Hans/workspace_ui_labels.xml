@@ -1,23 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="workspace_browser_clear_browsing_data">"清除浏览数据"</string>
-    <string name="workspace_browser_clear_browsing_summary">"Cookie、登录状态、历史记录和所有标签页"</string>
-    <string name="workspace_browser_clear_tab_cache">"清除标签页缓存"</string>
-    <string name="workspace_browser_close">"关闭浏览器"</string>
-    <string name="workspace_browser_default_tab">"新标签页"</string>
-    <string name="workspace_browser_desktop">"桌面版"</string>
-    <string name="workspace_browser_devtools">"开发者工具"</string>
-    <string name="workspace_browser_home">"首页"</string>
-    <string name="workspace_browser_load_error">"无法加载网页"</string>
-    <string name="workspace_browser_loading_stalled">"网页加载超时"</string>
-    <string name="workspace_browser_network_error">"发生意外的网络或连接错误。"</string>
-    <string name="workspace_browser_new_tab">"新建标签页"</string>
-    <string name="workspace_browser_reload">"重新加载"</string>
-    <string name="workspace_browser_renderer_crashed">"渲染进程已崩溃"</string>
-    <string name="workspace_browser_server_error">"无法连接到服务器或显示请求的网址。"</string>
-    <string name="workspace_browser_ssl_warning">"SSL 安全警告"</string>
-    <string name="workspace_browser_tab_cache_summary">"重新下载此网站的文件"</string>
-    <string name="workspace_browser_timeout">"页面响应时间过长（超过 15 秒）。本地服务器或远程网站可能无响应。"</string>
     <string name="workspace_file_archive_created">"已新建 %1$s（%2$s 个文件）"</string>
     <string name="workspace_file_archive_saved_location">"保存在 %1$s 中（如有重名则自动重命名）"</string>
     <string name="workspace_file_cannot_open">"无法打开 %1$s"</string>
@@ -103,7 +85,6 @@
     <string name="workspace_file_from_phone">"来自此手机"</string>
     <string name="workspace_file_gallery">"在图库中打开"</string>
     <string name="workspace_file_here">"到此处"</string>
-    <string name="workspace_file_hidden_help">"名称以点开头的文件，例如 .git 或 .env"</string>
     <string name="workspace_file_install_app">"安装应用"</string>
     <string name="workspace_file_invalid_name">"名称无效"</string>
     <string name="workspace_file_invalid_slash">"名称不能包含“/”"</string>

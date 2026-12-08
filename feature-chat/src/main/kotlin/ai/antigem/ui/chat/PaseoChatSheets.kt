@@ -8,18 +8,14 @@ import ai.antigem.ui.designsystem.DsButtonKind
 
 import ai.antigem.ui.designsystem.DsButton
 
-import ai.antigem.ui.designsystem.DsActionItem
 
-import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.data.agent.paseo.PaseoAgentProfile
 import ai.antigem.data.agent.paseo.PaseoProvider
 import ai.antigem.data.agent.paseo.PaseoSelectionState
 import ai.antigem.data.agent.paseo.PaseoSubmission
-import ai.antigem.data.agent.paseo.PaseoChatUsage
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,10 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -183,73 +175,4 @@ internal fun ai.antigem.data.agent.paseo.PaseoPermission.toApprovalItem(
         nativeActions = nativeActions,
         onDeny = {},
     )
-}
-
-@Composable
-internal fun PaseoComposerActions(
-    foldCompletedSteps: Boolean,
-    onToggleCompletedSteps: (() -> Unit)?,
-    onDelegate: (() -> Unit)?,
-    activeTurnBehavior: String?,
-    onTurnBehavior: (String) -> Unit,
-    usage: PaseoChatUsage?,
-    onUsage: () -> Unit
-) {
-    if (onToggleCompletedSteps == null && onDelegate == null && activeTurnBehavior == null && usage == null) return
-    var expanded by remember { mutableStateOf(false) }
-    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    fun dismissThen(action: () -> Unit) {
-        if (expanded && pendingAction == null) {
-            pendingAction = action
-            expanded = false
-        }
-    }
-    Box {
-        DsIconButton(
-            icon = DsRoundedIcons.MoreHorizontal,
-            label = stringResource(R.string.paseo_composer_more_actions),
-            onClick = { if (pendingAction == null) expanded = true },
-            modifier = Modifier.size(36.dp),
-            iconSize = DsRoundedIcons.popoverSize
-        )
-        DsAnchoredPopup(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            fitContent = true,
-            preferAbove = true,
-            onClosed = {
-                val action = pendingAction
-                pendingAction = null
-                action?.invoke()
-            }
-        ) {
-            onToggleCompletedSteps?.let { toggle ->
-                DsActionItem(
-                    text = { Text(stringResource(if (foldCompletedSteps) R.string.paseo_composer_show_steps else R.string.paseo_composer_fold_steps)) },
-                    onClick = { dismissThen(toggle) }
-                )
-            }
-            onDelegate?.let { action ->
-                DsActionItem(text = { Text(stringResource(R.string.paseo_composer_delegate)) }, onClick = { dismissThen(action) })
-            }
-            if (usage != null) {
-                val label = usage.contextFraction?.let {
-                    stringResource(R.string.paseo_composer_context_percent, (it * 100).toInt())
-                } ?: stringResource(R.string.reply_usage_tokens)
-                DsActionItem(text = { Text(label) }, onClick = { dismissThen(onUsage) })
-            }
-            if (activeTurnBehavior != null) {
-                listOf(
-                    "steer" to R.string.paseo_composer_steer,
-                    "interrupt" to R.string.paseo_composer_interrupt
-                ).forEach { (id, label) ->
-                    DsActionItem(
-                        text = { Text(stringResource(label)) },
-                        selected = activeTurnBehavior == id,
-                        onClick = { dismissThen { onTurnBehavior(id) } }
-                    )
-                }
-            }
-        }
-    }
 }

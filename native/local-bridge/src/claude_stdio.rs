@@ -659,13 +659,6 @@ impl Host {
     }
 }
 
-async fn quiesce(State(host): State<Host>) -> Response {
-    match tokio::spawn(async move { host.stop_all().await }).await {
-        Ok(Ok(()))=>response(StatusCode::OK,json!({"success":true,"sealed":true,"reaped":true})),
-        _=>fail(StatusCode::CONFLICT,"Claude supervisor cleanup not confirmed"),
-    }
-}
-
 impl Host {
     pub(crate) fn snapshot(&self) -> Result<Value, &'static str> {
         let Ok(sessions) = self.sessions.try_lock() else {
@@ -687,14 +680,6 @@ impl Host {
             }));
         }
         Ok(json!({"success":true,"sessions":entries}))
-    }
-}
-
-/// Metadata only: no prompt, stream replay, configuration, or credentials.
-async fn inventory(State(host): State<Host>) -> Response {
-    match host.snapshot() {
-        Ok(value) => response(StatusCode::OK, value),
-        Err(error) => fail(StatusCode::SERVICE_UNAVAILABLE, error),
     }
 }
 
@@ -902,8 +887,6 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     let controls = control::routes(core.clone(),shutdown.clone());
     let host = Host::new(core, shutdown);
     let router = Router::new()
-        .route("/api/local/claude/inventory",get(inventory))
-        .route("/api/local/claude/quiesce",post(quiesce))
         .route("/api/local/claude/{id}/bind",post(bind))
         .route("/api/local/claude/{id}/binding",get(binding))
         .route("/api/local/claude/{id}/send",post(send))

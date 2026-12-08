@@ -1,8 +1,5 @@
 package ai.antigem.ui.models
 
-import ai.antigem.ui.designsystem.DsSlidingSelector
-import ai.antigem.ui.designsystem.DsSlidingSelectorSize
-import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.theme.AntiGemDesign
 import androidx.compose.runtime.rememberUpdatedState
@@ -14,7 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,87 +41,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.QuotaGroup
-import ai.antigem.domain.model.QuotaPillWindow
-import ai.antigem.domain.model.QuotaWindowUi
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import ai.antigem.domain.model.quotaPercentText
-import ai.antigem.ui.designsystem.DsSegmentedSelector
-
-/** Section header of a quota group: accent dot, name, model count, then its limits. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun QuotaGroupHeader(
-    title: String,
-    accent: Color,
-    count: Int,
-    windows: List<QuotaWindowUi>,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                title.uppercase(),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                if (count == 1) stringResource(R.string.quota_group_ui_1_model) else stringResource(R.string.quota_group_ui_models, count.toString()),
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
-            )
-        }
-        if (windows.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                windows.forEach { QuotaMeter(it) }
-            }
-        }
-    }
-}
-
-/** "聊天中显示 [5h] [7d]": compact monochrome toggle inside the quota card. */
-@Composable
-fun PillWindowRow(selected: QuotaPillWindow, accent: Color, modifier: Modifier = Modifier, onSelect: (QuotaPillWindow) -> Unit) {
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = stringResource(R.string.quota_group_ui_shown_in_chat),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = muted,
-            modifier = Modifier.weight(1f)
-        )
-        DsSlidingSelector(
-            options = listOf(DsSegmentOption(QuotaPillWindow.FIVE_HOUR, "5h"),
-                DsSegmentOption(QuotaPillWindow.WEEKLY, "7d")),
-            selected = selected,
-            onSelect = onSelect,
-            size = DsSlidingSelectorSize.Compact
-        )
-    }
-}
 
 /** Header button that turns group editing on and off. */
 @Composable
@@ -225,22 +144,5 @@ fun GroupMoveButton(
                 )
             }
         }
-    }
-}
-
-/** "✓ Active" badge on the selected model. */
-@Composable
-fun ActiveModelBadge(accent: Color) {
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(ai.antigem.ui.designsystem.dsSoftSelectedFill())
-            .padding(horizontal = 7.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(DsRoundedIcons.Check, null, tint = onSurface, modifier = Modifier.size(12.dp))
-        Spacer(Modifier.width(3.dp))
-        Text(stringResource(R.string.project_picker_bottom_sheet_active), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = onSurface)
     }
 }

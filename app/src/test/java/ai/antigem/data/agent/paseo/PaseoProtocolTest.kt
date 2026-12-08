@@ -2,8 +2,6 @@ package ai.antigem.data.agent.paseo
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PaseoProtocolTest {
@@ -201,16 +199,5 @@ class PaseoProtocolTest {
             listOf("daemon.get_status.request", "diagnostics.request", "get_daemon_config_request"),
             PaseoProtocol.diagnostics().map { it.type }
         )
-    }
-
-    @Test
-    fun legacySupportIsExplicitInsteadOfSilentlySendingUnknownOperations() {
-        assertEquals(PaseoLegacySupport.LEGACY_COMPATIBLE, PaseoProtocol.legacySupport("create_agent_request"))
-        assertEquals(PaseoLegacySupport.LEGACY_COMPATIBLE, PaseoProtocol.legacySupport("agent.create.request"))
-        assertEquals(PaseoLegacySupport.UNSUPPORTED, PaseoProtocol.legacySupport("hosts.add.request"))
-        assertEquals(PaseoLegacySupport.UNSUPPORTED, PaseoProtocol.legacySupport("agent.detach.request"))
-        assertEquals(PaseoLegacySupport.OFFICIAL, PaseoProtocol.legacySupport("fetch_agent_request"))
-        assertNull(PaseoProtocol.unsupportedLegacyReason("fetch_agent_request"))
-        assertTrue(PaseoProtocol.unsupportedLegacyReason("hosts.add.request")!!.contains("Host"))
     }
 }
