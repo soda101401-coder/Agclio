@@ -11,12 +11,15 @@ internal object AcpRegistry {
     private const val MAX_BYTES = 2 * 1024 * 1024
 
     fun fetch(): List<AcpProvider> {
-        val connection = URI(ENDPOINT).toURL().openConnection().apply {
-            connectTimeout = 5_000
-            readTimeout = 5_000
-        }
-        return connection.getInputStream().use {
-            val bytes = it.readNBytes(MAX_BYTES + 1)
+        val req = okhttp3.Request.Builder()
+            .url(ENDPOINT)
+            .header("User-Agent", "Agclio-Android")
+            .header("Cache-Control", "no-cache")
+            .build()
+        return ai.antigem.data.local.GitHubNetworkHelper.metadataClient.newCall(req).execute().use { resp ->
+            check(resp.isSuccessful) { "ACP Registry request failed (HTTP ${resp.code})" }
+            val stream = checkNotNull(resp.body).byteStream()
+            val bytes = stream.readNBytes(MAX_BYTES + 1)
             require(bytes.size <= MAX_BYTES) { "ACP Registry response is too large" }
             parse(bytes.decodeToString())
         }

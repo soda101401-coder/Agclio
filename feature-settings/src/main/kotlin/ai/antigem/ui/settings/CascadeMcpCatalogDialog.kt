@@ -157,10 +157,10 @@ fun ReadmePreviewDialog(
             error = null
             try {
                 val text = withContext(Dispatchers.IO) {
-                    val conn = URL(readmeUrl).openConnection()
-                    conn.connectTimeout = 8000
-                    conn.readTimeout = 8000
-                    conn.getInputStream().bufferedReader().use { it.readText() }
+                    ai.antigem.data.local.GitHubNetworkHelper.fetchTextWithFailover(
+                        directUrl = readmeUrl,
+                        userAgent = "Agclio-Android"
+                    ).getOrThrow()
                 }
                 content = text
             } catch (e: Exception) {

@@ -283,8 +283,12 @@ object LinuxEnvironmentManager {
                 .getSerializable("report", LinuxNetworkReport::class.java))
         }
 
-    private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder()
+        .connectionPool(GitHubNetworkHelper.sharedConnectionPool)
+        .dns(GitHubNetworkHelper.ipv4PreferredDns)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .build()
     private const val MAX_COMPRESSED = 200L * 1024 * 1024
     private const val MAX_EXPANDED = 2L * 1024 * 1024 * 1024
     private const val MAX_ENTRIES = 250_000

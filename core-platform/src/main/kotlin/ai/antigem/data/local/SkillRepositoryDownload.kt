@@ -22,9 +22,15 @@ import kotlin.coroutines.resumeWithException
 /** Android owns ephemeral downloads, not another installed extension repository. */
 internal object SkillRepositoryDownload {
     private const val LIMIT = 256L * 1024 * 1024
-    private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-        .connectTimeout(30, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS)
-        .callTimeout(4, TimeUnit.MINUTES).build()
+    private val client = OkHttpClient.Builder()
+        .connectionPool(GitHubNetworkHelper.sharedConnectionPool)
+        .dns(GitHubNetworkHelper.ipv4PreferredDns)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .callTimeout(4, TimeUnit.MINUTES)
+        .build()
 
     data class Source(val repo: String, val ref: String, val subpath: String) {
         init {

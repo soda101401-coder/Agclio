@@ -165,20 +165,14 @@ class AgyNativePluginManager(context: Context) {
 
     suspend fun fetchMarketplaceCatalog(marketplace: AgyPluginMarketplace): List<AgyMarketplacePlugin> =
         withContext(Dispatchers.IO) {
-            val conn = (java.net.URL(marketplace.catalogUrl).openConnection() as java.net.HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 15_000
-                readTimeout = 15_000
-                setRequestProperty("Accept", "application/json")
+            val body = ai.antigem.data.local.GitHubNetworkHelper.fetchTextWithFailover(
+                directUrl = marketplace.catalogUrl,
+                userAgent = "Agclio-Android",
+                acceptHeader = "application/json"
+            ).getOrElse { err ->
+                error("拉取官方插件目录失败（${err.message ?: err.javaClass.simpleName}）。")
             }
-            try {
-                val code = conn.responseCode
-                check(code in 200..299) { "拉取官方插件目录失败（HTTP $code）。" }
-                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                parseMarketplaceCatalog(body, marketplace)
-            } finally {
-                conn.disconnect()
-            }
+            parseMarketplaceCatalog(body, marketplace)
         }
 
     suspend fun installOfficial(snapshot: AgyNativePluginSnapshot, name: String,

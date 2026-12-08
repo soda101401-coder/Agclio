@@ -90,7 +90,9 @@ object ChrootInstaller {
     private const val MIN_FREE_BYTES = 1L shl 30
 
     private val http = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
+        .connectionPool(ai.antigem.data.local.GitHubNetworkHelper.sharedConnectionPool)
+        .dns(ai.antigem.data.local.GitHubNetworkHelper.ipv4PreferredDns)
+        .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
