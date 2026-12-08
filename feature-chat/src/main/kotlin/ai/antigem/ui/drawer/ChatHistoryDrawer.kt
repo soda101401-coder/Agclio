@@ -669,48 +669,30 @@ fun ChatHistoryDrawer(
                             )
                         }
 
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Column(
+                            Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            DrawerShortcutTile(
-                                icon = DsRoundedIcons.FolderOpen,
-                                label = stringResource(R.string.agy_cloud_ui_projects),
-                                modifier = Modifier.weight(1f),
-                                onClick = {
+                            val shortcutCount = if (onFiles != null) 4 else 3
+                            DrawerShortcut(DsRoundedIcons.FolderOpen, stringResource(R.string.agy_cloud_ui_projects),
+                                0, shortcutCount, onClick = {
                                     focusManager.clearFocus(force = true)
                                     keyboard?.hide()
                                     searchActive = false
                                     onProjects()
-                                }
-                            )
-                            DrawerShortcutTile(
-                                icon = DsRoundedIcons.Branch,
-                                label = stringResource(R.string.chat_history_drawer_team),
-                                selected = teamsOnly,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
+                                })
+                            DrawerShortcut(DsRoundedIcons.Branch, stringResource(R.string.chat_history_drawer_team),
+                                1, shortcutCount, selected = teamsOnly, onClick = {
                                     agentFilter = null
                                     teamsOnly = !teamsOnly
                                     selectedTeamId = null
                                     if (teamsOnly) onRefreshTeams()
                                     if (showArchived) onToggleShowArchived(false)
-                                }
-                            )
-                            DrawerShortcutTile(
-                                icon = DsRoundedIcons.Terminal,
-                                label = stringResource(R.string.settings_section_terminal_title),
-                                modifier = Modifier.weight(1f),
-                                onClick = onTerminal
-                            )
-                            onFiles?.let {
-                                DrawerShortcutTile(
-                                    icon = DsRoundedIcons.Copy,
-                                    label = stringResource(R.string.chat_history_drawer_files),
-                                    modifier = Modifier.weight(1f),
-                                    onClick = it
-                                )
-                            }
+                                })
+                            DrawerShortcut(DsRoundedIcons.Terminal, stringResource(R.string.settings_section_terminal_title),
+                                2, shortcutCount, onClick = onTerminal)
+                            onFiles?.let { DrawerShortcut(DsRoundedIcons.Copy, stringResource(R.string.chat_history_drawer_files),
+                                3, shortcutCount, onClick = it) }
                         }
                     }
                 }
@@ -1273,32 +1255,25 @@ private fun DrawerFilter(label: String, selected: Boolean, onClick: () -> Unit, 
 }
 
 @Composable
-private fun DrawerShortcutTile(
+private fun DrawerShortcut(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
-    modifier: Modifier = Modifier,
+    index: Int,
+    count: Int,
     selected: Boolean = false,
     onClick: () -> Unit
 ) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(16.dp))
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(ai.antigem.ui.designsystem.dsGroupedRowShape(index, count, 22.dp, 3.dp))
             .background(if (selected) dsSoftSelectedFill() else dsGroupedCardColor())
             .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 58.dp)
-            .padding(horizontal = 6.dp, vertical = 9.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+            .heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurface)
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Icon(icon, null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
+        Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
     }
 }
 
