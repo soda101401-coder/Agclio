@@ -1,5 +1,9 @@
 package ai.antigem.data.agent
 
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.StructuredBlock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -28,3 +32,21 @@ internal fun titleSubject(raw: String): String {
         files.takeIf { it.isNotEmpty() }?.let { "Attached files: " + it.joinToString(", ") }
     ).joinToString("\n")
 }
+
+internal fun transcriptAttachmentSuffix(names: List<String>): String =
+    names.takeIf { it.isNotEmpty() }?.let { "\n\n📎 " + it.joinToString(", ") }.orEmpty()
+
+/** The native event keeps its ID and turn ownership while sharing the same summary projection. */
+internal fun transcriptCompactionMessage(
+    conversationId: String, eventId: String, content: String, timestamp: Long,
+    summary: String = content.ifBlank { "上下文已压缩" },
+    status: ExecutionState = ExecutionState.SUCCESS, nativeTurnId: String? = null,
+): ChatMessage = ChatMessage(
+    id = eventId, conversationId = conversationId, role = MessageRole.SUMMARY,
+    content = content, contextSummary = content, createdAt = timestamp,
+    structuredBlocks = listOf(StructuredBlock.CompactionEvent(
+        id = safeTranscriptId(eventId), sequence = 0, timestampMs = timestamp,
+        status = status, nativeEventId = eventId, summary = summary,
+    )),
+    nativeTurnId = nativeTurnId, nativeEventId = eventId,
+)

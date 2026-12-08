@@ -14,7 +14,9 @@ import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.MetricValue
-import ai.antigem.domain.model.ModelUsageRecord
+import ai.antigem.data.agent.SessionUsageAccumulator
+import ai.antigem.data.agent.transcriptAttachmentSuffix
+import ai.antigem.data.agent.transcriptCompactionMessage
 import ai.antigem.domain.model.OperationSummaryCount
 import ai.antigem.domain.model.PlanStepItem
 import ai.antigem.domain.model.SessionUsageSummary
@@ -765,7 +767,7 @@ class OpenCodeTranscript(var sessionId: String = "", private val attachmentConte
                             id = m.id,
                             conversationId = conversationId,
                             role = MessageRole.USER,
-                            content = text + m.attachmentNames.takeIf { it.isNotEmpty() }?.let { "\n\n📎 " + it.joinToString(", ") }.orEmpty(),
+                            content = text + transcriptAttachmentSuffix(m.attachmentNames),
                             attachments = m.images + files,
                             createdAt = m.created
                         )
@@ -773,27 +775,7 @@ class OpenCodeTranscript(var sessionId: String = "", private val attachmentConte
                 }
                 "summary" -> {
                     flush()
-                    out.add(
-                        ChatMessage(
-                            id = m.id,
-                            conversationId = conversationId,
-                            role = MessageRole.SUMMARY,
-                            content = m.text,
-                            contextSummary = m.text,
-                            createdAt = m.created,
-                            structuredBlocks = listOf(
-                                StructuredBlock.CompactionEvent(
-                                    id = safeId(m.id),
-                                    sequence = 0,
-                                    timestampMs = m.created,
-                                    status = ExecutionState.SUCCESS,
-                                    nativeEventId = m.id,
-                                    summary = m.text.ifBlank { "上下文已压缩" }
-                                )
-                            ),
-                            nativeEventId = m.id
-                        )
-                    )
+                    out.add(transcriptCompactionMessage(conversationId, m.id, m.text, m.created))
                 }
                 else -> group.add(m)
             }
@@ -1213,62 +1195,18 @@ class OpenCodeTranscript(var sessionId: String = "", private val attachmentConte
 
     fun buildSessionUsageSummary(conversationId: String): SessionUsageSummary {
         cachedUsageSummary?.takeIf { it.conversationId == conversationId }?.let { return it }
-        var inputSum = 0L
-        var outputSum = 0L
-        var reasoningSum = 0L
-        var cacheReadSum = 0L
-        var cacheWriteSum = 0L
-        var totalRequests = 0
-        var totalDuration = 0L
-        var costSum = 0.0
-        var hasCost = false
-        var latestUpdated = 0L
-        val byModel = LinkedHashMap<String, ModelUsageRecord>()
-
+        val usage = SessionUsageAccumulator()
         for (m in messages.values) {
             if (m.role != "assistant") continue
             val stepHasTokens = m.inputTokens > 0L || m.outputTokens > 0L || m.reasoningTokens > 0L || m.cacheRead > 0L || m.cacheWrite > 0L
             if (!stepHasTokens && m.cost <= 0.0) continue
-            inputSum += m.inputTokens
-            outputSum += m.outputTokens
-            reasoningSum += m.reasoningTokens
-            cacheReadSum += m.cacheRead
-            cacheWriteSum += m.cacheWrite
-            if (stepHasTokens) totalRequests++
-            m.completed?.let { end ->
-                if (end > m.created) totalDuration += (end - m.created)
-                if (end > latestUpdated) latestUpdated = end
-            } ?: run { if (m.created > latestUpdated) latestUpdated = m.created }
-            if (m.cost > 0.0) { costSum += m.cost; hasCost = true }
-            val mid = m.model ?: "unknown"
-            val prev = byModel[mid] ?: ModelUsageRecord(modelId = mid)
-            byModel[mid] = prev.copy(
-                requestCount = prev.requestCount + if (stepHasTokens) 1 else 0,
-                inputTokens = prev.inputTokens + m.inputTokens.toInt(),
-                outputTokens = prev.outputTokens + m.outputTokens.toInt(),
-                reasoningTokens = prev.reasoningTokens + m.reasoningTokens.toInt(),
-                cacheReadTokens = prev.cacheReadTokens + m.cacheRead.toInt(),
-                cacheWriteTokens = prev.cacheWriteTokens + m.cacheWrite.toInt(),
-                costUsd = if (prev.costUsd != null || m.cost > 0.0) (prev.costUsd ?: 0.0) + m.cost else null
+            usage.add(
+                m.model ?: "unknown", m.inputTokens, m.outputTokens, m.reasoningTokens, m.cacheRead, m.cacheWrite,
+                if (stepHasTokens) 1 else 0, m.completed?.takeIf { it > m.created }?.let { it - m.created } ?: 0L,
+                m.cost.takeIf { it > 0.0 }, m.completed ?: m.created, modelCostUsd = m.cost,
             )
         }
-
-        val hasData = (inputSum + outputSum + reasoningSum + cacheReadSum + cacheWriteSum) > 0L || totalRequests > 0 || hasCost
-        return SessionUsageSummary(
-            conversationId = conversationId,
-            totalInputTokens = inputSum,
-            totalOutputTokens = outputSum,
-            totalReasoningTokens = reasoningSum,
-            totalCacheReadTokens = cacheReadSum,
-            totalCacheWriteTokens = cacheWriteSum,
-            totalRequests = totalRequests,
-            totalDurationMs = totalDuration,
-            totalCostUsd = if (hasCost) costSum else null,
-            source = if (hasData) MetricSource.EXACT else MetricSource.UNKNOWN,
-            modelRecords = byModel.values.toList(),
-            compactionRecords = compactionRecords.toList(),
-            updatedAtMs = latestUpdated
-        ).also { cachedUsageSummary = it }
+        return usage.summary(conversationId, compactionRecords, costOnlyIsData = true).also { cachedUsageSummary = it }
     }
 
     private fun toolCall(p: Part): ToolCall {

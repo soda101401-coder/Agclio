@@ -21,7 +21,9 @@ import ai.antigem.domain.model.FileDiffEntry
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.MetricValue
-import ai.antigem.domain.model.ModelUsageRecord
+import ai.antigem.data.agent.SessionUsageAccumulator
+import ai.antigem.data.agent.transcriptAttachmentSuffix
+import ai.antigem.data.agent.transcriptCompactionMessage
 import ai.antigem.domain.model.OperationSummaryCount
 import ai.antigem.domain.model.PlanStepItem
 import ai.antigem.domain.model.SessionUsageSummary
@@ -738,28 +740,11 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
                     "contextCompaction" -> {
                         flush(false)
                         val ts = item.startedAt ?: t.startedAt ?: 0L
-                        out.add(
-                            ChatMessage(
-                                id = item.id,
-                                conversationId = conversationId,
-                                role = MessageRole.SUMMARY,
-                                content = "The conversation was compacted.",
-                                contextSummary = "The conversation was compacted.",
-                                createdAt = ts,
-                                structuredBlocks = listOf(
-                                    StructuredBlock.CompactionEvent(
-                                        id = safeId(item.id),
-                                        sequence = 0,
-                                        timestampMs = ts,
-                                        status = if (item.streaming) ExecutionState.RUNNING else ExecutionState.SUCCESS,
-                                        nativeEventId = item.id,
-                                        summary = "上下文已压缩"
-                                    )
-                                ),
-                                nativeTurnId = t.id,
-                                nativeEventId = item.id
-                            )
-                        )
+                        out.add(transcriptCompactionMessage(
+                            conversationId, item.id, "The conversation was compacted.", ts,
+                            summary = "上下文已压缩", status = if (item.streaming) ExecutionState.RUNNING else ExecutionState.SUCCESS,
+                            nativeTurnId = t.id,
+                        ))
                     }
                     else -> group.add(item)
                 }
@@ -770,7 +755,7 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
         for (lp in localPrompts.values) {
             val (text, files) = ai.antigem.data.files.AttachedFiles.extract(lp.text, "local_" + lp.clientId)
             out.add(ChatMessage(id = "local_" + lp.clientId, conversationId = conversationId, role = MessageRole.USER,
-                content = text + attachmentsSuffix(lp.attachmentNames), attachments = lp.images + files, createdAt = lp.created,
+                content = text + transcriptAttachmentSuffix(lp.attachmentNames), attachments = lp.images + files, createdAt = lp.created,
                 checkpointKey = lp.clientId))
         }
         for ((at, e) in errorCards) {
@@ -779,8 +764,6 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
         }
         return out
     }
-
-    private fun attachmentsSuffix(names: List<String>) = names.takeIf { it.isNotEmpty() }?.let { "\n\n📎 " + it.joinToString(", ") }.orEmpty()
 
     private fun userMessage(conversationId: String, item: Item, t: Turn): ChatMessage {
         val parts = item.json.a("content").orEmpty().mapNotNull { it.obj() }
@@ -819,7 +802,7 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
         )
         val (clean, files) = ai.antigem.data.files.AttachedFiles.extract(display, item.id)
         return ChatMessage(id = item.id, conversationId = conversationId, role = MessageRole.USER,
-            content = clean + attachmentsSuffix(names), attachments = attachments + files, createdAt = item.startedAt ?: t.startedAt ?: 0L,
+            content = clean + transcriptAttachmentSuffix(names), attachments = attachments + files, createdAt = item.startedAt ?: t.startedAt ?: 0L,
             checkpointKey = t.id, nativeTurnId = t.id, nativeEventId = item.id)
     }
 
@@ -1305,66 +1288,28 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
 
     fun buildSessionUsageSummary(conversationId: String): SessionUsageSummary {
         cachedUsageSummary?.takeIf { it.conversationId == conversationId }?.let { return it }
-        var inputSum = 0L
-        var outputSum = 0L
-        var reasoningSum = 0L
-        var cacheReadSum = 0L
-        var cacheWriteSum = 0L
-        var totalRequests = 0
-        var totalDuration = 0L
-        var costSum = 0.0
-        var hasCost = false
-        var latestUpdated = sessionTotalUpdatedAtMs
-        val byModel = LinkedHashMap<String, ModelUsageRecord>()
-
+        val usage = SessionUsageAccumulator(sessionTotalUpdatedAtMs)
         for (t in turns.values) {
             val tu = t.turnUsage
             val legacy = t.usage
             if (tu != null) {
-                inputSum += tu.inputTokens
-                outputSum += tu.outputTokens
-                reasoningSum += tu.reasoningTokens
-                cacheReadSum += tu.cacheReadTokens
-                cacheWriteSum += tu.cacheWriteTokens
-                totalRequests += tu.requestCount.coerceAtLeast(1)
-                totalDuration += (t.durationMs ?: tu.durationMs)
-                tu.costUsd?.let { costSum += it; hasCost = true }
-                if (tu.updatedAtMs > latestUpdated) latestUpdated = tu.updatedAtMs
-                val mid = tu.modelId ?: t.model ?: model ?: "unknown"
-                val prev = byModel[mid] ?: ModelUsageRecord(modelId = mid)
-                byModel[mid] = prev.copy(
-                    requestCount = prev.requestCount + tu.requestCount.coerceAtLeast(1),
-                    inputTokens = prev.inputTokens + tu.inputTokens,
-                    outputTokens = prev.outputTokens + tu.outputTokens,
-                    reasoningTokens = prev.reasoningTokens + tu.reasoningTokens,
-                    cacheReadTokens = prev.cacheReadTokens + tu.cacheReadTokens,
-                    cacheWriteTokens = prev.cacheWriteTokens + tu.cacheWriteTokens,
-                    costUsd = if (prev.costUsd != null || tu.costUsd != null) (prev.costUsd ?: 0.0) + (tu.costUsd ?: 0.0) else null
+                usage.add(
+                    tu.modelId ?: t.model ?: model ?: "unknown",
+                    tu.inputTokens.toLong(), tu.outputTokens.toLong(), tu.reasoningTokens.toLong(),
+                    tu.cacheReadTokens.toLong(), tu.cacheWriteTokens.toLong(), tu.requestCount.coerceAtLeast(1),
+                    t.durationMs ?: tu.durationMs, tu.costUsd, tu.updatedAtMs,
                 )
             } else if (legacy != null && legacy.totalTokens > 0) {
-                inputSum += legacy.promptTokens
-                outputSum += legacy.outputTokens
-                reasoningSum += legacy.reasoningTokens
-                cacheReadSum += legacy.cachedTokens
-                cacheWriteSum += legacy.cacheCreationTokens
-                totalRequests += legacy.requestCount.coerceAtLeast(1)
-                totalDuration += (t.durationMs ?: legacy.durationMs)
-                legacy.costUsd?.let { costSum += it; hasCost = true }
-                val mid = legacy.model ?: t.model ?: model ?: "unknown"
-                val prev = byModel[mid] ?: ModelUsageRecord(modelId = mid)
-                byModel[mid] = prev.copy(
-                    requestCount = prev.requestCount + legacy.requestCount.coerceAtLeast(1),
-                    inputTokens = prev.inputTokens + legacy.promptTokens,
-                    outputTokens = prev.outputTokens + legacy.outputTokens,
-                    reasoningTokens = prev.reasoningTokens + legacy.reasoningTokens,
-                    cacheReadTokens = prev.cacheReadTokens + legacy.cachedTokens,
-                    cacheWriteTokens = prev.cacheWriteTokens + legacy.cacheCreationTokens,
-                    costUsd = if (prev.costUsd != null || legacy.costUsd != null) (prev.costUsd ?: 0.0) + (legacy.costUsd ?: 0.0) else null
+                usage.add(
+                    legacy.model ?: t.model ?: model ?: "unknown",
+                    legacy.promptTokens.toLong(), legacy.outputTokens.toLong(), legacy.reasoningTokens.toLong(),
+                    legacy.cachedTokens.toLong(), legacy.cacheCreationTokens.toLong(), legacy.requestCount.coerceAtLeast(1),
+                    t.durationMs ?: legacy.durationMs, legacy.costUsd,
                 )
             }
         }
 
-        // If Codex reported a larger cumulative thread total (e.g. resumed thread with earlier turns without meta), prefer it for totals
+        // Codex cumulative thread totals may cover earlier turns without usage metadata.
         sessionTotalUsage?.let { tot ->
             val totInput = tot.long("inputTokens") ?: 0L
             val totCached = tot.long("cachedInputTokens") ?: 0L
@@ -1373,33 +1318,9 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
             val totReasoning = tot.long("reasoningOutputTokens") ?: 0L
             val totVisibleOutput = if (totRawOutput >= totReasoning && totReasoning > 0) totRawOutput - totReasoning else totRawOutput
             val totUncached = (totInput - totCached).coerceAtLeast(0L)
-            val totAll = totUncached + totVisibleOutput + totReasoning + totCached + totCacheWrite
-            val turnsAll = inputSum + outputSum + reasoningSum + cacheReadSum + cacheWriteSum
-            if (totAll > turnsAll) {
-                inputSum = totUncached
-                outputSum = totVisibleOutput
-                reasoningSum = totReasoning
-                cacheReadSum = totCached
-                cacheWriteSum = totCacheWrite
-            }
+            usage.preferLargerTotals(totUncached, totVisibleOutput, totReasoning, totCached, totCacheWrite)
         }
-
-        val hasData = (inputSum + outputSum + reasoningSum + cacheReadSum + cacheWriteSum) > 0L || totalRequests > 0
-        return SessionUsageSummary(
-            conversationId = conversationId,
-            totalInputTokens = inputSum,
-            totalOutputTokens = outputSum,
-            totalReasoningTokens = reasoningSum,
-            totalCacheReadTokens = cacheReadSum,
-            totalCacheWriteTokens = cacheWriteSum,
-            totalRequests = totalRequests,
-            totalDurationMs = totalDuration,
-            totalCostUsd = if (hasCost) costSum else null,
-            source = if (hasData) MetricSource.EXACT else MetricSource.UNKNOWN,
-            modelRecords = byModel.values.toList(),
-            compactionRecords = compactionRecords.toList(),
-            updatedAtMs = latestUpdated
-        ).also { cachedUsageSummary = it }
+        return usage.summary(conversationId, compactionRecords).also { cachedUsageSummary = it }
     }
 
     private fun toolCall(item: Item, t: Turn, awaiting: Set<String>, turnRunning: Boolean): ToolCall? {

@@ -1,0 +1,76 @@
+package ai.antigem.data.agent
+
+import ai.antigem.domain.model.ContextCompactionRecord
+import ai.antigem.domain.model.MetricSource
+import ai.antigem.domain.model.ModelUsageRecord
+import ai.antigem.domain.model.SessionUsageSummary
+
+/** Aggregates already-normalized native usage; protocol-specific interpretation stays in each transcript. */
+internal class SessionUsageAccumulator(private var latestUpdated: Long = 0L) {
+    private var input = 0L
+    private var output = 0L
+    private var reasoning = 0L
+    private var cacheRead = 0L
+    private var cacheWrite = 0L
+    private var requests = 0
+    private var duration = 0L
+    private var cost = 0.0
+    private var hasCost = false
+    private val byModel = LinkedHashMap<String, ModelUsageRecord>()
+
+    fun add(
+        modelId: String, input: Long, output: Long, reasoning: Long, cacheRead: Long, cacheWrite: Long,
+        requests: Int, duration: Long, costUsd: Double?, updatedAtMs: Long? = null,
+        modelCostUsd: Double? = costUsd,
+    ) {
+        this.input += input
+        this.output += output
+        this.reasoning += reasoning
+        this.cacheRead += cacheRead
+        this.cacheWrite += cacheWrite
+        this.requests += requests
+        this.duration += duration
+        costUsd?.let { cost += it; hasCost = true }
+        updatedAtMs?.let { latestUpdated = maxOf(latestUpdated, it) }
+        val previous = byModel[modelId] ?: ModelUsageRecord(modelId)
+        byModel[modelId] = previous.copy(
+            requestCount = previous.requestCount + requests,
+            inputTokens = previous.inputTokens + input.toInt(),
+            outputTokens = previous.outputTokens + output.toInt(),
+            reasoningTokens = previous.reasoningTokens + reasoning.toInt(),
+            cacheReadTokens = previous.cacheReadTokens + cacheRead.toInt(),
+            cacheWriteTokens = previous.cacheWriteTokens + cacheWrite.toInt(),
+            costUsd = if (previous.costUsd != null || costUsd != null)
+                (previous.costUsd ?: 0.0) + (modelCostUsd ?: 0.0) else null,
+        )
+    }
+
+    /** Native cumulative totals can cover turns missing from the loaded transcript. Never invent per-model attribution. */
+    fun preferLargerTotals(input: Long, output: Long, reasoning: Long, cacheRead: Long, cacheWrite: Long) {
+        if (input + output + reasoning + cacheRead + cacheWrite <= this.input + this.output + this.reasoning + this.cacheRead + this.cacheWrite) return
+        this.input = input
+        this.output = output
+        this.reasoning = reasoning
+        this.cacheRead = cacheRead
+        this.cacheWrite = cacheWrite
+    }
+
+    fun summary(conversationId: String, compactions: Collection<ContextCompactionRecord>, costOnlyIsData: Boolean = false): SessionUsageSummary {
+        val hasData = input + output + reasoning + cacheRead + cacheWrite > 0L || requests > 0 || (costOnlyIsData && hasCost)
+        return SessionUsageSummary(
+            conversationId = conversationId,
+            totalInputTokens = input,
+            totalOutputTokens = output,
+            totalReasoningTokens = reasoning,
+            totalCacheReadTokens = cacheRead,
+            totalCacheWriteTokens = cacheWrite,
+            totalRequests = requests,
+            totalDurationMs = duration,
+            totalCostUsd = if (hasCost) cost else null,
+            source = if (hasData) MetricSource.EXACT else MetricSource.UNKNOWN,
+            modelRecords = byModel.values.toList(),
+            compactionRecords = compactions.toList(),
+            updatedAtMs = latestUpdated,
+        )
+    }
+}
