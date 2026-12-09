@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
 
 private const val TAG = "AppUpdateManager"
 private const val FORK_REPO = "soda101401-coder/Agclio"
-private val ALLOWED_FORK_REPOS = listOf(FORK_REPO, "Soda14615/Agclio")
+private val ALLOWED_FORK_REPOS = listOf(FORK_REPO)
 private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/$FORK_REPO/main/version.json"
 private const val FORK_RELEASES_API_BASE = "https://api.github.com/repos/$FORK_REPO/releases"
 private const val FORK_RELEASES_PER_PAGE = 100
@@ -129,7 +129,7 @@ class AppUpdateManager(private val context: Context) {
     }
 
     /**
-     * Resolve only APK assets published by our own fork (`Soda14615/Agclio`), never the original `ai.antigem`
+     * Resolve only APK assets published by our own fork (`soda101401-coder/Agclio`), never the original `ai.antigem`
      * package and never independent runtime releases (`runtime-*`).
      *
      * When [preferredTag] is provided in `version.json`, lookup is strictly scoped to that exact tag so an

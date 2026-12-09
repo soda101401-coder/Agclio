@@ -7,5 +7,5 @@ contact_links:
     url: https://github.com/soda101401-coder/Agclio/blob/main/docs/remote-server.md
     about: Setting up the bridge on your own server, SSH tunnel, nginx / Caddy, debugging.
   - name: 📦 Official Releases
-    url: https://github.com/Soda14615/Agclio/releases/latest
+    url: https://github.com/soda101401-coder/Agclio/releases/latest
     about: Download official signed ARM64 APK releases (separate from the development repo).

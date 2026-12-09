@@ -9,9 +9,9 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![Rust](https://img.shields.io/badge/Local%20Backend-Rust-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)](LICENSE)
-[![Releases](https://img.shields.io/github/v/release/Soda14615/Agclio?style=flat-square&label=Releases)](https://github.com/Soda14615/Agclio/releases)
+[![Releases](https://img.shields.io/github/v/release/soda101401-coder/Agclio?style=flat-square&label=Releases)](https://github.com/soda101401-coder/Agclio/releases)
 
-[下载安装包](https://github.com/Soda14615/Agclio/releases) · [用户手册](user_docs/README.md)
+[下载安装包](https://github.com/soda101401-coder/Agclio/releases) · [用户手册](user_docs/README.md)
 
 </div>
 
@@ -23,6 +23,7 @@
 ## 分支说明
 
 - **`main`**：本仓库（`soda101401-coder/Agclio`）的共同开发主线。协作与发布边界见 [AGENTS.md](AGENTS.md)。
+- 开发仓库、发布渠道与应用内更新统一指向 `soda101401-coder/Agclio`；旧开发账号已停用，不再作为基线或发布来源。
 
 ---
 
@@ -82,6 +83,9 @@
 - **UI 基础层**：`:core-ui-resources`、`:core-designsystem`、`:core-navigation`、`:core-ui-components`、`:core-terminal-view`
 - **功能模块层**：`:feature-chat`、`:feature-settings`、`:feature-ide`、`:feature-workspace`
 - **宿主壳工程**：`:app`
+- **第三方子模块**：`:termux-am`（TermuxAm，随 APK 构建）
+
+完整的模块依赖、原生层职责与运行链路见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；开发环境、提交规范与验证矩阵见 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)。
 
 ---
 

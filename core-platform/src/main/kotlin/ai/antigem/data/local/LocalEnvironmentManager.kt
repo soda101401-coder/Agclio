@@ -108,7 +108,7 @@ object LocalEnvironmentManager {
     private const val MIN_BOOTSTRAP_SIZE_BYTES = 10 * 1024 * 1024L
 
     private const val FORK_REPO = "soda101401-coder/Agclio"
-    private val ALLOWED_FORK_REPOS = listOf(FORK_REPO, "Soda14615/Agclio")
+    private val ALLOWED_FORK_REPOS = listOf(FORK_REPO)
     const val RUNTIME_MANIFEST_URL = "https://raw.githubusercontent.com/$FORK_REPO/main/runtime.json"
     private const val FORK_DOWNLOAD_PREFIX = "https://github.com/$FORK_REPO/releases/download/"
 
@@ -147,7 +147,7 @@ object LocalEnvironmentManager {
 
     /**
      * Parses `runtime.json` and returns the matching artifact for [targetAbi] only if it is compatible with
-     * [apkVersionCode] and [deviceSdk] and points to our own `Soda14615/Agclio` release channel.
+     * [apkVersionCode] and [deviceSdk] and points to our own `soda101401-coder/Agclio` release channel.
      */
     fun parseRuntimeArtifact(
         rawJson: String,
@@ -203,7 +203,7 @@ object LocalEnvironmentManager {
 
     /**
      * Resolves the current Android 17 ARM64 runtime metadata from our `runtime.json` manifest, falling back strictly
-     * to our built-in `Soda14615/Agclio` Android 17 ARM64 release when offline or unreachable.
+     * to our built-in `soda101401-coder/Agclio` Android 17 ARM64 release when offline or unreachable.
      */
     internal fun resolveRuntimeArtifact(): RuntimeArtifact? {
         val fetched = GitHubNetworkHelper.fetchTextWithFailover(

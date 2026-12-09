@@ -55,7 +55,7 @@ private sealed class ChrootBuildStep {
     data class Failed(val message: String) : ChrootBuildStep()
 }
 
-private const val RELEASES_PAGE = "https://github.com/Soda14615/Agclio/releases"
+private const val RELEASES_PAGE = "https://github.com/soda101401-coder/Agclio/releases"
 
 /**
  * The normal build has no Linux bridge, which the Ubuntu chroot runs: instead of the chroot setup, this page downloads

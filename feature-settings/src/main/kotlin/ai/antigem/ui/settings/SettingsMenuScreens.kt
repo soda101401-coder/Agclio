@@ -540,7 +540,7 @@ internal fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
             },
             DevToolEntry("Termux:API 独立应用", DsRoundedIcons.Device, if (appInstalled) "已安装" else "未安装",
                 appInstalled, statusOnly = appInstalled) {
-                try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Soda14615/Agclio/releases"))) }
+                try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/soda101401-coder/Agclio/releases"))) }
                 catch (_: Exception) {}
             }
         ), cardBg)

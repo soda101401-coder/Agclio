@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import java.io.File
 
-private const val PROJECT_URL = "https://github.com/Soda14615/Agclio"
+private const val PROJECT_URL = "https://github.com/soda101401-coder/Agclio"
 private const val UPSTREAM_URL = "https://github.com/santoshkurmi/antigem"
 
 @Composable

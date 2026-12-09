@@ -5,7 +5,7 @@ import org.junit.Test
 
 class MarkdownLinkRecognitionTest {
     @Test fun bareWebLinksAndPunctuation() {
-        val url = "https://github.com/Soda14615/Agclio/actions/runs/46838164200"
+        val url = "https://github.com/soda101401-coder/Agclio/actions/runs/46838164200"
         assertEquals(url, WEB_LINK.find("构建链接：$url。")?.value)
         assertEquals(url, trimBareWebLink("$url)."))
         assertEquals("https://example.org/a_(b)", trimBareWebLink("https://example.org/a_(b))."))
