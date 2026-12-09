@@ -33,7 +33,7 @@ internal fun dsTonalActionFill(surface: Color, foreground: Color, lightweight: B
     foreground.copy(alpha = if (lightweight) 0.07f else 0.14f).compositeOver(surface)
 
 /** Contrast against a known, opaque painted surface. Transparent surfaces require their actual host. */
-internal fun dsReadableForeground(fill: Color, preferred: Color, minimum: Float = 4.5f): Color {
+fun dsReadableForeground(fill: Color, preferred: Color, minimum: Float = 4.5f): Color {
     if (fill.alpha < 1f) return preferred
     if (ThemeTokens.contrast(fill, preferred.compositeOver(fill)) >= minimum) return preferred
     val themed = ThemeTokens.on(fill)
