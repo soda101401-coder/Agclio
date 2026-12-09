@@ -80,7 +80,7 @@ fun AttachmentSelectorBottomSheet(
         ) {
             DsFloatingPopover(
                 modifier = Modifier.widthIn(min = minOf(132.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max),
-                contentPadding = PaddingValues(horizontal = AntiGemDesign.spacing.xs, vertical = AntiGemDesign.spacing.xs),
+                contentPadding = PaddingValues(horizontal = AntiGemDesign.spacing.xs, vertical = AntiGemDesign.spacing.sm),
                 backdrop = true
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {

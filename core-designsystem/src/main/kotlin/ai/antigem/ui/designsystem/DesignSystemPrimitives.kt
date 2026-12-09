@@ -54,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +76,12 @@ import androidx.compose.foundation.LocalIndication
 /** 分组设置页与二级页使用当前主题的画布色。 */
 @Composable
 fun dsGroupedCanvasColor(): Color = MaterialTheme.colorScheme.surfaceContainerLow
+
+/** Elevated floating chrome surface (popovers, top-bar pills and buttons): bright white in light themes, lifted surface in dark themes. */
+@Composable
+fun dsElevatedFloatingSurfaceColor(): Color =
+    if (isAppInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
+    else MaterialTheme.colorScheme.surfaceContainerLowest
 
 /** 分组卡片使用当前主题的前景表面色。 */
 @Composable
@@ -344,17 +351,30 @@ fun DsCircleIconButton(
     longClickLabel: String? = null,
     separatedSurface: Boolean = false
 ) {
+    val isDark = isAppInDarkTheme()
     val foreground = dsReadableForeground(containerColor, contentColor, 3f)
     val glass = separatedSurface && dsMaterialHasBackdrop() && containerColor.alpha > 0f
     val fill = if (separatedSurface) dsMaterialCardColor(containerColor) else containerColor
     val surfaceColor = if (glass) Color.Transparent else fill
-    val elevation = if (glass || (separatedSurface && fill.alpha < 1f)) 0.dp else shadowElevation
-    val backdropMod = if (glass) Modifier.dsMaterialBackdrop(CircleShape, containerColor) else Modifier
+    val resolvedShadow = if (glass || fill.alpha >= 0.85f) shadowElevation else 0.dp
+    val shadowMod = if (resolvedShadow > 0.dp) {
+        val shadowColor = Color.Black.copy(alpha = if (isDark) 0.48f else 0.14f)
+        Modifier.shadow(
+            elevation = resolvedShadow,
+            shape = CircleShape,
+            clip = false,
+            ambientColor = shadowColor,
+            spotColor = shadowColor
+        )
+    } else Modifier
+    val backdropMod = if (glass) {
+        Modifier.clip(CircleShape).background(containerColor.copy(alpha = 1f)).dsMaterialBackdrop(CircleShape, containerColor)
+    } else Modifier
     val interaction = remember { MutableInteractionSource() }
     if (onLongClick != null) {
         Surface(
-            shape = CircleShape, color = surfaceColor, shadowElevation = elevation, border = border,
-            modifier = modifier.size(size).pressScaleFeedback(interaction).then(backdropMod)
+            shape = CircleShape, color = surfaceColor, shadowElevation = 0.dp, border = border,
+            modifier = modifier.size(size).pressScaleFeedback(interaction).then(shadowMod).then(backdropMod)
         ) {
             Box(Modifier.fillMaxSize().combinedClickable(
                 interactionSource = interaction, indication = LocalIndication.current, role = Role.Button,
@@ -370,9 +390,9 @@ fun DsCircleIconButton(
         interactionSource = interaction,
         shape = CircleShape,
         color = surfaceColor,
-        shadowElevation = elevation,
+        shadowElevation = 0.dp,
         border = border,
-        modifier = modifier.size(size).pressScaleFeedback(interaction).then(backdropMod)
+        modifier = modifier.size(size).pressScaleFeedback(interaction).then(shadowMod).then(backdropMod)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -411,12 +431,29 @@ fun DsTopBarCapsuleSurface(
     color: Color,
     border: BorderStroke,
     modifier: Modifier = Modifier,
+    shadowElevation: Dp = AntiGemDesign.elevation.flat,
+    backdropBase: Color? = null,
     content: @Composable () -> Unit = {},
 ) {
+    val isDark = isAppInDarkTheme()
+    val glass = backdropBase != null && dsMaterialHasBackdrop() && backdropBase.alpha > 0f
+    val shadowMod = if (shadowElevation > 0.dp && (glass || color.alpha >= 0.85f)) {
+        val shadowColor = Color.Black.copy(alpha = if (isDark) 0.48f else 0.14f)
+        Modifier.shadow(
+            elevation = shadowElevation,
+            shape = CircleShape,
+            clip = false,
+            ambientColor = shadowColor,
+            spotColor = shadowColor
+        )
+    } else Modifier
+    val backdropMod = if (glass && backdropBase != null) {
+        Modifier.clip(CircleShape).background(backdropBase.copy(alpha = 1f)).dsMaterialBackdrop(CircleShape, backdropBase)
+    } else Modifier
     Surface(
-        modifier = modifier,
+        modifier = modifier.then(shadowMod).then(backdropMod),
         shape = CircleShape,
-        color = color,
+        color = if (glass) Color.Transparent else color,
         border = border,
         shadowElevation = AntiGemDesign.elevation.flat,
         content = content,
@@ -543,20 +580,36 @@ fun DsFloatingPopover(
 ) {
     val isDark = isAppInDarkTheme()
     val shape = RoundedCornerShape(cornerRadius)
-    val base = containerColor ?: dsGroupedCanvasColor()
+    val base = containerColor ?: dsElevatedFloatingSurfaceColor()
     val fixedDark = LocalDarkWorkspaceUi.current
     val glass = !fixedDark && backdrop && dsMaterialHasBackdrop() && base.alpha > 0f
     val materialColor = if (fixedDark) base.copy(alpha = 1f) else dsMaterialCardColor(base)
+    val resolvedShadow = shadowElevation ?: if (isDark) 10.dp else 12.dp
+    val shadowMod = if (resolvedShadow > 0.dp && (glass || materialColor.alpha >= 0.85f)) {
+        val shadowColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.16f)
+        Modifier.shadow(
+            elevation = resolvedShadow,
+            shape = shape,
+            clip = false,
+            ambientColor = shadowColor,
+            spotColor = shadowColor
+        )
+    } else Modifier
+    val surfaceModifier = if (glass) {
+        modifier.then(shadowMod).clip(shape).background(base.copy(alpha = 1f)).dsMaterialBackdrop(shape, base)
+    } else {
+        modifier.then(shadowMod)
+    }
     Surface(
-        modifier = if (glass) modifier.clip(shape).background(base.copy(alpha = 1f)).dsMaterialBackdrop(shape, base) else modifier,
+        modifier = surfaceModifier,
         shape = shape,
         color = if (glass) Color.Transparent else materialColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             AntiGemDesign.borders.hairline,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f)
         ),
-        shadowElevation = if (glass || materialColor.alpha < 1f) 0.dp else shadowElevation ?: if (isDark) 0.dp else 2.dp,
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
         Column(

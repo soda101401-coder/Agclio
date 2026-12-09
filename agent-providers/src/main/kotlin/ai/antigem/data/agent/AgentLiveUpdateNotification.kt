@@ -8,7 +8,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.graphics.drawable.Icon
 import android.net.Uri
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -18,15 +17,16 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.domain.model.ToolSemanticCategory
 import java.util.UUID
 
 /**
  * Android 17 (API 37) Live Update for active agent turns (Dynamic Island / status bar chip / AOD).
  *
  * Uses native API 37 promoted templates without custom RemoteViews:
- * - Action-driven 24dp monochrome icons with the shared DsRoundedIcons geometry and theme-matched vivid badge color.
- * - A round trailing navigation glyph (system large icon) and a single content intent.
- * - Native progress only for an explicit plan; ordinary phases use a text summary.
+ * - Action-driven 24dp monochrome icons optically centered in a 16dp safe zone with theme-matched vivid badge color.
+ * - Single card-wide content intent without a trailing large icon so full horizontal width stays available for single-line text.
+ * - Native progress only for an explicit plan; ordinary phases use a concise single-line text summary.
  * - System dismissal remains available without a redundant action row.
  */
 internal object AgentLiveUpdateNotification {
@@ -102,7 +102,7 @@ internal object AgentLiveUpdateNotification {
         val singlePhase = active.singleOrNull()?.phase
         val badgeColor = badgeColorOf(app, singlePhase)
         val titleText = buildContentTitle(app, active)
-        val contentText = buildContentText(active)
+        val contentText = buildContentText(app, active)
         val chipText = buildShortChipText(app, active)
         val subText = buildSubText(active)
         val summaryKey = when (count) {
@@ -166,10 +166,7 @@ internal object AgentLiveUpdateNotification {
                 .setDeleteIntent(deleteIntent)
                 .apply {
                     applyLiveUpdateStyle(this, active, contentText)
-                    openPendingIntent?.let { openPi ->
-                        setContentIntent(openPi)
-                        setLargeIcon(navigationIcon(app, singlePhase))
-                    }
+                    openPendingIntent?.let { setContentIntent(it) }
                 }
 
             val notification = builder.build()
@@ -227,10 +224,7 @@ internal object AgentLiveUpdateNotification {
                 .setShowWhen(false)
                 .setTimeoutAfter(if (phase == AgentRunPhase.FAILED) 25_000L else 10_000L)
                 .apply {
-                    buildOpenConversationIntent(app, conversationId)?.let {
-                        setContentIntent(it)
-                        setLargeIcon(navigationIcon(app, phase))
-                    }
+                    buildOpenConversationIntent(app, conversationId)?.let { setContentIntent(it) }
                 }
             manager.notify(NOTIFICATION_ID, builder.build())
         }.onFailure { Log.w(TAG, "Could not show finished agent notification", it) }
@@ -306,22 +300,8 @@ internal object AgentLiveUpdateNotification {
             builder.setStyle(style)
             return
         }
-        // Planless phases are not a measurable sequence; don't present invented progress.
-        if (contentText.isNotBlank()) {
-            builder.setStyle(Notification.BigTextStyle().bigText(contentText))
-        }
+        // Planless single-task phases stay on the native single-line template without BigTextStyle wrapping.
     }
-
-    // ui-native: the right-side glyph is the platform large icon, not a second action.
-    // The entire card opens the same conversation; OEM rendering owns its position and size.
-    private fun navigationIcon(app: Application, phase: AgentRunPhase?): Icon =
-        Icon.createWithResource(
-            app,
-            if (phase == AgentRunPhase.WAITING_APPROVAL || phase == AgentRunPhase.WAITING_INPUT)
-                R.drawable.ic_live_update_continue
-            else
-                R.drawable.ic_live_update_open
-        )
 
     private fun buildSubText(active: List<AgentRunSnapshot>): String {
         if (active.size <= 1) return ""
@@ -339,17 +319,43 @@ internal object AgentLiveUpdateNotification {
         return app.resources.getQuantityString(R.plurals.agent_live_update_count, active.size, active.size)
     }
 
-    private fun buildContentText(active: List<AgentRunSnapshot>): String {
+    private fun buildContentText(app: Application, active: List<AgentRunSnapshot>): String {
         val snap = active.singleOrNull()
         if (snap != null) {
             val agent = agentShortLabel(snap.agent)
-            val ops = snap.compactOperationsText()
+            val ops = buildCompactOperationsText(app, snap, maxItems = 3)
             return if (ops.isNotBlank()) "$agent · $ops" else agent
         }
         return active.take(2).joinToString(" · ") {
             "${agentShortLabel(it.agent)}: ${it.phase.compactLabel()}"
         }
     }
+
+    private fun buildCompactOperationsText(
+        app: Application,
+        snap: AgentRunSnapshot,
+        maxItems: Int
+    ): String = snap.operationCounts
+        .asSequence()
+        .filter { it.count > 0 }
+        .take(maxItems)
+        .joinToString(" · ") { op ->
+            val resId = when (op.category) {
+                ToolSemanticCategory.READ_FILE -> R.string.agent_live_update_read
+                ToolSemanticCategory.SEARCH -> R.string.agent_live_update_search
+                ToolSemanticCategory.EDIT_FILE -> R.string.agent_live_update_edit
+                ToolSemanticCategory.RUN_COMMAND -> R.string.agent_live_update_command
+                ToolSemanticCategory.TEST_BUILD -> R.string.agent_live_update_test
+                ToolSemanticCategory.MCP -> R.string.agent_live_update_mcp
+                ToolSemanticCategory.WEB -> R.string.agent_live_update_web
+                ToolSemanticCategory.SUBAGENT -> R.string.agent_live_update_subagent
+                ToolSemanticCategory.PLAN -> R.string.agent_live_update_plan
+                ToolSemanticCategory.INTERACTION -> R.string.agent_live_update_interaction
+                ToolSemanticCategory.IMAGE -> R.string.agent_live_update_image
+                ToolSemanticCategory.OTHER -> R.string.agent_live_update_tool
+            }
+            app.getString(resId, op.count)
+        }
 
     private fun buildSemanticContent(phase: AgentRunPhase, content: String): CharSequence {
         if (content.isBlank()) return content

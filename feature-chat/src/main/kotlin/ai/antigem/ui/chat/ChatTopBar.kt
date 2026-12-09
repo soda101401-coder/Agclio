@@ -9,6 +9,7 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsWorkspaceTopBar
 import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
+import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 
 import ai.antigem.core.resources.R
@@ -75,7 +76,6 @@ import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
-import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.ui.graphics.Brush
@@ -134,10 +134,11 @@ internal fun ChatTopBar(
         }
     }
         val isDark = isAppInDarkTheme()
-        val topControlBase = MaterialTheme.colorScheme.surfaceVariant
+        val topControlBase = dsElevatedFloatingSurfaceColor()
         val topControlGlass = dsMaterialHasBackdrop()
         val topControlFill = if (topControlGlass) Color.Transparent else dsMaterialCardColor(topControlBase)
-        val topControlBorder = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.45f))
+        val topControlBorder = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f))
+        val topControlShadow = if (isDark) 6.dp else 8.dp
         DsWorkspaceTopBar(
             expandedHeight = 60.dp,
             title = {
@@ -348,7 +349,8 @@ internal fun ChatTopBar(
                         DsTopBarCapsuleSurface(
                             color = topControlFill,
                             border = topControlBorder,
-                            modifier = Modifier.dsMaterialBackdrop(CircleShape, topControlBase)
+                            shadowElevation = topControlShadow,
+                            backdropBase = topControlBase
                         ) {
                             AnimatedContent(
                                 targetState = capsuleExpanded && canExpandCapsule,
@@ -573,6 +575,8 @@ internal fun ChatTopBar(
                             DsTopBarCapsuleSurface(
                                 color = topControlFill,
                                 border = if (isDragging) BorderStroke(AntiGemDesign.borders.thin, capsuleSpecularBrush) else topControlBorder,
+                                shadowElevation = topControlShadow,
+                                backdropBase = topControlBase,
                                 modifier = Modifier
                                     .graphicsLayer {
                                         translationX = displayOffsetPx * 0.42f + nudgeOffsetPx.value
@@ -580,7 +584,6 @@ internal fun ChatTopBar(
                                         scaleX = s
                                         scaleY = s
                                     }
-                                    .dsMaterialBackdrop(CircleShape, topControlBase)
                                     .then(
                                         if (canSwipe) {
                                             Modifier.pointerInput(orderedAgents, activeAgent) {
@@ -936,7 +939,7 @@ internal fun ChatTopBar(
                         modifier = Modifier.padding(start = 12.dp, end = 6.dp),
                         containerColor = topControlBase,
                         border = topControlBorder,
-                        shadowElevation = 0.dp,
+                        shadowElevation = topControlShadow,
                         separatedSurface = true,
                         onLongClick = openRecent,
                         longClickLabel = stringResource(R.string.agclio_gesture_recent)
@@ -959,7 +962,7 @@ internal fun ChatTopBar(
                         },
                         containerColor = topControlBase,
                         border = topControlBorder,
-                        shadowElevation = 0.dp,
+                        shadowElevation = topControlShadow,
                         separatedSurface = true,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     )

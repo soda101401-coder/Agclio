@@ -4,11 +4,17 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path
-        android:pathData="M7 4.5H17Q21 4.5 21 8.5V15.5Q21 19.5 17 19.5H7Q3 19.5 3 15.5V8.5Q3 4.5 7 4.5ZM7.5 9L10.5 12L7.5 15M13 15H17"
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.9"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    <group
+        android:pivotX="12"
+        android:pivotY="12"
+        android:scaleX="0.82"
+        android:scaleY="0.82">
+        <path
+            android:pathData="M7 4.5H17Q21 4.5 21 8.5V15.5Q21 19.5 17 19.5H7Q3 19.5 3 15.5V8.5Q3 4.5 7 4.5ZM7.5 9L10.5 12L7.5 15M13 15H17"
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="2.1"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
 </vector>

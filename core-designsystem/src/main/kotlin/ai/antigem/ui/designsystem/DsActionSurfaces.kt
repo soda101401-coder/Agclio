@@ -201,7 +201,7 @@ fun DsButtonAnchoredPopup(
     content: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
-    val inset = 8.dp
+    val inset = 12.dp
     val edge = with(density) { inset.roundToPx() }
     val topSafe = WindowInsets.statusBars.getTop(density)
     val available = with(density) { (anchor.top - topSafe + edge).coerceAtLeast(edge * 2 + 1).toDp() }
@@ -315,7 +315,7 @@ fun DsAnchoredPopup(
         }
     }
     val density = LocalDensity.current
-    val padding = AntiGemDesign.spacing.sm
+    val padding = AntiGemDesign.spacing.md
     val edge = with(density) { padding.roundToPx() }
     var origin by remember { mutableStateOf(TransformOrigin.Center) }
     val provider = remember(edge, preferAbove, belowAnchor) {
