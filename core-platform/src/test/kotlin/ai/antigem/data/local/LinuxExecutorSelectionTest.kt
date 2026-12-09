@@ -86,6 +86,13 @@ class LinuxExecutorSelectionTest {
         val proot = availability().copy(executorOwner = LinuxExecutor.PROOT)
         assertEquals(LinuxExecutor.PROOT,
             LinuxExecutorSelector.select(proot, LinuxExecutorPreference.AUTO, LinuxExecutorRequirements(), ::success).executor)
+        val prootOwned = availability(metadata = "PROOT").copy(executorOwner = LinuxExecutor.PROOT)
+        assertEquals(LinuxExecutor.PROOT,
+            LinuxExecutorSelector.select(prootOwned, LinuxExecutorPreference.PROOT, LinuxExecutorRequirements(), ::success).executor)
+        val refusedCrest = LinuxExecutorSelector.select(prootOwned, LinuxExecutorPreference.CREST, LinuxExecutorRequirements()) {
+            error("Must not start Crest on PRoot hardlink storage")
+        }
+        assertEquals(LinuxExecutorFailure.HARDLINK_METADATA, refusedCrest.attempts.single().failure)
     }
 
     @Test fun missingRootfsOrSupervisorPreventsProbe() {

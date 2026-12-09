@@ -2298,6 +2298,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             .forEach { disconnect(it.transcript.conversation.id) }
     }
 
+    fun disconnectAll() {
+        closeAgyTransports()
+        sessions.value.keys.toList().forEach { disconnect(it) }
+    }
+
     private fun disconnect(id: String, nativeDeleted: Boolean = false) {
         cancelApprovals(id)
         val executor = executors.remove(id) ?: return

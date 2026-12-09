@@ -52,7 +52,9 @@ internal object LinuxExecutorSelector {
 
     fun acceptsFormat(metadata: String, owner: LinuxExecutor?, executor: LinuxExecutor): Boolean =
         (owner == null || owner == executor) &&
-            (metadata == "CLEAR" || metadata == "CREST" && executor == LinuxExecutor.CREST)
+            (metadata == "CLEAR" ||
+                (metadata == "CREST" && executor == LinuxExecutor.CREST) ||
+                (metadata == "PROOT" && executor == LinuxExecutor.PROOT))
 
     /** Preflight only; no user argv or execution handle enters selection. */
     fun select(availability: LinuxExecutorAvailability, preference: LinuxExecutorPreference,

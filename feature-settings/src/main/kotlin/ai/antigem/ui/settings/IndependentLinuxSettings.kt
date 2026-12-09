@@ -194,7 +194,7 @@ private fun IndependentLinuxDetail(
     val selectedStatus = states[selected]
     LaunchedEffect(selected, selectedStatus, refresh) {
         val distro = selected
-        report = null
+        if (report?.first != distro) report = null
         diagnosticError = null
         if (selectedStatus?.phase?.busy != true) {
             try {
@@ -336,6 +336,9 @@ private fun IndependentLinuxDetail(
                         }
                     }
                 })
+        }
+        if (savingExecutor) {
+            ai.antigem.ui.designsystem.DsIndeterminateProgress("正在切换执行器…")
         }
         executorError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         val actions = mutableListOf<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>()
@@ -482,8 +485,9 @@ private fun IndependentLinuxDetail(
                             refresh++
                         } catch (cancelled: CancellationException) {
                             throw cancelled
-                        } catch (_: LinuxEnvironmentBusyException) {
-                            executorError = context.getString(R.string.linux_maintenance_occupied)
+                        } catch (busyFailure: LinuxEnvironmentBusyException) {
+                            executorError = busyFailure.message?.takeIf { it.isNotBlank() }
+                                ?: context.getString(R.string.linux_maintenance_occupied)
                             refresh++
                         } catch (failure: Exception) {
                             executorError = executorFailureMessage(failure)

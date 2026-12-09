@@ -2423,6 +2423,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 runCatching { claudeBackend.stop() }
                 runCatching { openCodeBackend.stop() }
                 runCatching { codexBackend.stop() }
+                runCatching { acpBackend.disconnectAll() }
+                runCatching { agyBackend.stopStreaming() }
             }
             ai.antigem.data.local.LocalAgentLifecycleSignal.onRestoreAfterRuntimeSwitch = {
                 if (isClaudeEnabled) runCatching { claudeBackend.start() }

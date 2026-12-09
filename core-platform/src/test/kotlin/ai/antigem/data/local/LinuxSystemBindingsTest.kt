@@ -101,6 +101,8 @@ class LinuxSystemBindingsTest {
             assertEquals(LinuxSystemBindings.HardlinkMetadata.CREST, LinuxSystemBindings.hardlinkMetadata(root))
             LinuxSystemBindings.executorOwnerFile(root).delete()
             assertEquals(LinuxSystemBindings.HardlinkMetadata.LEGACY, LinuxSystemBindings.hardlinkMetadata(root))
+            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.PROOT, LinuxSystemBindings.hardlinkMetadata(root))
         } finally { parent.deleteRecursively() }
     }
 

@@ -115,7 +115,7 @@ internal object LinuxSystemBindings {
         Files.createTempDirectory(dir.toPath(), "probe-").toFile().canonicalFile
     }
 
-    enum class HardlinkMetadata { CLEAR, CREST, LEGACY, MANAGED, UNKNOWN }
+    enum class HardlinkMetadata { CLEAR, CREST, PROOT, LEGACY, MANAGED, UNKNOWN }
 
     internal fun executorOwnerFile(root: File) = File(requireNotNull(root.parentFile), "executor-format-v1")
 
@@ -150,6 +150,18 @@ internal object LinuxSystemBindings {
         require(Files.isDirectory(store, NOFOLLOW_LINKS)) { "Unsafe Crest hardlink store" }
     }
 
+    internal fun ensureProotL2sStore(root: File): File {
+        val store = File(root, ".l2s")
+        val path = store.toPath()
+        if (Files.notExists(path, NOFOLLOW_LINKS)) {
+            try { Files.createDirectory(path, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))) }
+            catch (_: java.nio.file.FileAlreadyExistsException) { }
+        }
+        require(Files.isDirectory(path, NOFOLLOW_LINKS)) { "Unsafe PRoot hardlink store" }
+        return store.canonicalFile
+    }
+
     // A future scoped executor stores absolute host paths in its link chains.
     // The record and backing must travel together, and a relocated store must
     // not be silently treated as compatible. Neither is created on normal launch.
@@ -174,8 +186,12 @@ internal object LinuxSystemBindings {
             // Crest writes its own persistent link groups into this rootfs.
             // A store is created before the first emulated launch; a mere
             // preference change does not create it.
-            return@runCatching if (owner == LinuxExecutor.CREST && !Files.notExists(legacy, NOFOLLOW_LINKS)) HardlinkMetadata.CREST
-                else if (legacyPresent) HardlinkMetadata.LEGACY else HardlinkMetadata.CLEAR
+            return@runCatching when {
+                owner == LinuxExecutor.CREST && !Files.notExists(legacy, NOFOLLOW_LINKS) -> HardlinkMetadata.CREST
+                owner == LinuxExecutor.PROOT && legacyPresent -> HardlinkMetadata.PROOT
+                legacyPresent -> HardlinkMetadata.LEGACY
+                else -> HardlinkMetadata.CLEAR
+            }
         }
         if (!Files.isDirectory(store, NOFOLLOW_LINKS)) return@runCatching HardlinkMetadata.UNKNOWN
         val record = store.resolve("format")

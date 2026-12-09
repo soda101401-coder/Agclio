@@ -116,37 +116,50 @@ object LinuxEnvironmentManager {
         context: Context,
         distro: LinuxTerminalRuntime,
         preference: LinuxExecutorPreference,
-    ) {
+    ): Unit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val app = context.applicationContext
         try {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                setExecutorPreference(app, distro, preference)
-            }
-            return
+            setExecutorPreference(app, distro, preference)
+            return@withContext
         } catch (_: LinuxEnvironmentBusyException) {
             // The caller confirmed stopping sessions if the lease is still busy.
         }
 
         runCatching { LocalAgentLifecycleSignal.releaseForRuntimeSwitch() }
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { RustOpenCodeRuntime.stopIdle { true } }
-            runCatching { RustCodexRuntime.stopIdle { true } }
-            runCatching { LocalTerminalManager.closeAll() }
-            RuntimeHostClient.snapshot.value?.generation?.let { gen ->
-                runCatching { RuntimeHostClient.stopAll(app, gen) }
+        kotlinx.coroutines.coroutineScope {
+            val stopOpenCode = launch {
+                kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                    runCatching { RustOpenCodeRuntime.stopIdle { true } }
+                }
             }
+            val stopCodex = launch {
+                kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                    runCatching { RustCodexRuntime.stopIdle { true } }
+                }
+            }
+            val stopHosted = launch {
+                kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                    runCatching {
+                        val gen = RuntimeHostClient.snapshot.value?.generation
+                            ?: runCatching { RuntimeHostClient.connect(app).generation }.getOrNull()
+                        if (gen != null) RuntimeHostClient.stopAll(app, gen)
+                    }
+                }
+            }
+            runCatching { LocalTerminalManager.closeAll() }
+            stopOpenCode.join()
+            stopCodex.join()
+            stopHosted.join()
         }
         runCatching { LocalServerManager.stopServerCompletely() }
 
         try {
-            for (attempt in 1..12) {
+            for (attempt in 1..16) {
                 try {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        setExecutorPreference(app, distro, preference)
-                    }
-                    return
+                    setExecutorPreference(app, distro, preference)
+                    return@withContext
                 } catch (busy: LinuxEnvironmentBusyException) {
-                    if (attempt == 12) throw busy
+                    if (attempt == 16) throw busy
                     kotlinx.coroutines.delay(250L)
                 }
             }
@@ -169,7 +182,8 @@ object LinuxEnvironmentManager {
         if (!installed(context, distro)) return true
         val metadata = LinuxSystemBindings.hardlinkMetadata(rootfs(context, distro))
         return metadata == LinuxSystemBindings.HardlinkMetadata.CLEAR ||
-            metadata == LinuxSystemBindings.HardlinkMetadata.CREST && preference != LinuxExecutorPreference.PROOT
+            (metadata == LinuxSystemBindings.HardlinkMetadata.CREST && preference != LinuxExecutorPreference.PROOT) ||
+            (metadata == LinuxSystemBindings.HardlinkMetadata.PROOT && preference != LinuxExecutorPreference.CREST)
     }
 
     internal fun canLaunchExecutor(context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference): Boolean {
@@ -425,8 +439,10 @@ object LinuxEnvironmentManager {
                                 require(LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) ==
                                     LinuxSystemBindings.HardlinkMetadata.CLEAR ||
                                     operation == LinuxMaintenanceOperation.REPAIR &&
-                                    LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) ==
-                                        LinuxSystemBindings.HardlinkMetadata.CREST) { "Unsupported hardlink backing; operation refused" }
+                                    LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) in setOf(
+                                        LinuxSystemBindings.HardlinkMetadata.CREST,
+                                        LinuxSystemBindings.HardlinkMetadata.PROOT,
+                                    )) { "Unsupported hardlink backing; operation refused" }
                             }
                             val txn = LinuxMaintenanceTransaction.begin(app, distro, operation)
                             try {
@@ -739,7 +755,11 @@ object LinuxEnvironmentManager {
                 }
                 else rootfsProblem(rootfs(app, distro), distro)
                     ?: LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)).takeIf {
-                        it !in setOf(LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.HardlinkMetadata.CREST)
+                        it !in setOf(
+                            LinuxSystemBindings.HardlinkMetadata.CLEAR,
+                            LinuxSystemBindings.HardlinkMetadata.CREST,
+                            LinuxSystemBindings.HardlinkMetadata.PROOT,
+                        )
                     }?.let { "Hardlink metadata: $it" }
             val state = when {
                 admission.state == "MAINTENANCE" -> "MAINTENANCE"
@@ -781,7 +801,10 @@ object LinuxEnvironmentManager {
         }
         val root = rootfs(context, distro)
         require(LinuxSystemBindings.hardlinkMetadata(root) in setOf(
-            LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.HardlinkMetadata.CREST))
+            LinuxSystemBindings.HardlinkMetadata.CLEAR,
+            LinuxSystemBindings.HardlinkMetadata.CREST,
+            LinuxSystemBindings.HardlinkMetadata.PROOT,
+        ))
         require(Files.isDirectory(root.toPath(), NOFOLLOW_LINKS) &&
             listOf("/etc", "/root", "/usr").all { LinuxRootfsIdentity.resolve(root, it)?.isDirectory == true }) {
             "Guest system directories require manual repair"
@@ -1277,14 +1300,19 @@ object LinuxEnvironmentManager {
         else guestEnv
         val procBinds = LinuxSystemBindings.prepareProcFallbacks(
             root, File("/proc"), LinuxSystemBindings.bootTimeSeconds)
+        val normalProotL2sDir = if (!isolatedProbe && hardlinkProbeBacking == null) {
+            LinuxSystemBindings.ensureProotL2sStore(root)
+        } else null
         val args = buildList {
             // Fake UID/GID is guest-only; Android still runs as the app UID.
             addAll(listOf("proot", "-0", "-r", root.absolutePath))
             add("--sysvipc")
-            hardlinkProbeBacking?.let {
-                val backing = it.canonicalPath
+            if (hardlinkProbeBacking != null) {
+                val backing = hardlinkProbeBacking.canonicalPath
                 add("--link2symlink")
                 addAll(listOf("-b", "$backing:$backing", "-b", "$backing:/tmp"))
+            } else if (normalProotL2sDir != null) {
+                add("--link2symlink")
             }
             LinuxSystemBindings.deviceBinds(File("/dev")).forEach { addAll(listOf("-b", it)) }
             // Preserve live process directories; overlay only unreadable global entries.
@@ -1305,7 +1333,7 @@ object LinuxEnvironmentManager {
             "PROOT_TMP_DIR" to scratch.absolutePath,
             "LD_LIBRARY_PATH" to native.absolutePath
         ) + (if (compatibility) mapOf("PROOT_NO_SECCOMP" to "1") else emptyMap()) +
-            (hardlinkProbeBacking?.let { mapOf("PROOT_L2S_DIR" to it.canonicalPath) } ?: emptyMap())
+            ((hardlinkProbeBacking ?: normalProotL2sDir)?.let { mapOf("PROOT_L2S_DIR" to it.canonicalPath) } ?: emptyMap())
         return LocalPtyLaunch(executable.absolutePath, context.filesDir.absolutePath,
             args.toTypedArray(), environment.map { "${it.key}=${it.value}" }.toTypedArray())
     }
