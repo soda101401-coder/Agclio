@@ -278,3 +278,93 @@ fun claudePlanLabel(raw: String): String = when (raw.lowercase()) {
     "enterprise" -> "Enterprise"
     else -> raw.replaceFirstChar { it.uppercase() }
 }
+
+@Composable
+fun dshStatusEntry(
+    runtimeStatus: ai.antigem.data.local.DshLocalRuntime.Status,
+    accountState: ai.antigem.data.agent.dsh.DshAccountManager.State,
+    connected: Boolean,
+    error: String?,
+    onSignIn: () -> Unit,
+    onSetup: () -> Unit,
+    onStart: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null
+): AgentStatusEntry {
+    val settingsAction = onOpenSettings?.let { AgentStatusAction("前往配置", it) }
+    return when {
+        runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.INSTALLING -> AgentStatusEntry(
+            agent = AgentKind.DSH,
+            label = "正在安装 dsh",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            detail = "正在安装 ${ai.antigem.data.local.DshLocalRuntime.NPM_PACKAGE}…",
+            pending = true,
+            secondaryAction = settingsAction
+        )
+        runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.STARTING -> AgentStatusEntry(
+            agent = AgentKind.DSH,
+            label = "正在启动",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            detail = "正在启动本地 DeepSeek Harness 引擎…",
+            pending = true,
+            secondaryAction = settingsAction
+        )
+        accountState.signingIn -> AgentStatusEntry(
+            agent = AgentKind.DSH,
+            label = "登录中",
+            color = AppColors.warning,
+            detail = "请在浏览器中完成 DeepSeek 官方账号授权",
+            action = AgentStatusAction("打开登录页", onSignIn),
+            pending = true
+        )
+        connected && accountState.signedIn -> AgentStatusEntry(
+            agent = AgentKind.DSH,
+            label = stringResource(R.string.main_ui_ready),
+            color = AppColors.success,
+            detail = listOfNotNull(
+                accountState.profile?.displayName,
+                runtimeStatus.port?.let { "127.0.0.1:$it" }
+            ).joinToString(" · ").ifBlank { "DeepSeek DSH 已连接" },
+            isReady = true
+        )
+        connected && accountState.phase == ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT -> AgentStatusEntry(
+            agent = AgentKind.DSH,
+            label = stringResource(R.string.main_ui_not_signed_in),
+            color = AppColors.warning,
+            detail = "使用 DeepSeek 官方账号登录（支持微信 / 手机号 / 密码，无需 API Key）",
+            action = AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn),
+            isSignedOut = true,
+            secondaryAction = settingsAction
+        )
+        connected -> AgentStatusEntry(
+            agent = AgentKind.DSH,
+            label = stringResource(R.string.main_ui_ready),
+            color = AppColors.success,
+            detail = runtimeStatus.baseUrl ?: "DeepSeek DSH 已连接",
+            isReady = true
+        )
+        !runtimeStatus.installed -> AgentStatusEntry(
+            agent = AgentKind.DSH,
+            label = stringResource(R.string.android_dev_screen_not_installed),
+            color = AppColors.warning,
+            detail = "尚未安装 @deepseek-ai/dsh，点击前往安装并登录 DeepSeek 官方账号",
+            action = AgentStatusAction(stringResource(R.string.claude_settings_screen_install), onSetup)
+        )
+        runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.ERROR || !error.isNullOrBlank() -> AgentStatusEntry(
+            agent = AgentKind.DSH,
+            label = stringResource(R.string.markdown_content_error),
+            color = AppColors.error,
+            detail = error ?: runtimeStatus.error ?: "DSH 引擎连接失败",
+            action = AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry),
+            secondaryAction = settingsAction
+        )
+        else -> AgentStatusEntry(
+            agent = AgentKind.DSH,
+            label = stringResource(R.string.main_ui_server_offline),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            detail = "本地 DSH 引擎未启动，启动后即可使用 DeepSeek Harness",
+            action = AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onStart),
+            secondaryAction = settingsAction
+        )
+    }
+}

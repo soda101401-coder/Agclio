@@ -1,21 +1,34 @@
 package ai.antigem.data.agent.dsh
 
 import ai.antigem.data.agent.AgentChatBackend
+import ai.antigem.data.agent.AgentChatOptionsBackend
+import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.domain.model.ChatAttachment
+import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.SessionUsageSummary
+import ai.antigem.protocol.dsh.DshPromptImage
+import android.util.Base64
+import java.io.File
 import ai.antigem.protocol.dsh.DshApprovalRequest
+import ai.antigem.protocol.dsh.DshModelCatalog
 import ai.antigem.protocol.dsh.DshUserQuestionRequest
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -27,8 +40,9 @@ import kotlinx.coroutines.launch
 class DshChatBackend(
     context: Context,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val store: ChatSessionStore? = null,
     private val onCurrentConversationChanged: (Conversation?) -> Unit = {}
-) : AgentChatBackend {
+) : AgentChatBackend, AgentChatOptionsBackend {
 
     @Volatile
     private var attached = false
@@ -50,6 +64,10 @@ class DshChatBackend(
     val pendingApprovals: StateFlow<List<DshApprovalRequest>> get() = service.pendingApprovals
     val pendingQuestions: StateFlow<List<DshUserQuestionRequest>> get() = service.pendingQuestions
     val connected: StateFlow<Boolean> get() = service.connected
+    val modelCatalog: StateFlow<DshModelCatalog> get() = service.modelCatalog
+    val reasoningEffort: StateFlow<String> get() = service.reasoningEffort
+    val remoteBaseUrl: StateFlow<String> get() = service.preferences.remoteBaseUrl
+    val remoteHostHeader: StateFlow<String> get() = service.preferences.remoteHostHeader
 
     override val kind: AgentKind = AgentKind.DSH
     override val conversations: StateFlow<List<Conversation>> get() = service.conversations
@@ -68,6 +86,8 @@ class DshChatBackend(
     override val isRefreshingModels: StateFlow<Boolean> = _isRefreshingModels.asStateFlow()
 
     override val runState: StateFlow<AgentRunSnapshot> get() = service.runState
+    override val contextState: StateFlow<ContextWindowState> get() = service.contextState
+    override val sessionUsage: StateFlow<SessionUsageSummary> get() = service.sessionUsage
 
     fun start(autoInstallIfMissing: Boolean = false) {
         scope.launch {
@@ -98,16 +118,119 @@ class DshChatBackend(
         scope.launch { accountManager.signOut() }
     }
 
-    fun setManualApiKey(apiKey: String) {
+    fun refreshAccountInfo() {
         scope.launch {
-            accountManager.setApiKey(apiKey)
+            accountManager.refreshProfileAndBalance()
             service.refreshCatalogAndSessions()
+        }
+    }
+
+    fun setManualApiKey(apiKey: String, onDone: (Result<Unit>) -> Unit = {}) {
+        scope.launch {
+            val result = accountManager.setApiKey(apiKey)
+            if (result.isSuccess) service.refreshCatalogAndSessions()
+            onDone(result)
+        }
+    }
+
+    fun clearManualApiKey(onDone: (Result<Unit>) -> Unit = {}) {
+        scope.launch {
+            val result = accountManager.clearApiKey()
+            if (result.isSuccess) service.refreshCatalogAndSessions()
+            onDone(result)
+        }
+    }
+
+    fun installLocalEngine() {
+        scope.launch {
+            service.installLocalEngine()
+        }
+    }
+
+    fun restartLocalEngine() {
+        scope.launch {
+            service.restartLocalEngine()
+        }
+    }
+
+    fun probeLocalEngine() {
+        scope.launch {
+            service.probeLocalEngine()
         }
     }
 
     fun connectRemote(baseUrlOrLaunchUrl: String, hostHeader: String? = null) {
         scope.launch {
             service.connectRemote(baseUrlOrLaunchUrl, hostHeader)
+        }
+    }
+
+    fun disconnectRemoteAndUseLocal() {
+        scope.launch {
+            service.clearRemoteEndpoint()
+            service.disconnect(stopLocalEngine = false)
+            service.connectLocal(autoInstallIfMissing = false)
+        }
+    }
+
+    fun refreshModels() {
+        scope.launch {
+            _isRefreshingModels.value = true
+            try {
+                if (!service.connected.value) {
+                    service.connectLocal(autoInstallIfMissing = false)
+                }
+                service.refreshCatalogAndSessions()
+            } finally {
+                _isRefreshingModels.value = false
+            }
+        }
+    }
+
+    override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
+        combine(modelCatalog, reasoningEffort) { catalog, selectedEffort ->
+            val spec = catalog.providers
+                .asSequence()
+                .flatMap { it.models.asSequence() }
+                .firstOrNull { it.compositeId == modelId }
+            val efforts = spec?.reasoningEfforts.orEmpty()
+            if (efforts.isEmpty()) {
+                emptyList()
+            } else {
+                val active = selectedEffort.takeIf { it in efforts } ?: efforts.firstOrNull()
+                listOf(
+                    AgentControl(
+                        id = "reasoning",
+                        label = "推理",
+                        selectedId = active,
+                        choices = efforts.map { effort ->
+                            AgentControlChoice(
+                                id = effort,
+                                label = when (effort.lowercase()) {
+                                    "off" -> "关闭"
+                                    "low" -> "低"
+                                    "medium" -> "中"
+                                    "high" -> "高"
+                                    "xhigh", "max" -> "极高"
+                                    else -> effort.replaceFirstChar { it.uppercase() }
+                                }
+                            )
+                        },
+                        category = "thought_level"
+                    )
+                )
+            }
+        }
+
+    override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
+        if (optionId == "reasoning") {
+            scope.launch {
+                if (modelId.contains(':')) {
+                    service.selectModel(modelId, reasoningEffort = choiceId)
+                } else {
+                    service.setReasoningEffort(choiceId)
+                }
+            }
         }
     }
 
@@ -120,6 +243,13 @@ class DshChatBackend(
     fun answerQuestion(sessionId: String, callId: String, answers: List<String>) {
         scope.launch {
             service.answerQuestion(sessionId, callId, answers)
+        }
+    }
+
+    fun setWorkspaceOfNewChat(path: String) {
+        val updated = service.setWorkspaceOfNewChat(path)
+        if (attached && updated != null) {
+            onCurrentConversationChanged(updated)
         }
     }
 
@@ -156,20 +286,46 @@ class DshChatBackend(
         onAccepted: (String) -> Unit
     ): Boolean {
         val text = content.trim()
-        if (text.isEmpty()) return false
+        val atts = store?.attachments?.value.orEmpty()
+        if (text.isEmpty() && atts.none { it.isImage }) return false
+        if (store != null && atts.isNotEmpty()) {
+            store.attachments.value = emptyList()
+        }
         scope.launch {
+            val images = atts.mapNotNull { it.toDshPromptImage() }
             if (!service.connected.value) {
                 val conn = service.connectLocal(autoInstallIfMissing = false)
                 if (conn.isFailure) {
+                    if (store != null && atts.isNotEmpty() && store.attachments.value.isEmpty()) {
+                        store.attachments.value = atts
+                    }
                     onNotSent(conn.exceptionOrNull()?.message ?: "DSH 本地引擎未连接")
                     return@launch
                 }
             }
-            val result = service.sendMessage(text)
+            val result = service.sendMessage(text, images = images)
             result.onSuccess { reqId -> onAccepted(reqId) }
-                .onFailure { err -> onNotSent(err.message ?: "发送给 DSH 失败") }
+                .onFailure { err ->
+                    if (store != null && atts.isNotEmpty() && store.attachments.value.isEmpty()) {
+                        store.attachments.value = atts
+                    }
+                    onNotSent(err.message ?: "发送给 DSH 失败")
+                }
         }
         return true
+    }
+
+    private fun ChatAttachment.toDshPromptImage(): DshPromptImage? {
+        if (!isImage) return null
+        val encoded = base64?.takeIf { it.isNotBlank() } ?: runCatching {
+            val file = File(path)
+            if (file.isFile) Base64.encodeToString(file.readBytes(), Base64.NO_WRAP) else null
+        }.getOrNull() ?: return null
+        return DshPromptImage(
+            mediaType = mimeType?.takeIf { it.isNotBlank() } ?: "image/png",
+            base64Data = encoded,
+            name = name.takeIf { it.isNotBlank() }
+        )
     }
 
     override fun stopStreaming() {

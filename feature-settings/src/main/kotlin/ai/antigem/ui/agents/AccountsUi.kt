@@ -42,13 +42,17 @@ fun AccountsDialog(
     openCode: AgentStatusEntry?,
     openCodeIdentity: String?,
     onOpenCodeSettings: () -> Unit,
+    dsh: AgentStatusEntry? = null,
+    dshIdentity: String? = null,
+    onDshSettings: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val items = listOfNotNull(
         agy?.let { AccountOverviewItem(it, agyIdentity, onAgySettings) },
         claude?.let { AccountOverviewItem(it, claudeIdentity, onClaudeSettings) },
         openCode?.let { AccountOverviewItem(it, openCodeIdentity, onOpenCodeSettings) },
-        codex?.let { AccountOverviewItem(it, codexIdentity, onCodexSettings) }
+        codex?.let { AccountOverviewItem(it, codexIdentity, onCodexSettings) },
+        dsh?.let { AccountOverviewItem(it, dshIdentity, onDshSettings) }
     )
     DsContentDialog(onDismiss = onDismiss, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

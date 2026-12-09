@@ -100,6 +100,9 @@ enum class SettingsSection(
     CODEX("Codex", "Account & CLI, usage limits, permissions, MCP", R.string.settings_section_codex_title, R.string.settings_section_codex_subtitle),
     /** One Codex page (which one: the dialog's codexPage). */
     CODEX_PAGE("Codex", "Account & CLI, usage limits, permissions, MCP", R.string.settings_section_codex_title, R.string.settings_section_codex_subtitle),
+    DSH("DeepSeek DSH", "DeepSeek official OAuth sign-in, local engine, models & skills", R.string.settings_section_dsh_title, R.string.settings_section_dsh_subtitle),
+    /** One DeepSeek DSH page (which one: the dialog's dshPage). */
+    DSH_PAGE("DeepSeek DSH", "DeepSeek official OAuth sign-in, local engine, models & skills", R.string.settings_section_dsh_title, R.string.settings_section_dsh_subtitle),
     PASEO("Paseo", "Daemon connection, workspaces, providers, models and execution", R.string.settings_section_paseo_title, R.string.settings_section_paseo_subtitle),
     AGENTS("Agents & ACP", "Enable or disable agents and configure ACP runtime modes", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
     GLOBAL_CONTEXT("Global context", "App message prefixes and user-level CLI global instructions (excludes project files)", R.string.settings_section_global_context_title, R.string.settings_section_global_context_subtitle),
@@ -120,6 +123,7 @@ enum class SettingsSection(
         CLAUDE_PAGE -> CLAUDE
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX
+        DSH_PAGE -> DSH
         UBUNTU_CHROOT -> SERVERS
         BACKUPS, PROJECT_CHECKPOINTS, DATA_PROTECTION, AGENT_HISTORY -> DATA_SECURITY
         else -> MAIN
@@ -163,6 +167,7 @@ fun SettingsDialog(
     claude: ai.antigem.ui.claude.ClaudeSettingsDeps? = null,
     openCode: ai.antigem.data.agent.opencode.OpenCodeChatBackend? = null,
     codex: ai.antigem.data.agent.codex.CodexChatBackend? = null,
+    dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null,
     paseo: ai.antigem.data.agent.paseo.PaseoChatBackend? = null,
     /** Antigravity's status and Google account, for its Account & CLI page (null: Antigravity is off). */
     agyStatus: ai.antigem.ui.agents.AgentStatusEntry? = null,
@@ -176,6 +181,8 @@ fun SettingsDialog(
     initialOpenCodePage: ai.antigem.ui.opencode.OpenCodeSettingsPage? = null,
     /** Opens on this Codex page (e.g. Account & CLI from an Install button). */
     initialCodexPage: ai.antigem.ui.codex.CodexSettingsPage? = null,
+    /** Opens on this DeepSeek DSH page (e.g. Account & login or Engine). */
+    initialDshPage: ai.antigem.ui.dsh.DshSettingsPage? = null,
     onInstallLocalTools: () -> Unit = {},
     onOpenLocalTerminal: () -> Unit = {},
     /** Opens a project cloned from Settings → GitHub (the dialog closes itself). */
@@ -194,6 +201,7 @@ fun SettingsDialog(
     val entrySection = when {
         initialSection != null -> initialSection
         initialCodexPage != null && codex != null && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents -> SettingsSection.CODEX_PAGE
+        initialDshPage != null && dsh != null && ai.antigem.domain.model.AgentKind.DSH in enabledAgents -> SettingsSection.DSH_PAGE
         initialOpenCodePage != null && openCode != null && ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents -> SettingsSection.OPENCODE_PAGE
         initialClaudePage != null && claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents -> SettingsSection.CLAUDE_PAGE
         else -> SettingsSection.MAIN
@@ -205,7 +213,8 @@ fun SettingsDialog(
     var claudePage by rememberSaveable { mutableStateOf(initialClaudePage ?: ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
     var openCodePage by rememberSaveable { mutableStateOf(initialOpenCodePage ?: ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER) }
     var codexPage by rememberSaveable { mutableStateOf(initialCodexPage ?: ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT) }
-    val entryKey = listOf(entrySection.name, initialClaudePage?.name, initialOpenCodePage?.name, initialCodexPage?.name)
+    var dshPage by rememberSaveable { mutableStateOf(initialDshPage ?: ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT) }
+    val entryKey = listOf(entrySection.name, initialClaudePage?.name, initialOpenCodePage?.name, initialCodexPage?.name, initialDshPage?.name)
         .joinToString(separator = "|") { it.orEmpty() }
     var appliedEntry by rememberSaveable { mutableStateOf(entryKey) }
 
@@ -216,6 +225,7 @@ fun SettingsDialog(
             initialClaudePage?.let { claudePage = it }
             initialOpenCodePage?.let { openCodePage = it }
             initialCodexPage?.let { codexPage = it }
+            initialDshPage?.let { dshPage = it }
         }
     }
     val useNativeAgyForSettings = agySettingsUseAcp ?: usesNativeAgySettings()
@@ -227,6 +237,8 @@ fun SettingsDialog(
                 currentSection = SettingsSection.CODEX
             currentSection == SettingsSection.OPENCODE_PAGE && ai.antigem.domain.model.AgentKind.OPENCODE !in enabledAgents ->
                 currentSection = SettingsSection.OPENCODE
+            currentSection == SettingsSection.DSH_PAGE && ai.antigem.domain.model.AgentKind.DSH !in enabledAgents ->
+                currentSection = SettingsSection.DSH
         }
         if (ai.antigem.domain.model.AgentKind.AGY in enabledAgents && !useNativeAgyForSettings) {
             securityManager.loadSecurityAndProjectSettings()
@@ -290,10 +302,12 @@ fun SettingsDialog(
                     val isClaudePage = section == SettingsSection.CLAUDE_PAGE && claude != null
                     val isOpenCodePage = section == SettingsSection.OPENCODE_PAGE && openCode != null
                     val isCodexPage = section == SettingsSection.CODEX_PAGE && codex != null
+                    val isDshPage = section == SettingsSection.DSH_PAGE && dsh != null
                     val headerTitle = when {
                         isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
                         isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
                         isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
+                        isDshPage -> "DeepSeek DSH · ${dshPage.title}"
                         section == SettingsSection.AGENTS -> "自定义 ACP"
                         else -> stringResource(section.titleRes)
                     }
@@ -307,6 +321,7 @@ fun SettingsDialog(
                             SettingsSection.CODEX, SettingsSection.CODEX_PAGE -> ai.antigem.domain.model.AgentKind.CODEX
                             SettingsSection.OPENCODE, SettingsSection.OPENCODE_PAGE -> ai.antigem.domain.model.AgentKind.OPENCODE
                             SettingsSection.CLAUDE, SettingsSection.CLAUDE_PAGE -> ai.antigem.domain.model.AgentKind.CLAUDE
+                            SettingsSection.DSH, SettingsSection.DSH_PAGE -> ai.antigem.domain.model.AgentKind.DSH
                             else -> null
                         }
                         SettingsTopBar(
@@ -636,6 +651,50 @@ fun SettingsDialog(
                             ) {
                                 ai.antigem.ui.agents.AgentHubControlCard(
                                     agent = ai.antigem.domain.model.AgentKind.CLAUDE,
+                                    enabled = enabledAgents,
+                                    isApplying = isApplyingAgents,
+                                    onApply = onApplyAgents
+                                )
+                            }
+                        }
+
+                        SettingsSection.DSH -> if (ai.antigem.domain.model.AgentKind.DSH in enabledAgents && dsh != null) {
+                            ai.antigem.ui.dsh.DshSettingsGroup(
+                                backend = dsh,
+                                cardBg = cardBg,
+                                header = {
+                                    ai.antigem.ui.agents.AgentHubControlCard(
+                                        agent = ai.antigem.domain.model.AgentKind.DSH,
+                                        enabled = enabledAgents,
+                                        isApplying = isApplyingAgents,
+                                        onApply = onApplyAgents
+                                    )
+                                }
+                            ) { page ->
+                                dshPage = page
+                                currentSection = SettingsSection.DSH_PAGE
+                            }
+                        } else {
+                            Column(
+                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
+                            ) {
+                                ai.antigem.ui.agents.AgentHubControlCard(
+                                    agent = ai.antigem.domain.model.AgentKind.DSH,
+                                    enabled = enabledAgents,
+                                    isApplying = isApplyingAgents,
+                                    onApply = onApplyAgents
+                                )
+                            }
+                        }
+
+                        SettingsSection.DSH_PAGE -> if (dsh != null && ai.antigem.domain.model.AgentKind.DSH in enabledAgents) {
+                            ai.antigem.ui.dsh.DshSettingsScreen(dsh, dshPage)
+                        } else {
+                            Column(
+                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
+                            ) {
+                                ai.antigem.ui.agents.AgentHubControlCard(
+                                    agent = ai.antigem.domain.model.AgentKind.DSH,
                                     enabled = enabledAgents,
                                     isApplying = isApplyingAgents,
                                     onApply = onApplyAgents

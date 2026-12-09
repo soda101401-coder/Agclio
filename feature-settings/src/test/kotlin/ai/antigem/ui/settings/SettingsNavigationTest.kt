@@ -17,7 +17,9 @@ class SettingsNavigationTest {
             SettingsSection.SHARED_TOOLS to SettingsSection.MAIN,
             SettingsSection.GLOBAL_CONTEXT to SettingsSection.MAIN,
             SettingsSection.SLASH_COMMANDS to SettingsSection.MAIN,
-            SettingsSection.STEM_RENDERING to SettingsSection.CHAT
+            SettingsSection.STEM_RENDERING to SettingsSection.CHAT,
+            SettingsSection.DSH to SettingsSection.MAIN,
+            SettingsSection.DSH_PAGE to SettingsSection.DSH
         ).forEach { (page, parent) -> assertEquals(page.name, parent, page.parent) }
     }
 }

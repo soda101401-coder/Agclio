@@ -92,6 +92,11 @@ private val AGENT_OPTIONS = listOf(
         AgentKind.CODEX,
         "Codex",
         R.string.main_ui_openai_s_codex_cli_on_this_device
+    ),
+    AgentOption(
+        AgentKind.DSH,
+        "DeepSeek DSH",
+        R.string.settings_section_dsh_subtitle
     )
 )
 

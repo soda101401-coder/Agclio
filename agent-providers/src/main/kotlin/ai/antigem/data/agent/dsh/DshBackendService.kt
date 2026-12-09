@@ -6,7 +6,11 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.MetricSource
+import ai.antigem.domain.model.MetricValue
+import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.ModelFamily
 import ai.antigem.protocol.dsh.DshApprovalRequest
 import ai.antigem.protocol.dsh.DshHostEvent
@@ -68,14 +72,25 @@ class DshBackendService(
     private val _isStreaming = MutableStateFlow(false)
     val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
 
+    private val _modelCatalog = MutableStateFlow(DshModelCatalog())
+    val modelCatalog: StateFlow<DshModelCatalog> = _modelCatalog.asStateFlow()
+
     private val _availableModels = MutableStateFlow<List<AiModel>>(emptyList())
     val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
 
     private val _selectedModelId = MutableStateFlow(preferences.selectedModel.value)
     val selectedModelId: StateFlow<String> = _selectedModelId.asStateFlow()
 
+    val reasoningEffort: StateFlow<String> get() = preferences.reasoningEffort
+
     private val _runState = MutableStateFlow(AgentRunSnapshot.IDLE)
     val runState: StateFlow<AgentRunSnapshot> = _runState.asStateFlow()
+
+    private val _contextState = MutableStateFlow(ContextWindowState.EMPTY)
+    val contextState: StateFlow<ContextWindowState> = _contextState.asStateFlow()
+
+    private val _sessionUsage = MutableStateFlow(SessionUsageSummary.EMPTY)
+    val sessionUsage: StateFlow<SessionUsageSummary> = _sessionUsage.asStateFlow()
 
     private val _pendingApprovals = MutableStateFlow<List<DshApprovalRequest>>(emptyList())
     val pendingApprovals: StateFlow<List<DshApprovalRequest>> = _pendingApprovals.asStateFlow()
@@ -98,6 +113,8 @@ class DshBackendService(
     @Volatile
     private var followJob: Job? = null
 
+    @Volatile
+    private var pendingWorkspaceCwd: String? = null
     /**
      * Connects to the on-device `dsh web` engine (starting it if needed, and optionally
      * installing `@deepseek-ai/dsh` if missing), performs launch-token -> Cookie login,
@@ -181,8 +198,33 @@ class DshBackendService(
         }.onFailure { Log.w(TAG, "listModels failed: ${it.message}") }
     }
 
+    fun setWorkspaceOfNewChat(path: String): Conversation? {
+        val normalized = path.removePrefix("file://").trimEnd('/').takeIf { it.isNotBlank() }
+        pendingWorkspaceCwd = normalized
+        val conv = _currentConversation.value ?: return null
+        if (_messages.value.isNotEmpty()) return null
+        val updated = conv.copy(
+            workspaceUri = normalized?.let { ai.antigem.data.agent.workspaceUri(it) }.orEmpty(),
+            workingDirectory = normalized
+        )
+        _currentConversation.value = updated
+        return updated
+    }
+
     suspend fun createAndSelectSession(cwd: String? = null): Result<String> = withRpc { client ->
-        val created = client.createSession(cwd = cwd)
+        val effectiveCwd = cwd?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }
+            ?: pendingWorkspaceCwd
+            ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path
+                ?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.startsWith("/") }
+        val created = client.createSession(cwd = effectiveCwd)
+        val desiredModel = _selectedModelId.value
+        if (desiredModel.contains(':')) {
+            val (provider, model) = desiredModel.split(':', limit = 2)
+            val effort = preferences.reasoningEffort.value.takeIf { it.isNotBlank() }
+            runCatching {
+                client.selectModel(created.sessionId, provider = provider, model = model, reasoningEffort = effort)
+            }.onFailure { Log.w(TAG, "apply initial model $desiredModel failed: ${it.message}") }
+        }
         refreshCatalogAndSessions()
         selectSession(created.sessionId)
         created.sessionId
@@ -224,15 +266,44 @@ class DshBackendService(
         _selectedModelId.value = compositeModelId
 
         val sessionId = _currentConversation.value?.id ?: return@withRpc
-        client.selectModel(sessionId, provider = provider, model = model, reasoningEffort = reasoningEffort)
+        val effectiveEffort = reasoningEffort ?: preferences.reasoningEffort.value.takeIf { it.isNotBlank() }
+        client.selectModel(sessionId, provider = provider, model = model, reasoningEffort = effectiveEffort)
+    }
+
+    suspend fun setReasoningEffort(effort: String): Result<Unit> {
+        preferences.setReasoningEffort(effort)
+        val activeModel = _selectedModelId.value.takeIf { it.contains(':') } ?: return Result.success(Unit)
+        return selectModel(activeModel, reasoningEffort = effort)
+    }
+
+    suspend fun installLocalEngine(): Result<String> {
+        _error.value = null
+        return DshLocalRuntime.install(context).onFailure { err ->
+            _error.value = err.message ?: "安装 DSH 失败"
+        }
+    }
+
+    suspend fun restartLocalEngine(): Result<Unit> {
+        disconnect(stopLocalEngine = true)
+        return connectLocal(autoInstallIfMissing = false)
+    }
+
+    suspend fun probeLocalEngine(): DshLocalRuntime.Status = DshLocalRuntime.probe(context)
+
+    fun clearRemoteEndpoint() {
+        preferences.setRemoteEndpoint("", "")
     }
 
     suspend fun respondApproval(eventId: String, allow: Boolean, reason: String? = null): Result<Unit> = withRpc { client ->
         client.respondApproval(eventId = eventId, decision = if (allow) "allow" else "deny", reason = reason)
+        _pendingApprovals.value = _pendingApprovals.value.filterNot { it.eventId == eventId }
     }
 
     suspend fun answerQuestion(sessionId: String, callId: String, answers: List<String>): Result<Unit> = withRpc { client ->
         client.answerUserQuestion(sessionId = sessionId, callId = callId, answers = answers)
+        _pendingQuestions.value = _pendingQuestions.value.filterNot {
+            it.sessionId == sessionId && it.callId == callId
+        }
     }
 
     suspend fun disconnect(stopLocalEngine: Boolean = false) {
@@ -247,6 +318,10 @@ class DshBackendService(
         _connected.value = false
         _isStreaming.value = false
         _runState.value = AgentRunSnapshot.IDLE
+        _contextState.value = ContextWindowState.EMPTY
+        _sessionUsage.value = SessionUsageSummary.EMPTY
+        _pendingApprovals.value = emptyList()
+        _pendingQuestions.value = emptyList()
         if (stopLocalEngine) {
             DshLocalRuntime.stop()
         }
@@ -365,6 +440,8 @@ class DshBackendService(
         followJob?.cancel()
         val transcript = DshTranscript(sessionId)
         _messages.value = emptyList()
+        _contextState.value = ContextWindowState.EMPTY
+        _sessionUsage.value = SessionUsageSummary.EMPTY
 
         followJob = scope.launch {
             while (true) {
@@ -373,9 +450,11 @@ class DshBackendService(
                     val handle = client.openSessionFollow(sessionId)
                     handle.asFlow().collect { frame ->
                         transcript.applyFollowFrame(frame)
-                        _messages.value = transcript.toChatMessages()
+                        val msgs = transcript.toChatMessages()
+                        _messages.value = msgs
                         _isStreaming.value = transcript.isRunning
                         _runState.value = AgentRunSnapshot(phase = transcript.currentPhase())
+                        updateTelemetry(sessionId, msgs)
                         transcript.sessionTitle?.let { t ->
                             _currentConversation.value = _currentConversation.value?.copy(title = t)
                         }
@@ -391,7 +470,61 @@ class DshBackendService(
         }
     }
 
+    private fun updateTelemetry(sessionId: String, messages: List<ChatMessage>) {
+        val usages = messages.mapNotNull { it.tokenUsage }
+        if (usages.isEmpty()) return
+        val now = System.currentTimeMillis()
+        var totalIn = 0L
+        var totalOut = 0L
+        var totalReason = 0L
+        var totalCacheRead = 0L
+        var totalCacheWrite = 0L
+        var totalDur = 0L
+        var totalReq = 0
+        var costSum = 0.0
+        var hasCost = false
+        for (u in usages) {
+            totalIn += u.promptTokens
+            totalOut += u.outputTokens
+            totalReason += u.reasoningTokens
+            totalCacheRead += u.cachedTokens
+            totalCacheWrite += u.cacheCreationTokens
+            totalDur += u.durationMs
+            totalReq += if (u.requestCount > 0) u.requestCount else 1
+            if (u.costUsd != null) {
+                costSum += u.costUsd
+                hasCost = true
+            }
+        }
+        _sessionUsage.value = SessionUsageSummary(
+            conversationId = sessionId,
+            totalInputTokens = totalIn,
+            totalOutputTokens = totalOut,
+            totalReasoningTokens = totalReason,
+            totalCacheReadTokens = totalCacheRead,
+            totalCacheWriteTokens = totalCacheWrite,
+            totalRequests = totalReq,
+            totalDurationMs = totalDur,
+            totalCostUsd = if (hasCost) costSum else null,
+            source = MetricSource.EXACT,
+            updatedAtMs = now
+        )
+        val latest = usages.last()
+        val currentUsed = (latest.promptTokens + latest.cachedTokens + latest.cacheCreationTokens)
+            .takeIf { it > 0 } ?: latest.totalTokens
+        val activeModelId = _selectedModelId.value.takeIf { it.isNotBlank() }
+        val maxCtx = _availableModels.value.firstOrNull { it.id == activeModelId }?.nativeMaxTokens
+            ?.takeIf { it > 0 }
+        _contextState.value = ContextWindowState(
+            currentTokens = if (currentUsed > 0) MetricValue.exact(currentUsed, now) else MetricValue.unknown(),
+            maxContextTokens = if (maxCtx != null) MetricValue.exact(maxCtx, now) else MetricValue.unknown(),
+            modelId = activeModelId,
+            updatedAtMs = now
+        )
+    }
+
     private fun applyModelCatalog(catalog: DshModelCatalog) {
+        _modelCatalog.value = catalog
         val models = catalog.providers
             .filter { it.available }
             .flatMap { p ->
@@ -414,6 +547,11 @@ class DshBackendService(
             val def = catalog.defaultSelection?.compositeId ?: models.firstOrNull()?.id.orEmpty()
             if (def.isNotBlank()) _selectedModelId.value = def
         }
+        if (preferences.reasoningEffort.value.isBlank()) {
+            catalog.defaultSelection?.reasoningEffort?.takeIf { it.isNotBlank() }?.let {
+                preferences.setReasoningEffort(it)
+            }
+        }
     }
 
     private fun DshSessionSummary.toConversation(): Conversation = Conversation(
@@ -425,6 +563,7 @@ class DshBackendService(
         isRunning = running,
         agent = AgentKind.DSH,
         archived = archived,
+        workspaceUri = cwd?.takeIf { it.isNotBlank() }?.let { ai.antigem.data.agent.workspaceUri(it) }.orEmpty(),
         workingDirectory = cwd
     )
 

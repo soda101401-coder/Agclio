@@ -122,7 +122,7 @@ object BrandMarks {
         family: ModelFamily? = null
     ): BrandMarkSpec? {
         val rawId = modelId.trim().lowercase()
-        val idTail = rawId.substringAfterLast('/')
+        val idTail = rawId.substringAfterLast('/').substringAfterLast(':')
         val name = displayName.trim().lowercase()
 
         fun matches(vararg tokens: String): Boolean =
@@ -151,6 +151,7 @@ object BrandMarks {
             matches("doubao", "seed-") -> VOLCENGINE
             matches("hunyuan") -> TENCENT
             rawId.contains('/') -> forProvider(rawId.substringBefore('/'))
+            rawId.contains(':') -> forProvider(rawId.substringBefore(':'))
             family == ModelFamily.CLAUDE -> CLAUDE
             family == ModelFamily.GEMINI -> GEMINI
             else -> null

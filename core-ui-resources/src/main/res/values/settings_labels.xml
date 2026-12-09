@@ -49,6 +49,8 @@
     <string name="settings_section_opencode_page_subtitle">"Server, providers, endpoints, MCP &amp; approvals"</string>
     <string name="settings_section_codex_title">"Codex"</string>
     <string name="settings_section_codex_subtitle">Codex account, limits, permissions, MCP, native memory &amp; CLI</string>
+    <string name="settings_section_dsh_title">"DeepSeek DSH"</string>
+    <string name="settings_section_dsh_subtitle">DeepSeek official OAuth sign-in, local engine, models &amp; skills</string>
     <string name="settings_section_agents_title">Agents &amp; ACP</string>
     <string name="settings_section_agents_subtitle">Enable or disable agents and configure ACP runtime modes</string>
     <string name="settings_section_global_context_title">"Global context"</string>

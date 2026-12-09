@@ -111,6 +111,7 @@ private class ChatAgentMode(conversation: ai.antigem.domain.model.Conversation?)
     val isClaude = nativeAgent == AgentKind.CLAUDE
     val isOpenCode = nativeAgent == AgentKind.OPENCODE
     val isCodex = nativeAgent == AgentKind.CODEX
+    val isDsh = nativeAgent == AgentKind.DSH
     val isAgy = nativeAgent == AgentKind.AGY
 }
 
@@ -129,6 +130,7 @@ private fun chatDisplayModel(
     claudeModelsFailed: Boolean,
     openCodeModelsFailed: Boolean,
     codexModelsFailed: Boolean,
+    dshModelsFailed: Boolean = false,
 ): AiModel {
     val model = when {
         mode.isAcp -> enabledModels.find { it.id == selectedModelId }
@@ -147,26 +149,30 @@ private fun chatDisplayModel(
                 family = ai.antigem.domain.model.ModelFamily.OTHER,
             )
         }
-        mode.isClaude || mode.isOpenCode || mode.isCodex -> {
+        mode.isClaude || mode.isOpenCode || mode.isCodex || mode.isDsh -> {
             val models = if (mode.isClaude) availableModels else enabledModels
             models.find { it.id == selectedModelId } ?: run {
                 val failed = when {
                     mode.isClaude -> claudeModelsFailed
                     mode.isOpenCode -> openCodeModelsFailed
+                    mode.isDsh -> dshModelsFailed
                     else -> codexModelsFailed
                 }
                 val name = when {
                     refreshing -> stringResource(R.string.main_ui_loading_models)
                     failed && mode.isClaude -> stringResource(R.string.main_ui_models_unavailable)
                     failed -> stringResource(R.string.main_ui_no_models)
-                    !mode.isClaude && selectedModelId.isNotBlank() ->
-                        if (mode.isOpenCode) selectedModelId.substringAfter('/') else selectedModelId
+                    !mode.isClaude && selectedModelId.isNotBlank() -> when {
+                        mode.isOpenCode -> selectedModelId.substringAfter('/')
+                        mode.isDsh -> selectedModelId.substringAfter(':')
+                        else -> selectedModelId
+                    }
                     else -> stringResource(R.string.main_ui_choose_model)
                 }
                 val fallback = AiModel(selectedModelId.ifBlank { "default" }, name)
                 when {
                     mode.isClaude -> fallback.copy(family = ai.antigem.domain.model.ModelFamily.CLAUDE)
-                    mode.isCodex -> fallback.copy(family = ai.antigem.domain.model.ModelFamily.OTHER)
+                    mode.isCodex || mode.isDsh -> fallback.copy(family = ai.antigem.domain.model.ModelFamily.OTHER)
                     else -> fallback
                 }
             }
@@ -378,6 +384,7 @@ private data class ChatSettingsRequest(
     val claudePage: ai.antigem.ui.claude.ClaudeSettingsPage? = null,
     val openCodePage: ai.antigem.ui.opencode.OpenCodeSettingsPage? = null,
     val codexPage: ai.antigem.ui.codex.CodexSettingsPage? = null,
+    val dshPage: ai.antigem.ui.dsh.DshSettingsPage? = null,
     val codexMcpThreadId: String? = null,
     val claudeMcpConversation: ai.antigem.domain.model.Conversation? = null,
     val openCodeMcpConversation: ai.antigem.domain.model.Conversation? = null,
@@ -450,6 +457,13 @@ private class ChatAgentStatuses(
     val openCodeEntry: ai.antigem.ui.agents.AgentStatusEntry?,
     val codexEntry: ai.antigem.ui.agents.AgentStatusEntry?,
     val codexSessionEntry: ai.antigem.ui.agents.AgentStatusEntry?,
+    val dshEntry: ai.antigem.ui.agents.AgentStatusEntry? = null,
+    val dshRuntimeStatus: ai.antigem.data.local.DshLocalRuntime.Status = ai.antigem.data.local.DshLocalRuntime.Status(),
+    val dshAccountState: ai.antigem.data.agent.dsh.DshAccountManager.State = ai.antigem.data.agent.dsh.DshAccountManager.State(),
+    val dshConnected: Boolean = false,
+    val dshModelsFailed: Boolean = false,
+    val dshPendingApprovals: List<ai.antigem.protocol.dsh.DshApprovalRequest> = emptyList(),
+    val dshPendingQuestions: List<ai.antigem.protocol.dsh.DshUserQuestionRequest> = emptyList(),
     val agentEntries: List<ai.antigem.ui.agents.AgentStatusEntry>,
     val claudeStartup: String?,
     val claudeModelsFailed: Boolean,
@@ -482,6 +496,7 @@ private class ChatAgentStatuses(
         mode.isClaude -> claudeSessionEntry?.takeUnless { claudeChatState != claudeOwnerState && !serverRestarting }
         mode.isOpenCode -> openCodeEntry
         mode.isCodex -> codexSessionEntry
+        mode.isDsh -> dshEntry
         else -> null
     }
 }
@@ -504,6 +519,7 @@ private fun rememberChatAgentStatuses(
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
     val claudeBackend = viewModel.claudeBackend
+    val dshBackend = viewModel.dshBackend
 
     val openCodePending = if (mode.isOpenCode) openCodeBackend.pendingPermissions.collectAsStateWithLifecycle().value else emptyList()
     val openCodeState by openCodeBackend.state.collectAsStateWithLifecycle()
@@ -523,9 +539,20 @@ private fun rememberChatAgentStatuses(
     val scopedCodexState = if (codexInSelectedRuntime) codexState else focusedCodexSnapshot?.state
     val scopedCodexAccount = if (codexInSelectedRuntime) codexAccount else focusedCodexSnapshot?.account
 
-    LaunchedEffect(currentConv?.id, mode.isCodex, mode.isOpenCode, runtimeSelection.id) {
+    val dshRuntimeStatus by dshBackend.runtimeStatus.collectAsStateWithLifecycle()
+    val dshAccountState by dshBackend.accountState.collectAsStateWithLifecycle()
+    val dshConnected by dshBackend.connected.collectAsStateWithLifecycle()
+    val dshError by dshBackend.conversationError.collectAsStateWithLifecycle()
+    val dshPendingApprovals = if (mode.isDsh) dshBackend.pendingApprovals.collectAsStateWithLifecycle().value else emptyList()
+    val dshPendingQuestions = if (mode.isDsh) dshBackend.pendingQuestions.collectAsStateWithLifecycle().value else emptyList()
+
+    LaunchedEffect(currentConv?.id, mode.isCodex, mode.isOpenCode, mode.isDsh, runtimeSelection.id) {
         if (mode.isCodex) codexBackend.refreshModels()
         if (mode.isOpenCode) openCodeBackend.refreshChatModels()
+        if (mode.isDsh) {
+            dshBackend.probeLocalEngine()
+            if (dshBackend.availableModels.value.isEmpty()) dshBackend.refreshModels()
+        }
     }
     var scopedOpenCodeState by remember(currentConv?.id) {
         mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeState?>(null)
@@ -810,11 +837,37 @@ private fun rememberChatAgentStatuses(
         currentConv?.isCloud != true &&
         !mode.isPaseo &&
         !runtimeSelection.isInstalled
+    val openDshAccountSettings = {
+        onOpenSettings(ChatSettingsRequest(
+            section = ai.antigem.ui.settings.SettingsSection.DSH_PAGE,
+            dshPage = ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT
+        ))
+    }
+    val openDshServerSettings = {
+        onOpenSettings(ChatSettingsRequest(
+            section = ai.antigem.ui.settings.SettingsSection.DSH_PAGE,
+            dshPage = ai.antigem.ui.dsh.DshSettingsPage.SERVER
+        ))
+    }
+    val dshEntry = if (mode.isDsh || AgentKind.DSH in enabledAgents) {
+        ai.antigem.ui.agents.dshStatusEntry(
+            runtimeStatus = dshRuntimeStatus,
+            accountState = dshAccountState,
+            connected = dshConnected,
+            error = dshError,
+            onSignIn = openDshAccountSettings,
+            onSetup = openDshAccountSettings,
+            onStart = { dshBackend.start(autoInstallIfMissing = true) },
+            onRetry = { dshBackend.retryConnections() },
+            onOpenSettings = openDshServerSettings
+        )
+    } else null
     val localRuntimeEntry = if (isLocalRuntimeMissing) {
         val currentAgent = currentConv?.agent ?: when {
             mode.isClaude -> AgentKind.CLAUDE
             mode.isOpenCode -> AgentKind.OPENCODE
             mode.isCodex -> AgentKind.CODEX
+            mode.isDsh -> AgentKind.DSH
             else -> AgentKind.AGY
         }
         val agentName = when (currentAgent) {
@@ -847,7 +900,7 @@ private fun rememberChatAgentStatuses(
             secondaryAction = if (installing) null else ai.antigem.ui.agents.AgentStatusAction("连接远程服务器", openRuntimeSetup)
         )
     } else null
-    val agentEntries = listOfNotNull(agyEntry, claudeEntry, openCodeEntry, codexSessionEntry)
+    val agentEntries = listOfNotNull(agyEntry, claudeEntry, openCodeEntry, codexSessionEntry, dshEntry)
         .filter { it.agent in enabledAgents }
 
     return ChatAgentStatuses(
@@ -874,6 +927,13 @@ private fun rememberChatAgentStatuses(
         openCodeEntry = openCodeEntry,
         codexEntry = codexEntry,
         codexSessionEntry = codexSessionEntry,
+        dshEntry = dshEntry,
+        dshRuntimeStatus = dshRuntimeStatus,
+        dshAccountState = dshAccountState,
+        dshConnected = dshConnected,
+        dshModelsFailed = !dshError.isNullOrBlank(),
+        dshPendingApprovals = dshPendingApprovals,
+        dshPendingQuestions = dshPendingQuestions,
         agentEntries = agentEntries,
         claudeStartup = claudeStartup,
         claudeModelsFailed = claudeModelsError != null,
@@ -1467,6 +1527,7 @@ private fun ChatSettingsOverlay(
             claude = claudeSettingsDeps,
             openCode = viewModel.openCodeBackend,
             codex = viewModel.codexBackend,
+            dsh = viewModel.dshBackend,
             paseo = viewModel.paseoBackend,
             agyStatus = statuses.agyHubEntry?.takeIf { it.agent in statuses.enabledAgents },
             enabledAgents = statuses.enabledAgents,
@@ -1482,6 +1543,7 @@ private fun ChatSettingsOverlay(
             initialClaudePage = active.claudePage,
             initialOpenCodePage = active.openCodePage,
             initialCodexPage = active.codexPage,
+            initialDshPage = active.dshPage,
             codexMcpThreadId = active.codexMcpThreadId,
             claudeMcpConversation = active.claudeMcpConversation,
             openCodeMcpConversation = active.openCodeMcpConversation,
@@ -1576,6 +1638,19 @@ private fun ChatAccountsDialogHost(
                     section = ai.antigem.ui.settings.SettingsSection.OPENCODE_PAGE,
                     openCodePage = if (overviewOpenCode.isReady) ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS
                         else ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER
+                ))
+            }
+        },
+        dsh = gated(statuses.dshEntry),
+        dshIdentity = if (runtimeGate != null) null else statuses.dshAccountState.profile?.let { profile ->
+            listOfNotNull(profile.name, profile.contact).distinct().joinToString(" · ").ifBlank { null }
+        },
+        onDshSettings = if (runtimeGate != null) openRuntimeSetup else {
+            {
+                scope.launch { drawerState.close() }
+                onOpenSettings(ChatSettingsRequest(
+                    section = ai.antigem.ui.settings.SettingsSection.DSH_PAGE,
+                    dshPage = ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT
                 ))
             }
         },
@@ -2031,12 +2106,14 @@ fun ChatScreen(
         pendingNativeInteraction = (mode.isClaude && statuses.claudePending.isNotEmpty()) ||
             (mode.isOpenCode && statuses.openCodePending.isNotEmpty()) ||
             (mode.isCodex && statuses.codexPending.isNotEmpty()) ||
+            (mode.isDsh && (statuses.dshPendingApprovals.isNotEmpty() || statuses.dshPendingQuestions.isNotEmpty())) ||
             (mode.isPaseo && paseoPermission != null),
     )
     val currentModel = chatDisplayModel(
         mode, currentConv, paseoSelection, paseoProviders, selectedModelId,
         availableModels, enabledModels, preferredModelName, isRefreshingModels,
         statuses.claudeModelsFailed, statuses.openCodeModelsFailed, statuses.codexModelsFailed,
+        statuses.dshModelsFailed,
     )
     val currentQuota = if (mode.isPaseo) paseoQuota else quotas.find { it.modelId == selectedModelId }
 
@@ -2254,6 +2331,12 @@ fun ChatScreen(
         isClaudeChat = mode.isClaude,
         isOpenCodeChat = mode.isOpenCode,
         isCodexChat = mode.isCodex,
+        isDshChat = mode.isDsh,
+        dshConnected = statuses.dshConnected,
+        dshRuntimeStatus = statuses.dshRuntimeStatus,
+        dshAccountState = statuses.dshAccountState,
+        dshPendingApprovals = statuses.dshPendingApprovals,
+        dshPendingQuestions = statuses.dshPendingQuestions,
         isPaseoChat = mode.isPaseo,
         isReadOnlyChat = isReadOnlyChat,
         isActivelyRunning = isActivelyRunning,
@@ -2638,11 +2721,13 @@ fun ChatScreen(
                     isClaudeChat = mode.isClaude,
                     isCodexChat = mode.isCodex,
                     isOpenCodeChat = mode.isOpenCode,
+                    isDshChat = mode.isDsh,
                     isPaseoChat = mode.isPaseo,
                     claudeBackend = viewModel.claudeBackend,
                     claudeAccount = viewModel.claudeAccount,
                     codexBackend = viewModel.codexBackend,
                     openCodeBackend = viewModel.openCodeBackend,
+                    dshBackend = viewModel.dshBackend,
                     paseoBackend = viewModel.paseoBackend,
                     selectedModelId = selectedModelId,
                     enabledModels = enabledModels,
@@ -2655,6 +2740,12 @@ fun ChatScreen(
                     onReconnectControls = viewModel::reconnectChatControls,
                     onOpenCodexSettings = { settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.CODEX) },
                     onOpenOpenCodeProviders = { settingsRequest = ChatSettingsRequest(openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS) },
+                    onOpenDshSettings = {
+                        settingsRequest = ChatSettingsRequest(
+                            section = ai.antigem.ui.settings.SettingsSection.DSH_PAGE,
+                            dshPage = ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT
+                        )
+                    },
                     onOpenPaseoSettings = { settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.PASEO) },
                     onDismissModelSelector = { showModelSelector = false }
                 )

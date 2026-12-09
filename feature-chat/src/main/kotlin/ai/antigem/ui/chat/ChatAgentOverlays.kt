@@ -175,11 +175,13 @@ internal fun ChatModelSheetsHost(
     isClaudeChat: Boolean,
     isCodexChat: Boolean,
     isOpenCodeChat: Boolean,
+    isDshChat: Boolean = false,
     isPaseoChat: Boolean,
     claudeBackend: ClaudeChatBackend,
     claudeAccount: ClaudeAccountManager,
     codexBackend: CodexChatBackend,
     openCodeBackend: OpenCodeChatBackend,
+    dshBackend: ai.antigem.data.agent.dsh.DshChatBackend? = null,
     paseoBackend: PaseoChatBackend,
     selectedModelId: String,
     enabledModels: List<AiModel>,
@@ -192,6 +194,7 @@ internal fun ChatModelSheetsHost(
     onReconnectControls: () -> Unit,
     onOpenCodexSettings: () -> Unit,
     onOpenOpenCodeProviders: () -> Unit,
+    onOpenDshSettings: () -> Unit = {},
     onOpenPaseoSettings: () -> Unit,
     onDismissModelSelector: () -> Unit
 ) {
@@ -224,6 +227,12 @@ internal fun ChatModelSheetsHost(
         ai.antigem.ui.opencode.OpenCodeModelSheet(
             openCodeBackend,
             onOpenSettings = onOpenOpenCodeProviders,
+            onDismiss = onDismissModelSelector
+        )
+    } else if (showModelSelector && isDshChat && dshBackend != null) {
+        ai.antigem.ui.dsh.DshModelSheet(
+            backend = dshBackend,
+            onOpenSettings = onOpenDshSettings,
             onDismiss = onDismissModelSelector
         )
     } else if (isPaseoChat && showModelSelector) {

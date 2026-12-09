@@ -220,6 +220,15 @@ internal fun AgentComposerRequests(
         state.isClaudeChat -> remember(state.activeConversationKey, state.claudePending, context, viewModel) {
             ai.antigem.ui.claude.claudeApprovalItems(context, state.claudePending, viewModel.claudeBackend)
         }
+        state.isDshChat -> {
+            val dshApprovals = remember(state.dshPendingApprovals, currentConv?.id) {
+                val sid = currentConv?.id
+                state.dshPendingApprovals.filter { sid.isNullOrBlank() || it.sessionId.isBlank() || it.sessionId == sid }
+            }
+            remember(state.activeConversationKey, dshApprovals, viewModel) {
+                ai.antigem.ui.dsh.dshApprovalItems(dshApprovals, viewModel.dshBackend)
+            }
+        }
         else -> remember(state.activeConversationKey, pendingApprovals, context, viewModel) {
             ai.antigem.ui.agents.agyApprovalItems(
                 context,
@@ -252,6 +261,13 @@ internal fun AgentComposerRequests(
                 { state.openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "once") } }
             } else if (state.isClaudeChat) {
                 { state.claudePending.filter { it.toolName != "ExitPlanMode" }.forEach { viewModel.claudeBackend.approveToolAlways(it.toolUseId, -1) } }
+            } else if (state.isDshChat) {
+                {
+                    val sid = currentConv?.id
+                    state.dshPendingApprovals
+                        .filter { sid.isNullOrBlank() || it.sessionId.isBlank() || it.sessionId == sid }
+                        .forEach { viewModel.dshBackend.respondApproval(it.eventId, allow = true) }
+                }
             } else {
                 { viewModel.approveAllPendingTools(pendingApprovals) }
             },
@@ -261,6 +277,13 @@ internal fun AgentComposerRequests(
                 { state.openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "reject") } }
             } else if (state.isClaudeChat) {
                 { state.claudePending.forEach { viewModel.claudeBackend.rejectToolById(it.toolUseId, null) } }
+            } else if (state.isDshChat) {
+                {
+                    val sid = currentConv?.id
+                    state.dshPendingApprovals
+                        .filter { sid.isNullOrBlank() || it.sessionId.isBlank() || it.sessionId == sid }
+                        .forEach { viewModel.dshBackend.respondApproval(it.eventId, allow = false) }
+                }
             } else {
                 { viewModel.rejectAllPendingTools(pendingApprovals) }
             }
@@ -278,8 +301,12 @@ internal fun AgentComposerRequests(
     val openCodeForms = if (state.isOpenCodeChat && activeControls == null && !state.isPaseoChat)
         viewModel.openCodeBackend.pendingForms.collectAsStateWithLifecycle().value else emptyList()
     val openCodeForm = openCodeForms.firstOrNull { it.sessionId == currentConv?.id }
+    val dshQuestion = if (state.isDshChat && activeControls == null && !state.isPaseoChat) {
+        val sid = currentConv?.id
+        state.dshPendingQuestions.firstOrNull { sid.isNullOrBlank() || it.sessionId.isBlank() || it.sessionId == sid }
+    } else null
     val dockedQuestion = pendingQuestion?.takeIf {
-        !state.isReadOnlyChat && acpQuestion == null && paseoQuestion == null && codexElicitation == null && openCodeForm == null && approvalItems.isEmpty()
+        !state.isReadOnlyChat && acpQuestion == null && paseoQuestion == null && codexElicitation == null && openCodeForm == null && dshQuestion == null && approvalItems.isEmpty()
     }
     SideEffect { onDockedQuestionChanged(dockedQuestion?.toolCall?.id ?:
         openCodeForm?.takeIf { approvalItems.isEmpty() && !state.isReadOnlyChat }
@@ -377,6 +404,27 @@ internal fun AgentComposerRequests(
                 ) {}
             }
         }
+        dshQuestion?.let { question ->
+            val questionnaire = remember(question.eventId) {
+                ai.antigem.ui.dsh.dshQuestionToQuestionnaire(question)
+            }
+            ai.antigem.ui.agents.AgentQuestionPanel(
+                requestId = question.eventId,
+                questionnaire = questionnaire,
+                onSubmit = { responses, _ ->
+                    val answers = responses.flatMap { r ->
+                        r.selectedOptionIds.orEmpty() + listOfNotNull(r.writeInResponse?.takeIf { it.isNotBlank() })
+                    }
+                    val sid = question.sessionId.ifBlank { currentConv?.id.orEmpty() }
+                    if (sid.isNotBlank()) viewModel.dshBackend.answerQuestion(sid, question.callId, answers)
+                },
+                onDismiss = {
+                    val sid = question.sessionId.ifBlank { currentConv?.id.orEmpty() }
+                    if (sid.isNotBlank()) viewModel.dshBackend.answerQuestion(sid, question.callId, emptyList())
+                },
+                submitting = false,
+            )
+        }
         acpQuestion?.let { question ->
             val id = currentConv?.id
             val attributedSession = question.nativeSessionId?.takeIf {
@@ -389,7 +437,7 @@ internal fun AgentComposerRequests(
     }
     return when {
         approvalItems.isNotEmpty() -> ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL
-        pendingQuestion?.toolCall?.questionnaire?.isBlocking == true || openCodeForm != null || acpQuestion != null || paseoQuestion != null || codexElicitation != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
+        pendingQuestion?.toolCall?.questionnaire?.isBlocking == true || openCodeForm != null || dshQuestion != null || acpQuestion != null || paseoQuestion != null || codexElicitation != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
         else -> null
     }
 }

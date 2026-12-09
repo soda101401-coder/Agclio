@@ -126,7 +126,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private val codexPrefs = ai.antigem.data.agent.codex.CodexPreferences(application)
     val codexBackend = ai.antigem.data.agent.codex.CodexChatBackend(application, viewModelScope, store, codexPrefs)
     /** DeepSeek Harness (dsh web): on-device or remote DSH engine with official DeepSeek Account OAuth login. */
-    val dshBackend = ai.antigem.data.agent.dsh.DshChatBackend(application, viewModelScope) { conv ->
+    val dshBackend = ai.antigem.data.agent.dsh.DshChatBackend(application, viewModelScope, store) { conv ->
         if (conv != null) store.currentConversation.value = conv
     }
     private val acpPrefs = ai.antigem.data.agent.acp.AcpPreferences.get(application)
@@ -819,7 +819,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     else codexBackend.setWorkspaceOfNewChat(projectPath)
                 AgentKind.CLAUDE -> claudeBackend.setWorkspaceOfNewChat(projectPath)
                 AgentKind.OPENCODE -> openCodeBackend.setWorkspaceOfNewChat(projectPath)
-                AgentKind.DSH -> Unit
+                AgentKind.DSH -> dshBackend.setWorkspaceOfNewChat(projectPath)
             }
         }
         return matches()

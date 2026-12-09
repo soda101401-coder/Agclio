@@ -51,6 +51,7 @@ internal fun resolveComposerAvailability(
         state.isCodexChat -> codexState.isComposerOnline
         state.isOpenCodeChat -> !openCodeState.isBlocking
         state.isClaudeChat -> !claudeState.isBlocking
+        state.isDshChat -> state.dshConnected
         else -> systemState.canSend
     }
     val isAuth = when {
@@ -58,6 +59,8 @@ internal fun resolveComposerAvailability(
         state.isCodexChat -> codexState != CodexState.SIGNED_OUT
         state.isOpenCodeChat -> true
         state.isClaudeChat -> claudeChatState != ClaudeStatus.SIGNED_OUT && claudeChatState != ClaudeStatus.SIGNING_IN
+        state.isDshChat -> state.dshAccountState.phase != ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT &&
+            state.dshAccountState.phase != ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNING_IN
         else -> systemState.status != ai.antigem.data.remote.SystemStatus.UNAUTHENTICATED
     }
     val controlsReady = !state.serverRestarting && when {
@@ -66,9 +69,23 @@ internal fun resolveComposerAvailability(
         state.isClaudeChat -> claudeChatState == ClaudeStatus.READY
         state.isCodexChat -> codexState.isComposerOnline && codexState != CodexState.SIGNED_OUT
         state.isOpenCodeChat -> !openCodeState.isBlocking
+        state.isDshChat -> state.dshConnected
         else -> !state.agyNotInstalled && systemState.canSend
     }
-    val offlineOverride = if (hasBackendControls) "Agent 尚未连接，请稍后重试。" else null
+    val offlineOverride = when {
+        hasBackendControls -> "Agent 尚未连接，请稍后重试。"
+        state.isDshChat -> when {
+            state.dshRuntimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.INSTALLING ->
+                "正在安装 DeepSeek Harness (@deepseek-ai/dsh)…"
+            state.dshRuntimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.STARTING ->
+                "正在启动本地 DSH 引擎…"
+            !state.dshRuntimeStatus.installed ->
+                "尚未安装 DeepSeek DSH，请前往「设置 → DeepSeek DSH」安装并登录。"
+            else ->
+                "本地 DSH 引擎尚未连接，请先启动或前往「设置 → DeepSeek DSH」检查。"
+        }
+        else -> null
+    }
     val offlineRes = when {
         hasBackendControls -> null
         state.isCodexChat -> when (codexState) {
