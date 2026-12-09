@@ -165,4 +165,11 @@
         <item>You found the little secret.</item>
     </string-array>
     <string name="agclio_composer_send_while_running">Send while running</string>
+    <string name="composer_panel_quota_refreshing">Refreshing quota…</string>
+    <string name="composer_panel_run_mode">Run mode</string>
+    <string name="composer_panel_switch">Switch</string>
+    <string name="composer_panel_mode">Mode</string>
+    <string name="composer_panel_reasoning">Reasoning</string>
+    <string name="composer_panel_permission">Permissions</string>
+    <string name="composer_panel_speed">Speed</string>
 </resources>

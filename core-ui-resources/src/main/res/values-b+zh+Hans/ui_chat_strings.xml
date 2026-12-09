@@ -165,4 +165,11 @@
         <item>你发现了这个小秘密。</item>
     </string-array>
     <string name="agclio_composer_send_while_running">运行中发送</string>
+    <string name="composer_panel_quota_refreshing">正在更新额度…</string>
+    <string name="composer_panel_run_mode">运行方式</string>
+    <string name="composer_panel_switch">切换</string>
+    <string name="composer_panel_mode">模式</string>
+    <string name="composer_panel_reasoning">推理</string>
+    <string name="composer_panel_permission">权限</string>
+    <string name="composer_panel_speed">速度</string>
 </resources>

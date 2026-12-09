@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentControlType
 import ai.antigem.data.agent.canRenderSwitch
@@ -185,7 +187,7 @@ internal fun ComposerModelCardPopover(
                             }
                             if (quotaLoading || !quotaError.isNullOrBlank()) {
                                 Text(
-                                    if (quotaLoading) "正在更新额度…" else quotaError.orEmpty(),
+                                    if (quotaLoading) stringResource(R.string.composer_panel_quota_refreshing) else quotaError.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (quotaLoading) MaterialTheme.colorScheme.onSurfaceVariant
                                         else MaterialTheme.colorScheme.error
@@ -198,13 +200,14 @@ internal fun ComposerModelCardPopover(
                         )
                     }
 
-                    val unifiedControls = remember(executionModes, controlGroups) {
+                    val executionModeTitle = stringResource(R.string.composer_panel_run_mode)
+                    val unifiedControls = remember(executionModes, controlGroups, executionModeTitle) {
                         buildList {
                             if (executionModes.isNotEmpty()) {
                                 add(
                                     ComposerOptionGroup(
                                         category = AgentControlCategory.OTHER,
-                                        title = "运行方式",
+                                        title = executionModeTitle,
                                         options = executionModes,
                                         advanced = false,
                                         id = "execution-mode"
@@ -255,7 +258,7 @@ internal fun ComposerModelCardPopover(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "切换",
+                                stringResource(R.string.composer_panel_switch),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -314,14 +317,15 @@ private fun cardCategoryOrder(category: AgentControlCategory): Int = when (categ
     AgentControlCategory.OTHER -> 7
 }
 
+@Composable
 private fun unifiedCardTitle(group: ComposerOptionGroup): String {
     val title = group.title.trim()
     if (title.contains("·") || title.contains("下一轮") || title.startsWith("Next turn", ignoreCase = true) || title.contains("待同步")) return title
     return when (group.category) {
-        AgentControlCategory.MODE -> "模式"
-        AgentControlCategory.REASONING -> "推理"
-        AgentControlCategory.PERMISSION -> "权限"
-        AgentControlCategory.SPEED -> "速度"
+        AgentControlCategory.MODE -> stringResource(R.string.composer_panel_mode)
+        AgentControlCategory.REASONING -> stringResource(R.string.composer_panel_reasoning)
+        AgentControlCategory.PERMISSION -> stringResource(R.string.composer_panel_permission)
+        AgentControlCategory.SPEED -> stringResource(R.string.composer_panel_speed)
         else -> title
     }
 }
