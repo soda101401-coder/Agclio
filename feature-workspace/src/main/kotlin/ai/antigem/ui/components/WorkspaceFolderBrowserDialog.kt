@@ -65,11 +65,13 @@ fun WorkspaceFolderBrowserDialog(
     var directories by remember { mutableStateOf<List<ProjectItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var lastRequest by remember { mutableStateOf<Pair<String?, Boolean>?>(null) }
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     var isCreatingFolder by remember { mutableStateOf(false) }
 
     fun loadDir(targetPath: String?, external: Boolean = useExternalStorage) {
+        lastRequest = targetPath to external
         scope.launch {
             isLoading = true
             errorMessage = null
@@ -98,6 +100,10 @@ fun WorkspaceFolderBrowserDialog(
             }
             isLoading = false
         }
+    }
+
+    fun retryListing() {
+        lastRequest?.let { (path, external) -> loadDir(path, external) }
     }
 
     LaunchedEffect(Unit) {
@@ -155,7 +161,7 @@ fun WorkspaceFolderBrowserDialog(
                 DsIconButton(
                     icon = DsRoundedIcons.Refresh,
                     label = stringResource(R.string.agent_sheet_ui_refresh),
-                    onClick = { loadDir(currentPath) },
+                    onClick = { if (errorMessage != null) retryListing() else loadDir(currentPath) },
                     enabled = !isLoading,
                     iconSize = DsRoundedIcons.toolbarSize
                 )
@@ -238,11 +244,18 @@ fun WorkspaceFolderBrowserDialog(
                                 .padding(AntiGemDesign.spacing.lg),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = errorMessage ?: "",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = AntiGemDesign.typography.rowSubtitle
-                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = errorMessage.orEmpty(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = AntiGemDesign.typography.rowSubtitle
+                                )
+                                Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                                DsButton(
+                                    text = stringResource(R.string.chat_screen_retry),
+                                    onClick = ::retryListing
+                                )
+                            }
                         }
                     }
                     directories.isEmpty() -> {
