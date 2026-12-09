@@ -8,6 +8,7 @@ package ai.antigem.ui.chat
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsWorkspaceTopBar
+import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 
 import ai.antigem.core.resources.R
@@ -22,7 +23,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import android.content.Context
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import kotlinx.coroutines.delay
@@ -345,11 +345,9 @@ internal fun ChatTopBar(
                                 onDismiss = { showAgentDropdown = false }
                             )
                         }
-                        Surface(
-                            shape = CircleShape,
+                        DsTopBarCapsuleSurface(
                             color = topControlFill,
                             border = topControlBorder,
-                            shadowElevation = 0.dp,
                             modifier = Modifier.dsMaterialBackdrop(CircleShape, topControlBase)
                         ) {
                             AnimatedContent(
@@ -471,32 +469,19 @@ internal fun ChatTopBar(
 
                     // 首次进入且存在多个可用 Agent 时，播放一次轻微横向回弹轻推以提示可左右滑动切换
                     val nudgeOffsetPx = remember { Animatable(0f) }
-                    LaunchedEffect(canSwipe, reducedMotion) {
-                        if (!canSwipe || reducedMotion) return@LaunchedEffect
+                    LaunchedEffect(canSwipe, reducedMotion, isDragging) {
+                        if (!canSwipe || reducedMotion || isDragging) {
+                            nudgeOffsetPx.snapTo(0f)
+                            return@LaunchedEffect
+                        }
                         val prefs = context.getSharedPreferences("agclio_ui_hints", Context.MODE_PRIVATE)
                         if (prefs.getBoolean("seen_topbar_swipe_nudge", false)) return@LaunchedEffect
-                        delay(650L)
+                        delay(AppMotion.Durations.CAPSULE_SWIPE_HINT_DELAY)
                         if (isDragging) return@LaunchedEffect
                         prefs.edit().putBoolean("seen_topbar_swipe_nudge", true).apply()
                         val firstDir = if (hasRightPeek) -1f else 1f
                         val nudgePx = with(density) { 10.dp.toPx() }
-                        nudgeOffsetPx.animateTo(
-                            targetValue = firstDir * nudgePx,
-                            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
-                        )
-                        nudgeOffsetPx.animateTo(
-                            targetValue = -firstDir * nudgePx * 0.42f,
-                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-                        )
-                        nudgeOffsetPx.animateTo(
-                            targetValue = 0f,
-                            animationSpec = AppMotion.Springs.snappy()
-                        )
-                    }
-                    LaunchedEffect(isDragging) {
-                        if (isDragging && nudgeOffsetPx.value != 0f) {
-                            nudgeOffsetPx.snapTo(0f)
-                        }
+                        AppMotion.nudgeTopBarCapsule(nudgeOffsetPx, firstDir * nudgePx)
                     }
 
                     DisposableEffect(Unit) {
@@ -560,11 +545,9 @@ internal fun ChatTopBar(
                     Box(contentAlignment = Alignment.Center) {
                         Box(contentAlignment = Alignment.Center) {
                             if (leftPeekProgress > 0.01f) {
-                                Surface(
-                                    shape = CircleShape,
+                                DsTopBarCapsuleSurface(
                                     color = peekFill,
                                     border = peekBorder,
-                                    shadowElevation = 0.dp,
                                     modifier = Modifier
                                         .matchParentSize()
                                         .graphicsLayer {
@@ -575,11 +558,9 @@ internal fun ChatTopBar(
                                 ) {}
                             }
                             if (rightPeekProgress > 0.01f) {
-                                Surface(
-                                    shape = CircleShape,
+                                DsTopBarCapsuleSurface(
                                     color = peekFill,
                                     border = peekBorder,
-                                    shadowElevation = 0.dp,
                                     modifier = Modifier
                                         .matchParentSize()
                                         .graphicsLayer {
@@ -589,11 +570,9 @@ internal fun ChatTopBar(
                                         }
                                 ) {}
                             }
-                            Surface(
-                                shape = CircleShape,
+                            DsTopBarCapsuleSurface(
                                 color = topControlFill,
                                 border = if (isDragging) BorderStroke(AntiGemDesign.borders.thin, capsuleSpecularBrush) else topControlBorder,
-                                shadowElevation = 0.dp,
                                 modifier = Modifier
                                     .graphicsLayer {
                                         translationX = displayOffsetPx * 0.42f + nudgeOffsetPx.value

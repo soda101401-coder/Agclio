@@ -405,6 +405,24 @@ fun DsPrimaryPillButton(
 
 /** Workspace/chat/editor header: shared slots keep compact content and native system insets. */
 @OptIn(ExperimentalMaterial3Api::class)
+/** Painted layer for compact top-bar controls; callers retain input, backdrop, and motion. */
+@Composable
+fun DsTopBarCapsuleSurface(
+    color: Color,
+    border: BorderStroke,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit = {},
+) {
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = color,
+        border = border,
+        shadowElevation = AntiGemDesign.elevation.flat,
+        content = content,
+    )
+}
+
 @Composable
 fun DsWorkspaceTopBar(
     title: @Composable () -> Unit,

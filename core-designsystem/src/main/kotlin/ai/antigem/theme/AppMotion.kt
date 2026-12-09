@@ -15,6 +15,9 @@ import android.provider.Settings
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
@@ -102,6 +105,8 @@ object AppMotion {
         const val SKELETON_CYCLE = 1400
         const val ACTIVITY_RING_CYCLE = 1750
         const val ACTIVITY_DELAY = 150
+        const val CAPSULE_SWIPE_HINT_DELAY = 650L
+        const val CAPSULE_SWIPE_HINT_LEAD = 260
         const val INDETERMINATE_TRACK_CYCLE = 1750
 
         // Existing loop rhythms: retain the visual identity of each dedicated effect.
@@ -134,6 +139,13 @@ object AppMotion {
         val PredictiveBackScale: Easing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
 
 
+    }
+
+    /** First-use swipe hint: preserve the top-bar capsule's lead, counter-move, and settle. */
+    suspend fun nudgeTopBarCapsule(offset: Animatable<Float, AnimationVector1D>, distancePx: Float) {
+        offset.animateTo(distancePx, tween(Durations.CAPSULE_SWIPE_HINT_LEAD, easing = FastOutSlowInEasing))
+        offset.animateTo(-distancePx * 0.42f, tween(Durations.NORMAL, easing = FastOutSlowInEasing))
+        offset.animateTo(0f, Springs.snappy())
     }
 
     object Springs {
