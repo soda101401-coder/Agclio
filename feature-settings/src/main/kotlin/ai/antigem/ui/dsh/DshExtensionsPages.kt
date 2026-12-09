@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -95,6 +96,7 @@ internal fun DshMcpPage(backend: DshChatBackend) {
     var feedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var probeResults by remember { mutableStateOf<Map<String, DshMcpProbeResult>>(emptyMap()) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var editServer by remember { mutableStateOf<Pair<String, JsonObject>?>(null) }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
 
     fun reload() {
@@ -223,6 +225,14 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                             )
                         }
                         if (isConfigured) {
+                            if (cfg != null && (cfg["url"] != null || cfg["command"] != null)) {
+                                DsButton(
+                                    text = "编辑",
+                                    kind = DsButtonKind.SECONDARY,
+                                    enabled = !isBusy,
+                                    onClick = { editServer = name to cfg }
+                                )
+                            }
                             DsSwitch(
                                 checked = enabled,
                                 enabled = !isBusy,
@@ -335,6 +345,32 @@ internal fun DshMcpPage(backend: DshChatBackend) {
         )
     }
 
+    editServer?.let { (originalName, config) ->
+        DshAddMcpDialog(
+            onDismiss = { editServer = null },
+            initialName = originalName,
+            initialConfig = config,
+            onSave = { name, newConfig ->
+                editServer = null
+                scope.launch {
+                    busyServer = originalName
+                    backend.upsertMcpServer(name, newConfig)
+                        .onSuccess {
+                            if (name != originalName) {
+                                backend.removeMcpServer(originalName)
+                                    .onFailure { feedback = (it.message ?: "重命名后移除旧配置失败") to false }
+                            }
+                            probeResults = probeResults - originalName - name
+                            feedback = "已更新并热加载 MCP：$name" to true
+                            reload()
+                        }
+                        .onFailure { feedback = (it.message ?: "更新 MCP 失败") to false }
+                    busyServer = null
+                }
+            }
+        )
+    }
+
     confirmDelete?.let { target ->
         DsConfirmDialog(
             title = "删除 MCP 服务器",
@@ -363,20 +399,38 @@ internal fun DshMcpPage(backend: DshChatBackend) {
 @Composable
 private fun DshAddMcpDialog(
     onDismiss: () -> Unit,
-    onSave: (String, JsonObject) -> Unit
+    onSave: (String, JsonObject) -> Unit,
+    initialName: String? = null,
+    initialConfig: JsonObject? = null
 ) {
-    var transportTab by remember { mutableIntStateOf(0) } // 0: streamable-http, 1: stdio
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var headersText by remember { mutableStateOf("") }
-    var command by remember { mutableStateOf("") }
-    var argsText by remember { mutableStateOf("") }
-    var envText by remember { mutableStateOf("") }
+    val initialStdio = initialConfig?.let { cfg ->
+        cfg["transport"]?.toString()?.contains("stdio") == true || cfg["command"] != null
+    } ?: false
+    val initialEnabled = initialConfig?.get("enabled")?.let { (it as? JsonPrimitive)?.booleanOrNull } ?: true
+    var transportTab by remember { mutableIntStateOf(if (initialStdio) 1 else 0) } // 0: streamable-http, 1: stdio
+    var name by remember { mutableStateOf(initialName.orEmpty()) }
+    var url by remember { mutableStateOf(initialConfig?.get("url")?.let { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()) }
+    var headersText by remember {
+        mutableStateOf(initialConfig?.get("headers")?.let { jsonObjectLines(it, ':') }.orEmpty())
+    }
+    var command by remember { mutableStateOf(initialConfig?.get("command")?.let { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()) }
+    var argsText by remember {
+        mutableStateOf(
+            (initialConfig?.get("args") as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                ?.joinToString("\n")
+                .orEmpty()
+        )
+    }
+    var envText by remember {
+        mutableStateOf(initialConfig?.get("env")?.let { jsonObjectLines(it, '=') }.orEmpty())
+    }
     var validationError by remember { mutableStateOf<String?>(null) }
+    val editing = initialConfig != null
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("添加 DSH MCP 服务器") },
+        title = { Text(if (editing) "编辑 DSH MCP 服务器" else "添加 DSH MCP 服务器") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 DsSlidingSelector(
@@ -453,7 +507,7 @@ private fun DshAddMcpDialog(
                     val cfg = buildJsonObject {
                         put("transport", JsonPrimitive("streamable-http"))
                         put("url", JsonPrimitive(trimmedUrl))
-                        put("enabled", JsonPrimitive(true))
+                        put("enabled", JsonPrimitive(initialEnabled))
                         if (headers.isNotEmpty()) {
                             put("headers", buildJsonObject { headers.forEach { (k, v) -> put(k, JsonPrimitive(v)) } })
                         }
@@ -470,7 +524,7 @@ private fun DshAddMcpDialog(
                     val cfg = buildJsonObject {
                         put("transport", JsonPrimitive("stdio"))
                         put("command", JsonPrimitive(trimmedCmd))
-                        put("enabled", JsonPrimitive(true))
+                        put("enabled", JsonPrimitive(initialEnabled))
                         if (args.isNotEmpty()) {
                             put("args", buildJsonArray { args.forEach { add(JsonPrimitive(it)) } })
                         }
@@ -480,7 +534,7 @@ private fun DshAddMcpDialog(
                     }
                     onSave(trimmedName, cfg)
                 }
-            }) { Text("保存并启用") }
+            }) { Text(if (editing) "保存" else "保存并启用") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
     )
@@ -489,6 +543,7 @@ private fun DshAddMcpDialog(
 @Composable
 internal fun DshPluginsPage(backend: DshChatBackend) {
     val connected by backend.connected.collectAsState()
+    val installRequestId by backend.pluginInstallRequestId.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -727,6 +782,22 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                 tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
                 actionLabel = "关闭",
                 onAction = { feedback = null }
+            )
+        }
+
+        if (installRequestId != null) {
+            DsHintBanner(
+                text = "正在安装插件，可随时取消。",
+                icon = DsRoundedIcons.Warning,
+                tone = DsStatusTone.WARNING,
+                actionLabel = "取消安装",
+                onAction = {
+                    scope.launch {
+                        backend.cancelPluginInstall()
+                            .onSuccess { feedback = "已取消插件安装" to true }
+                            .onFailure { feedback = (it.message ?: "取消安装失败") to false }
+                    }
+                }
             )
         }
 
@@ -1487,6 +1558,13 @@ private fun DshNotConnectedCard(backend: DshChatBackend) {
             onClick = { backend.start(autoInstallIfMissing = false) }
         )
     }
+}
+
+private fun jsonObjectLines(element: JsonElement, delimiter: Char): String {
+    val entries = (element as? JsonObject)?.entries ?: return ""
+    return entries.mapNotNull { (key, value) ->
+        (value as? JsonPrimitive)?.contentOrNull?.let { "$key$delimiter$it" }
+    }.joinToString("\n")
 }
 
 private fun parseKeyValueLines(text: String, delimiter: Char): Map<String, String> =

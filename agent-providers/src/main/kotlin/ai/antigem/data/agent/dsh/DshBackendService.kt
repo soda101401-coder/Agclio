@@ -137,6 +137,10 @@ class DshBackendService(
     private val _runtimeSkills = MutableStateFlow<List<DshSkillInfo>>(emptyList())
     val runtimeSkills: StateFlow<List<DshSkillInfo>> = _runtimeSkills.asStateFlow()
 
+    private val _pluginInstallRequestId = MutableStateFlow<String?>(null)
+    /** In-flight plugin install request ID, used by the UI to offer cancellation. */
+    val pluginInstallRequestId: StateFlow<String?> = _pluginInstallRequestId.asStateFlow()
+
     private val _slashCommands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
     val slashCommands: StateFlow<List<SlashCommandItem>> = _slashCommands.asStateFlow()
 
@@ -571,6 +575,7 @@ class DshBackendService(
         mcpWatchJob = null
         _mcpServers.value = emptyList()
         _runtimeSkills.value = emptyList()
+        _pluginInstallRequestId.value = null
         _slashCommands.value = emptyList()
         accountManager.detach()
         mux?.close()
@@ -651,10 +656,22 @@ class DshBackendService(
         spec: String,
         enabled: Boolean = true,
         registry: String? = null
-    ): Result<DshPluginOperationResult> = withRpc { client ->
-        val res = client.installPluginBundle(spec = spec, enabled = enabled, registry = registry)
-        refreshSlashCommandsAndSkills()
-        res
+    ): Result<DshPluginOperationResult> {
+        val requestId = java.util.UUID.randomUUID().toString()
+        _pluginInstallRequestId.value = requestId
+        return withRpc { client ->
+            val result = client.installPluginBundle(spec = spec, enabled = enabled, registry = registry, requestId = requestId)
+            refreshSlashCommandsAndSkills()
+            result
+        }.also {
+            if (_pluginInstallRequestId.value == requestId) _pluginInstallRequestId.value = null
+        }
+    }
+
+    suspend fun cancelPluginInstall(): Result<Unit> = withRpc { client ->
+        val requestId = _pluginInstallRequestId.value
+            ?: throw IllegalStateException("当前没有正在进行的插件安装")
+        client.cancelPluginInstall(requestId)
     }
 
     suspend fun removePluginBundle(name: String): Result<DshPluginOperationResult> = withRpc { client ->

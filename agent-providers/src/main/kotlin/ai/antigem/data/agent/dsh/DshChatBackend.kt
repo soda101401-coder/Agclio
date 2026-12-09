@@ -99,6 +99,7 @@ class DshChatBackend(
     val remoteHostHeader: StateFlow<String> get() = service.preferences.remoteHostHeader
     val mcpServers: StateFlow<List<DshMcpServerView>> get() = service.mcpServers
     val runtimeSkills: StateFlow<List<DshSkillInfo>> get() = service.runtimeSkills
+    val pluginInstallRequestId: StateFlow<String?> get() = service.pluginInstallRequestId
     val slashCommands: StateFlow<List<SlashCommandItem>> get() = service.slashCommands
     val queuedMessages: StateFlow<List<QueuedMessage>> get() = service.queuedMessages
     val permissionPresets: StateFlow<List<DshPermissionPreset>> get() = service.permissionPresets
@@ -222,6 +223,8 @@ class DshChatBackend(
         enabled: Boolean = true,
         registry: String? = null
     ): Result<DshPluginOperationResult> = service.installPluginBundle(spec, enabled, registry)
+
+    suspend fun cancelPluginInstall(): Result<Unit> = service.cancelPluginInstall()
 
     suspend fun removePluginBundle(name: String): Result<DshPluginOperationResult> =
         service.removePluginBundle(name)
