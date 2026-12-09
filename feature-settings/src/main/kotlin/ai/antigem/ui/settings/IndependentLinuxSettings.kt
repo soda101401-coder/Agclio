@@ -29,6 +29,8 @@ import ai.antigem.data.local.LinuxMaintenanceOperation
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeEnvironments
@@ -198,13 +200,18 @@ private fun IndependentLinuxDetail(
         diagnosticError = null
         if (selectedStatus?.phase?.busy != true) {
             try {
-                val info = LinuxEnvironmentManager.inspectEnvironment(context, distro)
+                val info = withTimeout(8_000L) {
+                    LinuxEnvironmentManager.inspectEnvironment(context, distro)
+                }
                 report = distro to info
                 if (pendingInstall) {
                     pendingInstall = false
                     if (info.state == "NOT_INSTALLED" && info.admission == "IDLE" && canInstall)
                         LinuxEnvironmentManager.start(context, distro)
                 }
+            } catch (_: TimeoutCancellationException) {
+                pendingInstall = false
+                diagnosticError = "读取环境状态超时，请稍后重试或检查运行中的终端会话"
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 pendingInstall = false
@@ -216,9 +223,13 @@ private fun IndependentLinuxDetail(
         openPolicy = null
         if (LinuxEnvironmentManager.installed(context, selected)) {
             try {
-                openPolicy = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    LinuxEnvironmentManager.configuredExecutorPolicy(context, selected)
+                openPolicy = withTimeout(8_000L) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        LinuxEnvironmentManager.configuredExecutorPolicy(context, selected)
+                    }
                 }
+            } catch (_: TimeoutCancellationException) {
+                executorError = "读取执行器状态超时，请稍后重试"
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { executorError = failure.message }
         }
@@ -274,6 +285,7 @@ private fun IndependentLinuxDetail(
         }
         inspected?.detail?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         var pendingForceExecutor by remember(selected) { mutableStateOf<LinuxExecutorPreference?>(null) }
+        var pendingMigrateExecutor by remember(selected) { mutableStateOf<LinuxExecutorPreference?>(null) }
         val busy = selectedStatus?.phase?.busy == true || backupBusy
         val idle = inspected?.admission == "IDLE" && !busy
         val installed = inspected?.installedImage != null
@@ -283,6 +295,7 @@ private fun IndependentLinuxDetail(
             val choice = LinuxExecutorPreference.entries[index]
             val packaged = LinuxEnvironmentManager.canExecute(context, choice)
             val available = LinuxEnvironmentManager.canSelectExecutor(context, selected, choice)
+            val requiresMigration = !available && LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, choice)
             val title = when (choice) {
                 LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
                 LinuxExecutorPreference.CREST -> "Crest"
@@ -295,6 +308,7 @@ private fun IndependentLinuxDetail(
                 },
                 subtitle = when {
                     !packaged -> stringResource(R.string.linux_executor_not_available)
+                    requiresMigration -> "存在模拟硬链接，切换时将安全转换为标准文件"
                     !available -> stringResource(R.string.linux_executor_format_incompatible)
                     choice == LinuxExecutorPreference.AUTO -> if (preference == choice && openPolicy != null)
                         stringResource(R.string.linux_executor_auto_resolved,
@@ -309,28 +323,32 @@ private fun IndependentLinuxDetail(
                         Spacer(Modifier.size(24.dp))
                     }
                 },
-                enabled = available && !busy && !savingExecutor,
+                enabled = (available || requiresMigration) && !busy && !savingExecutor,
                 onClick = {
                     if (choice != preference && !savingExecutor) {
-                        savingExecutor = true
-                        executorError = null
-                        executorScope.launch {
-                            try {
-                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    LinuxEnvironmentManager.setExecutorPreference(context, selected, choice)
+                        if (requiresMigration) {
+                            pendingMigrateExecutor = choice
+                        } else {
+                            savingExecutor = true
+                            executorError = null
+                            executorScope.launch {
+                                try {
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        LinuxEnvironmentManager.setExecutorPreference(context, selected, choice)
+                                    }
+                                    openPolicy = null
+                                    preference = choice
+                                    refresh++
+                                } catch (cancelled: CancellationException) { throw cancelled }
+                                catch (_: LinuxEnvironmentBusyException) {
+                                    pendingForceExecutor = choice
                                 }
-                                openPolicy = null
-                                preference = choice
-                                refresh++
-                            } catch (cancelled: CancellationException) { throw cancelled }
-                            catch (_: LinuxEnvironmentBusyException) {
-                                pendingForceExecutor = choice
+                                catch (failure: Exception) {
+                                    executorError = executorFailureMessage(failure)
+                                    refresh++
+                                }
+                                finally { savingExecutor = false }
                             }
-                            catch (failure: Exception) {
-                                executorError = executorFailureMessage(failure)
-                                refresh++
-                            }
-                            finally { savingExecutor = false }
                         }
                     }
                 })
@@ -458,6 +476,49 @@ private fun IndependentLinuxDetail(
                     }
                 }
             }
+        }
+        pendingMigrateExecutor?.let { targetChoice ->
+            val targetName = when (targetChoice) {
+                LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
+                LinuxExecutorPreference.CREST -> "Crest"
+                LinuxExecutorPreference.PROOT -> "PRoot"
+            }
+            DsConfirmDialog(
+                title = "转换硬链接并切换执行器",
+                message = "当前 ${selected.title} 环境包含其他执行器生成的模拟硬链接文件。切换至 $targetName 前，将自动停止运行中的会话并把模拟硬链接安全转换为标准文件，不会删除已安装的软件和数据。是否继续？",
+                confirmLabel = "转换并切换",
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                onDismiss = { pendingMigrateExecutor = null },
+                onConfirm = {
+                    pendingMigrateExecutor = null
+                    savingExecutor = true
+                    executorError = null
+                    executorScope.launch {
+                        try {
+                            LinuxEnvironmentManager.releaseAndSetExecutorPreference(
+                                context = context,
+                                distro = selected,
+                                preference = targetChoice,
+                                migrateHardlinks = true,
+                            )
+                            openPolicy = null
+                            preference = targetChoice
+                            refresh++
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (busyFailure: LinuxEnvironmentBusyException) {
+                            executorError = busyFailure.message?.takeIf { it.isNotBlank() }
+                                ?: context.getString(R.string.linux_maintenance_occupied)
+                            refresh++
+                        } catch (failure: Exception) {
+                            executorError = executorFailureMessage(failure)
+                            refresh++
+                        } finally {
+                            savingExecutor = false
+                        }
+                    }
+                }
+            )
         }
         pendingForceExecutor?.let { targetChoice ->
             val targetName = when (targetChoice) {

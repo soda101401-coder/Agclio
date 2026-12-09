@@ -83,6 +83,12 @@ internal object NativeToolPackages {
         else -> error("Unsupported native tool")
     }
 
+    /** Never uninstall shared system trust stores like ca-certificates when removing git. */
+    internal fun uninstallPackages(tool: SharedTool, manager: String, termux: Boolean): List<String> = when (tool) {
+        SharedTool.GIT -> listOf("git")
+        else -> packages(tool, manager, termux)
+    }
+
     internal fun binaryName(tool: SharedTool, termux: Boolean): String =
         if (tool == SharedTool.PYTHON) { if (termux) "python" else "python3" } else tool.executable
 
@@ -235,10 +241,87 @@ internal object NativeToolPackages {
         }
     }
 
+    internal fun isInstalledInRuntime(context: Context, runtime: RuntimeEnvironment, tool: SharedTool): Boolean {
+        if (!supports(runtime, tool)) return false
+        return when (runtime) {
+            is RuntimeEnvironment.IndependentLinux -> {
+                val root = LinuxEnvironmentManager.rootfs(context, runtime.distro)
+                verifiedGuestTool(root, runtime.distro, tool) != null ||
+                    nativeBinary(root, "/usr/bin/" + binaryName(tool, false), runtime.distro.libc, "arm64-v8a") != null
+            }
+            is RuntimeEnvironment.Termux -> {
+                File(LocalEnvironmentManager.getBinDir(context), binaryName(tool, true)).canExecute()
+            }
+            else -> false
+        }
+    }
+
     internal suspend fun install(context: Context, origin: RuntimeEnvironment, tool: SharedTool,
         cachedOnly: Boolean, onLine: (String) -> Unit): String {
         check(supports(origin, tool)) { "目标环境不支持原生软件包安装：" + origin.id }
         return installPackage(context, origin, tool, null, cachedOnly, onLine)
+    }
+
+    internal suspend fun uninstall(context: Context, origin: RuntimeEnvironment, tool: SharedTool,
+        onLine: (String) -> Unit): String = withContext(Dispatchers.IO) {
+        check(supports(origin, tool)) { "目标环境不支持原生软件包卸载：" + origin.id }
+        val termux = origin is RuntimeEnvironment.Termux
+        val rootChroot = origin as? RuntimeEnvironment.Ubuntu
+        val prefix = if (termux) LocalEnvironmentManager.getPrefixDir(context).canonicalPath else ""
+        val manager = if (termux) "apt" else origin.capabilities.packageManager ?: error("目标环境没有原生包管理器")
+        val nativePath = if (termux) "$prefix/bin:/system/bin" else "/usr/sbin:/usr/bin:/sbin:/bin"
+        val nativeEnv = mapOf("PATH" to nativePath, "DEBIAN_FRONTEND" to "noninteractive") +
+            if (manager == "apt") mapOf("LC_ALL" to "C") else emptyMap()
+        val packageNames = uninstallPackages(tool, manager, termux)
+        val bin = if (termux) "$prefix/bin" else "/usr/bin"
+
+        suspend fun run(argv: List<String>): LocalCommandResult {
+            currentCoroutineContext().ensureActive()
+            if (rootChroot != null) {
+                val install = checkNotNull(rootChroot.install)
+                val registered = RuntimeEnvironments.byId(context, rootChroot.id) as? RuntimeEnvironment.Ubuntu
+                check(registered?.install == install) { "Chroot 已移除或身份已变更" }
+                fun quote(value: String) = "'" + value.replace("'", "'\''") + "'"
+                val locale = if (manager == "apt") "export LC_ALL=C; " else ""
+                val script = "export PATH=" + quote(nativePath) + "; export DEBIAN_FRONTEND=noninteractive; " + locale + "exec " +
+                    argv.joinToString(" ", transform = ::quote)
+                val args = listOf("exec", "--root", install.path, "--term", "dumb", "--as-root", "--cmd", ChrootManager.b64(script))
+                val result = withContext(NonCancellable) {
+                    ChrootManager.runCtl(context, args, onLine = onLine, timeoutMs = 15 * 60_000L)
+                }
+                currentCoroutineContext().ensureActive()
+                return LocalCommandResult(result.exitCode, (result.out + result.err).joinToString("
+"), 0)
+            }
+            val env = if (termux) "$prefix/bin/env" else "/usr/bin/env"
+            val clean = listOf(env, "-u", "GIT_EXEC_PATH", "-u", "GIT_TEMPLATE_DIR", "-u", "GIT_SSL_CAINFO")
+            return origin.executeArgvLive(clean + argv, environment = nativeEnv) { onLine(it) }
+        }
+
+        suspend fun transaction(): String {
+            check(RuntimeEnvironments.byId(context, origin.id)?.isInstalled == true) { "目标环境已移除" }
+            val result = when (manager) {
+                "apt" -> {
+                    val argv = listOf("$bin/apt-get", "-y", "remove") + packageNames
+                    runAptWithDpkgRecovery(argv, "$bin/dpkg", { run(it) }, onLine)
+                }
+                "apk" -> run(listOf("/sbin/apk", "del") + packageNames)
+                "dnf" -> run(listOf("/usr/bin/dnf", "-y", "remove") + packageNames)
+                else -> error("不支持的原生包管理器：$manager")
+            }
+            check(result.exitCode == 0) {
+                "原生卸载失败 (${result.exitCode}): " + result.output.takeLast(1024)
+            }
+            if (origin is RuntimeEnvironment.IndependentLinux) {
+                runCatching {
+                    val root = LinuxEnvironmentManager.rootfs(context, origin.distro).canonicalFile
+                    val marker = receipt(File(root, "root"), tool)
+                    if (marker.toPath().startsWith(root.toPath())) Files.deleteIfExists(marker.toPath())
+                }
+            }
+            return "${origin.id} 已卸载原生 ${tool.title}"
+        }
+        if (rootChroot != null) transaction() else RuntimeEnvironments.withUse(origin) { transaction() }
     }
 
     internal suspend fun installShell(context: Context, origin: RuntimeEnvironment, shell: TerminalShells.Choice,

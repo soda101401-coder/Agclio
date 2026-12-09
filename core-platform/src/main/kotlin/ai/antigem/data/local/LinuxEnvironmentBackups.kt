@@ -228,8 +228,16 @@ object LinuxEnvironmentBackups {
             require(!LinuxMaintenanceTransaction.pending(app, distro)) { "Recover interrupted maintenance first" }
             val image = requireNotNull(LinuxEnvironmentManager.installedImage(app, distro)) { "No valid installed image" }
             val root = LinuxEnvironmentManager.rootfs(app, distro).toPath()
+            val hardlinkMetadata = LinuxSystemBindings.hardlinkMetadata(root.toFile())
+            if (hardlinkMetadata in setOf(
+                LinuxSystemBindings.HardlinkMetadata.CREST,
+                LinuxSystemBindings.HardlinkMetadata.PROOT,
+                LinuxSystemBindings.HardlinkMetadata.LEGACY,
+            )) {
+                LinuxSystemBindings.dematerializeHardlinkMetadata(root.toFile())
+            }
             require(LinuxSystemBindings.hardlinkMetadata(root.toFile()) == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
-                "PRoot link2symlink backing is not portable; backup refused"
+                "Unsupported hardlink backing; backup refused"
             }
             require(LinuxRootfsIdentity.incompatibility(root.toFile(), distro.libc) == null) { "Guest ABI or loader is invalid" }
             val source = if (LinuxInstalledImageReceipt.present(root.parent))

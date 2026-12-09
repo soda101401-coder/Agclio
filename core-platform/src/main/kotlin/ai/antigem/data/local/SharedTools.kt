@@ -286,7 +286,8 @@ object SharedTools {
         val app = context.applicationContext
         startJob(tool) {
             componentCommand(app, tool.id, version?.let { "--select=$it" } ?: "--deactivate")
-            SharedToolState()
+            val imported = if (version != null) runCatching { autoImportToCurrentEnvironment(app, tool) }.getOrNull() else null
+            SharedToolState(message = imported.orEmpty())
         }
     }
 
@@ -335,10 +336,19 @@ object SharedTools {
             val ok = result.exitCode == 0
             val message = result.output.lineSequence().filterNot { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
                 .joinToString("\n").takeLast(512)
-            val outcome = if (ok) SharedToolState() else failureState.copy(failed = true)
-            outcome.copy(message = message.ifBlank {
-                if (ok) "" else "Component installation failed (exit ${result.exitCode})"
-            })
+            if (ok) {
+                update(tool, SharedToolState(running = true, extracting = true, message = "正在导入到当前 Linux 环境…"))
+                val importNote = runCatching { autoImportToCurrentEnvironment(app, tool) }
+                    .getOrElse { err -> "已下载到仓库，自动导入当前环境失败：${err.message ?: err.javaClass.simpleName}" }
+                val finalMessage = listOfNotNull(importNote?.takeIf { it.isNotBlank() }, message.takeIf { it.isNotBlank() })
+                    .firstOrNull().orEmpty()
+                SharedToolState(message = finalMessage)
+            } else {
+                failureState.copy(
+                    failed = true,
+                    message = message.ifBlank { "Component installation failed (exit ${result.exitCode})" }
+                )
+            }
         }
     }
 
@@ -353,6 +363,12 @@ object SharedTools {
         startJob(tool, exclusiveGroup = "native-packages:${runtime.id}") {
             val result = NativeToolPackages.install(app, runtime, tool, cachedOnly) { line ->
                 update(tool, SharedToolState(running = true, message = line.takeLast(512)))
+            }
+            if (runtime is RuntimeEnvironment.IndependentLinux) {
+                runCatching { removeLocalPortableTool(app, runtime.distro, tool) }
+            }
+            if (tool == SharedTool.GIT) {
+                runCatching { removeStoreTool(app, tool) }
             }
             SharedToolState(message = result)
         }
@@ -392,22 +408,75 @@ object SharedTools {
         }
     }
 
+    private suspend fun removeStoreTool(app: Context, tool: SharedTool) {
+        if (supported(app)) {
+            runCatching { componentCommand(app, tool.id, "--deactivate") }
+            runCatching { componentCommand(app, tool.id, "--clear-cache") }
+        }
+        withContext(Dispatchers.IO) {
+            val base = root(app)
+            val baseCanon = base.canonicalFile
+            val toolDir = File(base, tool.id)
+            if (toolDir.exists() && !Files.isSymbolicLink(toolDir.toPath())) {
+                val canon = toolDir.canonicalFile
+                if (canon.parentFile == baseCanon) {
+                    canon.deleteRecursively()
+                }
+            }
+        }
+    }
+
+    private suspend fun removeLocalPortableTool(app: Context, distro: LinuxTerminalRuntime, tool: SharedTool): Boolean {
+        if (tool.sdkData || tool == SharedTool.ANDROID_BUILD_TOOLS) return false
+        return withContext(Dispatchers.IO) {
+            LinuxEnvironmentLease.use(app, distro).use {
+                LinuxPreparationGate.withLock(app, distro) {
+                    val guestRoot = LinuxEnvironmentManager.rootfs(app, distro).canonicalFile
+                    val kernelToolsBase = File(guestRoot, "opt/agclio/kernel-tools")
+                    val dir = File(kernelToolsBase, tool.id)
+                    if (!dir.exists() || Files.isSymbolicLink(dir.toPath())) return@withLock false
+                    val canon = dir.canonicalFile
+                    if (canon.parentFile == kernelToolsBase.canonicalFile &&
+                        canon.toPath().startsWith(guestRoot.toPath())
+                    ) {
+                        canon.deleteRecursively()
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun removeGuestSdkComponent(app: Context, distro: LinuxTerminalRuntime, tool: SharedTool) {
+        withContext(Dispatchers.IO) {
+            LinuxEnvironmentLease.use(app, distro).use {
+                LinuxPreparationGate.withLock(app, distro) {
+                    SharedAndroidSdk.removeComponent(LinuxEnvironmentManager.rootfs(app, distro), tool)
+                }
+            }
+        }
+    }
+
     fun remove(context: Context, tool: SharedTool) {
         val app = context.applicationContext
-        startJob(tool) {
-            if (supported(app)) {
-                runCatching { componentCommand(app, tool.id, "--deactivate") }
-                runCatching { componentCommand(app, tool.id, "--clear-cache") }
+        val runtime = RuntimeEnvironments.current(app)
+        val exclusive = if (NativeToolPackages.supports(runtime, tool)) "native-packages:${runtime.id}" else null
+        startJob(tool, exclusiveGroup = exclusive) {
+            removeStoreTool(app, tool)
+            val isSdkComponent = tool.sdkData || tool == SharedTool.ANDROID_BUILD_TOOLS
+            for (distro in LinuxTerminalRuntime.entries) {
+                if (!LinuxEnvironmentManager.installed(app, distro)) continue
+                if (isSdkComponent) {
+                    runCatching { removeGuestSdkComponent(app, distro, tool) }
+                } else {
+                    runCatching { removeLocalPortableTool(app, distro, tool) }
+                }
             }
-            withContext(Dispatchers.IO) {
-                val base = root(app)
-                val baseCanon = base.canonicalFile
-                val toolDir = File(base, tool.id)
-                if (toolDir.exists() && !Files.isSymbolicLink(toolDir.toPath())) {
-                    val canon = toolDir.canonicalFile
-                    if (canon.parentFile == baseCanon) {
-                        canon.deleteRecursively()
-                    }
+            if (NativeToolPackages.isInstalledInRuntime(app, runtime, tool)) {
+                NativeToolPackages.uninstall(app, runtime, tool) { line ->
+                    update(tool, SharedToolState(running = true, message = line.takeLast(512)))
                 }
             }
             SharedToolState(message = "已卸载并删除 ${tool.title}")
@@ -504,9 +573,60 @@ object SharedTools {
     // guest owns its selected release; changing the repository does not change PATH.
     fun canImportPortableTool(context: Context, tool: SharedTool): Boolean {
         val runtime = RuntimeEnvironments.current(context)
+        if (tool == SharedTool.GIT && NativeToolPackages.supports(runtime, tool)) return false
         return !tool.sdkData && tool != SharedTool.ANDROID_BUILD_TOOLS &&
             runtime is RuntimeEnvironment.IndependentLinux && runtime.isInstalled &&
             runtime.distro.libc == RuntimeLibc.GLIBC && version(context, tool) != null
+    }
+
+    private suspend fun importPortableReleaseIntoGuest(
+        app: Context,
+        distro: LinuxTerminalRuntime,
+        tool: SharedTool,
+    ): String = withContext(Dispatchers.IO) {
+        LinuxEnvironmentLease.use(app, distro).use {
+            LinuxPreparationGate.withLock(app, distro) {
+                val release = activeRelease(root(app), tool) ?: error("软件仓库没有可导入的发行包")
+                check(compatibleTool(release, tool, distro.libc)) { "发行包与目标环境不兼容" }
+                val guest = ManagedCliProjection.prepareRelease(app, distro,
+                    Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}"), tool.id, tool.entryPath)
+                val guestRoot = LinuxEnvironmentManager.rootfs(app, distro).canonicalFile
+                val dir = File(guestRoot, guest.removePrefix("/")).parentFile!!
+                check(dir.canonicalFile == dir.absoluteFile && dir.toPath().startsWith(guestRoot.toPath()))
+                val marker = Files.createTempFile(dir.toPath(), ".selected-", ".tmp")
+                try {
+                    Files.write(marker, release.name.toByteArray(Charsets.UTF_8))
+                    Files.move(marker, File(dir, "selected").toPath(),
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                } finally {
+                    Files.deleteIfExists(marker)
+                }
+                release.name
+            }
+        }
+    }
+
+    private suspend fun autoImportToCurrentEnvironment(app: Context, tool: SharedTool): String? {
+        val runtime = RuntimeEnvironments.current(app) as? RuntimeEnvironment.IndependentLinux ?: return null
+        if (!runtime.isInstalled || runtime.distro.libc != RuntimeLibc.GLIBC) return null
+        if (!tool.sdkData && tool != SharedTool.ANDROID_BUILD_TOOLS && tool != SharedTool.GIT) {
+            val version = importPortableReleaseIntoGuest(app, runtime.distro, tool)
+            return "${runtime.distro.title}: 已自动导入 $version"
+        }
+        if (tool.sdkData || tool == SharedTool.ANDROID_BUILD_TOOLS) {
+            val sdkStatus = SharedAndroidSdk.prepare(app, runtime.id)
+            if (sdkStatus.missing.isEmpty()) {
+                withContext(Dispatchers.IO) {
+                    LinuxEnvironmentLease.use(app, runtime.distro).use {
+                        LinuxPreparationGate.withLock(app, runtime.distro) {
+                            SharedAndroidSdk.installFromStore(root(app), LinuxEnvironmentManager.rootfs(app, runtime.distro))
+                        }
+                    }
+                }
+                return "${runtime.distro.title}: Android SDK 已自动导入"
+            }
+        }
+        return null
     }
 
     fun importPortableTool(context: Context, tool: SharedTool) {
@@ -514,26 +634,45 @@ object SharedTools {
         val runtime = RuntimeEnvironments.current(app) as? RuntimeEnvironment.IndependentLinux ?: return
         if (tool.sdkData || tool == SharedTool.ANDROID_BUILD_TOOLS || runtime.distro.libc != RuntimeLibc.GLIBC) return
         startJob(tool, exclusiveGroup = "native-packages:${runtime.id}") {
-            LinuxEnvironmentLease.use(app, runtime.distro).use {
-                LinuxPreparationGate.withLock(app, runtime.distro) {
-                    val release = activeRelease(root(app), tool) ?: error("软件仓库没有可导入的发行包")
-                    check(compatibleTool(release, tool, runtime.distro.libc)) { "发行包与目标环境不兼容" }
-                    val guest = ManagedCliProjection.prepareRelease(app, runtime.distro,
-                        Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}"), tool.id, tool.entryPath)
-                    val guestRoot = LinuxEnvironmentManager.rootfs(app, runtime.distro).canonicalFile
-                    val dir = File(guestRoot, guest.removePrefix("/")).parentFile!!
-                    check(dir.canonicalFile == dir.absoluteFile && dir.toPath().startsWith(guestRoot.toPath()))
-                    val marker = Files.createTempFile(dir.toPath(), ".selected-", ".tmp")
-                    try {
-                        Files.write(marker, release.name.toByteArray(Charsets.UTF_8))
-                        Files.move(marker, File(dir, "selected").toPath(),
-                            java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-                    } finally {
-                        Files.deleteIfExists(marker)
+            val importedVersion = importPortableReleaseIntoGuest(app, runtime.distro, tool)
+            SharedToolState(message = "${runtime.distro.title}: 已导入 $importedVersion")
+        }
+    }
+
+    /** Offline-imports all already-downloaded store tools missing from the current glibc Linux environment. */
+    fun importAllStoreToolsToCurrentEnvironment(context: Context) {
+        val app = context.applicationContext
+        val runtime = RuntimeEnvironments.current(app) as? RuntimeEnvironment.IndependentLinux ?: return
+        if (!runtime.isInstalled || runtime.distro.libc != RuntimeLibc.GLIBC) return
+        val guestRoot = LinuxEnvironmentManager.rootfs(app, runtime.distro)
+        val storeRoot = root(app)
+        val pending = SharedTool.entries.filter { tool ->
+            !tool.sdkData &&
+                tool != SharedTool.ANDROID_BUILD_TOOLS &&
+                tool != SharedTool.GIT &&
+                activeRelease(storeRoot, tool) != null &&
+                localPortableRelease(guestRoot, tool) == null &&
+                NativeToolPackages.verifiedGuestTool(guestRoot, runtime.distro, tool) == null
+        }
+        if (pending.isEmpty()) return
+        val anchor = pending.first()
+        startJob(anchor, exclusiveGroup = "native-packages:${runtime.id}") {
+            var count = 0
+            for (tool in pending) {
+                update(tool, SharedToolState(running = true, extracting = true, message = "正在离线导入到 ${runtime.distro.title}…"))
+                try {
+                    val imported = importPortableReleaseIntoGuest(app, runtime.distro, tool)
+                    count++
+                    if (tool != anchor) {
+                        update(tool, SharedToolState(message = "${runtime.distro.title}: 已导入 $imported"))
                     }
-                    SharedToolState(message = "${runtime.distro.title}: 已导入 ${release.name}")
+                } catch (failure: Exception) {
+                    if (tool != anchor) {
+                        update(tool, SharedToolState(failed = true, message = failure.message ?: "导入失败"))
+                    }
                 }
             }
+            SharedToolState(message = "${runtime.distro.title}: 已离线导入 $count 个工具")
         }
     }
 
@@ -931,13 +1070,13 @@ object SharedTools {
         if (tool.sdkData) return EnvToolStatus(env.id, tool.id, false, null, null, false, false)
         env.distro?.let { distro ->
             val root = LinuxEnvironmentManager.rootfs(context, distro)
+            NativeToolPackages.verifiedGuestTool(root, distro, tool)?.let {
+                return EnvToolStatus(env.id, tool.id, true, it.path, it.version, true, true)
+            }
             localPortableRelease(root, tool)?.let { release ->
                 return EnvToolStatus(env.id, tool.id, true,
                     "/opt/agclio/kernel-tools/${tool.id}/${release.name}/${tool.entryPath}",
                     release.name, true, true)
-            }
-            NativeToolPackages.verifiedGuestTool(root, distro, tool)?.let {
-                return EnvToolStatus(env.id, tool.id, true, it.path, it.version, true, true)
             }
         }
         val names = buildList {

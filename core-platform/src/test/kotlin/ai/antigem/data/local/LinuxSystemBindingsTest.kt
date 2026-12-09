@@ -97,6 +97,8 @@ class LinuxSystemBindingsTest {
             LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.CREST)
             assertEquals(LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.hardlinkMetadata(root))
             LinuxSystemBindings.ensureCrestStore(root)
+            // Empty .l2s directory must stay CLEAR so switching back to PRoot is never blocked.
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.hardlinkMetadata(root))
             root.resolve(".l2s/.l2s.123").writeText("package data")
             assertEquals(LinuxSystemBindings.HardlinkMetadata.CREST, LinuxSystemBindings.hardlinkMetadata(root))
             LinuxSystemBindings.executorOwnerFile(root).delete()
@@ -151,6 +153,45 @@ class LinuxSystemBindingsTest {
         assertEquals(LinuxCompatibility.HardlinkState.NATIVE,
             LinuxCompatibility.hardlinkState(clear, caps.copy(hardLinks = LinuxCompatibility.HardLinks.AVAILABLE)))
         assertEquals(LinuxCompatibility.HardlinkState.UNKNOWN, LinuxCompatibility.hardlinkState(clear, null))
+    }
+
+    @Test fun dematerializeHardlinkMetadataConvertsL2sSymlinksAndPreservesRegularSymlinks() {
+        val parent = Files.createTempDirectory("agclio-demat").toFile().canonicalFile
+        try {
+            val root = parent.resolve("rootfs").apply { mkdir() }
+            val l2s = LinuxSystemBindings.ensureProotL2sStore(root)
+            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
+            val backing = l2s.resolve(".l2s.0001.2").apply { writeText("shared-binary-content") }
+            val backingGuestAbs = l2s.resolve(".l2s.0002.1").apply { writeText("guest-abs-content") }
+
+            val bin = root.resolve("usr/bin").apply { mkdirs() }
+            val linkA = bin.resolve("git").toPath()
+            val linkB = bin.resolve("git-receive-pack").toPath()
+            val linkGuestAbs = bin.resolve("tool-abs").toPath()
+            val normalLink = bin.resolve("sh").toPath()
+
+            Files.createSymbolicLink(linkA, java.nio.file.Paths.get("../../.l2s/.l2s.0001.2"))
+            Files.createSymbolicLink(linkB, java.nio.file.Paths.get("../../.l2s/.l2s.0001.2"))
+            Files.createSymbolicLink(linkGuestAbs, java.nio.file.Paths.get("/.l2s/.l2s.0002.1"))
+            Files.createSymbolicLink(normalLink, java.nio.file.Paths.get("dash"))
+
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.PROOT, LinuxSystemBindings.hardlinkMetadata(root))
+            val converted = LinuxSystemBindings.dematerializeHardlinkMetadata(root)
+            assertEquals(3, converted)
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.hardlinkMetadata(root))
+            assertFalse(l2s.exists())
+
+            assertFalse(Files.isSymbolicLink(linkA))
+            assertFalse(Files.isSymbolicLink(linkB))
+            assertFalse(Files.isSymbolicLink(linkGuestAbs))
+            assertEquals("shared-binary-content", linkA.toFile().readText())
+            assertEquals("shared-binary-content", linkB.toFile().readText())
+            assertEquals("guest-abs-content", linkGuestAbs.toFile().readText())
+
+            // Regular non-.l2s symlink must remain untouched.
+            assertTrue(Files.isSymbolicLink(normalLink))
+            assertEquals("dash", Files.readSymbolicLink(normalLink).toString())
+        } finally { parent.deleteRecursively() }
     }
 
     @Test fun packagePrerequisitesAreNotPackageManagementAcceptance() {

@@ -73,8 +73,16 @@ object LinuxEnvironmentManager {
         return LinuxExecutorPreference.valueOf(file.readText().trim())
     }
 
-    fun setExecutorPreference(context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference) {
-        require(canSelectExecutor(context, distro, preference)) { "Requested executor cannot use this Linux filesystem" }
+    fun setExecutorPreference(
+        context: Context,
+        distro: LinuxTerminalRuntime,
+        preference: LinuxExecutorPreference,
+        migrateHardlinks: Boolean = false,
+    ) {
+        val needsMigration = migrateHardlinks && requiresHardlinkMigration(context, distro, preference)
+        require(canSelectExecutor(context, distro, preference) || needsMigration) {
+            "Requested executor cannot use this Linux filesystem"
+        }
         val requested = when (preference) {
             LinuxExecutorPreference.AUTO -> null
             LinuxExecutorPreference.CREST -> LinuxExecutor.CREST
@@ -93,14 +101,26 @@ object LinuxEnvironmentManager {
             } finally { Files.deleteIfExists(stage) }
             _executorChanges.value++
         }
-        if (requested != null && installed(context, distro) && LinuxSystemBindings.executorOwner(root) != requested) {
-            // A format change must not race an already-pinned terminal or Agent.
+        val needsExclusive = installed(context, distro) && (
+            needsMigration ||
+            (requested != null && LinuxSystemBindings.executorOwner(root) != requested)
+        )
+        if (needsExclusive) {
+            // A format change or hardlink migration must not race an already-pinned terminal or Agent.
             LinuxEnvironmentLease.withRecoveredMaintenance(context, distro) {
-                if (LinuxSystemBindings.executorOwner(root) != requested) {
-                    require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
-                        "This Linux filesystem already uses a different hardlink format"
+                if (migrateHardlinks && LinuxSystemBindings.hardlinkMetadata(root) != LinuxSystemBindings.HardlinkMetadata.CLEAR) {
+                    LinuxSystemBindings.dematerializeHardlinkMetadata(root)
+                }
+                if (requested != null) {
+                    if (LinuxSystemBindings.executorOwner(root) != requested) {
+                        require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
+                            "This Linux filesystem already uses a different hardlink format"
+                        }
+                        LinuxSystemBindings.deleteEmptyL2sStore(root)
+                        LinuxSystemBindings.writeExecutorOwner(root, requested)
                     }
-                    LinuxSystemBindings.writeExecutorOwner(root, requested)
+                } else if (migrateHardlinks) {
+                    LinuxSystemBindings.executorOwnerFile(root).delete()
                 }
                 publishPreference()
             }
@@ -116,10 +136,11 @@ object LinuxEnvironmentManager {
         context: Context,
         distro: LinuxTerminalRuntime,
         preference: LinuxExecutorPreference,
+        migrateHardlinks: Boolean = false,
     ): Unit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val app = context.applicationContext
         try {
-            setExecutorPreference(app, distro, preference)
+            setExecutorPreference(app, distro, preference, migrateHardlinks)
             return@withContext
         } catch (_: LinuxEnvironmentBusyException) {
             // The caller confirmed stopping sessions if the lease is still busy.
@@ -156,7 +177,7 @@ object LinuxEnvironmentManager {
         try {
             for (attempt in 1..16) {
                 try {
-                    setExecutorPreference(app, distro, preference)
+                    setExecutorPreference(app, distro, preference, migrateHardlinks)
                     return@withContext
                 } catch (busy: LinuxEnvironmentBusyException) {
                     if (attempt == 16) throw busy
@@ -186,6 +207,17 @@ object LinuxEnvironmentManager {
             (metadata == LinuxSystemBindings.HardlinkMetadata.PROOT && preference != LinuxExecutorPreference.CREST)
     }
 
+    fun requiresHardlinkMigration(context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference): Boolean {
+        if (!canExecute(context, preference) || !installed(context, distro)) return false
+        val metadata = LinuxSystemBindings.hardlinkMetadata(rootfs(context, distro))
+        return when (metadata) {
+            LinuxSystemBindings.HardlinkMetadata.CREST -> preference == LinuxExecutorPreference.PROOT
+            LinuxSystemBindings.HardlinkMetadata.PROOT -> preference == LinuxExecutorPreference.CREST
+            LinuxSystemBindings.HardlinkMetadata.LEGACY -> true
+            else -> false
+        }
+    }
+
     internal fun canLaunchExecutor(context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference): Boolean {
         val root = rootfs(context, distro)
         val metadata = LinuxSystemBindings.hardlinkMetadata(root).name
@@ -199,8 +231,9 @@ object LinuxEnvironmentManager {
 
     private fun claimExecutorFormat(context: Context, distro: LinuxTerminalRuntime, root: File, executor: LinuxExecutor) {
         val metadata = LinuxSystemBindings.hardlinkMetadata(root).name
-        if (LinuxSystemBindings.executorOwner(root) == executor &&
-            (executor != LinuxExecutor.CREST || metadata == "CREST")) {
+        val crestStoreReady = executor != LinuxExecutor.CREST ||
+            !Files.notExists(File(root, ".l2s").toPath(), NOFOLLOW_LINKS)
+        if (LinuxSystemBindings.executorOwner(root) == executor && crestStoreReady) {
             require(LinuxExecutorSelector.acceptsFormat(metadata, executor, executor)) { "Unsupported Linux hardlink format" }
             return
         }
@@ -371,8 +404,6 @@ object LinuxEnvironmentManager {
             require(LinuxMaintenanceTransaction.environmentIdentity(app, distro) == expectedIdentity) {
                 "Environment changed after confirmation; inspect and confirm again"
             }
-            if (expectedIdentity != null) require(LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) ==
-                LinuxSystemBindings.HardlinkMetadata.CLEAR) { "Unsupported target hardlink metadata" }
             val txn = LinuxMaintenanceTransaction.begin(app, distro, LinuxMaintenanceOperation.RESTORE, image)
             val cleanup: (LinuxMaintenanceOperation) -> Unit = { cleanupCommitted(app, distro, it) }
             try {
@@ -435,14 +466,12 @@ object LinuxEnvironmentManager {
                             if (LinuxMaintenanceTransaction.pending(app, distro))
                                 LinuxMaintenanceTransaction.load(app, distro).recover(::deleteStage, cleanup)
                         } else {
-                            if (operation != LinuxMaintenanceOperation.INSTALL) {
-                                require(LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) ==
-                                    LinuxSystemBindings.HardlinkMetadata.CLEAR ||
-                                    operation == LinuxMaintenanceOperation.REPAIR &&
-                                    LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) in setOf(
-                                        LinuxSystemBindings.HardlinkMetadata.CREST,
-                                        LinuxSystemBindings.HardlinkMetadata.PROOT,
-                                    )) { "Unsupported hardlink backing; operation refused" }
+                            if (operation == LinuxMaintenanceOperation.REPAIR) {
+                                require(LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) in setOf(
+                                    LinuxSystemBindings.HardlinkMetadata.CLEAR,
+                                    LinuxSystemBindings.HardlinkMetadata.CREST,
+                                    LinuxSystemBindings.HardlinkMetadata.PROOT,
+                                )) { "Unsupported hardlink backing; operation refused" }
                             }
                             val txn = LinuxMaintenanceTransaction.begin(app, distro, operation)
                             try {
@@ -1383,7 +1412,10 @@ object LinuxEnvironmentManager {
             tools.guestRoot(SharedTool.GIT).takeIf(String::isNotEmpty)?.let {
                 put("GIT_EXEC_PATH", "$it/libexec/git-core")
                 put("GIT_TEMPLATE_DIR", "$it/share/git-core/templates")
-                put("GIT_SSL_CAINFO", "$it/ssl/cacert.pem")
+                val bundledCa = File(root, "${it.removePrefix("/")}/ssl/cacert.pem")
+                if (bundledCa.isFile && bundledCa.length() > 0L && bundledCa.canRead()) {
+                    put("GIT_SSL_CAINFO", "$it/ssl/cacert.pem")
+                }
                 val bundledLib = File(root, "${it.removePrefix("/")}/lib")
                 if (bundledLib.isDirectory) {
                     val existingLd = request.environment["LD_LIBRARY_PATH"].orEmpty()

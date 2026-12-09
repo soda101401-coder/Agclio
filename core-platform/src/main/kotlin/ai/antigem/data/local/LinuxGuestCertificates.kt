@@ -83,7 +83,8 @@ internal object LinuxGuestCertificates {
 
     private fun bundleEnvironment(path: String): Map<String, String> = mapOf(
         "SSL_CERT_FILE" to path, "CURL_CA_BUNDLE" to path,
-        "REQUESTS_CA_BUNDLE" to path, "NODE_EXTRA_CA_CERTS" to path)
+        "REQUESTS_CA_BUNDLE" to path, "NODE_EXTRA_CA_CERTS" to path,
+        "GIT_SSL_CAINFO" to path)
 
     private fun androidSystemBundle(): ByteArray {
         val store = KeyStore.getInstance("AndroidCAStore").apply { load(null, null) }

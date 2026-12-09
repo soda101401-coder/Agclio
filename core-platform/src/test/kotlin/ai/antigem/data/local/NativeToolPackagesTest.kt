@@ -18,6 +18,8 @@ class NativeToolPackagesTest {
         assertEquals(listOf("python3", "py3-pip"), NativeToolPackages.packages(SharedTool.PYTHON, "apk", false))
         assertEquals(listOf("python3", "python3-pip"), NativeToolPackages.packages(SharedTool.PYTHON, "dnf", false))
         assertEquals(listOf("nodejs", "npm"), NativeToolPackages.packages(SharedTool.NODE, "apt", false))
+        assertEquals(listOf("git"), NativeToolPackages.uninstallPackages(SharedTool.GIT, "apt", false))
+        assertEquals(listOf("nodejs", "npm"), NativeToolPackages.uninstallPackages(SharedTool.NODE, "apt", false))
         assertEquals("python3", NativeToolPackages.binaryName(SharedTool.PYTHON, false))
         assertEquals("gh", NativeToolPackages.githubCliPackage("apt"))
         assertEquals("gh", NativeToolPackages.githubCliPackage("dnf"))

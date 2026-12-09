@@ -87,6 +87,30 @@ object SharedAndroidSdk {
         return view
     }
 
+    /** Removes a single SDK component (and stale symlink views) from a guest container. */
+    internal fun removeComponent(guestRoot: File, tool: SharedTool) = synchronized(lock) {
+        val root = guestRoot.canonicalFile
+        val local = File(root, GUEST_STORE.removePrefix("/"))
+        if (!local.exists() || Files.isSymbolicLink(local.toPath())) return@synchronized
+        val localCanon = local.canonicalFile
+        if (!localCanon.toPath().startsWith(root.toPath())) return@synchronized
+        val compDir = File(localCanon, tool.id)
+        if (compDir.exists() && !Files.isSymbolicLink(compDir.toPath()) &&
+            compDir.canonicalFile.parentFile == localCanon
+        ) {
+            compDir.canonicalFile.deleteRecursively()
+        }
+        val viewsDir = File(localCanon, ".sdk-views")
+        if (viewsDir.exists() && !Files.isSymbolicLink(viewsDir.toPath()) &&
+            viewsDir.canonicalFile.parentFile == localCanon
+        ) {
+            viewsDir.canonicalFile.deleteRecursively()
+        }
+        if (localCanon.list().orEmpty().isEmpty()) {
+            localCanon.delete()
+        }
+    }
+
     /** No store access or layout creation on the normal launch path. */
     internal fun localLayout(guestRoot: File): Layout? = runCatching {
         val local = File(guestRoot.canonicalFile, GUEST_STORE.removePrefix("/"))

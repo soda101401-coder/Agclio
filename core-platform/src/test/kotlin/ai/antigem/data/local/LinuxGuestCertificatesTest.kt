@@ -19,6 +19,7 @@ class LinuxGuestCertificatesTest {
             val nativeEnv = LinuxGuestCertificates.environment(root, emptyMap()) { error("must not export") }
             assertEquals("/etc/ssl/certs/ca-certificates.crt", nativeEnv.getValue("SSL_CERT_FILE"))
             assertEquals(nativeEnv.getValue("SSL_CERT_FILE"), nativeEnv.getValue("NODE_EXTRA_CA_CERTS"))
+            assertEquals(nativeEnv.getValue("SSL_CERT_FILE"), nativeEnv.getValue("GIT_SSL_CAINFO"))
             assertEquals("distribution trust", native.readText())
         } finally { root.deleteRecursively() }
     }

@@ -3,10 +3,16 @@ package ai.antigem.data.local
 import android.os.SystemClock
 import java.io.File
 import java.io.IOException
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.PosixFileAttributes
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /** PRoot system bindings, separate from user files and shared component projections. */
@@ -187,7 +193,7 @@ internal object LinuxSystemBindings {
             // A store is created before the first emulated launch; a mere
             // preference change does not create it.
             return@runCatching when {
-                owner == LinuxExecutor.CREST && !Files.notExists(legacy, NOFOLLOW_LINKS) -> HardlinkMetadata.CREST
+                owner == LinuxExecutor.CREST && legacyPresent -> HardlinkMetadata.CREST
                 owner == LinuxExecutor.PROOT && legacyPresent -> HardlinkMetadata.PROOT
                 legacyPresent -> HardlinkMetadata.LEGACY
                 else -> HardlinkMetadata.CLEAR
@@ -204,9 +210,134 @@ internal object LinuxSystemBindings {
         HardlinkMetadata.MANAGED
     }.getOrDefault(HardlinkMetadata.UNKNOWN)
 
-    /** Host-native backup and destructive maintenance still require clear metadata. */
+    /** Host-native backup still requires clear metadata. */
     internal fun hasHardlinkMetadata(root: File): Boolean =
         hardlinkMetadata(root) != HardlinkMetadata.CLEAR
+
+    internal fun deleteEmptyL2sStore(root: File) {
+        val legacy = File(root, ".l2s").toPath()
+        if (Files.isDirectory(legacy, NOFOLLOW_LINKS)) {
+            val empty = Files.newDirectoryStream(legacy).use { !it.iterator().hasNext() }
+            if (empty) Files.deleteIfExists(legacy)
+        }
+    }
+
+    /**
+     * Safely converts executor-simulated `.l2s` hardlink symlinks back into standard files
+     * so the rootfs becomes format-neutral ([HardlinkMetadata.CLEAR]) and can switch between
+     * PRoot and Crest without data loss. Must be called under the exclusive maintenance lease.
+     *
+     * Crash-safe & idempotent: `.l2s` is removed only after every symlink pointing into it
+     * has been atomically replaced on disk.
+     */
+    internal fun dematerializeHardlinkMetadata(root: File): Int {
+        val metadata = hardlinkMetadata(root)
+        require(metadata in setOf(
+            HardlinkMetadata.CLEAR,
+            HardlinkMetadata.CREST,
+            HardlinkMetadata.PROOT,
+            HardlinkMetadata.LEGACY,
+        )) { "Unsupported hardlink format for migration: $metadata" }
+        if (metadata == HardlinkMetadata.CLEAR) {
+            deleteEmptyL2sStore(root)
+            return 0
+        }
+
+        val canonicalRoot = root.canonicalFile.toPath()
+        val l2sDir = canonicalRoot.resolve(".l2s")
+        require(Files.isDirectory(l2sDir, NOFOLLOW_LINKS)) { "Missing .l2s directory during migration" }
+
+        val linksByBacking = LinkedHashMap<Path, MutableList<Path>>()
+        Files.walkFileTree(canonicalRoot, object : SimpleFileVisitor<Path>() {
+            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                return if (dir == l2sDir) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
+            }
+
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (!attrs.isSymbolicLink) return FileVisitResult.CONTINUE
+                val rawTarget = runCatching { Files.readSymbolicLink(file) }.getOrNull() ?: return FileVisitResult.CONTINUE
+                val resolved = resolveL2sTarget(canonicalRoot, l2sDir, file, rawTarget) ?: return FileVisitResult.CONTINUE
+                linksByBacking.getOrPut(resolved) { mutableListOf() }.add(file)
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = FileVisitResult.CONTINUE
+        })
+
+        var materialized = 0
+        for ((backing, links) in linksByBacking) {
+            if (Files.notExists(backing, NOFOLLOW_LINKS)) continue
+            require(Files.isRegularFile(backing, NOFOLLOW_LINKS)) {
+                "Unexpected non-regular backing entry in .l2s: ${backing.fileName}"
+            }
+            val posixAttrs = runCatching {
+                Files.readAttributes(backing, PosixFileAttributes::class.java, NOFOLLOW_LINKS)
+            }.getOrNull()
+            var primaryTarget: Path? = null
+            for (link in links) {
+                val parentDir = checkNotNull(link.parent)
+                var linked = false
+                if (primaryTarget != null) {
+                    val tempLink = parentDir.resolve(".agclio-l2s-${UUID.randomUUID()}.tmp")
+                    try {
+                        Files.createLink(tempLink, primaryTarget)
+                        Files.move(tempLink, link, ATOMIC_MOVE, REPLACE_EXISTING)
+                        linked = true
+                    } catch (_: Exception) {
+                        runCatching { Files.deleteIfExists(tempLink) }
+                    }
+                }
+                if (!linked) {
+                    val tempFile = Files.createTempFile(parentDir, ".agclio-l2s-", ".tmp")
+                    try {
+                        Files.copy(backing, tempFile, REPLACE_EXISTING)
+                        if (posixAttrs != null) {
+                            runCatching { Files.setPosixFilePermissions(tempFile, posixAttrs.permissions()) }
+                            runCatching { Files.setLastModifiedTime(tempFile, posixAttrs.lastModifiedTime()) }
+                        }
+                        Files.move(tempFile, link, ATOMIC_MOVE, REPLACE_EXISTING)
+                    } finally {
+                        runCatching { Files.deleteIfExists(tempFile) }
+                    }
+                    if (primaryTarget == null) primaryTarget = link
+                }
+                materialized++
+            }
+        }
+
+        // Remove .l2s only after every symlink has been atomically replaced.
+        Files.walkFileTree(l2sDir, object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                Files.deleteIfExists(file)
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+                if (exc != null) throw exc
+                Files.deleteIfExists(dir)
+                return FileVisitResult.CONTINUE
+            }
+        })
+
+        require(hardlinkMetadata(root) == HardlinkMetadata.CLEAR) {
+            "Hardlink metadata was not cleared after migration"
+        }
+        return materialized
+    }
+
+    private fun resolveL2sTarget(canonicalRoot: Path, l2sDir: Path, linkPath: Path, rawTarget: Path): Path? {
+        val candidate = if (rawTarget.isAbsolute) {
+            val rawStr = rawTarget.toString()
+            if (rawStr.startsWith("/.l2s/")) {
+                canonicalRoot.resolve(rawStr.removePrefix("/")).normalize()
+            } else {
+                rawTarget.normalize()
+            }
+        } else {
+            (linkPath.parent ?: canonicalRoot).resolve(rawTarget).normalize()
+        }
+        return candidate.takeIf { it.startsWith(l2sDir) && it != l2sDir }
+    }
 
     /** Fill only missing paths. Never follow or replace guest-created links. */
     fun prepareGuestDevices(root: File) = synchronized(lock) {

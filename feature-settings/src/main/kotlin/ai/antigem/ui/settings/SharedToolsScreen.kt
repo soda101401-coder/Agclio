@@ -108,15 +108,27 @@ internal fun SharedToolsScreen(cardBg: Color) {
     }
     var menuTool by remember { mutableStateOf<SharedTool?>(null) }
     var licenseTool by remember { mutableStateOf<SharedTool?>(null) }
-    var advancedTool by remember { mutableStateOf<SharedTool?>(null) }
     var confirmRemoveTool by remember { mutableStateOf<SharedTool?>(null) }
     confirmRemoveTool?.let { tool ->
         val sizeText = inventory?.get(tool)?.takeIf { it.bytes > 0L }?.let { Formatter.formatFileSize(context, it.bytes) }
+        val envTool = currentEnvDevTools[tool]
+        val hasEnvInstall = envTool?.installed == true && envTool.compatible
+        val hasStoreInstall = inventory?.get(tool)?.let { it.active != null || it.releases.isNotEmpty() } == true
         DsConfirmDialog(
             title = "卸载并删除 ${tool.title}",
             message = buildString {
-                append("将停用挂载并永久删除已下载的 ${tool.title} 文件")
-                if (sizeText != null) append("（释放约 $sizeText）")
+                when {
+                    hasStoreInstall && hasEnvInstall -> {
+                        append("将删除公共仓库中的 ${tool.title} 文件")
+                        if (sizeText != null) append("（释放约 $sizeText）")
+                        append("，并卸载当前环境中的安装")
+                    }
+                    hasEnvInstall -> append("将卸载当前环境中的 ${tool.title}（包括离线便携副本或原生软件包）")
+                    else -> {
+                        append("将停用挂载并永久删除已下载的 ${tool.title} 文件")
+                        if (sizeText != null) append("（释放约 $sizeText）")
+                    }
+                }
                 append("，之后随时可重新安装。")
             },
             confirmLabel = "卸载并删除",
@@ -128,89 +140,6 @@ internal fun SharedToolsScreen(cardBg: Color) {
                 SharedTools.remove(context, tool)
             }
         )
-    }
-    advancedTool?.let { tool ->
-        val info = inventory?.get(tool)
-        val envTool = currentEnvDevTools[tool]
-        val busy = states[tool]?.running == true
-        val canImportPortable = SharedTools.canImportPortableTool(context, tool)
-        val alreadyInStore = envTool?.version != null &&
-            info?.releases?.any { it.version == envTool.version } == true
-        val canExportPortable = envTool?.path?.startsWith("/opt/agclio/kernel-tools/") == true && !alreadyInStore
-        val canInstallNative = SharedTools.canInstallNative(context, tool)
-        DsContentDialog(
-            onDismiss = { advancedTool = null },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp)
-            ) {
-                DsSectionHeader("${tool.title} · 高级操作", modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
-                if (canImportPortable) {
-                    DsActionItem(
-                        text = {
-                            Column {
-                                Text("离线复制到当前 Linux 环境")
-                                Text(
-                                    "复制已下载版本到当前容器，不依赖运行时挂载",
-                                    style = AntiGemDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        },
-                        enabled = !busy,
-                        onClick = { advancedTool = null; SharedTools.importPortableTool(context, tool) },
-                    )
-                }
-                if (canExportPortable) {
-                    DsActionItem(
-                        text = {
-                            Column {
-                                Text("导出当前版本到公共仓库")
-                                Text(
-                                    "保留当前安装，不自动切换其他环境",
-                                    style = AntiGemDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        },
-                        enabled = !busy,
-                        onClick = { advancedTool = null; SharedTools.exportPortableTool(context, tool, runtime.id) },
-                    )
-                }
-                if (canInstallNative) {
-                    DsActionItem(
-                        text = {
-                            Column {
-                                Text("使用原生包管理器安装")
-                                Text(
-                                    "通过当前环境的软件源安装原生软件包",
-                                    style = AntiGemDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        },
-                        enabled = !busy,
-                        onClick = { advancedTool = null; SharedTools.installNative(context, tool) },
-                    )
-                    DsActionItem(
-                        text = {
-                            Column {
-                                Text("仅使用本地原生缓存安装")
-                                Text(
-                                    "不联网下载，缺少依赖或索引时直接报错",
-                                    style = AntiGemDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        },
-                        enabled = !busy,
-                        onClick = { advancedTool = null; SharedTools.installNative(context, tool, cachedOnly = true) },
-                    )
-                }
-            }
-        }
     }
     val uriHandler = LocalUriHandler.current
     licenseTool?.let { tool ->
@@ -250,6 +179,27 @@ internal fun SharedToolsScreen(cardBg: Color) {
                 style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         CliRepositoryImportSection(cardBg = cardBg, runtime = runtime, refreshRevision = inventoryRetry)
+        val pendingImportTools = remember(inventory, currentEnvDevTools, runtime.id) {
+            SharedTool.entries.filter { tool ->
+                !tool.sdkData &&
+                    tool != SharedTool.ANDROID_BUILD_TOOLS &&
+                    tool != SharedTool.GIT &&
+                    inventory?.get(tool)?.active != null &&
+                    currentEnvDevTools[tool]?.let { it.installed && it.compatible } != true &&
+                    SharedTools.canImportPortableTool(context, tool)
+            }
+        }
+        val anyImportBusy = pendingImportTools.any { states[it]?.running == true }
+        if (pendingImportTools.isNotEmpty()) {
+            DsSettingsGroup(1, containerColor = cardBg) {
+                DsSettingsRow(
+                    title = "一键离线导入到 ${(runtime as? ai.antigem.data.local.RuntimeEnvironment.IndependentLinux)?.distro?.title ?: runtime.id}",
+                    subtitle = "${pendingImportTools.size} 个工具已在公共仓库就绪，可直接导入当前环境，无需重新下载",
+                    enabled = !anyImportBusy,
+                    onClick = { SharedTools.importAllStoreToolsToCurrentEnvironment(context) }
+                )
+            }
+        }
         val groups = listOf(
             R.string.shared_tools_languages to listOf(SharedTool.NODE, SharedTool.PYTHON, SharedTool.BUN, SharedTool.GO, SharedTool.RUST, SharedTool.JAVA, SharedTool.UV),
             R.string.shared_tools_commands to listOf(SharedTool.GIT, SharedTool.RIPGREP, SharedTool.JQ, SharedTool.FD, SharedTool.CODEX_ACP),
@@ -306,8 +256,10 @@ internal fun SharedToolsScreen(cardBg: Color) {
                     } else null
                     val envTool = currentEnvDevTools[tool]
                     val readyInEnv = envTool?.installed == true && envTool.compatible
+                    val needsEnvImport = !tool.sdkData && tool != SharedTool.ANDROID_BUILD_TOOLS &&
+                        version != null && !readyInEnv && SharedTools.canImportPortableTool(context, tool)
                     val installedAny = version != null || readyInEnv || hasReleases
-                    val activeInstalled = version != null || readyInEnv
+                    val activeInstalled = readyInEnv || (version != null && !needsEnvImport)
                     val installedVersion = if (readyInEnv) envTool?.version ?: version else version
                     val check = rememberComponentUpdateCheck(
                         runtime.identity to tool.id,
@@ -326,6 +278,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                     val isChecking = check.checking
                     val baseVersionLabel = when {
                         readyInEnv -> envTool?.version ?: version ?: "已安装"
+                        needsEnvImport -> "仓库已有 $version · 未导入当前环境"
                         version != null -> version
                         else -> "已安装"
                     }
@@ -354,13 +307,9 @@ internal fun SharedToolsScreen(cardBg: Color) {
                         add(status)
                         if (showSize) add(sizeLabel!!)
                     }.joinToString(" · ")
-                    val alreadyInStore = envTool?.version != null &&
-                        info?.releases?.any { it.version == envTool.version } == true
-                    val hasAdvancedActions = SharedTools.canImportPortableTool(context, tool) ||
-                        (envTool?.path?.startsWith("/opt/agclio/kernel-tools/") == true && !alreadyInStore) ||
-                        SharedTools.canInstallNative(context, tool)
+                    val canSwitchToNative = tool != SharedTool.GIT && SharedTools.canInstallNative(context, tool)
                     val cacheBytes = info?.cacheBytes ?: 0L
-                    val hasMenuItems = installedAny || hasAdvancedActions || cacheBytes > 0L
+                    val hasMenuItems = installedAny || canSwitchToNative || cacheBytes > 0L
 
                     SettingsContentCard {
                         Row(
@@ -376,7 +325,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                                 ) {
-                                    if (readyInEnv || version != null) {
+                                    if (readyInEnv || (version != null && !needsEnvImport)) {
                                         Box(
                                             Modifier
                                                 .size(7.dp)
@@ -428,6 +377,12 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                         if (tool.sdkData) licenseTool = tool
                                         else SharedTools.install(context, tool)
                                     }
+                                )
+                                needsEnvImport -> DsButton(
+                                    text = "导入当前环境",
+                                    kind = DsButtonKind.PRIMARY,
+                                    minHeight = 34.dp,
+                                    onClick = { SharedTools.importPortableTool(context, tool) }
                                 )
                                 version == null && hasReleases -> DsButton(
                                     text = "恢复挂载",
@@ -501,11 +456,11 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                                 )
                                             }
                                         }
-                                        if (version != null) {
+                                        if (canSwitchToNative) {
                                             DsActionItem(
-                                                text = { Text("暂停挂载") },
-                                                leadingIcon = { Icon(DsRoundedIcons.Stop, null) },
-                                                onClick = { menuTool = null; SharedTools.select(context, tool, null) }
+                                                text = { Text("改用原生包安装") },
+                                                leadingIcon = { Icon(DsRoundedIcons.Download, null) },
+                                                onClick = { menuTool = null; SharedTools.installNative(context, tool) }
                                             )
                                         }
                                         if (cacheBytes > 0L) {
@@ -516,14 +471,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                                 onClick = { menuTool = null; SharedTools.clearDownloadCache(context, tool) }
                                             )
                                         }
-                                        if (hasAdvancedActions) {
-                                            DsActionItem(
-                                                text = { Text("高级安装方式…") },
-                                                leadingIcon = { Icon(DsRoundedIcons.Settings, null) },
-                                                onClick = { menuTool = null; advancedTool = tool }
-                                            )
-                                        }
-                                        if (hasReleases || version != null) {
+                                        if (installedAny) {
                                             DsHairlineDivider()
                                             DsActionItem(
                                                 text = { Text("卸载并删除", color = AppColors.danger) },
