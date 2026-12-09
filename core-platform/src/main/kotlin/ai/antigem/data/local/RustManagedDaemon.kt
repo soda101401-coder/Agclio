@@ -152,7 +152,6 @@ internal class RustManagedDaemon(
     /** Probes CLI installation and syncs running state for the active runtime from the Rust host. */
     suspend fun probe(context: Context): State = withContext(Dispatchers.IO) {
         val runtime = currentSupportedRuntime(context)
-        retireOtherBindings(keepRuntimeId = runtime?.id)
 
         val binary = runtime?.let(::resolveBinary)
         val nativeStatus = runtime?.let {
@@ -204,7 +203,6 @@ internal class RustManagedDaemon(
         withContext(Dispatchers.IO) {
             val runtime = currentSupportedRuntime(context)
                 ?: return@withContext Result.failure(IOException(UNSUPPORTED_RUNTIME_MSG))
-            retireOtherBindings(keepRuntimeId = runtime.id)
 
             publishState(_state.value.copy(phase = Phase.INSTALLING, runtimeId = runtime.id, error = null))
             appendLog("Installing ${spec.npmPackage} in ${runtime.id}...")
@@ -235,7 +233,7 @@ internal class RustManagedDaemon(
 
     /**
      * Ensures the Rust-hosted daemon is running for the current supported runtime.
-     * Always resolves the active runtime first and retires stale bindings from other environments.
+     * Always resolves the active runtime first and isolates bindings per runtimeId without stopping other environments.
      */
     suspend fun ensureStarted(
         context: Context,
@@ -244,7 +242,6 @@ internal class RustManagedDaemon(
     ): NativeSession = lifecycleMutex.withLock {
         withContext(Dispatchers.IO) {
             val runtime = currentSupportedRuntime(context)
-            retireOtherBindings(keepRuntimeId = runtime?.id)
             if (runtime == null) {
                 publishState(disconnectedCopy(Phase.ERROR, error = UNSUPPORTED_RUNTIME_MSG, runtimeId = null, port = null))
                 throw IOException(UNSUPPORTED_RUNTIME_MSG)
@@ -318,32 +315,54 @@ internal class RustManagedDaemon(
         }
     }
 
-    /** Stops all tracked daemon bindings (and any fallback runtime recorded in state). */
-    suspend fun stop() = lifecycleMutex.withLock {
+    /**
+     * Stops the daemon binding for [runtimeId], or all tracked daemon bindings when [runtimeId] is null.
+     * Stopping a specific runtime leaves instances running in other environments untouched.
+     */
+    suspend fun stop(runtimeId: String? = null) = lifecycleMutex.withLock {
         withContext(Dispatchers.IO) {
-            val fallbackRuntimeId = _state.value.runtimeId
-            publishState(disconnectedCopy(Phase.STOPPED, error = null))
             val targets = mutableListOf<Pair<String, String?>>()
-            val seenRuntimes = mutableSetOf<String>()
-            for (slot in inventory.values.toList()) {
-                val binding = slot.binding ?: continue
-                binding.exited.set(true)
-                if (slot.binding === binding) inventory.setBinding(slot, null)
-                seenRuntimes.add(binding.session.runtimeId)
-                targets.add(binding.session.runtimeId to binding.executionId)
+            if (runtimeId != null) {
+                val slot = inventory[runtimeId]
+                val binding = slot?.binding
+                if (binding != null) {
+                    binding.exited.set(true)
+                    if (slot.binding === binding) inventory.setBinding(slot, null)
+                    targets.add(runtimeId to binding.executionId)
+                } else {
+                    targets.add(runtimeId to null)
+                }
+                if (_state.value.runtimeId == runtimeId) {
+                    publishState(disconnectedCopy(Phase.STOPPED, error = null))
+                }
+            } else {
+                val fallbackRuntimeId = _state.value.runtimeId
+                publishState(disconnectedCopy(Phase.STOPPED, error = null))
+                val seenRuntimes = mutableSetOf<String>()
+                for (slot in inventory.values.toList()) {
+                    val binding = slot.binding ?: continue
+                    binding.exited.set(true)
+                    if (slot.binding === binding) inventory.setBinding(slot, null)
+                    seenRuntimes.add(binding.session.runtimeId)
+                    targets.add(binding.session.runtimeId to binding.executionId)
+                }
+                if (!fallbackRuntimeId.isNullOrBlank() && fallbackRuntimeId !in seenRuntimes) {
+                    targets.add(fallbackRuntimeId to null)
+                }
             }
-            if (!fallbackRuntimeId.isNullOrBlank() && fallbackRuntimeId !in seenRuntimes) {
-                targets.add(fallbackRuntimeId to null)
-            }
-            for ((runtimeId, executionId) in targets) {
-                runCatching { stopRemote(runtimeId, executionId) }
-                    .onFailure { Log.w(tag, "Failed to stop Rust-hosted ${spec.id} ($runtimeId): ${it.message}") }
+            for ((targetRuntimeId, executionId) in targets) {
+                runCatching { stopRemote(targetRuntimeId, executionId) }
+                    .onFailure { Log.w(tag, "Failed to stop Rust-hosted ${spec.id} ($targetRuntimeId): ${it.message}") }
             }
         }
     }
 
+    /** Restarts only the daemon in the currently active runtime environment, leaving other environments running. */
     suspend fun restart(context: Context, preferredPort: Int = spec.defaultPort): NativeSession {
-        stop()
+        val activeRuntimeId = withContext(Dispatchers.IO) { currentSupportedRuntime(context)?.id }
+        if (activeRuntimeId != null) {
+            stop(activeRuntimeId)
+        }
         return ensureStarted(context, preferredPort = preferredPort)
     }
 
@@ -469,8 +488,12 @@ internal class RustManagedDaemon(
     }
 
     private fun currentBinding(runtimeId: String?): Binding? =
-        if (runtimeId != null) inventory[runtimeId]?.binding?.takeIf { it.live }
-        else inventory.values.firstNotNullOfOrNull { it.binding?.takeIf { b -> b.live } }
+        if (runtimeId != null) {
+            inventory[runtimeId]?.binding?.takeIf { it.live }
+        } else {
+            _state.value.runtimeId?.let { inventory[it]?.binding?.takeIf { b -> b.live } }
+                ?: inventory.values.firstNotNullOfOrNull { it.binding?.takeIf { b -> b.live } }
+        }
 
     private fun syncBinding(context: Context, host: RustLocalBridge.Session, session: NativeSession): Binding {
         val slot = inventory.instance(session.runtimeId)
@@ -488,23 +511,6 @@ internal class RustManagedDaemon(
         if (expectedExitedFlag != null && current.exited !== expectedExitedFlag) return null
         inventory.setBinding(slot, null)
         return current
-    }
-
-    /** Retires and stops any in-memory bindings belonging to a different runtime than [keepRuntimeId]. */
-    private fun retireOtherBindings(keepRuntimeId: String?) {
-        val stale = inventory.values.mapNotNull { slot ->
-            val binding = slot.binding ?: return@mapNotNull null
-            if (binding.session.runtimeId == keepRuntimeId) null else slot to binding
-        }
-        for ((slot, binding) in stale) {
-            val staleRuntimeId = binding.session.runtimeId
-            val staleExecutionId = binding.executionId
-            binding.exited.set(true)
-            if (slot.binding === binding) inventory.setBinding(slot, null)
-            Log.i(tag, "Retiring stale ${spec.id} binding for runtime=$staleRuntimeId (active=$keepRuntimeId)")
-            runCatching { stopRemote(staleRuntimeId, staleExecutionId) }
-                .onFailure { Log.w(tag, "Failed to stop stale ${spec.id} ($staleRuntimeId): ${it.message}") }
-        }
     }
 
     private fun handleBindingExited(runtimeId: String, exitedFlag: AtomicBoolean) {

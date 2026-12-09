@@ -109,7 +109,7 @@ object DshLocalRuntime {
     )
 
     /** Stops the Rust-hosted local `dsh web` daemon if running. */
-    suspend fun stop() = daemon.stop()
+    suspend fun stop(runtimeId: String? = null) = daemon.stop(runtimeId)
 
     suspend fun restart(context: Context, preferredPort: Int = DEFAULT_PORT): RunningSession =
         daemon.restart(context, preferredPort = preferredPort).toRunningSession()
