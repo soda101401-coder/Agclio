@@ -31,8 +31,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
 
 /**
@@ -87,9 +87,6 @@ class DshBackendService(
     val error: StateFlow<String?> = _error.asStateFlow()
 
     @Volatile
-    private var connection: DshConnection? = null
-
-    @Volatile
     private var mux: DshMuxClient? = null
 
     @Volatile
@@ -100,9 +97,6 @@ class DshBackendService(
 
     @Volatile
     private var followJob: Job? = null
-
-    @Volatile
-    private var activeTranscript: DshTranscript? = null
 
     /**
      * Connects to the on-device `dsh web` engine (starting it if needed, and optionally
@@ -187,19 +181,16 @@ class DshBackendService(
         }.onFailure { Log.w(TAG, "listModels failed: ${it.message}") }
     }
 
-    suspend fun createAndSelectSession(cwd: String? = null): Result<String> {
-        val client = rpc ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
-        return runCatching {
-            val created = client.createSession(cwd = cwd)
-            refreshCatalogAndSessions()
-            selectSession(created.sessionId)
-            created.sessionId
-        }
+    suspend fun createAndSelectSession(cwd: String? = null): Result<String> = withRpc { client ->
+        val created = client.createSession(cwd = cwd)
+        refreshCatalogAndSessions()
+        selectSession(created.sessionId)
+        created.sessionId
     }
 
     fun selectSession(sessionId: String) {
         val conv = _conversations.value.firstOrNull { it.id == sessionId }
-            ?: Conversation(id = sessionId, title = "DeepSeek DSH", sessionId = sessionId, agent = AgentKind.DSH)
+            ?: Conversation(id = sessionId, title = DEFAULT_SESSION_TITLE, sessionId = sessionId, agent = AgentKind.DSH)
         _currentConversation.value = conv
         startFollowingSession(sessionId)
     }
@@ -208,19 +199,14 @@ class DshBackendService(
         text: String,
         images: List<DshPromptImage> = emptyList(),
         mode: String = "queue"
-    ): Result<String> {
-        val client = rpc ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
-        val sessionId = _currentConversation.value?.id ?: createAndSelectSession().getOrElse {
-            return Result.failure(it)
-        }
-        return runCatching {
-            val reqId = client.prompt(sessionId = sessionId, text = text, mode = mode, images = images)
-            _isStreaming.value = true
-            _runState.value = AgentRunSnapshot(phase = AgentRunPhase.WAITING_MODEL)
-            reqId
-        }.onFailure { e ->
-            _error.value = e.message
-        }
+    ): Result<String> = withRpc { client ->
+        val sessionId = _currentConversation.value?.id ?: createAndSelectSession().getOrThrow()
+        val reqId = client.prompt(sessionId = sessionId, text = text, mode = mode, images = images)
+        _isStreaming.value = true
+        _runState.value = AgentRunSnapshot(phase = AgentRunPhase.WAITING_MODEL)
+        reqId
+    }.onFailure { e ->
+        _error.value = e.message
     }
 
     suspend fun stopStreaming() {
@@ -229,34 +215,24 @@ class DshBackendService(
         runCatching { client.cancelSession(sessionId) }
     }
 
-    suspend fun selectModel(compositeModelId: String, reasoningEffort: String? = null): Result<Unit> {
-        val client = rpc ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
+    suspend fun selectModel(compositeModelId: String, reasoningEffort: String? = null): Result<Unit> = withRpc { client ->
         val parts = compositeModelId.split(':', limit = 2)
-        if (parts.size != 2) return Result.failure(IllegalArgumentException("模型 ID 格式应为 provider:model"))
+        require(parts.size == 2) { "模型 ID 格式应为 provider:model" }
         val (provider, model) = parts
         preferences.setSelectedModel(compositeModelId)
         reasoningEffort?.let { preferences.setReasoningEffort(it) }
         _selectedModelId.value = compositeModelId
 
-        val sessionId = _currentConversation.value?.id ?: return Result.success(Unit)
-        return runCatching {
-            client.selectModel(sessionId, provider = provider, model = model, reasoningEffort = reasoningEffort)
-            Unit
-        }
+        val sessionId = _currentConversation.value?.id ?: return@withRpc
+        client.selectModel(sessionId, provider = provider, model = model, reasoningEffort = reasoningEffort)
     }
 
-    suspend fun respondApproval(eventId: String, allow: Boolean, reason: String? = null): Result<Unit> {
-        val client = rpc ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
-        return runCatching {
-            client.respondApproval(eventId = eventId, decision = if (allow) "allow" else "deny", reason = reason)
-        }
+    suspend fun respondApproval(eventId: String, allow: Boolean, reason: String? = null): Result<Unit> = withRpc { client ->
+        client.respondApproval(eventId = eventId, decision = if (allow) "allow" else "deny", reason = reason)
     }
 
-    suspend fun answerQuestion(sessionId: String, callId: String, answers: List<String>): Result<Unit> {
-        val client = rpc ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
-        return runCatching {
-            client.answerUserQuestion(sessionId = sessionId, callId = callId, answers = answers)
-        }
+    suspend fun answerQuestion(sessionId: String, callId: String, answers: List<String>): Result<Unit> = withRpc { client ->
+        client.answerUserQuestion(sessionId = sessionId, callId = callId, answers = answers)
     }
 
     suspend fun disconnect(stopLocalEngine: Boolean = false) {
@@ -268,12 +244,41 @@ class DshBackendService(
         mux?.close()
         mux = null
         rpc = null
-        connection = null
         _connected.value = false
         _isStreaming.value = false
         _runState.value = AgentRunSnapshot.IDLE
         if (stopLocalEngine) {
             DshLocalRuntime.stop()
+        }
+    }
+
+    suspend fun renameSession(sessionId: String, title: String): Result<String> = withRpc { client ->
+        val updated = client.renameSession(sessionId, title)
+        refreshCatalogAndSessions()
+        updated
+    }
+
+    suspend fun setSessionArchived(sessionId: String, archived: Boolean): Result<Unit> = withRpc { client ->
+        if (archived) client.archiveSession(sessionId, stopActivity = true)
+        else client.unarchiveSession(sessionId)
+        refreshCatalogAndSessions()
+    }
+
+    suspend fun forkSession(sessionId: String): Result<String> = withRpc { client ->
+        val forkedId = client.forkSession(sessionId)
+        refreshCatalogAndSessions()
+        if (forkedId.isNotBlank()) selectSession(forkedId)
+        forkedId
+    }
+
+    private suspend inline fun <T> withRpc(block: suspend (DshRpcClient) -> T): Result<T> {
+        val client = rpc ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
+        return try {
+            Result.success(block(client))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
@@ -301,7 +306,6 @@ class DshBackendService(
         muxClient.awaitReady()
         val rpcClient = DshRpcClient(conn, muxClient)
 
-        connection = conn
         mux = muxClient
         rpc = rpcClient
         _connected.value = true
@@ -320,30 +324,25 @@ class DshBackendService(
                     val questions = ArrayList<DshUserQuestionRequest>()
                     for ((eventId, wf) in map) {
                         val payload = wf.payload as? JsonObject ?: continue
-                        val sid = payload["sessionId"]?.jsonPrimitive?.contentOrNull
-                            ?: payload["agentId"]?.jsonPrimitive?.contentOrNull
-                            ?: ""
-                        val callId = payload["callId"]?.jsonPrimitive?.contentOrNull ?: ""
+                        val sid = payload.str("sessionId") ?: payload.str("agentId") ?: ""
+                        val callId = payload.str("callId") ?: ""
                         when (wf.name) {
                             "approval/request" -> approvals += DshApprovalRequest(
                                 eventId = eventId,
                                 sessionId = sid,
                                 callId = callId,
-                                toolName = payload["toolName"]?.jsonPrimitive?.contentOrNull
-                                    ?: payload["name"]?.jsonPrimitive?.contentOrNull ?: "tool",
-                                description = payload["description"]?.jsonPrimitive?.contentOrNull
-                                    ?: payload["summary"]?.jsonPrimitive?.contentOrNull ?: "",
+                                toolName = payload.str("toolName") ?: payload.str("name") ?: "tool",
+                                description = payload.str("description") ?: payload.str("summary") ?: "",
                                 rawPayload = payload
                             )
                             "user-questions/request" -> {
                                 val opts = (payload["options"] as? JsonArray).orEmpty()
-                                    .mapNotNull { it.jsonPrimitive.contentOrNull }
+                                    .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
                                 questions += DshUserQuestionRequest(
                                     eventId = eventId,
                                     sessionId = sid,
                                     callId = callId,
-                                    question = payload["question"]?.jsonPrimitive?.contentOrNull
-                                        ?: payload["message"]?.jsonPrimitive?.contentOrNull ?: "",
+                                    question = payload.str("question") ?: payload.str("message") ?: "",
                                     options = opts,
                                     rawPayload = payload
                                 )
@@ -355,11 +354,7 @@ class DshBackendService(
                 }
             }
             muxClient.hostEvents.collect { ev ->
-                if (ev is DshHostEvent.Emit &&
-                    (ev.name == "api-session/added" ||
-                        ev.name == "api-session/removed" ||
-                        ev.name == "credentials/reference-updated")
-                ) {
+                if (ev is DshHostEvent.Emit && ev.name in REFRESH_TRIGGER_EVENTS) {
                     refreshCatalogAndSessions()
                 }
             }
@@ -369,7 +364,6 @@ class DshBackendService(
     private fun startFollowingSession(sessionId: String) {
         followJob?.cancel()
         val transcript = DshTranscript(sessionId)
-        activeTranscript = transcript
         _messages.value = emptyList()
 
         followJob = scope.launch {
@@ -422,37 +416,9 @@ class DshBackendService(
         }
     }
 
-    suspend fun renameSession(sessionId: String, title: String): Result<String> {
-        val client = rpc ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
-        return runCatching {
-            val updated = client.renameSession(sessionId, title)
-            refreshCatalogAndSessions()
-            updated
-        }
-    }
-
-    suspend fun setSessionArchived(sessionId: String, archived: Boolean): Result<Unit> {
-        val client = rpc ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
-        return runCatching {
-            if (archived) client.archiveSession(sessionId, stopActivity = true)
-            else client.unarchiveSession(sessionId)
-            refreshCatalogAndSessions()
-        }
-    }
-
-    suspend fun forkSession(sessionId: String): Result<String> {
-        val client = rpc ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
-        return runCatching {
-            val forkedId = client.forkSession(sessionId)
-            refreshCatalogAndSessions()
-            if (forkedId.isNotBlank()) selectSession(forkedId)
-            forkedId
-        }
-    }
-
     private fun DshSessionSummary.toConversation(): Conversation = Conversation(
         id = sessionId,
-        title = title ?: "DeepSeek DSH",
+        title = title ?: DEFAULT_SESSION_TITLE,
         sessionId = sessionId,
         createdAt = createdAtMs,
         updatedAt = updatedAtMs,
@@ -462,7 +428,15 @@ class DshBackendService(
         workingDirectory = cwd
     )
 
+    private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
+
     companion object {
         private const val TAG = "DshBackendService"
+        private const val DEFAULT_SESSION_TITLE = "DeepSeek DSH"
+        private val REFRESH_TRIGGER_EVENTS = setOf(
+            "api-session/added",
+            "api-session/removed",
+            "credentials/reference-updated"
+        )
     }
 }

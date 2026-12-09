@@ -9,9 +9,9 @@ import ai.antigem.domain.model.ToolType
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.util.TreeMap
 
@@ -31,29 +31,18 @@ class DshTranscript(private val conversationId: String) {
     private data class MutableToolDraft(
         val callId: String,
         var name: String,
-        val args: StringBuilder = StringBuilder(),
-        var status: String = "RUNNING",
-        var output: String = ""
+        val args: StringBuilder = StringBuilder()
     )
 
     val isRunning: Boolean get() = running
     val sessionTitle: String? get() = title
 
-    fun clear() {
-        durableEvents.clear()
-        clearDraft()
-        running = false
-    }
-
     /** Applies one JSON frame emitted by `session/follow`. */
     fun applyFollowFrame(frame: JsonElement) {
         val obj = frame as? JsonObject ?: return
-        when (obj["type"]?.jsonPrimitive?.contentOrNull) {
+        when (obj.str("type")) {
             "snapshot" -> applySnapshot(obj)
-            "event" -> {
-                val eventObj = (obj["event"] as? JsonObject) ?: obj
-                recordDurableEvent(eventObj)
-            }
+            "event" -> recordDurableEvent((obj["event"] as? JsonObject) ?: obj)
             "assistant-stream" -> applyAssistantStream(obj)
         }
     }
@@ -62,64 +51,50 @@ class DshTranscript(private val conversationId: String) {
         durableEvents.clear()
         clearDraft()
         val projections = snapshot["projections"] as? JsonObject
-        projections?.get("title")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { title = it }
-        val events = snapshot["events"] as? JsonArray
-        events?.forEach { el ->
+        projections?.str("title")?.takeIf { it.isNotBlank() }?.let { title = it }
+        (snapshot["events"] as? JsonArray)?.forEach { el ->
             (el as? JsonObject)?.let { recordDurableEvent(it) }
         }
-        val status = projections?.get("running")?.jsonPrimitive?.contentOrNull
-        if (status != null) {
-            running = status == "true"
-        }
+        projections?.str("running")?.let { running = it == "true" }
     }
 
     private fun recordDurableEvent(event: JsonObject) {
-        val seq = event["seq"]?.jsonPrimitive?.intOrNull ?: (durableEvents.lastKeyOrZero() + 1)
+        val seq = event.int("seq") ?: ((if (durableEvents.isEmpty()) 0 else durableEvents.lastKey()) + 1)
         durableEvents[seq] = event
-        when (event["type"]?.jsonPrimitive?.contentOrNull) {
+        when (event.str("type")) {
             "turn/start" -> running = true
             "turn/end" -> {
                 running = false
                 clearDraft()
             }
             "assistant/message" -> clearDraft()
-            "session/title" -> {
-                event["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { title = it }
-            }
+            "session/title" -> event.str("title")?.takeIf { it.isNotBlank() }?.let { title = it }
         }
     }
 
     private fun applyAssistantStream(frame: JsonObject) {
         running = true
-        val attemptId = frame["attemptId"]?.jsonPrimitive?.contentOrNull
+        val attemptId = frame.str("attemptId")
         if (attemptId != null && attemptId != draftAttemptId) {
             clearDraft()
             draftAttemptId = attemptId
         }
         val chunk = (frame["chunk"] as? JsonObject) ?: frame
-        when (chunk["type"]?.jsonPrimitive?.contentOrNull) {
-            "text-delta" -> {
-                chunk["delta"]?.jsonPrimitive?.contentOrNull?.let { draftText.append(it) }
-                    ?: chunk["text"]?.jsonPrimitive?.contentOrNull?.let { draftText.append(it) }
-            }
-            "reasoning-delta" -> {
-                chunk["delta"]?.jsonPrimitive?.contentOrNull?.let { draftReasoning.append(it) }
-                    ?: chunk["text"]?.jsonPrimitive?.contentOrNull?.let { draftReasoning.append(it) }
-            }
+        when (chunk.str("type")) {
+            "text-delta" -> (chunk.str("delta") ?: chunk.str("text"))?.let(draftText::append)
+            "reasoning-delta" -> (chunk.str("delta") ?: chunk.str("text"))?.let(draftReasoning::append)
             "tool-call-delta" -> {
-                val callId = chunk["callId"]?.jsonPrimitive?.contentOrNull ?: return
-                val name = chunk["name"]?.jsonPrimitive?.contentOrNull ?: "tool"
-                val delta = chunk["argumentsDelta"]?.jsonPrimitive?.contentOrNull
-                    ?: chunk["delta"]?.jsonPrimitive?.contentOrNull
-                    ?: ""
+                val callId = chunk.str("callId") ?: return
+                val name = chunk.str("name") ?: "tool"
+                val delta = chunk.str("argumentsDelta") ?: chunk.str("delta") ?: ""
                 val entry = draftToolCalls.getOrPut(callId) { MutableToolDraft(callId, name) }
                 if (name.isNotBlank() && entry.name == "tool") entry.name = name
                 entry.args.append(delta)
             }
             "block-start" -> {
-                if (chunk["blockType"]?.jsonPrimitive?.contentOrNull == "tool-call") {
-                    val callId = chunk["callId"]?.jsonPrimitive?.contentOrNull ?: return
-                    val name = chunk["name"]?.jsonPrimitive?.contentOrNull ?: "tool"
+                if (chunk.str("blockType") == "tool-call") {
+                    val callId = chunk.str("callId") ?: return
+                    val name = chunk.str("name") ?: "tool"
                     draftToolCalls.getOrPut(callId) { MutableToolDraft(callId, name) }
                 }
             }
@@ -140,24 +115,24 @@ class DshTranscript(private val conversationId: String) {
         val toolResults = HashMap<String, Pair<String, Boolean>>() // callId -> (output, ok)
 
         for (event in durableEvents.values) {
-            if (event["type"]?.jsonPrimitive?.contentOrNull == "tool/result") {
-                val callId = event["callId"]?.jsonPrimitive?.contentOrNull ?: continue
+            if (event.str("type") == "tool/result") {
+                val callId = event.str("callId") ?: continue
                 val ok = event["failure"] == null
                 val parts = event["parts"] as? JsonArray ?: event["content"] as? JsonArray
-                val text = extractTextParts(parts)
-                    .ifBlank { (event["failure"] as? JsonObject)?.get("message")?.jsonPrimitive?.contentOrNull.orEmpty() }
+                val text = extractPartsByType(parts, "text")
+                    .ifBlank { (event["failure"] as? JsonObject)?.str("message").orEmpty() }
                 toolResults[callId] = text to ok
             }
         }
 
         for ((seq, event) in durableEvents) {
-            val type = event["type"]?.jsonPrimitive?.contentOrNull ?: continue
-            val ts = event["timestamp"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis()
+            val type = event.str("type") ?: continue
+            val ts = event.long("timestamp") ?: System.currentTimeMillis()
             when (type) {
                 "user/message" -> {
-                    val sourceKind = (event["source"] as? JsonObject)?.get("kind")?.jsonPrimitive?.contentOrNull
+                    val sourceKind = (event["source"] as? JsonObject)?.str("kind")
                     if (sourceKind != null && sourceKind != "user") continue
-                    val text = extractTextParts(event["content"] as? JsonArray)
+                    val text = extractPartsByType(event["content"] as? JsonArray, "text")
                     if (text.isBlank()) continue
                     result += ChatMessage(
                         id = "dsh-u-$seq",
@@ -174,7 +149,6 @@ class DshTranscript(private val conversationId: String) {
                     val reasoning = extractPartsByType(contentArr, "reasoning").takeIf { it.isNotBlank() }
                     val calls = extractToolCalls(contentArr, toolResults)
                     val usage = parseUsage(event["usage"] as? JsonObject)
-                    val modelId = event["model"]?.jsonPrimitive?.contentOrNull
                     result += ChatMessage(
                         id = "dsh-a-$seq",
                         conversationId = conversationId,
@@ -185,7 +159,7 @@ class DshTranscript(private val conversationId: String) {
                         isStreaming = false,
                         tokenUsage = usage,
                         createdAt = ts,
-                        modelId = modelId,
+                        modelId = event.str("model"),
                         sequence = seq
                     )
                 }
@@ -194,14 +168,15 @@ class DshTranscript(private val conversationId: String) {
 
         if (draftText.isNotEmpty() || draftReasoning.isNotEmpty() || draftToolCalls.isNotEmpty()) {
             val liveTools = draftToolCalls.values.map { td ->
+                val argsText = td.args.toString()
                 ToolCall(
                     id = td.callId,
                     name = td.name,
                     toolType = classifyToolType(td.name),
-                    command = td.args.toString(),
-                    status = td.status,
-                    output = td.output,
-                    inputRaw = td.args.toString()
+                    command = argsText,
+                    status = "RUNNING",
+                    output = "",
+                    inputRaw = argsText
                 )
             }
             result += ChatMessage(
@@ -224,18 +199,13 @@ class DshTranscript(private val conversationId: String) {
         draftToolCalls.clear()
     }
 
-    private fun TreeMap<Int, JsonObject>.lastKeyOrZero(): Int = if (isEmpty()) 0 else lastKey()
-
-    private fun extractTextParts(parts: JsonArray?): String = extractPartsByType(parts, "text")
-
     private fun extractPartsByType(parts: JsonArray?, targetType: String): String {
         if (parts == null) return ""
         return buildString {
             for (el in parts) {
                 val obj = el as? JsonObject ?: continue
-                if (obj["type"]?.jsonPrimitive?.contentOrNull == targetType) {
-                    val t = obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    if (t.isNotEmpty()) append(t)
+                if (obj.str("type") == targetType) {
+                    obj.str("text")?.takeIf { it.isNotEmpty() }?.let(::append)
                 }
             }
         }
@@ -249,12 +219,10 @@ class DshTranscript(private val conversationId: String) {
         val list = ArrayList<ToolCall>()
         for (el in parts) {
             val obj = el as? JsonObject ?: continue
-            if (obj["type"]?.jsonPrimitive?.contentOrNull != "tool-call") continue
-            val callId = obj["callId"]?.jsonPrimitive?.contentOrNull ?: continue
-            val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: "tool"
-            val rawArgs = obj["arguments"]?.jsonPrimitive?.contentOrNull
-                ?: obj["input"]?.toString()
-                ?: ""
+            if (obj.str("type") != "tool-call") continue
+            val callId = obj.str("callId") ?: continue
+            val name = obj.str("name") ?: "tool"
+            val rawArgs = obj.str("arguments") ?: obj["input"]?.toString() ?: ""
             val res = results[callId]
             list += ToolCall(
                 id = callId,
@@ -275,13 +243,11 @@ class DshTranscript(private val conversationId: String) {
 
     private fun parseUsage(obj: JsonObject?): TokenUsage? {
         if (obj == null) return null
-        val prompt = obj["inputTokens"]?.jsonPrimitive?.intOrNull
-            ?: obj["promptTokens"]?.jsonPrimitive?.intOrNull ?: 0
-        val output = obj["outputTokens"]?.jsonPrimitive?.intOrNull
-            ?: obj["completionTokens"]?.jsonPrimitive?.intOrNull ?: 0
-        val cached = obj["cacheReadTokens"]?.jsonPrimitive?.intOrNull ?: 0
-        val reasoning = obj["reasoningTokens"]?.jsonPrimitive?.intOrNull ?: 0
-        val total = obj["totalTokens"]?.jsonPrimitive?.intOrNull ?: (prompt + output)
+        val prompt = obj.int("inputTokens") ?: obj.int("promptTokens") ?: 0
+        val output = obj.int("outputTokens") ?: obj.int("completionTokens") ?: 0
+        val cached = obj.int("cacheReadTokens") ?: 0
+        val reasoning = obj.int("reasoningTokens") ?: 0
+        val total = obj.int("totalTokens") ?: (prompt + output)
         if (total == 0 && prompt == 0 && output == 0) return null
         return TokenUsage(
             promptTokens = prompt,
@@ -305,4 +271,8 @@ class DshTranscript(private val conversationId: String) {
             else -> ToolType.UNKNOWN
         }
     }
+
+    private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
+    private fun JsonObject.int(key: String): Int? = (get(key) as? JsonPrimitive)?.intOrNull
+    private fun JsonObject.long(key: String): Long? = (get(key) as? JsonPrimitive)?.longOrNull
 }

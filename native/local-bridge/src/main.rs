@@ -22,6 +22,7 @@ mod opencode_config;
 mod opencode_host;
 mod opencode_models;
 mod paseo_host;
+mod daemon_host;
 mod dsh_host;
 mod cli_controls;
 mod permissions;

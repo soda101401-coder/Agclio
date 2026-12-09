@@ -11,9 +11,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.net.URI
 import java.net.URLDecoder
@@ -31,7 +29,6 @@ object DshProtocol {
     const val REMOTE_MUX_PATH = "/api/remote.mux"
     const val HOST_EVENTS_ENDPOINT = "\$events"
     const val HOST_EVENTS_RESULT_ENDPOINT = "\$events/result"
-    const val FILE_UPLOAD_BINARY_PATH = "/api/session/uploadFileBinary"
 
     val json = Json {
         ignoreUnknownKeys = true
@@ -113,21 +110,20 @@ object DshProtocol {
     /** Parses a unary RPC `server-response` envelope. */
     fun decodeRpcResponse(rawJson: String): DshRpcOutcome {
         val root = json.parseToJsonElement(rawJson).jsonObject
-        val type = root["type"]?.jsonPrimitive?.contentOrNull
+        val type = root.str("type")
         if (type != null && type != "server-response") {
             throw DshProtocolException("Unexpected RPC envelope type: $type")
         }
-        val result = root["result"]?.jsonObject
+        val result = root["result"] as? JsonObject
             ?: throw DshProtocolException("Missing result object in RPC response")
-        val ok = result["ok"]?.jsonPrimitive?.booleanOrNull == true
-        return if (ok) {
+        return if (result.bool("ok") == true) {
             DshRpcOutcome.Ok(result["value"] ?: JsonNull)
         } else {
-            val errObj = result["error"]?.jsonObject
+            val errObj = result["error"] as? JsonObject
             DshRpcOutcome.Error(
                 DshRemoteException(
-                    code = errObj?.get("code")?.jsonPrimitive?.contentOrNull ?: "remote/error",
-                    remoteMessage = errObj?.get("message")?.jsonPrimitive?.contentOrNull ?: "Unknown DSH error",
+                    code = errObj?.str("code") ?: "remote/error",
+                    remoteMessage = errObj?.str("message") ?: "Unknown DSH error",
                     details = errObj?.get("details")
                 )
             )
@@ -156,19 +152,17 @@ object DshProtocol {
     /** Parses a downstream `/api/remote.mux` frame. */
     fun decodeMuxFrame(rawJson: String): DshMuxFrame {
         val obj = json.parseToJsonElement(rawJson).jsonObject
-        val type = obj["type"]?.jsonPrimitive?.contentOrNull
-            ?: throw DshProtocolException("Mux frame missing type")
-        val streamId = obj["streamId"]?.jsonPrimitive?.contentOrNull
-            ?: throw DshProtocolException("Mux frame missing streamId")
+        val type = obj.str("type") ?: throw DshProtocolException("Mux frame missing type")
+        val streamId = obj.str("streamId") ?: throw DshProtocolException("Mux frame missing streamId")
         return when (type) {
             "item" -> DshMuxFrame.Item(streamId, obj["value"] ?: JsonNull)
             "end" -> DshMuxFrame.End(streamId)
             "error" -> {
-                val err = obj["error"]?.jsonObject
+                val err = obj["error"] as? JsonObject
                 DshMuxFrame.Error(
                     streamId = streamId,
-                    code = err?.get("code")?.jsonPrimitive?.contentOrNull ?: "mux/error",
-                    message = err?.get("message")?.jsonPrimitive?.contentOrNull ?: "Mux stream error",
+                    code = err?.str("code") ?: "mux/error",
+                    message = err?.str("message") ?: "Mux stream error",
                     details = err?.get("details")
                 )
             }
@@ -179,27 +173,21 @@ object DshProtocol {
     /** Parses a `$events` stream item. */
     fun decodeHostEvent(element: JsonElement): DshHostEvent {
         val obj = element.jsonObject
-        return when (val type = obj["type"]?.jsonPrimitive?.contentOrNull) {
-            "ready" -> {
-                val clientId = obj["clientId"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val home = obj["host"]?.jsonObject?.get("home")?.jsonPrimitive?.contentOrNull.orEmpty()
-                DshHostEvent.Ready(clientId = clientId, hostHome = home)
-            }
-            "emit" -> {
-                val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val payload = obj["payload"] ?: JsonNull
-                DshHostEvent.Emit(name = name, payload = payload)
-            }
-            "waterfall" -> {
-                val eventId = obj["eventId"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val payload = obj["payload"] ?: JsonNull
-                DshHostEvent.Waterfall(eventId = eventId, name = name, payload = payload)
-            }
-            "cancel" -> {
-                val eventId = obj["eventId"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                DshHostEvent.Cancel(eventId = eventId)
-            }
+        return when (val type = obj.str("type")) {
+            "ready" -> DshHostEvent.Ready(
+                clientId = obj.str("clientId").orEmpty(),
+                hostHome = (obj["host"] as? JsonObject)?.str("home").orEmpty()
+            )
+            "emit" -> DshHostEvent.Emit(
+                name = obj.str("name").orEmpty(),
+                payload = obj["payload"] ?: JsonNull
+            )
+            "waterfall" -> DshHostEvent.Waterfall(
+                eventId = obj.str("eventId").orEmpty(),
+                name = obj.str("name").orEmpty(),
+                payload = obj["payload"] ?: JsonNull
+            )
+            "cancel" -> DshHostEvent.Cancel(eventId = obj.str("eventId").orEmpty())
             else -> DshHostEvent.Unknown(type = type.orEmpty(), raw = obj)
         }
     }
@@ -207,43 +195,38 @@ object DshProtocol {
     /** Parses `AccountView` from `account/getState`, `account/watch`, `account/startSignIn`, etc. */
     fun decodeAccountView(element: JsonElement): DshAccountView {
         val obj = element.jsonObject
-        val status = when (val raw = obj["status"]?.jsonPrimitive?.contentOrNull) {
+        val status = when (val raw = obj.str("status")) {
             "credential-stored" -> DshAccountStatus.CREDENTIAL_STORED
             "signed-out" -> DshAccountStatus.SIGNED_OUT
             else -> throw DshProtocolException("Unknown account status: $raw")
         }
-        val linksObj = obj["links"] as? JsonObject
-        val links = if (linksObj != null) {
-            val usage = linksObj["usageUrl"]?.jsonPrimitive?.contentOrNull
-            val topUp = linksObj["topUpUrl"]?.jsonPrimitive?.contentOrNull
+        val links = (obj["links"] as? JsonObject)?.let { linksObj ->
+            val usage = linksObj.str("usageUrl")
+            val topUp = linksObj.str("topUpUrl")
             if (usage != null && topUp != null) DshAccountLinks(usageUrl = usage, topUpUrl = topUp) else null
-        } else null
+        }
 
-        val attemptObj = obj["attempt"] as? JsonObject
-        val attempt = if (attemptObj != null) {
-            val id = attemptObj["id"]?.jsonPrimitive?.contentOrNull
-            val phase = DshSignInPhase.fromWire(attemptObj["phase"]?.jsonPrimitive?.contentOrNull)
+        val attempt = (obj["attempt"] as? JsonObject)?.let { attemptObj ->
+            val id = attemptObj.str("id")
+            val phase = DshSignInPhase.fromWire(attemptObj.str("phase"))
             if (!id.isNullOrBlank() && phase != null) {
                 DshSignInAttempt(
                     id = id,
                     phase = phase,
-                    authorizeUrl = attemptObj["authorizeUrl"]?.jsonPrimitive?.contentOrNull,
-                    expiresAtMs = attemptObj["expiresAt"]?.jsonPrimitive?.longOrNull,
-                    errorCode = DshSignInErrorCode.fromWire(attemptObj["errorCode"]?.jsonPrimitive?.contentOrNull)
+                    authorizeUrl = attemptObj.str("authorizeUrl"),
+                    expiresAtMs = attemptObj.long("expiresAt"),
+                    errorCode = DshSignInErrorCode.fromWire(attemptObj.str("errorCode"))
                 )
             } else null
-        } else null
+        }
 
         return DshAccountView(status = status, links = links, attempt = attempt)
     }
 
     fun decodeAccountProfile(element: JsonElement): DshAccountProfile? {
-        if (element is JsonNull) return null
-        val obj = element as? JsonObject ?: return null
-        val status = obj["status"]?.jsonPrimitive?.contentOrNull
-        if (status != null && status != "ready") return null
+        val obj = readyObject(element) ?: return null
         val value = (obj["value"] as? JsonObject) ?: obj
-        fun text(key: String): String? = value[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        fun text(key: String): String? = value.str(key)?.trim()?.takeIf { it.isNotEmpty() }
         return DshAccountProfile(
             id = text("id"),
             name = text("name"),
@@ -253,16 +236,13 @@ object DshProtocol {
     }
 
     fun decodeAccountBalance(element: JsonElement): DshAccountBalance? {
-        if (element is JsonNull) return null
-        val obj = element as? JsonObject ?: return null
-        val status = obj["status"]?.jsonPrimitive?.contentOrNull
-        if (status != null && status != "ready") return null
+        val obj = readyObject(element) ?: return null
         fun parseWallets(el: JsonElement?): List<DshAccountWallet> {
             val arr = el as? JsonArray ?: return emptyList()
             return arr.mapNotNull { item ->
                 val map = item as? JsonObject ?: return@mapNotNull null
-                val currency = map["currency"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                val balance = map["balance"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                val currency = map.str("currency") ?: return@mapNotNull null
+                val balance = map.str("balance") ?: return@mapNotNull null
                 DshAccountWallet(currency = currency, balance = balance)
             }
         }
@@ -274,57 +254,52 @@ object DshProtocol {
 
     fun decodeSessionSummary(element: JsonElement): DshSessionSummary? {
         val obj = element as? JsonObject ?: return null
-        val id = obj["sessionId"]?.jsonPrimitive?.contentOrNull
-            ?: obj["id"]?.jsonPrimitive?.contentOrNull
-            ?: return null
+        val id = obj.str("sessionId") ?: obj.str("id") ?: return null
         return DshSessionSummary(
             sessionId = id,
-            title = obj["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
-            cwd = obj["cwd"]?.jsonPrimitive?.contentOrNull,
-            workspaceId = obj["workspaceId"]?.jsonPrimitive?.contentOrNull,
-            createdAtMs = obj["createdAt"]?.jsonPrimitive?.longOrNull ?: 0L,
-            updatedAtMs = obj["updatedAt"]?.jsonPrimitive?.longOrNull
-                ?: obj["lastActivityAt"]?.jsonPrimitive?.longOrNull
-                ?: 0L,
-            archived = obj["archived"]?.jsonPrimitive?.booleanOrNull == true,
-            running = obj["running"]?.jsonPrimitive?.booleanOrNull == true
+            title = obj.str("title")?.takeIf { it.isNotBlank() },
+            cwd = obj.str("cwd"),
+            workspaceId = obj.str("workspaceId"),
+            createdAtMs = obj.long("createdAt") ?: 0L,
+            updatedAtMs = obj.long("updatedAt") ?: obj.long("lastActivityAt") ?: 0L,
+            archived = obj.bool("archived") == true,
+            running = obj.bool("running") == true
         )
     }
 
     fun decodeModelCatalog(element: JsonElement): DshModelCatalog {
         val obj = element as? JsonObject ?: return DshModelCatalog()
-        val defaultObj = obj["default"] as? JsonObject
-        val defaultSelection = if (defaultObj != null) {
-            val provider = defaultObj["provider"]?.jsonPrimitive?.contentOrNull
-            val model = defaultObj["model"]?.jsonPrimitive?.contentOrNull
+        val defaultSelection = (obj["default"] as? JsonObject)?.let { defaultObj ->
+            val provider = defaultObj.str("provider")
+            val model = defaultObj.str("model")
             if (!provider.isNullOrBlank() && !model.isNullOrBlank()) {
                 DshModelSelection(
                     provider = provider,
                     model = model,
-                    reasoningEffort = defaultObj["reasoningEffort"]?.jsonPrimitive?.contentOrNull
+                    reasoningEffort = defaultObj.str("reasoningEffort")
                 )
             } else null
-        } else null
+        }
 
         val providers = (obj["providers"] as? JsonArray).orEmpty().mapNotNull { pEl ->
             val pObj = pEl as? JsonObject ?: return@mapNotNull null
-            val providerId = pObj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            val providerName = pObj["name"]?.jsonPrimitive?.contentOrNull ?: providerId
-            val available = pObj["available"]?.jsonPrimitive?.booleanOrNull ?: true
+            val providerId = pObj.str("id") ?: return@mapNotNull null
+            val providerName = pObj.str("name") ?: providerId
+            val available = pObj.bool("available") ?: true
             val models = (pObj["models"] as? JsonArray).orEmpty().mapNotNull { mEl ->
                 val mObj = mEl as? JsonObject ?: return@mapNotNull null
-                val modelId = mObj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                val modelId = mObj.str("id") ?: return@mapNotNull null
                 val efforts = (mObj["reasoningEfforts"] as? JsonArray).orEmpty()
-                    .mapNotNull { it.jsonPrimitive.contentOrNull }
+                    .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
                 val inputs = (mObj["input"] as? JsonArray).orEmpty()
-                    .mapNotNull { it.jsonPrimitive.contentOrNull }
+                    .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
                 DshModelSpec(
                     providerId = providerId,
                     providerName = providerName,
                     modelId = modelId,
-                    displayName = mObj["name"]?.jsonPrimitive?.contentOrNull ?: modelId,
-                    contextWindow = mObj["contextWindow"]?.jsonPrimitive?.intOrNull,
-                    maxOutputTokens = mObj["maxTokens"]?.jsonPrimitive?.intOrNull,
+                    displayName = mObj.str("name") ?: modelId,
+                    contextWindow = mObj.int("contextWindow"),
+                    maxOutputTokens = mObj.int("maxTokens"),
                     reasoningEfforts = efforts,
                     supportsImages = inputs.contains("image")
                 )
@@ -373,6 +348,17 @@ object DshProtocol {
             clientTimeZone?.let { put("clientTimeZone", JsonPrimitive(it)) }
         })
     }
+
+    private fun readyObject(element: JsonElement): JsonObject? {
+        val obj = element as? JsonObject ?: return null
+        val status = obj.str("status")
+        return if (status != null && status != "ready") null else obj
+    }
+
+    private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
+    private fun JsonObject.bool(key: String): Boolean? = (get(key) as? JsonPrimitive)?.booleanOrNull
+    private fun JsonObject.int(key: String): Int? = (get(key) as? JsonPrimitive)?.intOrNull
+    private fun JsonObject.long(key: String): Long? = (get(key) as? JsonPrimitive)?.longOrNull
 
     private fun parseQueryParam(rawQuery: String?, name: String): String? {
         if (rawQuery.isNullOrBlank()) return null

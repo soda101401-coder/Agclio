@@ -6,7 +6,6 @@ import ai.antigem.protocol.dsh.DshProtocolException
 import ai.antigem.protocol.dsh.DshRpcOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -33,13 +32,12 @@ import java.util.concurrent.TimeUnit
  */
 class DshConnection(
     baseUrl: String,
-    val hostHeader: String? = null,
+    hostHeader: String? = null,
     initialCookie: DshCookie? = null,
     private val httpClient: OkHttpClient = defaultHttpClient()
 ) {
     val baseUrl: String = baseUrl.trimEnd('/')
     val authority: String = hostHeader?.takeIf { it.isNotBlank() } ?: extractAuthority(this.baseUrl)
-    val callbackOrigin: String? = DshProtocol.loopbackCallbackOrigin(this.baseUrl)
 
     @Volatile
     var cookie: DshCookie? = initialCookie
@@ -92,7 +90,6 @@ class DshConnection(
 
     /** Sends a unary Typert Remote RPC call (`POST /api/<endpoint>`). */
     suspend fun callRpc(endpoint: String, args: JsonObject): DshRpcOutcome = withContext(Dispatchers.IO) {
-        DshProtocol.validateEndpoint(endpoint)
         val bodyJson = DshProtocol.encodeRpcRequest(endpoint, args)
         val req = baseRequestBuilder("$baseUrl/api/$endpoint")
             .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
@@ -111,28 +108,6 @@ class DshConnection(
         }
     }
 
-    /** Uploads raw bytes via the host's streamed binary route (`POST /api/session/uploadFileBinary`). */
-    suspend fun uploadFileBinary(
-        sessionId: String,
-        bytes: ByteArray,
-        fileName: String? = null
-    ): JsonElement = withContext(Dispatchers.IO) {
-        val qSession = URLEncoder.encode(sessionId, "UTF-8")
-        val qName = fileName?.let { "&name=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
-        val req = baseRequestBuilder("$baseUrl${DshProtocol.FILE_UPLOAD_BINARY_PATH}?sessionId=$qSession$qName")
-            .post(bytes.toRequestBody(OCTET_MEDIA_TYPE))
-            .header("Accept", "application/json")
-            .build()
-
-        httpClient.newCall(req).execute().use { resp ->
-            val text = resp.body?.string().orEmpty()
-            if (resp.code !in 200..299) {
-                throw HttpStatusException(resp.code, text.take(240).ifBlank { resp.message })
-            }
-            DshProtocol.json.parseToJsonElement(text)
-        }
-    }
-
     /** Opens an authenticated WebSocket to `/api/remote.mux`. */
     fun openMuxWebSocket(listener: WebSocketListener): WebSocket {
         val wsUrl = when {
@@ -142,10 +117,6 @@ class DshConnection(
         }
         val req = baseRequestBuilder(wsUrl).build()
         return httpClient.newWebSocket(req, listener)
-    }
-
-    fun updateCookie(newCookie: DshCookie?) {
-        cookie = newCookie
     }
 
     private fun baseRequestBuilder(url: String): Request.Builder {
@@ -189,18 +160,11 @@ class DshConnection(
                 "expires" -> expiresMs = parseHttpDate(value)
             }
         }
-        return when {
-            maxAgeSec != null -> System.currentTimeMillis() + maxAgeSec * 1000L
-            else -> expiresMs
-        }
+        return maxAgeSec?.let { System.currentTimeMillis() + it * 1000L } ?: expiresMs
     }
 
     private fun parseHttpDate(value: String): Long? {
-        val patterns = arrayOf(
-            "EEE, dd MMM yyyy HH:mm:ss zzz",
-            "EEE, dd-MMM-yy HH:mm:ss zzz"
-        )
-        for (pattern in patterns) {
+        for (pattern in HTTP_DATE_PATTERNS) {
             val sdf = SimpleDateFormat(pattern, Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("GMT")
             }
@@ -212,15 +176,16 @@ class DshConnection(
 
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-        private val OCTET_MEDIA_TYPE = "application/octet-stream".toMediaType()
+        private val HTTP_DATE_PATTERNS = arrayOf(
+            "EEE, dd MMM yyyy HH:mm:ss zzz",
+            "EEE, dd-MMM-yy HH:mm:ss zzz"
+        )
 
         fun extractAuthority(baseUrl: String): String {
             val uri = URI(baseUrl)
             val host = uri.host ?: throw IllegalArgumentException("Invalid baseUrl: $baseUrl")
-            return if (uri.port > 0) "$host:$portOrDefault(uri)" else host
+            return if (uri.port > 0) "$host:${uri.port}" else host
         }
-
-        private fun portOrDefault(uri: URI): Int = uri.port
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)

@@ -94,9 +94,6 @@ class DshMuxClient(
     private val retryAttempt = AtomicInteger(0)
 
     @Volatile
-    private var eventsStreamId: String? = null
-
-    @Volatile
     private var readyDeferred = CompletableDeferred<Generation>()
 
     @Volatile
@@ -125,8 +122,9 @@ class DshMuxClient(
         val frame = DshProtocol.encodeMuxOpen(streamId, endpoint, args)
         if (!socket.send(frame)) {
             streams.remove(streamId)
-            channel.close(IOException("Failed to send mux open frame for $endpoint"))
-            throw IOException("Failed to send mux open frame for $endpoint")
+            val err = IOException("Failed to send mux open frame for $endpoint")
+            channel.close(err)
+            throw err
         }
 
         return StreamHandle(streamId, channel) {
@@ -145,18 +143,6 @@ class DshMuxClient(
         }
     }
 
-    /** Drops current socket and reconnects immediately (e.g., after re-login). */
-    fun reconnectNow() {
-        if (closed) return
-        retryAttempt.set(0)
-        reconnectJob?.cancel()
-        val old = activeSocket.getAndSet(null)
-        old?.close(4000, "reconnect")
-        _generation.value = null
-        readyDeferred = CompletableDeferred()
-        ensureConnecting()
-    }
-
     fun close() {
         if (closed) return
         closed = true
@@ -171,13 +157,10 @@ class DshMuxClient(
 
     @Synchronized
     private fun ensureConnecting() {
-        if (closed) return
-        if (activeSocket.get() != null) return
-        if (_state.value == ConnectionState.CONNECTING) return
+        if (closed || activeSocket.get() != null || _state.value == ConnectionState.CONNECTING) return
 
         _state.value = ConnectionState.CONNECTING
         val eventsId = UUID.randomUUID().toString()
-        eventsStreamId = eventsId
         if (readyDeferred.isCompleted) {
             readyDeferred = CompletableDeferred()
         }
@@ -269,20 +252,12 @@ class DshMuxClient(
                 if (!readyDeferred.isCompleted) {
                     readyDeferred.complete(gen)
                 }
-                _hostEvents.tryEmit(event)
             }
-            is DshHostEvent.Waterfall -> {
-                _pendingWaterfalls.value = _pendingWaterfalls.value + (event.eventId to event)
-                _hostEvents.tryEmit(event)
-            }
-            is DshHostEvent.Cancel -> {
-                _pendingWaterfalls.value = _pendingWaterfalls.value - event.eventId
-                _hostEvents.tryEmit(event)
-            }
-            is DshHostEvent.Emit, is DshHostEvent.Unknown -> {
-                _hostEvents.tryEmit(event)
-            }
+            is DshHostEvent.Waterfall -> _pendingWaterfalls.value += (event.eventId to event)
+            is DshHostEvent.Cancel -> _pendingWaterfalls.value -= event.eventId
+            is DshHostEvent.Emit, is DshHostEvent.Unknown -> Unit
         }
+        _hostEvents.tryEmit(event)
     }
 
     private fun handleLinkLost(cause: Throwable, unauthorized: Boolean) {

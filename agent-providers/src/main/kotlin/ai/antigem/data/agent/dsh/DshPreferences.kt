@@ -38,12 +38,14 @@ class DshPreferences(context: Context) {
     }
 
     fun setRemoteEndpoint(baseUrl: String, hostHeader: String = "") {
+        val cleanUrl = baseUrl.trim()
+        val cleanHost = hostHeader.trim()
         prefs.edit()
-            .putString(KEY_REMOTE_URL, baseUrl.trim())
-            .putString(KEY_REMOTE_HOST, hostHeader.trim())
+            .putString(KEY_REMOTE_URL, cleanUrl)
+            .putString(KEY_REMOTE_HOST, cleanHost)
             .apply()
-        _remoteBaseUrl.value = baseUrl.trim()
-        _remoteHostHeader.value = hostHeader.trim()
+        _remoteBaseUrl.value = cleanUrl
+        _remoteHostHeader.value = cleanHost
     }
 
     fun saveCookie(cookie: DshCookie) {

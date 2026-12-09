@@ -1,0 +1,695 @@
+package ai.antigem.data.local
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.URI
+import java.net.URLDecoder
+import java.util.ArrayDeque
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Reusable Android-side lifecycle coordinator for Rust-hosted HTTP daemons
+ * (`/api/local/<id>/{bind,status,stop}`).
+ *
+ * Directly reuses [RuntimeBindingInventory], [RuntimeEnvironments.SupervisedTicket],
+ * [LocalServerManager.ensureRustHost], and [RustLocalBridge.Session.call] so individual
+ * daemon facades only declare their [Spec] and expose typed public APIs.
+ */
+internal class RustManagedDaemon(
+    val spec: Spec,
+    private val onStateChanged: (State) -> Unit = {},
+) {
+    data class Spec(
+        val id: String,
+        val displayName: String,
+        val cliName: String,
+        val processLabel: String = cliName,
+        val npmPackage: String,
+        val apiPrefix: String,
+        val defaultPort: Int,
+        val logPrefix: String = "$id-startup",
+        val leaseThreadName: String = "$id-stdio-lease",
+        val bindTimeoutSeconds: Long = 90L,
+        val statusTimeoutSeconds: Long = 15L,
+        val stopTimeoutSeconds: Long = 60L,
+        val maxRecentLogLines: Int = 80,
+        val strippedEnvKeys: Set<String> = emptySet(),
+        val defaultEnv: (RuntimeEnvironment) -> Map<String, String> = { emptyMap() },
+        val buildArgv: (binary: String, port: Int) -> List<String>,
+    )
+
+    enum class Phase { STOPPED, INSTALLING, STARTING, RUNNING, ERROR }
+
+    data class State(
+        val phase: Phase = Phase.STOPPED,
+        val installed: Boolean = false,
+        val binaryPath: String? = null,
+        val runtimeId: String? = null,
+        val baseUrl: String? = null,
+        val authority: String? = null,
+        val callbackOrigin: String? = null,
+        val port: Int? = null,
+        val error: String? = null,
+        val recentLogs: List<String> = emptyList(),
+    )
+
+    data class NativeSession(
+        val runtimeId: String,
+        val executionId: String,
+        val generation: String,
+        val port: Int,
+        val baseUrl: String,
+        val authority: String,
+        val callbackOrigin: String,
+        val launchUrl: String?,
+        val launchToken: String,
+    )
+
+    private data class BindResult(
+        val host: RustLocalBridge.Session,
+        val session: NativeSession,
+        val reused: Boolean,
+        val logFile: File,
+    )
+
+    private data class NativeStatus(
+        val running: Boolean,
+        val runtimeId: String,
+        val host: RustLocalBridge.Session? = null,
+        val session: NativeSession? = null,
+    )
+
+    private class Binding(
+        val session: NativeSession,
+        val host: RustLocalBridge.Session,
+        val exited: AtomicBoolean,
+        val logFile: File,
+    ) {
+        val executionId: String get() = session.executionId
+        val live: Boolean get() = !exited.get() && host.isAlive && LocalServerManager.isCurrentRustHost(host)
+    }
+
+    private class Slot : RuntimeBindingSlot<Binding>()
+
+    private val tag = "RustManagedDaemon[${spec.id}]"
+    private val lifecycleMutex = Mutex()
+    private val logLock = Any()
+    private val logRing = ArrayDeque<String>(spec.maxRecentLogLines)
+
+    private val inventory = RuntimeBindingInventory<Binding, Slot, RustLocalBridge.Session>(
+        create = ::Slot,
+        ownerOf = Binding::host,
+        ownerExited = { it.processExited },
+        runtimeIdOf = { it.session.runtimeId },
+        terminated = { it.exited.get() },
+    )
+
+    private val _state = MutableStateFlow(State())
+    val state: StateFlow<State> = _state.asStateFlow()
+    val bindingRevision = inventory.bindingRevision
+
+    fun currentSession(runtimeId: String? = null): NativeSession? = currentBinding(runtimeId)?.session
+
+    fun currentSupportedRuntime(context: Context): RuntimeEnvironment? {
+        val current = RuntimeEnvironments.current(context)
+        return current.takeIf {
+            it.isInstalled && it.supportsStdio &&
+                (it is RuntimeEnvironment.IndependentLinux || it is RuntimeEnvironment.Termux)
+        }
+    }
+
+    fun resolveBinary(runtime: RuntimeEnvironment): String? {
+        RuntimeEnvironments.resolveManagedCli(runtime, spec.cliName)?.let { return it }
+        return try {
+            runtime.resolveExecutable(spec.cliName, runtime.homePath, sanitizedBaseEnv(runtime))
+        } catch (_: RuntimeExecutableNotFound) {
+            null
+        }
+    }
+
+    /** Probes CLI installation and syncs running state for the active runtime from the Rust host. */
+    suspend fun probe(context: Context): State = withContext(Dispatchers.IO) {
+        val runtime = currentSupportedRuntime(context)
+        retireOtherBindings(keepRuntimeId = runtime?.id)
+
+        val binary = runtime?.let(::resolveBinary)
+        val nativeStatus = runtime?.let {
+            runCatching { queryStatus(context, it.id, ensureHost = false) }.getOrNull()
+        }
+        val nativeSession = nativeStatus?.takeIf { it.running }?.session
+        val nativeHost = nativeStatus?.host
+
+        val current = _state.value
+        val sameRuntime = current.runtimeId == runtime?.id
+        val updated = if (runtime != null && nativeSession != null && nativeHost != null) {
+            val binding = syncBinding(context, nativeHost, nativeSession)
+            runningState(
+                session = nativeSession,
+                installed = binary != null || (sameRuntime && current.installed),
+                binaryPath = binary ?: current.binaryPath.takeIf { sameRuntime },
+                recentLogs = readRecentLogs(binding.logFile).ifEmpty { snapshotLogs() },
+            )
+        } else {
+            if (runtime != null && nativeStatus != null && !nativeStatus.running) {
+                clearBinding(runtime.id)?.exited?.set(true)
+            }
+            val active = runtime?.let { currentBinding(it.id) }
+            val nextPhase = when {
+                active != null -> Phase.RUNNING
+                sameRuntime && (current.phase == Phase.INSTALLING || current.phase == Phase.STARTING) -> current.phase
+                else -> Phase.STOPPED
+            }
+            current.copy(
+                phase = nextPhase,
+                installed = binary != null,
+                binaryPath = binary,
+                runtimeId = runtime?.id,
+                baseUrl = active?.session?.baseUrl,
+                authority = active?.session?.authority,
+                callbackOrigin = active?.session?.callbackOrigin,
+                port = active?.session?.port,
+                error = if (sameRuntime) current.error else null,
+            )
+        }
+        publishState(updated)
+    }
+
+    /** Installs or updates [Spec.npmPackage] inside the active supported runtime. */
+    suspend fun install(
+        context: Context,
+        onProgressLine: suspend (String) -> Unit = {},
+    ): Result<String> = lifecycleMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val runtime = currentSupportedRuntime(context)
+                ?: return@withContext Result.failure(IOException(UNSUPPORTED_RUNTIME_MSG))
+            retireOtherBindings(keepRuntimeId = runtime.id)
+
+            publishState(_state.value.copy(phase = Phase.INSTALLING, runtimeId = runtime.id, error = null))
+            appendLog("Installing ${spec.npmPackage} in ${runtime.id}...")
+            installInRuntime(runtime) { line ->
+                appendLog(line)
+                onProgressLine(line)
+            }.fold(
+                onSuccess = { binary ->
+                    publishState(
+                        _state.value.copy(
+                            phase = if (currentBinding(runtime.id) != null) Phase.RUNNING else Phase.STOPPED,
+                            installed = true,
+                            binaryPath = binary,
+                            runtimeId = runtime.id,
+                            error = null,
+                            recentLogs = snapshotLogs(),
+                        )
+                    )
+                    Result.success(binary)
+                },
+                onFailure = { failure ->
+                    if (failure is CancellationException) throw failure
+                    failInstall(failure.message ?: "安装 ${spec.npmPackage} 异常")
+                },
+            )
+        }
+    }
+
+    /**
+     * Ensures the Rust-hosted daemon is running for the current supported runtime.
+     * Always resolves the active runtime first and retires stale bindings from other environments.
+     */
+    suspend fun ensureStarted(
+        context: Context,
+        preferredPort: Int = spec.defaultPort,
+        autoInstallIfMissing: Boolean = false,
+    ): NativeSession = lifecycleMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val runtime = currentSupportedRuntime(context)
+            retireOtherBindings(keepRuntimeId = runtime?.id)
+            if (runtime == null) {
+                publishState(disconnectedCopy(Phase.ERROR, error = UNSUPPORTED_RUNTIME_MSG, runtimeId = null, port = null))
+                throw IOException(UNSUPPORTED_RUNTIME_MSG)
+            }
+
+            currentBinding(runtime.id)?.let { return@withContext it.session }
+
+            // Reuse an already-live Rust-hosted daemon in this runtime without re-spawning.
+            val existingStatus = runCatching { queryStatus(context, runtime.id, ensureHost = false) }.getOrNull()
+            val existingSession = existingStatus?.takeIf { it.running }?.session
+            val existingHost = existingStatus?.host
+            if (existingSession != null && existingHost != null) {
+                val binary = resolveBinary(runtime)
+                val binding = syncBinding(context, existingHost, existingSession)
+                publishState(
+                    runningState(
+                        session = existingSession,
+                        installed = binary != null,
+                        binaryPath = binary,
+                        recentLogs = readRecentLogs(binding.logFile).ifEmpty { snapshotLogs() },
+                    )
+                )
+                return@withContext existingSession
+            }
+
+            var binary = resolveBinary(runtime)
+            if (binary == null && autoInstallIfMissing) {
+                publishState(_state.value.copy(phase = Phase.INSTALLING, runtimeId = runtime.id, error = null))
+                appendLog("Installing ${spec.npmPackage} in ${runtime.id}...")
+                binary = installInRuntime(runtime) { appendLog(it) }.getOrElse { failure ->
+                    if (failure is CancellationException) throw failure
+                    val msg = failure.message ?: "安装 ${spec.npmPackage} 失败"
+                    failInstall(msg)
+                    throw IOException(msg, failure)
+                }
+            }
+            if (binary == null) {
+                val msg = "未安装 ${spec.displayName}，请先安装 ${spec.npmPackage}"
+                publishState(_state.value.copy(phase = Phase.ERROR, installed = false, runtimeId = runtime.id, error = msg, recentLogs = snapshotLogs()))
+                throw IOException(msg)
+            }
+
+            clearLogs()
+            appendLog("Binding Rust-hosted ${spec.processLabel} (${runtime.id})")
+            publishState(State(phase = Phase.STARTING, installed = true, binaryPath = binary, runtimeId = runtime.id, port = preferredPort, recentLogs = snapshotLogs()))
+
+            val exitedFlag = AtomicBoolean(false)
+            try {
+                val bound = bind(context, runtime, binary, preferredPort) {
+                    if (exitedFlag.compareAndSet(false, true)) handleBindingExited(runtime.id, exitedFlag)
+                }
+                inventory.setBinding(inventory.instance(runtime.id), Binding(bound.session, bound.host, exitedFlag, bound.logFile))
+                if (exitedFlag.get()) {
+                    handleBindingExited(runtime.id, exitedFlag)
+                    throw IOException("${spec.processLabel} 进程启动后立即退出")
+                }
+
+                val session = bound.session
+                publishState(runningState(session, installed = true, binaryPath = binary, recentLogs = readRecentLogs(bound.logFile).ifEmpty { snapshotLogs() }))
+                Log.i(tag, "${spec.processLabel} ready at ${session.baseUrl} (runtime=${session.runtimeId}, reused=${bound.reused})")
+                session
+            } catch (failure: CancellationException) {
+                publishState(disconnectedCopy(Phase.STOPPED, error = null, recentLogs = snapshotLogs()))
+                throw failure
+            } catch (failure: Throwable) {
+                val msg = failure.message ?: "${spec.processLabel} 启动失败"
+                val recentLogs = readRecentLogs(startupLogFile(context, runtime.id)).ifEmpty { snapshotLogs() }
+                publishState(disconnectedCopy(Phase.ERROR, error = msg, recentLogs = recentLogs))
+                throw if (failure is IOException) failure else IOException(msg, failure)
+            }
+        }
+    }
+
+    /** Stops all tracked daemon bindings (and any fallback runtime recorded in state). */
+    suspend fun stop() = lifecycleMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val fallbackRuntimeId = _state.value.runtimeId
+            publishState(disconnectedCopy(Phase.STOPPED, error = null))
+            val targets = mutableListOf<Pair<String, String?>>()
+            val seenRuntimes = mutableSetOf<String>()
+            for (slot in inventory.values.toList()) {
+                val binding = slot.binding ?: continue
+                binding.exited.set(true)
+                if (slot.binding === binding) inventory.setBinding(slot, null)
+                seenRuntimes.add(binding.session.runtimeId)
+                targets.add(binding.session.runtimeId to binding.executionId)
+            }
+            if (!fallbackRuntimeId.isNullOrBlank() && fallbackRuntimeId !in seenRuntimes) {
+                targets.add(fallbackRuntimeId to null)
+            }
+            for ((runtimeId, executionId) in targets) {
+                runCatching { stopRemote(runtimeId, executionId) }
+                    .onFailure { Log.w(tag, "Failed to stop Rust-hosted ${spec.id} ($runtimeId): ${it.message}") }
+            }
+        }
+    }
+
+    suspend fun restart(context: Context, preferredPort: Int = spec.defaultPort): NativeSession {
+        stop()
+        return ensureStarted(context, preferredPort = preferredPort)
+    }
+
+    private suspend fun installInRuntime(
+        runtime: RuntimeEnvironment,
+        onProgressLine: suspend (String) -> Unit,
+    ): Result<String> = RuntimeEnvironments.withUse(runtime) {
+        try {
+            val env = sanitizedBaseEnv(runtime)
+            val npm = runCatching { runtime.resolveExecutable("npm", runtime.homePath, env) }.getOrNull()
+                ?: return@withUse Result.failure(IOException("未在运行环境中找到 npm，请先安装 Node.js 20+"))
+            val result = runtime.executeArgvLive(
+                argv = listOf(npm, "install", "-g", spec.npmPackage),
+                workingDir = runtime.homePath,
+                environment = env,
+            ) { line -> onProgressLine(redactSensitive(line)) }
+            if (result.exitCode != 0) {
+                return@withUse Result.failure(
+                    IOException("安装 ${spec.npmPackage} 失败 (exit=${result.exitCode}): ${redactSensitive(result.output).takeLast(300)}")
+                )
+            }
+            val binary = resolveBinary(runtime) ?: return@withUse Result.failure(
+                IOException("安装完成但未找到 ${spec.cliName} 可执行文件，请检查 npm 全局 bin 路径")
+            )
+            Result.success(binary)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun bind(
+        context: Context,
+        runtime: RuntimeEnvironment,
+        binary: String,
+        preferredPort: Int,
+        onTerminal: (() -> Unit)?,
+    ): BindResult {
+        val app = context.applicationContext
+        check(LocalServerManager.rustHostAvailable(app)) { "Rust Local Bridge 不可用，无法托管启动 ${spec.displayName}" }
+        return RuntimeEnvironments.withUse(runtime) {
+            val startMs = SystemClock.elapsedRealtime()
+            val port = selectLoopbackPort(preferredPort)
+            val logFile = startupLogFile(app, runtime.id)
+            runCatching { logFile.parentFile?.mkdirs() }
+
+            val (host, plan, ticket) = coroutineScope {
+                val pendingHost = async { LocalServerManager.ensureRustHost(app) }
+                val builtPlan = runtime.buildLaunchPlan(
+                    RuntimeLaunchRequest(
+                        argv = spec.buildArgv(binary, port),
+                        workingDirectory = runtime.homePath,
+                        environment = sanitizedBaseEnv(runtime),
+                    )
+                )
+                Triple(pendingHost.await(), builtPlan, RuntimeEnvironments.acquireTicket(app, runtime))
+            }
+            val prepMs = SystemClock.elapsedRealtime() - startMs
+
+            val sanitizedPlanEnv = if (spec.strippedEnvKeys.isEmpty()) plan.envMap
+            else plan.envMap.filterKeys { it !in spec.strippedEnvKeys }
+            val key = JSONObject().put("runtime_id", runtime.id).put("execution_id", ticket.executionId)
+            val launch = JSONObject()
+                .put("runtime_id", runtime.id)
+                .put("execution_id", ticket.executionId)
+                .put("argv", JSONArray(plan.execArgv))
+                .put("cwd", plan.cwd)
+                .put("env", JSONObject(sanitizedPlanEnv))
+                .put("log", logFile.absolutePath)
+                .put("port", port)
+
+            var reused = false
+            try {
+                ticket.arm()
+                val bindStartMs = SystemClock.elapsedRealtime()
+                val response = host.replayBind({ currentCoroutineContext().ensureActive() }) {
+                    host.call("${spec.apiPrefix}/bind", launch, timeoutSeconds = spec.bindTimeoutSeconds)
+                }
+                val bindMs = SystemClock.elapsedRealtime() - bindStartMs
+                val session = parseNativeSession(response, runtime.id, ticket.executionId, port)
+                    ?: throw IOException("Rust host 返回的 ${spec.displayName} 绑定信息不完整")
+
+                reused = session.executionId != ticket.executionId
+                if (reused) ticket.finishSealedUnused()
+                Log.i(tag, "[Timing] runtime=${runtime.id} prepMs=$prepMs bindMs=$bindMs reused=$reused totalMs=${SystemClock.elapsedRealtime() - startMs}")
+                BindResult(host, session, reused, logFile)
+            } catch (failure: Throwable) {
+                withContext(NonCancellable) {
+                    runCatching { host.call("${spec.apiPrefix}/stop", key, timeoutSeconds = spec.stopTimeoutSeconds) }
+                        .onFailure(failure::addSuppressed)
+                }
+                if (failure is CancellationException) throw failure
+                throw enrichStartupFailure(failure, logFile)
+            } finally {
+                if (!reused) ticket.watchUntilReaped(host = host, threadName = spec.leaseThreadName, onTerminal = onTerminal)
+            }
+        }
+    }
+
+    private suspend fun queryStatus(context: Context, runtimeId: String, ensureHost: Boolean): NativeStatus {
+        val host = (if (ensureHost) LocalServerManager.ensureRustHost(context.applicationContext)
+        else LocalServerManager.activeRustHost())
+            ?: return NativeStatus(running = false, runtimeId = runtimeId)
+        val response = host.call("${spec.apiPrefix}/status", JSONObject().put("runtime_id", runtimeId), timeoutSeconds = spec.statusTimeoutSeconds)
+        val running = response.optBoolean("running", false)
+        val session = if (running) parseNativeSession(response, runtimeId, "", spec.defaultPort) else null
+        return NativeStatus(
+            running = running && session != null,
+            runtimeId = session?.runtimeId ?: response.optNonBlankString("runtime_id") ?: runtimeId,
+            host = host,
+            session = session,
+        )
+    }
+
+    private fun stopRemote(runtimeId: String, executionId: String?): Boolean {
+        val host = LocalServerManager.localHostForCleanup() ?: return false
+        val body = JSONObject().put("runtime_id", runtimeId).apply {
+            if (!executionId.isNullOrBlank()) put("execution_id", executionId)
+        }
+        return host.call("${spec.apiPrefix}/stop", body, timeoutSeconds = spec.stopTimeoutSeconds)
+            .optBoolean("stopped", true)
+    }
+
+    private fun currentBinding(runtimeId: String?): Binding? =
+        if (runtimeId != null) inventory[runtimeId]?.binding?.takeIf { it.live }
+        else inventory.values.firstNotNullOfOrNull { it.binding?.takeIf { b -> b.live } }
+
+    private fun syncBinding(context: Context, host: RustLocalBridge.Session, session: NativeSession): Binding {
+        val slot = inventory.instance(session.runtimeId)
+        val existing = slot.binding
+        if (existing != null && existing.live && existing.host === host && existing.executionId == session.executionId) {
+            return existing
+        }
+        return Binding(session, host, AtomicBoolean(false), startupLogFile(context, session.runtimeId))
+            .also { inventory.setBinding(slot, it) }
+    }
+
+    private fun clearBinding(runtimeId: String, expectedExitedFlag: AtomicBoolean? = null): Binding? {
+        val slot = inventory[runtimeId] ?: return null
+        val current = slot.binding ?: return null
+        if (expectedExitedFlag != null && current.exited !== expectedExitedFlag) return null
+        inventory.setBinding(slot, null)
+        return current
+    }
+
+    /** Retires and stops any in-memory bindings belonging to a different runtime than [keepRuntimeId]. */
+    private fun retireOtherBindings(keepRuntimeId: String?) {
+        val stale = inventory.values.mapNotNull { slot ->
+            val binding = slot.binding ?: return@mapNotNull null
+            if (binding.session.runtimeId == keepRuntimeId) null else slot to binding
+        }
+        for ((slot, binding) in stale) {
+            val staleRuntimeId = binding.session.runtimeId
+            val staleExecutionId = binding.executionId
+            binding.exited.set(true)
+            if (slot.binding === binding) inventory.setBinding(slot, null)
+            Log.i(tag, "Retiring stale ${spec.id} binding for runtime=$staleRuntimeId (active=$keepRuntimeId)")
+            runCatching { stopRemote(staleRuntimeId, staleExecutionId) }
+                .onFailure { Log.w(tag, "Failed to stop stale ${spec.id} ($staleRuntimeId): ${it.message}") }
+        }
+    }
+
+    private fun handleBindingExited(runtimeId: String, exitedFlag: AtomicBoolean) {
+        val cleared = clearBinding(runtimeId, expectedExitedFlag = exitedFlag) ?: return
+        val previous = _state.value
+        if (previous.runtimeId != runtimeId) return
+        val recentLogs = readRecentLogs(cleared.logFile).takeIf { it.isNotEmpty() } ?: previous.recentLogs
+        val stopped = previous.phase == Phase.STOPPED
+        publishState(
+            disconnectedCopy(
+                phase = if (stopped) Phase.STOPPED else Phase.ERROR,
+                error = if (stopped) null else "${spec.processLabel} 进程已退出",
+                recentLogs = recentLogs,
+            )
+        )
+    }
+
+    private fun failInstall(message: String): Result<String> {
+        appendLog("Install failed: $message")
+        publishState(_state.value.copy(phase = Phase.ERROR, error = message, recentLogs = snapshotLogs()))
+        return Result.failure(IOException(message))
+    }
+
+    private fun runningState(
+        session: NativeSession,
+        installed: Boolean,
+        binaryPath: String?,
+        recentLogs: List<String>,
+    ): State = State(
+        phase = Phase.RUNNING,
+        installed = installed,
+        binaryPath = binaryPath,
+        runtimeId = session.runtimeId,
+        baseUrl = session.baseUrl,
+        authority = session.authority,
+        callbackOrigin = session.callbackOrigin,
+        port = session.port,
+        error = null,
+        recentLogs = recentLogs,
+    )
+
+    private fun disconnectedCopy(
+        phase: Phase,
+        error: String?,
+        runtimeId: String? = _state.value.runtimeId,
+        port: Int? = _state.value.port,
+        recentLogs: List<String> = _state.value.recentLogs,
+    ): State = _state.value.copy(
+        phase = phase,
+        runtimeId = runtimeId,
+        baseUrl = null,
+        authority = null,
+        callbackOrigin = null,
+        port = port,
+        error = error,
+        recentLogs = recentLogs,
+    )
+
+    private fun publishState(next: State): State {
+        _state.value = next
+        onStateChanged(next)
+        return next
+    }
+
+    private fun sanitizedBaseEnv(runtime: RuntimeEnvironment): Map<String, String> =
+        runtime.processEnvironmentDefaults().toMutableMap().apply {
+            spec.strippedEnvKeys.forEach(::remove)
+            spec.defaultEnv(runtime).forEach { (k, v) -> putIfAbsent(k, v) }
+        }
+
+    private fun startupLogFile(context: Context, runtimeId: String): File {
+        val safeId = runtimeId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return File(context.applicationContext.cacheDir, "${spec.logPrefix}-$safeId.log")
+    }
+
+    private fun readRecentLogs(log: File, maxLines: Int = spec.maxRecentLogLines): List<String> = runCatching {
+        if (!log.isFile || log.length() <= 0L) return@runCatching emptyList()
+        val text = RandomAccessFile(log, "r").use { file ->
+            val start = (file.length() - 16L * 1024L).coerceAtLeast(0L)
+            file.seek(start)
+            val bytes = ByteArray((file.length() - start).toInt())
+            file.readFully(bytes)
+            String(bytes, Charsets.UTF_8)
+        }
+        text.lineSequence().map { redactSensitive(it).trim() }.filter { it.isNotEmpty() }.toList().takeLast(maxLines)
+    }.getOrDefault(emptyList())
+
+    private suspend fun enrichStartupFailure(failure: Throwable, log: File): Throwable {
+        val raw = failure.message.orEmpty()
+        if (raw.isBlank()) return failure
+        if (!log.isFile || log.length() == 0L) runCatching { delay(120L) }
+        val base = raw.replace(Regex("""\.?\s*Startup log:\s*\S+"""), "").trim().trimEnd('.')
+        val excerpt = readRecentLogs(log, maxLines = 6).takeIf { it.isNotEmpty() }?.joinToString("\n")?.takeLast(500)
+        val enriched = when {
+            excerpt != null -> "$base\n$excerpt"
+            raw.contains("Startup log:") -> "$base（启动日志为空，可能是残留进程冲突或进程提前退出）"
+            else -> return failure
+        }
+        return IOException(enriched, failure)
+    }
+
+    private fun parseNativeSession(
+        json: JSONObject,
+        fallbackRuntimeId: String,
+        fallbackExecutionId: String,
+        fallbackPort: Int,
+    ): NativeSession? {
+        val runtimeId = json.optNonBlankString("runtime_id") ?: fallbackRuntimeId
+        val executionId = json.optNonBlankString("execution_id") ?: fallbackExecutionId
+        val generation = json.opt("generation")?.takeIf { it != JSONObject.NULL }?.toString()?.takeIf { it.isNotBlank() } ?: ""
+        val launchUrl = json.optNonBlankString("launch_url")
+        val rawBaseUrl = json.optNonBlankString("base_url")
+        val parsedUri = (launchUrl ?: rawBaseUrl)?.let { runCatching { URI(it) }.getOrNull() }
+        val port = json.optInt("port", -1).takeIf { it > 0 } ?: parsedUri?.port?.takeIf { it > 0 } ?: fallbackPort
+        val host = parsedUri?.host?.takeIf { it.isNotBlank() } ?: "127.0.0.1"
+        val scheme = parsedUri?.scheme?.takeIf { it.isNotBlank() } ?: "http"
+        val authority = "$host:$port"
+        val baseUrl = rawBaseUrl?.trimEnd('/') ?: "$scheme://$authority"
+        if (baseUrl.isBlank()) return null
+
+        return NativeSession(
+            runtimeId = runtimeId,
+            executionId = executionId,
+            generation = generation,
+            port = port,
+            baseUrl = baseUrl,
+            authority = authority,
+            callbackOrigin = baseUrl,
+            launchUrl = launchUrl,
+            launchToken = launchUrl?.let(::extractLaunchToken).orEmpty(),
+        )
+    }
+
+    private fun appendLog(line: String) {
+        val trimmed = redactSensitive(line).trim()
+        if (trimmed.isEmpty()) return
+        synchronized(logLock) {
+            if (logRing.size >= spec.maxRecentLogLines) logRing.removeFirst()
+            logRing.addLast(trimmed)
+        }
+    }
+
+    private fun clearLogs() {
+        synchronized(logLock) { logRing.clear() }
+    }
+
+    private fun snapshotLogs(): List<String> = synchronized(logLock) { logRing.toList() }
+
+    companion object {
+        private const val UNSUPPORTED_RUNTIME_MSG = "本地 Linux / Termux 运行环境未安装或不支持 stdio"
+        private val TOKEN_QUERY_REGEX = Regex("""(\?token=)[^\s&]+""")
+        private val BEARER_REGEX = Regex("""(?i)(Bearer\s+)[A-Za-z0-9._~+/-]+=*""")
+        private val SECRET_KV_REGEX = Regex("""(?i)((?:token|secret|password|credential|api[_-]?key)\s*[:=]\s*)\S+""")
+
+        fun redactSensitive(line: String): String = line
+            .replace(TOKEN_QUERY_REGEX, "$1[REDACTED]")
+            .replace(BEARER_REGEX, "$1[REDACTED]")
+            .replace(SECRET_KV_REGEX, "$1[REDACTED]")
+
+        fun selectLoopbackPort(preferredPort: Int): Int {
+            if (preferredPort in 1..65535 && isPortAvailable(preferredPort)) return preferredPort
+            return ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        }
+
+        private fun isPortAvailable(port: Int): Boolean = try {
+            ServerSocket(port, 1, InetAddress.getByName("127.0.0.1")).use { true }
+        } catch (_: IOException) {
+            false
+        }
+
+        fun extractLaunchToken(rawUrl: String): String? {
+            val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return null
+            val query = uri.rawQuery ?: return null
+            return query.split('&')
+                .mapNotNull { pair ->
+                    val idx = pair.indexOf('=')
+                    if (idx <= 0) null else pair.substring(0, idx) to pair.substring(idx + 1)
+                }
+                .firstOrNull { it.first == "token" }
+                ?.second
+                ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+                ?.takeIf { it.isNotBlank() }
+        }
+
+        private fun JSONObject.optNonBlankString(name: String): String? =
+            if (isNull(name)) null else optString(name).takeIf { it.isNotBlank() }
+    }
+}

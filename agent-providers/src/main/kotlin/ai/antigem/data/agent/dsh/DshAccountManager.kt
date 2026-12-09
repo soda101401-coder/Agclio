@@ -3,7 +3,6 @@ package ai.antigem.data.agent.dsh
 import ai.antigem.protocol.dsh.DshAccountBalance
 import ai.antigem.protocol.dsh.DshAccountLinks
 import ai.antigem.protocol.dsh.DshAccountProfile
-import ai.antigem.protocol.dsh.DshAccountStatus
 import ai.antigem.protocol.dsh.DshAccountView
 import ai.antigem.protocol.dsh.DshRemoteException
 import ai.antigem.protocol.dsh.DshSignInErrorCode
@@ -100,11 +99,7 @@ class DshAccountManager(
             try {
                 applyView(client.getAccountState())
             } catch (e: DshRemoteException) {
-                if (isUnsupportedAccountService(e)) {
-                    _state.value = State(phase = Phase.UNSUPPORTED, connected = true)
-                    return@launch
-                }
-                _state.value = _state.value.copy(error = e.remoteMessage)
+                if (handleRemoteError(e)) return@launch
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -118,11 +113,7 @@ class DshAccountManager(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: DshRemoteException) {
-                if (isUnsupportedAccountService(e)) {
-                    _state.value = State(phase = Phase.UNSUPPORTED, connected = true)
-                } else {
-                    _state.value = _state.value.copy(error = e.remoteMessage)
-                }
+                handleRemoteError(e)
             } catch (e: Exception) {
                 Log.w(TAG, "account/watch stopped: ${e.message}")
             }
@@ -181,19 +172,16 @@ class DshAccountManager(
     suspend fun cancelSignIn(): Result<Unit> {
         val client = rpc ?: return Result.success(Unit)
         val id = _state.value.attemptId ?: return Result.success(Unit)
-        return runCatching {
+        return safeCall {
             val view = client.cancelSignIn(id)
             applyView(view, autoOpenBrowser = false)
         }
     }
 
-    suspend fun signOut(): Result<Unit> {
-        val client = rpc ?: return Result.failure(IllegalStateException("DSH 引擎尚未连接"))
-        return runCatching {
-            val view = client.signOut()
-            initializedForSignedIn = false
-            applyView(view, autoOpenBrowser = false)
-        }
+    suspend fun signOut(): Result<Unit> = withRpc { client ->
+        val view = client.signOut()
+        initializedForSignedIn = false
+        applyView(view, autoOpenBrowser = false)
     }
 
     suspend fun refreshProfileAndBalance() {
@@ -208,21 +196,43 @@ class DshAccountManager(
     }
 
     /** Optional fallback: configure a manual DeepSeek API key in `$DSH_HOME/.credentials.yaml`. */
-    suspend fun setApiKey(apiKey: String, ref: String = "DEEPSEEK_API_KEY"): Result<Unit> {
-        val client = rpc ?: return Result.failure(IllegalStateException("DSH 引擎尚未连接"))
-        return runCatching { client.setProviderKey(apiKey, ref) }
+    suspend fun setApiKey(apiKey: String, ref: String = "DEEPSEEK_API_KEY"): Result<Unit> = withRpc { client ->
+        client.setProviderKey(apiKey, ref)
     }
 
-    suspend fun clearApiKey(ref: String = "DEEPSEEK_API_KEY"): Result<Unit> {
+    suspend fun clearApiKey(ref: String = "DEEPSEEK_API_KEY"): Result<Unit> = withRpc { client ->
+        client.clearProviderKey(ref)
+    }
+
+    private suspend inline fun <T> withRpc(block: suspend (DshRpcClient) -> T): Result<T> {
         val client = rpc ?: return Result.failure(IllegalStateException("DSH 引擎尚未连接"))
-        return runCatching { client.clearProviderKey(ref) }
+        return safeCall { block(client) }
+    }
+
+    private suspend inline fun <T> safeCall(block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    private fun handleRemoteError(e: DshRemoteException): Boolean {
+        val unsupported = e.code.contains("unknown-method", ignoreCase = true) ||
+            e.code.contains("not-found", ignoreCase = true)
+        _state.value = if (unsupported) {
+            State(phase = Phase.UNSUPPORTED, connected = true)
+        } else {
+            _state.value.copy(error = e.remoteMessage)
+        }
+        return unsupported
     }
 
     private fun applyView(view: DshAccountView, autoOpenBrowser: Boolean = true) {
         val attempt = view.attempt
         val current = _state.value
 
-        if (view.status == DshAccountStatus.CREDENTIAL_STORED) {
+        if (view.signedIn) {
             _state.value = current.copy(
                 phase = Phase.SIGNED_IN,
                 stage = null,
@@ -299,10 +309,6 @@ class DshAccountManager(
         DshSignInErrorCode.STORAGE -> "本地凭据保存失败，请重启 DSH 引擎后重试"
         else -> "登录授权未完成，请重试"
     }
-
-    private fun isUnsupportedAccountService(e: DshRemoteException): Boolean =
-        e.code.contains("unknown-method", ignoreCase = true) ||
-            e.code.contains("not-found", ignoreCase = true)
 
     companion object {
         private const val TAG = "DshAccountManager"

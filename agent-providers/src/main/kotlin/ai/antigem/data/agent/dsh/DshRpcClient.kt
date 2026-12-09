@@ -18,13 +18,13 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import java.io.IOException
 import java.util.TimeZone
 import java.util.UUID
 
@@ -37,8 +37,8 @@ import java.util.UUID
  * - Approvals & User Questions (`$events/result`, `userQuestions/answer`)
  */
 class DshRpcClient(
-    val connection: DshConnection,
-    val mux: DshMuxClient,
+    private val connection: DshConnection,
+    private val mux: DshMuxClient,
     private val metadataProvider: () -> DshAccountClientMetadata = { DshAccountClientMetadata() }
 ) {
     suspend fun call(endpoint: String, args: JsonObject = buildJsonObject {}): JsonElement {
@@ -65,7 +65,7 @@ class DshRpcClient(
                     emit(DshProtocol.decodeAccountView(item))
                 }
                 delay(500L)
-            } catch (e: java.io.IOException) {
+            } catch (_: IOException) {
                 delay(500L)
             }
         }
@@ -82,8 +82,7 @@ class DshRpcClient(
     ): DshAccountView = DshProtocol.decodeAccountView(
         call(
             "account/startSignIn",
-            buildJsonObject {
-                put("client", metadataProvider().toJson())
+            clientArgs {
                 put("callbackOrigin", JsonPrimitive(callbackOrigin))
                 put("loginSource", JsonPrimitive(loginSource))
             }
@@ -94,22 +93,14 @@ class DshRpcClient(
         call("account/cancelSignIn", buildJsonObject { put("attemptId", JsonPrimitive(attemptId)) })
     )
 
-    suspend fun signOut(): DshAccountView = DshProtocol.decodeAccountView(
-        call("account/signOut", buildJsonObject { put("client", metadataProvider().toJson()) })
-    )
+    suspend fun signOut(): DshAccountView =
+        DshProtocol.decodeAccountView(call("account/signOut", clientArgs()))
 
     suspend fun getAccountProfile(): DshAccountProfile? =
-        DshProtocol.decodeAccountProfile(
-            call("account/getProfile", buildJsonObject { put("client", metadataProvider().toJson()) })
-        )
+        DshProtocol.decodeAccountProfile(call("account/getProfile", clientArgs()))
 
     suspend fun getAccountBalance(): DshAccountBalance? =
-        DshProtocol.decodeAccountBalance(
-            call("account/getBalance", buildJsonObject { put("client", metadataProvider().toJson()) })
-        )
-
-    suspend fun hasRunningAccountTasks(): Boolean =
-        call("account/hasRunningAccountTasks").jsonPrimitive.booleanOrNull == true
+        DshProtocol.decodeAccountBalance(call("account/getBalance", clientArgs()))
 
     /** Sets the first available `deepseek-account` model as default after OAuth sign-in. */
     suspend fun initializeDefaultModel() {
@@ -135,68 +126,53 @@ class DshRpcClient(
     ): DshSessionCreated {
         val obj = call(
             "session/create",
-            buildJsonObject {
-                put("request", buildJsonObject {
-                    cwd?.let { put("cwd", JsonPrimitive(it)) }
-                    workspaceId?.let { put("workspaceId", JsonPrimitive(it)) }
-                    agentPreset?.let { put("agentPreset", JsonPrimitive(it)) }
-                    sessionId?.let { put("sessionId", JsonPrimitive(it)) }
-                })
+            requestArgs {
+                cwd?.let { put("cwd", JsonPrimitive(it)) }
+                workspaceId?.let { put("workspaceId", JsonPrimitive(it)) }
+                agentPreset?.let { put("agentPreset", JsonPrimitive(it)) }
+                sessionId?.let { put("sessionId", JsonPrimitive(it)) }
             }
         ).jsonObject
         return DshSessionCreated(
-            sessionId = obj["sessionId"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            agentPreset = obj["agentPreset"]?.jsonPrimitive?.contentOrNull
+            sessionId = obj.str("sessionId").orEmpty(),
+            agentPreset = obj.str("agentPreset")
         )
     }
 
     suspend fun renameSession(sessionId: String, title: String): String {
         val obj = call(
             "session/rename",
-            buildJsonObject {
-                put("request", buildJsonObject {
-                    put("sessionId", JsonPrimitive(sessionId))
-                    put("title", JsonPrimitive(title))
-                })
+            requestArgs {
+                put("sessionId", JsonPrimitive(sessionId))
+                put("title", JsonPrimitive(title))
             }
         ) as? JsonObject
-        return obj?.get("title")?.jsonPrimitive?.contentOrNull ?: title
+        return obj?.str("title") ?: title
     }
 
     suspend fun forkSession(sessionId: String, atSeq: Int? = null): String {
         val obj = call(
             "session/fork",
-            buildJsonObject {
-                put("request", buildJsonObject {
-                    put("sessionId", JsonPrimitive(sessionId))
-                    atSeq?.let { put("atSeq", JsonPrimitive(it)) }
-                })
+            requestArgs {
+                put("sessionId", JsonPrimitive(sessionId))
+                atSeq?.let { put("atSeq", JsonPrimitive(it)) }
             }
         ).jsonObject
-        return obj["sessionId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        return obj.str("sessionId").orEmpty()
     }
 
     suspend fun archiveSession(sessionId: String, stopActivity: Boolean = true) {
         call(
             "workspace/archiveSession",
-            buildJsonObject {
-                put("request", buildJsonObject {
-                    put("sessionId", JsonPrimitive(sessionId))
-                    put("stopActivity", JsonPrimitive(stopActivity))
-                })
+            requestArgs {
+                put("sessionId", JsonPrimitive(sessionId))
+                put("stopActivity", JsonPrimitive(stopActivity))
             }
         )
     }
 
     suspend fun unarchiveSession(sessionId: String) {
-        call(
-            "workspace/unarchiveSession",
-            buildJsonObject {
-                put("request", buildJsonObject {
-                    put("sessionId", JsonPrimitive(sessionId))
-                })
-            }
-        )
+        call("workspace/unarchiveSession", requestArgs { put("sessionId", JsonPrimitive(sessionId)) })
     }
 
     suspend fun prompt(
@@ -221,14 +197,7 @@ class DshRpcClient(
     }
 
     suspend fun cancelSession(sessionId: String) {
-        call(
-            "session/cancel",
-            buildJsonObject {
-                put("request", buildJsonObject {
-                    put("sessionId", JsonPrimitive(sessionId))
-                })
-            }
-        )
+        call("session/cancel", requestArgs { put("sessionId", JsonPrimitive(sessionId)) })
     }
 
     /**
@@ -242,16 +211,14 @@ class DshRpcClient(
         minTurns: Int = 2,
         maxMessages: Int = 500
     ): DshMuxClient.StreamHandle {
-        val args = buildJsonObject {
-            put("request", buildJsonObject {
-                put("sessionId", JsonPrimitive(sessionId))
-                put("assistantStream", JsonPrimitive(assistantStream))
-                put("turnWindow", buildJsonObject {
-                    put("minMessages", JsonPrimitive(minMessages))
-                    put("minTurns", JsonPrimitive(minTurns))
-                })
-                put("maxMessages", JsonPrimitive(maxMessages))
+        val args = requestArgs {
+            put("sessionId", JsonPrimitive(sessionId))
+            put("assistantStream", JsonPrimitive(assistantStream))
+            put("turnWindow", buildJsonObject {
+                put("minMessages", JsonPrimitive(minMessages))
+                put("minTurns", JsonPrimitive(minTurns))
             })
+            put("maxMessages", JsonPrimitive(maxMessages))
         }
         return mux.openStream("session/follow", args)
     }
@@ -269,22 +236,20 @@ class DshRpcClient(
     ): DshModelSelection {
         val res = call(
             "session/selectModel",
-            buildJsonObject {
-                put("request", buildJsonObject {
-                    put("sessionId", JsonPrimitive(sessionId))
-                    put("provider", JsonPrimitive(provider))
-                    put("model", JsonPrimitive(model))
-                    reasoningEffort?.takeIf { it.isNotBlank() }?.let {
-                        put("reasoningEffort", JsonPrimitive(it))
-                    }
-                })
+            requestArgs {
+                put("sessionId", JsonPrimitive(sessionId))
+                put("provider", JsonPrimitive(provider))
+                put("model", JsonPrimitive(model))
+                reasoningEffort?.takeIf { it.isNotBlank() }?.let {
+                    put("reasoningEffort", JsonPrimitive(it))
+                }
             }
         ) as? JsonObject
         val selected = res?.get("selected") as? JsonObject
         return DshModelSelection(
-            provider = selected?.get("provider")?.jsonPrimitive?.contentOrNull ?: provider,
-            model = selected?.get("model")?.jsonPrimitive?.contentOrNull ?: model,
-            reasoningEffort = selected?.get("reasoningEffort")?.jsonPrimitive?.contentOrNull ?: reasoningEffort
+            provider = selected?.str("provider") ?: provider,
+            model = selected?.str("model") ?: model,
+            reasoningEffort = selected?.str("reasoningEffort") ?: reasoningEffort
         )
     }
 
@@ -354,4 +319,15 @@ class DshRpcClient(
             }
         }
     }
+
+    private fun clientArgs(block: JsonObjectBuilder.() -> Unit = {}): JsonObject = buildJsonObject {
+        put("client", metadataProvider().toJson())
+        block()
+    }
+
+    private fun requestArgs(block: JsonObjectBuilder.() -> Unit): JsonObject = buildJsonObject {
+        put("request", buildJsonObject(block))
+    }
+
+    private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
 }
