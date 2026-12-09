@@ -168,12 +168,6 @@ internal fun AgyNativePluginsScreen() {
             }
             catalogError?.let { msg ->
                 DsHintBanner(text = msg, tone = DsStatusTone.WARNING)
-                DsButton(
-                    text = "重新加载市场目录",
-                    kind = DsButtonKind.SECONDARY,
-                    enabled = !catalogLoading,
-                    onClick = { catalogRefresh++ }
-                )
             }
 
             if (!catalogLoading && catalogError == null && filtered.isEmpty()) {

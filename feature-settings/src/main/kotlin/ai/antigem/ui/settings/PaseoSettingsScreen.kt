@@ -6,7 +6,7 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsActionSheet
+import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsAnchoredPopup
@@ -75,6 +75,9 @@ import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.window.DialogProperties
 
 private enum class PaseoSettingsPage(val labelRes: Int) {
     CONNECTION(R.string.agclio_paseo_connection), MODELS(R.string.agclio_paseo_defaults)
@@ -101,27 +104,42 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 value = Result.failure(failure)
             }
         }
-        DsActionSheet(onDismiss = { showVersions = false }) { launch ->
-            DsSectionHeader(stringResource(R.string.shared_tools_online_versions, "Paseo"))
-            Text("GitHub Releases · @getpaseo/cli", modifier = Modifier.padding(SettingsDesign.PageGutter),
-                style = AntiGemDesign.typography.rowSubtitle)
-            val result = choices
-            if (result == null) DsLoadingRow(stringResource(R.string.shared_tools_loading))
-            if (result?.isFailure == true) {
-                DsHintBanner(text = result.exceptionOrNull()?.message.orEmpty(), tone = DsStatusTone.DANGER)
-                DsActionItem(text = { Text(stringResource(R.string.shared_tools_retry)) }, onClick = { attempts++ })
-            }
-            val releases = (result?.getOrNull().orEmpty() + installed + localService.compatibleVersion).distinct()
-            releases.forEach { release ->
-                DsActionItem(text = {
-                    Column {
-                        Text(release)
-                        if (release in installed) Text(stringResource(R.string.shared_tools_online_installed),
-                            style = AntiGemDesign.typography.rowSubtitle)
-                    }
-                }, selected = localService.version == release,
-                    enabled = localService.prerequisitesReady && !localService.installing && localService.version != release,
-                    onClick = launch { backend.installLocalService(release) })
+        DsContentDialog(
+            onDismiss = { showVersions = false },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp)
+            ) {
+                DsSectionHeader(
+                    stringResource(R.string.shared_tools_online_versions, "Paseo"),
+                    modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter)
+                )
+                Text("GitHub Releases · @getpaseo/cli", modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter, vertical = 4.dp),
+                    style = AntiGemDesign.typography.rowSubtitle)
+                val result = choices
+                if (result == null) DsLoadingRow(stringResource(R.string.shared_tools_loading), modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
+                if (result?.isFailure == true) {
+                    DsHintBanner(
+                        text = result.exceptionOrNull()?.message.orEmpty(),
+                        tone = DsStatusTone.DANGER,
+                        modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter)
+                    )
+                    DsActionItem(text = { Text(stringResource(R.string.shared_tools_retry)) }, onClick = { attempts++ })
+                }
+                val releases = (result?.getOrNull().orEmpty() + installed + localService.compatibleVersion).distinct()
+                releases.forEach { release ->
+                    DsActionItem(text = {
+                        Column {
+                            Text(release)
+                            if (release in installed) Text(stringResource(R.string.shared_tools_online_installed),
+                                style = AntiGemDesign.typography.rowSubtitle)
+                        }
+                    }, selected = localService.version == release,
+                        enabled = localService.prerequisitesReady && !localService.installing && localService.version != release,
+                        onClick = { showVersions = false; backend.installLocalService(release) })
+                }
             }
         }
     }

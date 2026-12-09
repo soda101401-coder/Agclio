@@ -105,6 +105,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import ai.antigem.ui.components.BrandLogo
+import ai.antigem.ui.components.BrandLogoTone
+import ai.antigem.ui.components.BrandMarks
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import androidx.compose.foundation.layout.Box
 
 /** A built-inn OpenCode provider (integration) and the saved connections the user made for it. */
 private data class Integration(val id: String, val name: String, val keyLogin: Boolean, val envNames: List<String>, val connections: List<Pair<String, String>>)
@@ -391,50 +397,71 @@ fun OpenCodeSettingsScreen(
         // ---- custom endpoints
         // ---- manual: any OpenAI- / Anthropic-compatible API by its address (on the same page as the providers)
         if (page == OpenCodeSettingsPage.PROVIDERS) SettingsContentCard {
-            Text(stringResource(R.string.open_code_settings_screen_manual), style = AntiGemDesign.typography.rowTitle)
-            Text(
-                "任何兼容 OpenAI 的 API（Ollama、LM Studio、vLLM、LiteLLM、公司自建网关……）或兼容 Anthropic 的 API，" +
-                    "按地址添加。服务器必须能访问到它。",
-                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            var menuCustomId by remember { mutableStateOf<String?>(null) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.open_code_settings_screen_manual), style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                DsButton(
+                    text = stringResource(R.string.open_code_settings_screen_add_manually),
+                    onClick = { editing = OpenCodeCustomProvider() },
+                    kind = DsButtonKind.SECONDARY,
+                    leadingIcon = DsRoundedIcons.Add,
+                    minHeight = 34.dp
+                )
+            }
             customs.forEach { p ->
+                val customMark = remember(p.name, p.base_url) { BrandMarks.forProvider(p.name, p.base_url) }
                 DsHairlineDivider(Modifier.padding(vertical = 8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(p.name, style = AntiGemDesign.typography.rowTitle)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (customMark != null) {
+                        BrandLogo(spec = customMark, size = 22.dp, tone = BrandLogoTone.BrandColor)
+                    } else {
+                        Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(p.name, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             "${if (p.kind == "anthropic") "Anthropic" else "OpenAI"} 兼容 · ${p.models.size} 个模型" +
-                                p.models.count { it.images }.let { if (it > 0) " · $it 个支持图片" else "" } +
                                 (p.api_key_hint?.let { " · 密钥 $it" } ?: if (p.has_api_key) " · 已设密钥" else ""),
-                            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         Text(p.base_url, style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.chat_screen_edit), onClick = { editing = p })
-                    DsIconButton(
-                        icon = DsRoundedIcons.Delete,
-                        label = stringResource(R.string.browser_screen_remove),
-                        tint = MaterialTheme.colorScheme.error,
-                        onClick = {
-                            scope.launch {
-                                backend.client.deleteCustomProvider(p.id)
-                                    .onSuccess { toast("${p.name} 已移除"); backend.refreshModels() }
-                                    .onFailure { toast("无法移除：${it.message}", ok = false) }
-                                reload()
-                            }
+                    Box {
+                        DsIconButton(
+                            icon = DsRoundedIcons.More,
+                            label = "${p.name} 更多操作",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            onClick = { menuCustomId = p.id }
+                        )
+                        DsAnchoredPopup(
+                            expanded = menuCustomId == p.id,
+                            onDismissRequest = { if (menuCustomId == p.id) menuCustomId = null },
+                            fitContent = true
+                        ) {
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.chat_screen_edit)) },
+                                leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
+                                onClick = { menuCustomId = null; editing = p }
+                            )
+                            DsHairlineDivider()
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.browser_screen_remove), color = AppColors.danger) },
+                                leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
+                                onClick = {
+                                    menuCustomId = null
+                                    scope.launch {
+                                        backend.client.deleteCustomProvider(p.id)
+                                            .onSuccess { toast("${p.name} 已移除"); backend.refreshModels() }
+                                            .onFailure { toast("无法移除：${it.message}", ok = false) }
+                                        reload()
+                                    }
+                                }
+                            )
                         }
-                    )
+                    }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            DsButton(
-                text = stringResource(R.string.open_code_settings_screen_add_manually),
-                onClick = { editing = OpenCodeCustomProvider() },
-                kind = DsButtonKind.SECONDARY,
-                leadingIcon = DsRoundedIcons.Add
-            )
         }
         if (page == OpenCodeSettingsPage.MCP) OpenCodeMcpPage(backend, mcpConversation, permissionDirectory)
         Spacer(Modifier.height(24.dp))
@@ -555,12 +582,38 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
         canSave = !saving && name.isNotBlank() && baseUrl.isNotBlank() && models.isNotEmpty(),
         scrollContent = false
     ) {
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = AntiGemDesign.typography.rowSubtitle, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)) }
+                error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
 
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = AntiGemDesign.spacing.lg)) {
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
+                    contentPadding = PaddingValues(bottom = AntiGemDesign.spacing.lg)
+                ) {
                     item(key = "fields") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DsTextField(value = name, onValueChange = { name = it }, label = "名称", modifier = Modifier.fillMaxWidth(), placeholder = "例如 default", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+                        val detectedMark = remember(name, baseUrl) { BrandMarks.forProvider(name, baseUrl) }
+                        SettingsContentCard {
+                            if (detectedMark != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    BrandLogo(spec = detectedMark, size = 20.dp, tone = BrandLogoTone.BrandColor)
+                                    Text(
+                                        text = name.ifBlank { "自定义服务商" },
+                                        style = AntiGemDesign.typography.rowTitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            DsTextField(
+                                value = name,
+                                onValueChange = { name = it },
+                                label = "服务商名称",
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = "例如 Ollama / DeepSeek / 自建网关",
+                                colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                            )
                             ai.antigem.ui.designsystem.DsSlidingSelector(
                                 options = remember {
                                     listOf(
@@ -599,32 +652,43 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                         }
                     }
                     item(key = "models-header") {
-                        Column(Modifier.padding(top = 14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("模型", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                        SettingsContentCard {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (models.isEmpty()) "模型" else "模型 · 已选 ${models.size}",
+                                    style = AntiGemDesign.typography.rowTitle,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 DsButton(
-                                    text = if (fetching) "正在获取…" else "从端点获取",
+                                    text = if (fetching) "获取中…" else "拉取模型",
                                     onClick = { fetch() },
-                                    kind = DsButtonKind.TEXT,
+                                    kind = DsButtonKind.SECONDARY,
                                     enabled = baseUrl.isNotBlank() && !fetching,
                                     loading = fetching,
-                                    leadingIcon = DsRoundedIcons.Refresh
+                                    leadingIcon = DsRoundedIcons.Refresh,
+                                    minHeight = 34.dp
                                 )
                             }
-                            Text(
-                                "勾选要添加的模型，可调整图片、推理和工具支持。获取模型时会尝试识别这些能力。",
-                                style = AntiGemDesign.typography.rowSubtitle, color = dim
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 DsTextField(
                                     value = newModel,
                                     onValueChange = { newModel = it },
-                                    placeholder = "模型 ID，例如 llama3.1",
+                                    placeholder = "手动输入模型 ID，例如 deepseek-chat",
                                     modifier = Modifier.weight(1f)
                                 )
-                                DsIconButton(
-                                    icon = DsRoundedIcons.Add,
-                                    label = "添加模型",
+                                DsButton(
+                                    text = "添加",
+                                    kind = DsButtonKind.PRIMARY,
+                                    enabled = newModel.trim().isNotBlank(),
+                                    minHeight = 40.dp,
                                     onClick = {
                                         val id = newModel.trim()
                                         if (id.isNotBlank() && !models.containsKey(id)) models[id] = OpenCodeCustomModel(id)
@@ -632,45 +696,46 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                                     }
                                 )
                             }
-                        }
-                    }
-                    if (rows.isNotEmpty()) item(key = "model-tools") {
-                        Column(Modifier.padding(top = 8.dp)) {
-                            if (rows.size > 8) {
-                                DsSearchField(
-                                    value = query,
-                                    onValueChange = { query = it },
-                                    placeholder = "搜索 ${rows.size} 个模型",
-                                    clearDescription = "清除",
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                ModelFilter.entries.forEach { f ->
-                                    val n = when (f) {
-                                        ModelFilter.ALL -> rows.size
-                                        ModelFilter.ADDED -> models.size
-                                        ModelFilter.IMAGES -> rows.count { (models[it.id] ?: it).images }
-                                        ModelFilter.REASONING -> rows.count { (models[it.id] ?: it).reasoning }
-                                    }
-                                    DsPresetChip(selected = filter == f, onClick = { filter = f }, label = "${f.label} · $n")
+                            if (rows.isNotEmpty()) {
+                                if (rows.size > 8) {
+                                    DsSearchField(
+                                        value = query,
+                                        onValueChange = { query = it },
+                                        placeholder = "搜索 ${rows.size} 个模型",
+                                        clearDescription = "清除",
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                 }
-                            }
-                            val allShownAdded = shown.isNotEmpty() && shown.all { models.containsKey(it.id) }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "已添加 ${models.size} 个" + if (shown.size != rows.size) " · 显示 ${shown.size} 个" else "",
-                                    style = AntiGemDesign.typography.rowSubtitle, color = dim, modifier = Modifier.weight(1f)
-                                )
-                                DsButton(
-                                    text = if (allShownAdded) "取消勾选当前结果" else "勾选当前结果",
-                                    kind = DsButtonKind.TEXT,
-                                    enabled = shown.isNotEmpty(),
-                                    onClick = {
-                                        if (allShownAdded) shown.forEach { models.remove(it.id) }
-                                        else shown.forEach { if (!models.containsKey(it.id)) models[it.id] = it }
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    ModelFilter.entries.forEach { f ->
+                                        val n = when (f) {
+                                            ModelFilter.ALL -> rows.size
+                                            ModelFilter.ADDED -> models.size
+                                            ModelFilter.IMAGES -> rows.count { (models[it.id] ?: it).images }
+                                            ModelFilter.REASONING -> rows.count { (models[it.id] ?: it).reasoning }
+                                        }
+                                        DsPresetChip(selected = filter == f, onClick = { filter = f }, label = "${f.label} · $n")
                                     }
-                                )
+                                }
+                                val allShownAdded = shown.isNotEmpty() && shown.all { models.containsKey(it.id) }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        if (shown.size != rows.size) "筛选结果 ${shown.size} / ${rows.size}" else "共 ${rows.size} 个模型",
+                                        style = AntiGemDesign.typography.rowSubtitle, color = dim, modifier = Modifier.weight(1f)
+                                    )
+                                    DsButton(
+                                        text = if (allShownAdded) "取消全选" else "全选当前",
+                                        kind = DsButtonKind.TEXT,
+                                        enabled = shown.isNotEmpty(),
+                                        onClick = {
+                                            if (allShownAdded) shown.forEach { models.remove(it.id) }
+                                            else shown.forEach { if (!models.containsKey(it.id)) models[it.id] = it }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -694,24 +759,38 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
 private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomModel?, onToggle: () -> Unit, onChange: (OpenCodeCustomModel) -> Unit) {
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     val cur = added ?: model
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable(onClick = onToggle)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    val modelMark = remember(model.id, model.name) { BrandMarks.forModel(model.id, model.name.orEmpty()) }
+    SettingsContentCard {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                .clickable(onClick = onToggle),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             DsCheckbox(checked = added != null, onCheckedChange = { onToggle() })
-            Column(Modifier.weight(1f)) {
+            if (modelMark != null) {
+                BrandLogo(spec = modelMark, size = 20.dp, tone = BrandLogoTone.BrandColor)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val title = model.name?.takeIf { it.isNotBlank() && it != model.id }
-                Text(title ?: model.id, style = AntiGemDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // not added yet: what it can do, so the list can be read before ticking
+                Text(title ?: model.id, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val facts = listOfNotNull(
                     model.id.takeIf { title != null },
                     cur.context_length?.takeIf { it > 0 }?.let { "${it / 1000}K" },
                     if (added == null) "图片".takeIf { cur.images } else null,
                     if (added == null) "推理".takeIf { cur.reasoning } else null,
-                    if (added == null) "无工具支持".takeIf { cur.no_tools } else null
+                    if (added == null) "无工具".takeIf { cur.no_tools } else null
                 )
-                if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = AntiGemDesign.typography.rowSubtitle, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (facts.isNotEmpty()) {
+                    Text(facts.joinToString(" · "), style = AntiGemDesign.typography.rowSubtitle, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
-        if (added != null) ModelCapabilityChips(added, onChange, Modifier.padding(start = 48.dp, bottom = 6.dp))
+        if (added != null) {
+            ModelCapabilityChips(added, onChange, Modifier.padding(start = 34.dp))
+        }
     }
 }
 
@@ -719,16 +798,10 @@ private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomMo
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModelCapabilityChips(model: OpenCodeCustomModel, onChange: (OpenCodeCustomModel) -> Unit, modifier: Modifier = Modifier) {
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         CapabilityChip("图片", DsRoundedIcons.Image, model.images) { onChange(model.copy(images = it)) }
         CapabilityChip("推理", DsRoundedIcons.Reasoning, model.reasoning) { onChange(model.copy(reasoning = it)) }
         CapabilityChip("工具", DsRoundedIcons.Wrench, !model.no_tools) { onChange(model.copy(no_tools = !it)) }
-        model.detected?.takeIf { it.isNotBlank() }?.let {
-            Text(
-                "自动识别：$it", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.CenterVertically)
-            )
-        }
     }
 }
 

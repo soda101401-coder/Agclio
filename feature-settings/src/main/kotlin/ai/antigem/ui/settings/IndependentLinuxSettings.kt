@@ -99,7 +99,7 @@ internal fun IndependentLinuxSettings(
                 DsSettingsRow(
                     title = stringResource(R.string.linux_catalog_builtin),
                     subtitle = if (currentRuntime.identity.type == RuntimeEnvironmentType.TERMUX) currentLabel else installedLabel,
-                    icon = DsRoundedIcons.Terminal, showChevron = true, onClick = onInstallTermux
+                    icon = DsRoundedIcons.Terminal, onClick = onInstallTermux
                 )
             } else {
                 val distro = installed[index]
@@ -107,7 +107,7 @@ internal fun IndependentLinuxSettings(
                     title = distro.title,
                     subtitle = linuxInstallLabel(states[distro],
                         if (distro == currentDistro) currentLabel else installedLabel),
-                    leading = { LinuxDistroBrandLogo(distro.name) }, showChevron = true,
+                    leading = { LinuxDistroBrandLogo(distro.name) },
                     onClick = { detail = distro to false }
                 )
             }
@@ -132,8 +132,7 @@ internal fun IndependentLinuxSettings(
                     title = distro.title,
                     subtitle = linuxInstallLabel(state, fallback),
                     leading = { LinuxDistroBrandLogo(distro.name) },
-                    showChevron = busy || !canInstall,
-                    trailing = if (canInstall && !busy) {
+                                        trailing = if (canInstall && !busy) {
                         { DsIconButton(icon = DsRoundedIcons.Download, label = downloadLabel,
                             onClick = { detail = distro to true }) }
                     } else null,

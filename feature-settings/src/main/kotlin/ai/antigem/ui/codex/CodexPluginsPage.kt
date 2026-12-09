@@ -400,31 +400,17 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                 if (error != null) {
                     Text(error, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    if (tab == 1 && !onlineRequested) {
                         DsButton(
-                            text = stringResource(R.string.checkpoint_restore_sheet_try_again),
-                            onClick = { scope.launch { reload() } },
+                            text = "加载在线目录",
+                            onClick = {
+                                onlineRequested = true
+                                scope.launch { reload(1, online = true) }
+                            },
                             kind = DsButtonKind.SECONDARY,
                             minHeight = 36.dp,
-                            modifier = Modifier.weight(1f),
                             enabled = !loading
                         )
-                        if (tab == 1 && !onlineRequested) {
-                            DsButton(
-                                text = "加载在线目录",
-                                onClick = {
-                                    onlineRequested = true
-                                    scope.launch { reload(1, online = true) }
-                                },
-                                kind = DsButtonKind.SECONDARY,
-                                minHeight = 36.dp,
-                                modifier = Modifier.weight(1f),
-                                enabled = !loading
-                            )
-                        }
                     }
                 } else {
                     DsLoadingRow(stringResource(R.string.codex_plugins_page_loading_plugins))
@@ -450,12 +436,6 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
         ) {
             if (error != null) item(key = "error") {
                 Text(error, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
-                DsButton(
-                    text = stringResource(R.string.checkpoint_restore_sheet_try_again),
-                    onClick = { scope.launch { reload() } },
-                    kind = DsButtonKind.SECONDARY,
-                    enabled = !loading
-                )
             }
             d.loadErrors.forEachIndexed { i, e -> item(key = "le$i") { Text(e, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) } }
             when (tab) {

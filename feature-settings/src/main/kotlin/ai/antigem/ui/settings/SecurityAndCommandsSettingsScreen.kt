@@ -83,6 +83,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import ai.antigem.data.admin.AntiGemDeviceAdminReceiver
 import org.json.JSONObject
 import ai.antigem.data.daemon.ProjectItem
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
 
 
 /**
@@ -334,16 +336,10 @@ private fun CommandsSubScreen(
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                         Text(
-                            text = globalSettingsError ?: "RPC 连接失败",
+                            text = globalSettingsError ?: "请先启动并连接 Antigravity Hub",
                             style = AntiGemDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                        DsButton(
-                            text = stringResource(R.string.settings_dialog_retry_connection),
-                            onClick = onRefreshSecurityAndProjects,
-                            kind = DsButtonKind.PRIMARY,
-                            leadingIcon = DsRoundedIcons.Refresh
                         )
                     }
                 }
@@ -373,8 +369,8 @@ private fun CommandsSubScreen(
     }
     val selectedPreset = catalog?.options?.firstOrNull { it.selected }?.id
     var customExpanded by remember(hubUrl) { mutableStateOf(false) }
-    var rulesExpanded by remember { mutableStateOf(false) }
-    var projectsExpanded by remember { mutableStateOf(false) }
+    var showRulesPage by remember { mutableStateOf(false) }
+    var showProjectsPage by remember { mutableStateOf(false) }
     var selectedFilter by remember { mutableStateOf("ALL") }
     var showAddRuleDialog by remember { mutableStateOf(false) }
 
@@ -623,119 +619,9 @@ private fun CommandsSubScreen(
 
                     DsSettingsRow(
                         title = "自定义权限规则",
-                        subtitle = "针对特定命令、MCP 工具或文件路径设置允许、拒绝或询问",
                         trailingText = "${allRules.size} 条",
-                        expanded = rulesExpanded,
-                        onClick = { rulesExpanded = !rulesExpanded }
+                        onClick = { showRulesPage = true }
                     )
-                    DsExpandableContent(expanded = rulesExpanded) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    start = AntiGemDesign.spacing.lg,
-                                    end = AntiGemDesign.spacing.lg,
-                                    bottom = AntiGemDesign.spacing.lg
-                                ),
-                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    val filters = listOf(
-                                        "ALL" to stringResource(R.string.permission_rule_filter_all),
-                                        "command" to stringResource(R.string.review_ui_action_command),
-                                        "mcp" to stringResource(R.string.review_ui_action_mcp),
-                                        "read_file" to stringResource(R.string.review_ui_action_read_file),
-                                        "write_file" to stringResource(R.string.review_ui_action_write_file)
-                                    )
-                                    filters.forEach { (key, label) ->
-                                        val count = if (key == "ALL") allRules.size else allRules.count { it.action.equals(key, ignoreCase = true) }
-                                        DsPresetChip(
-                                            label = stringResource(R.string.permission_rule_filter_count, label, count),
-                                            selected = selectedFilter == key,
-                                            onClick = { selectedFilter = key }
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                DsButton(
-                                    text = stringResource(R.string.settings_dialog_add_rule),
-                                    onClick = { showAddRuleDialog = true },
-                                    kind = DsButtonKind.PRIMARY,
-                                    leadingIcon = DsRoundedIcons.Add,
-                                    minHeight = 36.dp
-                                )
-                            }
-
-                            if (filteredRules.isEmpty()) {
-                                Text(
-                                    text = if (allRules.isEmpty()) "暂无自定义规则，将使用上方全局安全预设。" else "当前筛选条件下没有规则。",
-                                    style = AntiGemDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 8.dp)
-                                )
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    filteredRules.forEach { rule ->
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            DsHairlineDivider()
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier.weight(1f)
-                                                ) {
-                                                    DsStatusPill(
-                                                        label = rule.actionLabelRes?.let { stringResource(it) } ?: rule.action,
-                                                        tone = DsStatusTone.NEUTRAL
-                                                    )
-                                                    Spacer(modifier = Modifier.width(8.dp))
-                                                    Text(
-                                                        text = rule.pattern,
-                                                        style = AntiGemDesign.typography.codeInline,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                }
-                                                DsIconButton(
-                                                    icon = DsRoundedIcons.Delete,
-                                                    label = stringResource(R.string.settings_dialog_delete_rule),
-                                                    onClick = { onRemovePermissionRule(rule.rawString) },
-                                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
-                                                    iconSize = 18.dp
-                                                )
-                                            }
-                                            PermissionDecisionChoices(
-                                                selected = rule.decision,
-                                                onSelect = { decision ->
-                                                    if (!rule.decision.equals(decision, ignoreCase = true)) {
-                                                        onChangePermissionRuleDecision(rule.rawString, decision)
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
 
                     DsHairlineDivider(Modifier.padding(horizontal = AntiGemDesign.spacing.lg))
 
@@ -746,122 +632,207 @@ private fun CommandsSubScreen(
                     }
                     DsSettingsRow(
                         title = "项目覆盖与继承",
-                        subtitle = "按工作区项目单独覆盖权限或恢复继承全局策略",
                         trailingText = projectSummary,
-                        expanded = projectsExpanded,
-                        onClick = { projectsExpanded = !projectsExpanded }
+                        onClick = { showProjectsPage = true }
                     )
-                    DsExpandableContent(expanded = projectsExpanded) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    start = AntiGemDesign.spacing.lg,
-                                    end = AntiGemDesign.spacing.lg,
-                                    bottom = AntiGemDesign.spacing.lg
-                                ),
-                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
-                        ) {
-                            if (isProjectsLoading && projectsList.isEmpty()) {
-                                DsLoadingRow(stringResource(R.string.bridge_ui_checking))
-                            } else if (projectsList.isEmpty()) {
-                                Text(
-                                    text = "尚未注册任何工作区项目。",
-                                    style = AntiGemDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            } else {
-                                projectsList.forEach { project ->
-                                    var itemExpanded by remember(project.id) { mutableStateOf(false) }
-                                    DsHairlineDivider()
-                                    DsSettingsRow(
-                                        title = project.name.ifBlank { project.id },
-                                        subtitle = project.id,
-                                        trailing = {
-                                            DsStatusPill(
-                                                label = if (project.isInheritingGlobal) stringResource(R.string.settings_dialog_inherits_global) else stringResource(R.string.settings_dialog_custom_override),
-                                                tone = if (project.isInheritingGlobal) DsStatusTone.SUCCESS else DsStatusTone.WARNING
-                                            )
-                                        },
-                                        expanded = itemExpanded,
-                                        onClick = { itemExpanded = !itemExpanded }
+                }
+            }
+        }
+
+        if (showRulesPage) {
+            SettingsSubPage(title = "自定义权限规则", onBack = { showRulesPage = false }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val filters = listOf(
+                            "ALL" to stringResource(R.string.permission_rule_filter_all),
+                            "command" to stringResource(R.string.review_ui_action_command),
+                            "mcp" to stringResource(R.string.review_ui_action_mcp),
+                            "read_file" to stringResource(R.string.review_ui_action_read_file),
+                            "write_file" to stringResource(R.string.review_ui_action_write_file)
+                        )
+                        filters.forEach { (key, label) ->
+                            val count = if (key == "ALL") allRules.size else allRules.count { it.action.equals(key, ignoreCase = true) }
+                            DsPresetChip(
+                                label = stringResource(R.string.permission_rule_filter_count, label, count),
+                                selected = selectedFilter == key,
+                                onClick = { selectedFilter = key }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    DsButton(
+                        text = stringResource(R.string.settings_dialog_add_rule),
+                        onClick = { showAddRuleDialog = true },
+                        kind = DsButtonKind.PRIMARY,
+                        leadingIcon = DsRoundedIcons.Add,
+                        minHeight = 36.dp
+                    )
+                }
+
+                if (filteredRules.isEmpty()) {
+                    Text(
+                        text = if (allRules.isEmpty()) "暂无自定义规则，将使用全局安全预设。" else "当前筛选条件下没有规则。",
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                } else {
+                    filteredRules.forEach { rule ->
+                        SettingsContentCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    DsStatusPill(
+                                        label = rule.actionLabelRes?.let { stringResource(it) } ?: rule.action,
+                                        tone = DsStatusTone.NEUTRAL
                                     )
-                                    DsExpandableContent(expanded = itemExpanded) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(bottom = AntiGemDesign.spacing.sm),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            if (!project.isInheritingGlobal) {
-                                                DsButton(
-                                                    text = stringResource(R.string.settings_dialog_set_to_inherit_global_settings),
-                                                    onClick = {
-                                                        onSetProjectInheritGlobal(project)
-                                                        itemExpanded = false
-                                                    },
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    kind = DsButtonKind.PRIMARY,
-                                                    size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT
-                                                )
-                                            }
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                DsButton(
-                                                    text = stringResource(R.string.settings_dialog_default),
-                                                    onClick = { onSetProjectPreset(project, "manual"); itemExpanded = false },
-                                                    modifier = Modifier.weight(1f),
-                                                    kind = DsButtonKind.SECONDARY,
-                                                    minHeight = 36.dp
-                                                )
-                                                DsButton(
-                                                    text = stringResource(R.string.settings_dialog_machine),
-                                                    onClick = { onSetProjectPreset(project, "wide"); itemExpanded = false },
-                                                    modifier = Modifier.weight(1f),
-                                                    kind = DsButtonKind.SECONDARY,
-                                                    minHeight = 36.dp
-                                                )
-                                                DsButton(
-                                                    text = stringResource(R.string.settings_dialog_turbo),
-                                                    onClick = { onSetProjectPreset(project, "auto"); itemExpanded = false },
-                                                    modifier = Modifier.weight(1f),
-                                                    kind = DsButtonKind.SECONDARY,
-                                                    minHeight = 36.dp
-                                                )
-                                            }
-                                            Text("成果审阅", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            AgentModeSetting(
-                                                options = listOf(
-                                                    "ARTIFACT_REVIEW_MODE_UNSPECIFIED",
-                                                    "ARTIFACT_REVIEW_MODE_ALWAYS",
-                                                    "ARTIFACT_REVIEW_MODE_AUTO",
-                                                    "ARTIFACT_REVIEW_MODE_TURBO"
-                                                ),
-                                                selected = project.artifactReviewMode ?: "ARTIFACT_REVIEW_MODE_UNSPECIFIED",
-                                                label = { mode ->
-                                                    when (mode) {
-                                                        "ARTIFACT_REVIEW_MODE_UNSPECIFIED" -> "跟随全局"
-                                                        "ARTIFACT_REVIEW_MODE_ALWAYS" -> "询问"
-                                                        "ARTIFACT_REVIEW_MODE_AUTO" -> "智能"
-                                                        else -> "自动"
-                                                    }
-                                                },
-                                                description = { mode ->
-                                                    when (mode) {
-                                                        "ARTIFACT_REVIEW_MODE_UNSPECIFIED" -> "跟随全局成果审阅策略"
-                                                        "ARTIFACT_REVIEW_MODE_ALWAYS" -> "请求人工审阅"
-                                                        "ARTIFACT_REVIEW_MODE_AUTO" -> "由助手决定是否请求审阅"
-                                                        else -> "无需人工审阅"
-                                                    }
-                                                },
-                                                onSelect = { mode -> onSetProjectReview(project, mode) }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = rule.pattern,
+                                        style = AntiGemDesign.typography.codeInline,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Delete,
+                                    label = stringResource(R.string.settings_dialog_delete_rule),
+                                    onClick = { onRemovePermissionRule(rule.rawString) },
+                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
+                                    iconSize = 18.dp
+                                )
+                            }
+                            PermissionDecisionChoices(
+                                selected = rule.decision,
+                                onSelect = { decision ->
+                                    if (!rule.decision.equals(decision, ignoreCase = true)) {
+                                        onChangePermissionRuleDecision(rule.rawString, decision)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showProjectsPage) {
+            SettingsSubPage(title = "项目覆盖与继承", onBack = { showProjectsPage = false }) {
+                var menuProjectId by remember { mutableStateOf<String?>(null) }
+                if (isProjectsLoading && projectsList.isEmpty()) {
+                    DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+                } else if (projectsList.isEmpty()) {
+                    Text(
+                        text = "尚未注册任何工作区项目。",
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    projectsList.forEach { project ->
+                        SettingsContentCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = project.name.ifBlank { project.id },
+                                        style = AntiGemDesign.typography.rowTitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = project.id,
+                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                DsStatusPill(
+                                    label = if (project.isInheritingGlobal) stringResource(R.string.settings_dialog_inherits_global) else stringResource(R.string.settings_dialog_custom_override),
+                                    tone = if (project.isInheritingGlobal) DsStatusTone.SUCCESS else DsStatusTone.WARNING
+                                )
+                                Box {
+                                    DsIconButton(
+                                        icon = DsRoundedIcons.More,
+                                        label = "${project.name.ifBlank { project.id }} 权限预设",
+                                        onClick = { menuProjectId = project.id },
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    DsAnchoredPopup(
+                                        expanded = menuProjectId == project.id,
+                                        onDismissRequest = { if (menuProjectId == project.id) menuProjectId = null },
+                                        fitContent = true
+                                    ) {
+                                        if (!project.isInheritingGlobal) {
+                                            DsActionItem(
+                                                text = { Text(stringResource(R.string.settings_dialog_set_to_inherit_global_settings)) },
+                                                leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
+                                                onClick = { menuProjectId = null; onSetProjectInheritGlobal(project) }
                                             )
+                                            DsHairlineDivider()
                                         }
+                                        DsActionItem(
+                                            text = { Text("权限预设：${stringResource(R.string.settings_dialog_default)}") },
+                                            onClick = { menuProjectId = null; onSetProjectPreset(project, "manual") }
+                                        )
+                                        DsActionItem(
+                                            text = { Text("权限预设：${stringResource(R.string.settings_dialog_machine)}") },
+                                            onClick = { menuProjectId = null; onSetProjectPreset(project, "wide") }
+                                        )
+                                        DsActionItem(
+                                            text = { Text("权限预设：${stringResource(R.string.settings_dialog_turbo)}") },
+                                            onClick = { menuProjectId = null; onSetProjectPreset(project, "auto") }
+                                        )
                                     }
                                 }
                             }
+                            Text("成果审阅", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            AgentModeSetting(
+                                options = listOf(
+                                    "ARTIFACT_REVIEW_MODE_UNSPECIFIED",
+                                    "ARTIFACT_REVIEW_MODE_ALWAYS",
+                                    "ARTIFACT_REVIEW_MODE_AUTO",
+                                    "ARTIFACT_REVIEW_MODE_TURBO"
+                                ),
+                                selected = project.artifactReviewMode ?: "ARTIFACT_REVIEW_MODE_UNSPECIFIED",
+                                label = { mode ->
+                                    when (mode) {
+                                        "ARTIFACT_REVIEW_MODE_UNSPECIFIED" -> "跟随全局"
+                                        "ARTIFACT_REVIEW_MODE_ALWAYS" -> "询问"
+                                        "ARTIFACT_REVIEW_MODE_AUTO" -> "智能"
+                                        else -> "自动"
+                                    }
+                                },
+                                description = { mode ->
+                                    when (mode) {
+                                        "ARTIFACT_REVIEW_MODE_UNSPECIFIED" -> "跟随全局成果审阅策略"
+                                        "ARTIFACT_REVIEW_MODE_ALWAYS" -> "请求人工审阅"
+                                        "ARTIFACT_REVIEW_MODE_AUTO" -> "由助手决定是否请求审阅"
+                                        else -> "无需人工审阅"
+                                    }
+                                },
+                                onSelect = { mode -> onSetProjectReview(project, mode) }
+                            )
                         }
                     }
                 }

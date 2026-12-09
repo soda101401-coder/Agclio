@@ -117,36 +117,31 @@ internal fun TerminalSettingsScreen(
             .padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        val runtimeLabel = currentSettingsRuntimeLabel()
-        GroupedSettingsSurface(2, MaterialTheme.colorScheme.surface) { index ->
-            if (index == 0) {
-                SettingsDetailRow(
-                    title = stringResource(R.string.settings_terminal_runtime),
-                    value = runtimeLabel,
-                    icon = DsRoundedIcons.Runtime,
-                    showChevron = false
-                )
-            } else if (remoteMode) {
-                SettingsDetailRow(
-                    title = stringResource(R.string.agclio_terminal_connection_mode),
-                    value = "SSH",
-                    description = stringResource(R.string.agclio_terminal_remote_inherited),
-                    showChevron = false
-                )
-            } else {
-                Column(
-                    Modifier.padding(SettingsDesign.PageGutter),
-                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
-                ) {
-                    Text(stringResource(R.string.agclio_terminal_connection_mode),
-                        style = AntiGemDesign.typography.rowTitle)
-                    SettingsSegments(listOf(
-                        false to stringResource(R.string.agclio_terminal_local),
-                        true to "SSH"
-                    ), useSshTerminal) { enabled ->
-                        if (enabled != useSshTerminal) settingsWriteScope.launch {
-                            authPrefs.setUseSshTerminal(enabled)
-                            if (enabled) authPrefs.setTerminalToolEnabled(true)
+        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            SettingsSectionTitle("会话与连接")
+            GroupedSettingsSurface(1, MaterialTheme.colorScheme.surface) {
+                if (remoteMode) {
+                    SettingsDetailRow(
+                        title = stringResource(R.string.agclio_terminal_connection_mode),
+                        value = "SSH",
+                        description = stringResource(R.string.agclio_terminal_remote_inherited),
+                        showChevron = false
+                    )
+                } else {
+                    Column(
+                        Modifier.padding(SettingsDesign.PageGutter),
+                        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                    ) {
+                        Text(stringResource(R.string.agclio_terminal_connection_mode),
+                            style = AntiGemDesign.typography.rowTitle)
+                        SettingsSegments(listOf(
+                            false to stringResource(R.string.agclio_terminal_local),
+                            true to "SSH"
+                        ), useSshTerminal) { enabled ->
+                            if (enabled != useSshTerminal) settingsWriteScope.launch {
+                                authPrefs.setUseSshTerminal(enabled)
+                                if (enabled) authPrefs.setTerminalToolEnabled(true)
+                            }
                         }
                     }
                 }
@@ -197,7 +192,7 @@ internal fun TerminalSettingsScreen(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-            SettingsSectionTitle(stringResource(R.string.settings_dialog_terminal_customization))
+            SettingsSectionTitle("外观与缓冲")
             SettingsContentCard {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -245,17 +240,16 @@ internal fun TerminalSettingsScreen(
                     cursorStyleState = style
                     saveTerminalPreferences(fontSizeState, style, bufferSizeState, themeState)
                 }
-            }
-        }
-
-        SettingsContentCard {
-            Text(stringResource(R.string.settings_dialog_scrollback_buffer), style = AntiGemDesign.typography.rowTitle)
-            SettingsSegments(
-                listOf(1000 to "1k", 5000 to "5k", 10000 to "10k", 20000 to "20k", 50000 to "50k", 100000 to "∞"),
-                bufferSizeState.coerceAtMost(100000)
-            ) { size ->
-                bufferSizeState = size
-                saveTerminalPreferences(fontSizeState, cursorStyleState, size, themeState)
+                DsHairlineDivider()
+                Spacer(Modifier.height(AntiGemDesign.spacing.md))
+                Text(stringResource(R.string.settings_dialog_scrollback_buffer), style = AntiGemDesign.typography.rowTitle)
+                SettingsSegments(
+                    listOf(1000 to "1k", 5000 to "5k", 10000 to "10k", 20000 to "20k", 50000 to "50k", 100000 to "∞"),
+                    bufferSizeState.coerceAtMost(100000)
+                ) { size ->
+                    bufferSizeState = size
+                    saveTerminalPreferences(fontSizeState, cursorStyleState, size, themeState)
+                }
             }
         }
 
@@ -295,16 +289,7 @@ private fun TerminalShellSettings() {
 
     SettingsSection(
         title = stringResource(R.string.settings_terminal_default_shell),
-        footer = "仅用于当前环境的新建交互式终端",
-        action = {
-            DsButton(
-                text = stringResource(R.string.agent_sheet_ui_refresh),
-                kind = DsButtonKind.TEXT,
-                minHeight = 36.dp,
-                enabled = !busy && !saving,
-                onClick = { refresh++ }
-            )
-        }
+        footer = "仅用于当前环境的新建交互式终端"
     ) {
         SettingsGroupCard {
         val current = snapshot

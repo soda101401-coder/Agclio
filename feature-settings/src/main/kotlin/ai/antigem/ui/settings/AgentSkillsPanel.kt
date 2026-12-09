@@ -316,9 +316,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         if (!loading) loadError?.let {
             DsHintBanner(
                 text = it,
-                tone = DsStatusTone.DANGER,
-                actionLabel = stringResource(R.string.agclio_skills_retry),
-                onAction = { if (!loading) scope.launch { reload() } }
+                tone = DsStatusTone.DANGER
             )
         }
         val list = skills

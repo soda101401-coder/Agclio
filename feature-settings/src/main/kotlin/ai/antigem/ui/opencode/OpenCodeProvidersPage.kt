@@ -50,7 +50,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -92,6 +91,15 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import ai.antigem.ui.components.AgentBrandLogo
+import ai.antigem.ui.components.BrandLogo
+import ai.antigem.ui.components.BrandLogoSizes
+import ai.antigem.ui.components.BrandLogoTone
+import ai.antigem.ui.components.BrandMarks
+import ai.antigem.ui.components.ModelBrandLogo
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import androidx.compose.foundation.layout.Box
 
 /** Subscriptions people sign in with most, shown as quick tiles (id → tile title and hint). */
 private val QUICK = listOf(
@@ -122,7 +130,22 @@ private fun methodHint(m: OpenCodeAuth.Method, remote: Boolean): String = when {
     else -> "在这台手机的浏览器里登录"
 }
 
-/** Settings → OpenCode → Providers: connected accounts, quick tiles, every provider, and signing in. */
+@Composable
+private fun ProviderMarkIcon(providerId: String, providerName: String, size: androidx.compose.ui.unit.Dp = 22.dp) {
+    val mark = remember(providerId, providerName) { BrandMarks.forProvider(providerId, providerName) }
+    if (mark != null) {
+        BrandLogo(spec = mark, size = size, tone = BrandLogoTone.BrandColor)
+    } else {
+        Icon(
+            imageVector = DsRoundedIcons.Cloud,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(size)
+        )
+    }
+}
+
+/** Settings → OpenCode → Providers: connected accounts, quick connect list, model visibility, and signing in. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
@@ -173,13 +196,14 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
     }
     val byId = integrations.associateBy { it.id }
 
+    var menuCredId by remember { mutableStateOf<String?>(null) }
+
     ClaudeCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.open_code_providers_page_your_providers), style = AntiGemDesign.typography.rowTitle)
                 Text(
-                    "用订阅（ChatGPT、GitHub Copilot、SuperGrok、Claude……）或 API 密钥登录。" +
-                        "它们的模型随后会出现在模型选择器里；现在可用 ${models.size} 个。",
+                    "当前可用 ${models.size} 个模型",
                     style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -193,38 +217,37 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
             integrations.filter { backend.providerSignIn(location, it.id, loginStates)?.active == true }
         }.orEmpty()
         pending.forEach { integration ->
-            DsSettingsRow(title = integration.name, subtitle = "正在登录 · 点按继续",
-                icon = DsRoundedIcons.Login, showChevron = true, onClick = { signingIn = integration })
+            DsSettingsRow(
+                title = integration.name,
+                subtitle = "正在登录 · 点按继续",
+                leading = { ProviderMarkIcon(integration.id, integration.name, size = 22.dp) },
+                onClick = { signingIn = integration }
+            )
         }
         if (connected.isEmpty() && error == null && !loading) {
             Text(stringResource(R.string.open_code_providers_page_nothing_connected_yet_opencode_s_free_models), style = AntiGemDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         }
         connected.forEach { integ ->
             DsHairlineDivider(Modifier.padding(vertical = 8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val providerMark = remember(integ.id, integ.name) {
-                    ai.antigem.ui.components.BrandMarks.forProvider(integ.id, integ.name)
-                }
-                if (providerMark != null) {
-                    ai.antigem.ui.components.BrandLogo(
-                        spec = providerMark,
-                        size = ai.antigem.ui.components.BrandLogoSizes.Title,
-                        tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ProviderMarkIcon(integ.id, integ.name, size = 22.dp)
                 Text(integ.name, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                DsButton(text = stringResource(R.string.open_code_providers_page_add_account), kind = DsButtonKind.TEXT, onClick = { signingIn = integ })
+                DsButton(
+                    text = stringResource(R.string.open_code_providers_page_add_account),
+                    kind = DsButtonKind.TEXT,
+                    onClick = { signingIn = integ }
+                )
             }
             val creds = credentials.filter { it.integrationId == integ.id }
             integ.connections.forEach { conn ->
                 val cred = creds.firstOrNull { it.id == conn.id }
                 val active = cred?.active ?: (integ.connections.size == 1)
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (active) DsRoundedIcons.Success else DsRoundedIcons.Login, null,
-                        tint = if (active) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
+                val canManage = conn.id.startsWith("cred")
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 32.dp, top = 4.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Column(Modifier.weight(1f)) {
                         Text(conn.label, style = AntiGemDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
@@ -235,36 +258,51 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                             style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (!active && conn.id.startsWith("cred")) {
-                        DsButton(
-                            text = stringResource(R.string.open_code_providers_page_use_this),
-                            kind = DsButtonKind.TEXT,
-                            onClick = {
-                                scope.launch {
-                                    val target = providerLocation ?: return@launch
-                                    backend.client.activateCredential(conn.id, target)
-                                        .onSuccess { toast("已切换到 ${conn.label}"); backend.refreshModels() }
-                                        .onFailure { toast("无法切换：${it.message}", ok = false) }
-                                    reload(target)
+                    if (canManage) {
+                        Box {
+                            DsIconButton(
+                                icon = DsRoundedIcons.More,
+                                label = "${conn.label} 更多操作",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                onClick = { menuCredId = conn.id }
+                            )
+                            DsAnchoredPopup(
+                                expanded = menuCredId == conn.id,
+                                onDismissRequest = { if (menuCredId == conn.id) menuCredId = null },
+                                fitContent = true
+                            ) {
+                                if (!active) {
+                                    DsActionItem(
+                                        text = { Text(stringResource(R.string.open_code_providers_page_use_this)) },
+                                        leadingIcon = { Icon(DsRoundedIcons.Check, null) },
+                                        onClick = {
+                                            menuCredId = null
+                                            scope.launch {
+                                                val target = providerLocation ?: return@launch
+                                                backend.client.activateCredential(conn.id, target)
+                                                    .onSuccess { toast("已切换到 ${conn.label}"); backend.refreshModels() }
+                                                    .onFailure { toast("无法切换：${it.message}", ok = false) }
+                                                reload(target)
+                                            }
+                                        }
+                                    )
                                 }
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.agy_cloud_ui_disconnect), color = AppColors.danger) },
+                                    leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
+                                    onClick = {
+                                        menuCredId = null
+                                        scope.launch {
+                                            val target = providerLocation ?: return@launch
+                                            backend.client.removeCredential(conn.id, target)
+                                                .onSuccess { toast("${integ.name} 已断开"); backend.refreshModels() }
+                                                .onFailure { toast("无法断开：${it.message}", ok = false) }
+                                            reload(target)
+                                        }
+                                    }
+                                )
                             }
-                        )
-                    }
-                    if (conn.id.startsWith("cred")) {
-                        DsButton(
-                            text = stringResource(R.string.agy_cloud_ui_disconnect),
-                            kind = DsButtonKind.TEXT,
-                            contentColor = MaterialTheme.colorScheme.error,
-                            onClick = {
-                                scope.launch {
-                                    val target = providerLocation ?: return@launch
-                                    backend.client.removeCredential(conn.id, target)
-                                        .onSuccess { toast("${integ.name} 已断开"); backend.refreshModels() }
-                                        .onFailure { toast("无法断开：${it.message}", ok = false) }
-                                    reload(target)
-                                }
-                            }
-                        )
+                        }
                     }
                 }
             }
@@ -275,20 +313,44 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
 
     ClaudeCard {
         Text(stringResource(R.string.agy_cloud_ui_connect), style = AntiGemDesign.typography.rowTitle)
-        Spacer(Modifier.height(8.dp))
         val tiles = QUICK.filter { byId.containsKey(it.first) }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            tiles.chunked(2).forEach { row ->
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { (id, title, hint) ->
-                        val integ = byId.getValue(id)
-                        ai.antigem.ui.settings.McpPresetTile(
-                            name = title, subtitle = hint, icon = DsRoundedIcons.Login, accent = AppColors.primary,
-                            added = integ.connected, addedLabel = "已连接 · 点按可再加一个",
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                        ) { signingIn = integ }
-                    }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
+        tiles.forEach { (id, title, hint) ->
+            val integ = byId.getValue(id)
+            DsHairlineDivider(Modifier.padding(vertical = 4.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                    .clickable { signingIn = integ }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ProviderMarkIcon(id, title, size = 22.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = title,
+                        style = AntiGemDesign.typography.rowTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = hint,
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (integ.connected) {
+                    DsStatusPill(label = stringResource(R.string.open_code_providers_page_connected), tone = DsStatusTone.SUCCESS)
+                } else {
+                    DsButton(
+                        text = stringResource(R.string.agy_cloud_ui_connect),
+                        kind = DsButtonKind.SECONDARY,
+                        minHeight = 34.dp,
+                        onClick = { signingIn = integ }
+                    )
                 }
             }
         }
@@ -331,29 +393,21 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
     val hiddenProviders by backend.hiddenProviders.collectAsState()
     if (all.isEmpty()) return
     val groups = all.groupBy { backend.providerOf(it.id) }.toList().sortedBy { (_, ms) -> ms.first().baseName.lowercase() }
-    val expanded = remember { mutableStateMapOf<String, Boolean>() }
+    var editingProviderId by remember { mutableStateOf<String?>(null) }
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
 
     ClaudeCard {
         Text(stringResource(R.string.open_code_providers_page_models), style = AntiGemDesign.typography.rowTitle)
-        Text(
-            stringResource(R.string.open_code_providers_page_turn_providers_or_single_models_off_to),
-            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         groups.forEach { (providerId, models) ->
             val providerOn = providerId !in hiddenProviders
             val onCount = models.count { it.id !in hiddenModels }
-            val open = expanded[providerId] == true
             DsHairlineDivider(Modifier.padding(vertical = 6.dp))
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable { expanded[providerId] = !open }.padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable { editingProviderId = providerId }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    if (open) DsRoundedIcons.Down else DsRoundedIcons.Right, null,
-                    tint = dim, modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
+                ProviderMarkIcon(providerId, models.first().baseName, size = 20.dp)
                 Column(Modifier.weight(1f)) {
                     Text(models.first().baseName, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
@@ -363,40 +417,61 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
                 }
                 DsSwitch(checked = providerOn, onCheckedChange = { backend.setProviderEnabled(providerId, it) })
             }
-            if (open) {
-                var query by remember(providerId) { mutableStateOf("") }
-                Column(Modifier.padding(start = 24.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        DsButton(text = stringResource(R.string.open_code_providers_page_all_on), kind = DsButtonKind.TEXT, enabled = providerOn, onClick = { backend.setProviderModelsEnabled(providerId, true) })
-                        DsButton(text = stringResource(R.string.open_code_providers_page_all_off), kind = DsButtonKind.TEXT, enabled = providerOn, onClick = { backend.setProviderModelsEnabled(providerId, false) })
-                    }
-                    if (models.size > 12) {
-                        DsSearchField(
-                            value = query,
-                            onValueChange = { query = it },
-                            placeholder = stringResource(R.string.open_code_providers_page_search_models, models.size.toString()),
-                            clearDescription = stringResource(R.string.accounts_ui_close),
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
-                        )
-                    }
-                    // a lazy list of its own height: a provider can have hundreds of models (OpenRouter has over 400)
-                    val visible = models.filter { query.isBlank() || it.displayName.contains(query, true) || it.id.contains(query, true) }
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                        items(visible, key = { it.id }) { m ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        m.displayName, style = AntiGemDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (providerOn) 1f else 0.45f)
-                                    )
-                                    Text(m.id.substringAfter('/'), style = AntiGemDesign.typography.rowSubtitle, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                DsSwitch(
-                                    checked = m.id !in hiddenModels,
-                                    onCheckedChange = { backend.setModelEnabled(m.id, it) },
-                                    enabled = providerOn
-                                )
+        }
+    }
+
+    val activeGroup = editingProviderId?.let { id -> groups.firstOrNull { it.first == id } }
+    if (activeGroup != null) {
+        val (providerId, models) = activeGroup
+        val providerOn = providerId !in hiddenProviders
+        var query by remember(providerId) { mutableStateOf("") }
+        DsContentDialog(
+            onDismiss = { editingProviderId = null },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(models.first().baseName, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                    DsSwitch(checked = providerOn, onCheckedChange = { backend.setProviderEnabled(providerId, it) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    DsButton(text = stringResource(R.string.open_code_providers_page_all_on), kind = DsButtonKind.TEXT, enabled = providerOn, onClick = { backend.setProviderModelsEnabled(providerId, true) })
+                    DsButton(text = stringResource(R.string.open_code_providers_page_all_off), kind = DsButtonKind.TEXT, enabled = providerOn, onClick = { backend.setProviderModelsEnabled(providerId, false) })
+                }
+                if (models.size > 12) {
+                    DsSearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = stringResource(R.string.open_code_providers_page_search_models, models.size.toString()),
+                        clearDescription = stringResource(R.string.accounts_ui_close),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    )
+                }
+                val visible = models.filter { query.isBlank() || it.displayName.contains(query, true) || it.id.contains(query, true) }
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
+                    items(visible, key = { it.id }) { m ->
+                        val modelMark = remember(m.id, m.displayName) { BrandMarks.forModel(m.id, m.displayName) }
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (modelMark != null) {
+                                BrandLogo(spec = modelMark, size = 18.dp, tone = BrandLogoTone.BrandColor)
                             }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    m.displayName, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (providerOn) 1f else 0.45f)
+                                )
+                                Text(m.id.substringAfter('/'), style = AntiGemDesign.typography.rowSubtitle, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            DsSwitch(
+                                checked = m.id !in hiddenModels,
+                                onCheckedChange = { backend.setModelEnabled(m.id, it) },
+                                enabled = providerOn
+                            )
                         }
                     }
                 }
@@ -429,11 +504,13 @@ private fun AllProvidersSheet(list: List<OpenCodeAuth.Integration>, onDismiss: (
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
                 items(shown, key = { it.id }) { integ ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable { onPick(integ) }.padding(horizontal = 8.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable { onPick(integ) }.padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        ProviderMarkIcon(integ.id, integ.name, size = 22.dp)
                         Column(Modifier.weight(1f)) {
-                            Text(integ.name, style = AntiGemDesign.typography.rowSubtitle)
+                            Text(integ.name, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 integ.signInMethods.joinToString(" · ") { m ->
                                     when { m.isKey -> "密钥"; m.isExternal -> "服务器登录"; else -> "登录" }
@@ -523,7 +600,12 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ai.antigem.ui.agents.AgentMark(ai.antigem.domain.model.AgentKind.OPENCODE, size = 36.dp)
+                val signInMark = remember(integ.id, integ.name) { BrandMarks.forProvider(integ.id, integ.name) }
+                if (signInMark != null) {
+                    BrandLogo(spec = signInMark, size = BrandLogoSizes.Detail, tone = BrandLogoTone.BrandColor)
+                } else {
+                    AgentBrandLogo(ai.antigem.domain.model.AgentKind.OPENCODE, size = BrandLogoSizes.Detail, tone = BrandLogoTone.BrandColor)
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(integ.name, style = AntiGemDesign.typography.rowTitle)

@@ -358,14 +358,6 @@ fun CodexSettingsScreen(
                                 LocalServerManager.startRustHost(context)
                             }
                         )
-                    } else {
-                        DsButton(
-                            text = stringResource(R.string.agent_sheet_ui_refresh),
-                            kind = DsButtonKind.PRIMARY,
-                            enabled = !loading,
-                            loading = loading,
-                            onClick = { scope.launch { reload() } }
-                        )
                     }
                 }
             }

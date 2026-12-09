@@ -371,12 +371,6 @@ private fun McpSubScreen(
                                 icon = DsRoundedIcons.Disconnected,
                                 tone = DsStatusTone.DANGER
                             )
-                            DsButton(
-                                text = stringResource(R.string.settings_dialog_retry_connection),
-                                kind = DsButtonKind.SECONDARY,
-                                leadingIcon = DsRoundedIcons.Refresh,
-                                onClick = onRefreshAll
-                            )
                         }
                     }
                 } else if (nativeStateNotice != null) {

@@ -1220,28 +1220,20 @@ fun FileExplorer(
                 !loaded && loadError == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
                 }
-                !loaded -> EmptyState(DsRoundedIcons.Disconnected, "文件不可用", loadError ?: "") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        DsButton(
-                            text = stringResource(R.string.chat_screen_retry),
-                            onClick = { scope.launch { loadError = null; load(path, null) } }
-                        )
-                        DsButton(
-                            text = stringResource(R.string.file_explorer_go_home),
-                            onClick = { scope.launch { loadError = null; load("~", null) } },
-                            kind = DsButtonKind.OUTLINE
-                        )
-                    }
+                !loaded -> EmptyState(DsRoundedIcons.FolderOpen, "无法打开当前目录", loadError ?: "") {
+                    DsButton(
+                        text = stringResource(R.string.file_explorer_go_home),
+                        onClick = { scope.launch { loadError = null; load("~", null) } },
+                        kind = DsButtonKind.SECONDARY
+                    )
                 }
                 searching && deep && deepLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     DsLoadingRow(label = stringResource(R.string.file_explorer_searching_all_subfolders_of, folderName.toString()))
                 }
-                searching && deep && deepSearchError != null -> Column(
-                    Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                searching && deep && deepSearchError != null -> Box(
+                    Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md)
                 ) {
                     DsHintBanner(text = deepSearchError.orEmpty(), tone = DsStatusTone.DANGER)
-                    DsButton(text = stringResource(R.string.chat_screen_retry), onClick = { startDeepSearch() })
                 }
                 searching && visible.isEmpty() && query.isNotBlank() -> EmptyState(
                     DsRoundedIcons.SearchOff, "没有匹配项",

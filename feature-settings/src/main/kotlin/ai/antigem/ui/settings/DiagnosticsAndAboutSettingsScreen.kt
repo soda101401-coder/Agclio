@@ -113,13 +113,28 @@ internal fun AboutSubScreen(
         DsSectionHeader(stringResource(R.string.agclio_about_project))
         DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
-                0 -> DsSettingsRow(buildTitle, icon = DsRoundedIcons.About, showChevron = true, onClick = { showBuild = true })
+                0 -> DsSettingsRow(buildTitle, icon = DsRoundedIcons.About, onClick = { showBuild = true })
                 1 -> DsSettingsRow(stringResource(R.string.settings_dialog_github_repository),
                     leading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) },
-                    showChevron = true, onClick = { openUrl(PROJECT_URL) })
-                2 -> DsSettingsRow(stringResource(R.string.settings_dialog_release_changelogs), icon = DsRoundedIcons.History, showChevron = true, onClick = { openUrl("$PROJECT_URL/releases") })
-                else -> DsSettingsRow(licenseTitle, icon = DsRoundedIcons.File, showChevron = true, onClick = { showLicense = true })
+                    onClick = { openUrl(PROJECT_URL) })
+                2 -> DsSettingsRow(stringResource(R.string.settings_dialog_release_changelogs), icon = DsRoundedIcons.History, onClick = { openUrl("$PROJECT_URL/releases") })
+                else -> DsSettingsRow(licenseTitle, icon = DsRoundedIcons.File, onClick = { showLicense = true })
             }
+        }
+        LaunchedEffect(context) { ai.antigem.data.preferences.DeveloperDebugPrefs.ensureInit(context) }
+        val devDebug by ai.antigem.data.preferences.DeveloperDebugPrefs.enabled.collectAsState()
+        DsSectionHeader("高级")
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(
+                title = "开发者调试",
+                subtitle = "显示内核探针、套接字、原生进程清单与路径覆盖等调试项",
+                icon = DsRoundedIcons.Code,
+                trailing = {
+                    SettingsSwitch(devDebug, onCheckedChange = {
+                        ai.antigem.data.preferences.DeveloperDebugPrefs.setEnabled(context, it)
+                    })
+                }
+            )
         }
     }
     if (showBuild) {

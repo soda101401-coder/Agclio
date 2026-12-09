@@ -247,31 +247,34 @@ internal fun ChatTimeline(
                                     )
                                 }
 
-                                if (engineStatus != null) {
-                                    AgentSetupPrompt(
-                                        entry = engineStatus,
-                                        onServerLogs = callbacks.onOpenLocalServerOutput
-                                    )
-                                }
-                                if (loadError != null && engineStatus?.pending != true) {
-                                    SelectionContainer {
-                                        DsEmptyState(
-                                            icon = DsRoundedIcons.Disconnected,
-                                            title = stringResource(R.string.chat_screen_unable_to_load_chat),
-                                            subtitle = loadError.takeUnless { it == engineStatus?.detail },
-                                            actionLabel = stringResource(R.string.chat_screen_retry_loading),
-                                            onAction = {
-                                                val id = currentConv?.id
-                                                if (id.isNullOrBlank()) viewModel.retryConnections()
-                                                else viewModel.selectConversation(id)
-                                            }
+                                when {
+                                    engineStatus != null -> {
+                                        AgentSetupPrompt(
+                                            entry = engineStatus,
+                                            onServerLogs = callbacks.onOpenLocalServerOutput
                                         )
                                     }
-                                } else if (engineStatus == null && state.connectingAcp) {
-                                    DsEmptyState(
-                                        icon = DsRoundedIcons.Refresh,
-                                        title = stringResource(R.string.notification_connecting)
-                                    )
+                                    loadError != null -> {
+                                        SelectionContainer {
+                                            DsEmptyState(
+                                                icon = DsRoundedIcons.Disconnected,
+                                                title = stringResource(R.string.chat_screen_unable_to_load_chat),
+                                                subtitle = loadError,
+                                                actionLabel = stringResource(R.string.chat_screen_retry_loading),
+                                                onAction = {
+                                                    val id = currentConv?.id
+                                                    if (id.isNullOrBlank()) viewModel.retryConnections()
+                                                    else viewModel.selectConversation(id)
+                                                }
+                                            )
+                                        }
+                                    }
+                                    state.connectingAcp -> {
+                                        DsEmptyState(
+                                            icon = DsRoundedIcons.Refresh,
+                                            title = stringResource(R.string.notification_connecting)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -851,7 +854,8 @@ private fun AgyTimelineConnectionBanners(
 
     // Disconnection / Reconnecting Inline Banner (Compact, non-intrusive with Reconnect action)
     DsExpandableContent(
-        expanded = isAgyChat && (isServerOnline == false || isReconnecting) && hasMessages
+        expanded = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
+            isAgyChat && (isServerOnline == false || isReconnecting) && hasMessages
     ) {
         DsHintBanner(
             text = if (isReconnecting) stringResource(R.string.chat_screen_connecting_to_antigravity) else stringResource(R.string.chat_screen_antigravity_disconnected),

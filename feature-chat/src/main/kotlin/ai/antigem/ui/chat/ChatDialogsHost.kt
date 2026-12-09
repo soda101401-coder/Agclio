@@ -269,7 +269,10 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onOpenNativeCli: (() -> Unit)? = null,
     onOpenNativeChildren: (() -> Unit)? = null,
     onOpenCodexGoal: (() -> Unit)? = null,
-    onOpenCodexBackgroundTerminals: (() -> Unit)? = null
+    onOpenCodexBackgroundTerminals: (() -> Unit)? = null,
+    paseoFoldLabel: String? = null,
+    onTogglePaseoFold: (() -> Unit)? = null,
+    onDelegatePaseoTask: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -374,6 +377,9 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onOpenNativeChildren = onOpenNativeChildren,
             onOpenCodexGoal = onOpenCodexGoal,
             onOpenCodexBackgroundTerminals = onOpenCodexBackgroundTerminals,
+            paseoFoldLabel = paseoFoldLabel,
+            onTogglePaseoFold = onTogglePaseoFold,
+            onDelegatePaseoTask = onDelegatePaseoTask,
             anchor = attachmentAnchor
         )
     }

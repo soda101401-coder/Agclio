@@ -882,33 +882,6 @@ private fun ChatComposerModelControls(
             )
         }
     }
-    val paseoExtraActions = buildList<Pair<String, () -> Unit>> {
-        if (isPaseoChat) {
-            if (state.messages.isNotEmpty()) {
-                val toggleLabel = stringResource(
-                    if (state.shouldFoldTools) R.string.paseo_composer_show_steps
-                    else R.string.paseo_composer_fold_steps
-                )
-                add(toggleLabel to {
-                    callbacks.onSetPaseoFoldOverride(!state.shouldFoldTools)
-                    callbacks.onSetExpandedToolRuns(emptySet())
-                })
-            }
-            val delegateId = currentConv?.id?.takeIf { state.paseoConnected && !it.startsWith("paseo-draft:") }
-            if (delegateId != null) {
-                add(stringResource(R.string.paseo_composer_delegate) to {
-                    callbacks.onSetPaseoDelegateParent(delegateId)
-                })
-            }
-            state.paseoChatUsage?.let { usage ->
-                val usageLabel = usage.contextFraction?.let {
-                    stringResource(R.string.paseo_composer_context_percent, (it * 100).toInt())
-                } ?: stringResource(R.string.reply_usage_tokens)
-                add(usageLabel to { callbacks.onOpenChatTelemetry() })
-            }
-        }
-    }
-
     androidx.compose.runtime.key(state.activeConversationKey, source, nativeOptionsBackend) {
     ComposerModelCardPopover(
         currentModel = currentModel,
@@ -920,7 +893,7 @@ private fun ChatComposerModelControls(
         quotaError = chatControlQuota?.error.takeIf { state.showModelQuota && source == ComposerControlSource.ROUTED },
         executionModes = executionModes.takeIf { it.size > 1 }.orEmpty(),
         controlGroups = unifiedControlGroups,
-        extraActions = paseoExtraActions,
+        extraActions = emptyList(),
         onOpenFullPicker = { callbacks.onOpenModelSelector() },
         onDismiss = { callbacks.onSetModelPopoverOpen(false) },
     )

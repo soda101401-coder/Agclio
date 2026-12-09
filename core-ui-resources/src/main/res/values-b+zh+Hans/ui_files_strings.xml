@@ -66,7 +66,7 @@
     <string name="file_explorer_open_this_folder_in_ide">"在 IDE 中打开该文件夹"</string>
     <string name="file_explorer_copy_folder_path">复制路径</string>
     <string name="file_explorer_folder_details">详细信息</string>
-    <string name="file_explorer_go_home">"回家吧"</string>
+    <string name="file_explorer_go_home">"回到主目录"</string>
     <string name="file_explorer_searching_all_subfolders_of">"正在搜索 %1$s 的所有子文件夹…"</string>
     <string name="file_explorer_replace">"替换“%1$s”？"</string>
     <string name="file_explorer_a_file_with_this_name_already_exists">"%1$s 中已存在同名的文件。保存会替换其内容。"</string>

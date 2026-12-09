@@ -330,10 +330,7 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
         }
         if (busy) DsLoadingRow("正在处理原生文件…")
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        DsSettingsGroup(1) {
-            DsSettingsRow(title = "重新读取", icon = DsRoundedIcons.Refresh, enabled = !busy && sameRuntime,
-                onClick = { if (dirty) confirmReload = true else reload++ })
-        }
+
     }
     instructionField?.let { field ->
         DsConfirmDialog(title = field.title, message = if (field.array) "输入 JSON 字符串数组，例如 [\"docs/rules.md\"]。" else "编辑原生 Agent 提示词。",

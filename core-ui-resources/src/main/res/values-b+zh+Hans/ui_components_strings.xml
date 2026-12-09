@@ -151,7 +151,7 @@
     <string name="message_bubble_retry_prompt">"重试提示"</string>
     <string name="message_bubble_view_raw_request_payload">"查看原始请求负载"</string>
     <string name="message_bubble_copy_message">"复制消息"</string>
-    <string name="message_bubble_regenerate_response">"重新产生反应"</string>
+    <string name="message_bubble_regenerate_response">"重新生成"</string>
     <string name="message_bubble_view_artifacts">"查看产物（%1$s）"</string>
     <string name="message_bubble_voice">"语音"</string>
     <string name="message_bubble_show_less">"显示较少 ▲"</string>
@@ -161,7 +161,7 @@
     <string name="message_bubble_undo_and_edit_prompt">"撤销和编辑提示"</string>
     <string name="message_bubble_restore_to_before_this_message">"恢复到这条消息之前"</string>
     <string name="message_bubble_select_text">"选择文本"</string>
-    <string name="message_bubble_regenerate_response_2">"重新产生响应？"</string>
+    <string name="message_bubble_regenerate_response_2">"重新生成回答？"</string>
     <string name="message_bubble_the_same_message_is_sent_again_and">再次发送相同的消息，这条回复将被新回复替换。</string>
     <string name="message_bubble_context_compacted_history_summarized">"上下文压缩（历史总结）"</string>
     <string name="connection_status_connected">"已连接"</string>

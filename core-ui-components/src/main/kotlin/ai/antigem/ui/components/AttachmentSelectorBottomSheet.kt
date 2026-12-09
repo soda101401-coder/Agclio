@@ -57,6 +57,9 @@ fun AttachmentSelectorBottomSheet(
     showWorkspace: Boolean = true,
     onOpenCodexGoal: (() -> Unit)? = null,
     onOpenCodexBackgroundTerminals: (() -> Unit)? = null,
+    paseoFoldLabel: String? = null,
+    onTogglePaseoFold: (() -> Unit)? = null,
+    onDelegatePaseoTask: (() -> Unit)? = null,
     anchor: IntRect? = null
 ) {
     val menuPadding = AntiGemDesign.spacing.sm
@@ -86,7 +89,8 @@ fun AttachmentSelectorBottomSheet(
                     AttachmentAction(stringResource(R.string.agclio_attachment_menu_file), DsRoundedIcons.File, afterClose == null) { close { onPickFile() } }
                     if (showWorkspace) AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
                     if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null ||
-                        onOpenCodexGoal != null || onOpenCodexBackgroundTerminals != null) {
+                        onOpenCodexGoal != null || onOpenCodexBackgroundTerminals != null ||
+                        (paseoFoldLabel != null && onTogglePaseoFold != null) || onDelegatePaseoTask != null) {
                         DsHairlineDivider(modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs))
                     }
                     if (onOpenSkills != null) {
@@ -103,6 +107,12 @@ fun AttachmentSelectorBottomSheet(
                     }
                     if (onOpenNativeChildren != null) {
                         AttachmentAction("子 Agent", DsRoundedIcons.Hub, afterClose == null) { close { onOpenNativeChildren() } }
+                    }
+                    if (paseoFoldLabel != null && onTogglePaseoFold != null) {
+                        AttachmentAction(paseoFoldLabel, DsRoundedIcons.Code, afterClose == null) { close { onTogglePaseoFold() } }
+                    }
+                    if (onDelegatePaseoTask != null) {
+                        AttachmentAction(stringResource(R.string.paseo_composer_delegate), DsRoundedIcons.Hub, afterClose == null) { close { onDelegatePaseoTask() } }
                     }
                     if (onOpenNativeCli != null) {
                         AttachmentAction(stringResource(R.string.agclio_session_native_cli), DsRoundedIcons.Terminal, afterClose == null) {

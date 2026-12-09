@@ -626,7 +626,6 @@ fun ChatHistoryDrawer(
             val state = when {
                 isEngineConnecting -> "engine_warming"
                 showSkeleton -> "loading"
-                !errorMessage.isNullOrBlank() && conversations.isEmpty() -> "error"
                 filtered.isEmpty() -> "empty"
                 else -> "content"
             }
@@ -875,16 +874,6 @@ fun ChatHistoryDrawer(
 
                             "loading" -> {
                                 SidebarChatListSkeleton()
-                            }
-
-                            "error" -> {
-                                DsEmptyState(
-                                    icon = DsRoundedIcons.Error,
-                                    title = stringResource(R.string.chat_history_drawer_unable_to_load_chats),
-                                    subtitle = errorMessage ?: stringResource(R.string.chat_history_drawer_connection_error),
-                                    actionLabel = stringResource(R.string.chat_screen_retry),
-                                    onAction = onRetry
-                                )
                             }
 
                             "empty" -> {

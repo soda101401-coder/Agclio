@@ -2761,6 +2761,21 @@ fun ChatScreen(
                 onOpenCodexBackgroundTerminals = if (canOpenCodexSessionActions) {
                     { handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS) }
                 } else null,
+                paseoFoldLabel = if (mode.isPaseo && messages.isNotEmpty()) {
+                    stringResource(if (shouldFoldTools) R.string.paseo_composer_show_steps else R.string.paseo_composer_fold_steps)
+                } else null,
+                onTogglePaseoFold = if (mode.isPaseo && messages.isNotEmpty()) {
+                    {
+                        viewModel.updateChatDisplayPolicy(chatDisplayPolicy.copy(mode = if (!shouldFoldTools)
+                            ai.antigem.domain.model.ChatDisplayMode.STANDARD else ai.antigem.domain.model.ChatDisplayMode.DETAILED))
+                        expandedToolRuns = emptySet()
+                    }
+                } else null,
+                onDelegatePaseoTask = currentConv?.id?.takeIf {
+                    mode.isPaseo && paseoConnected && !it.startsWith("paseo-draft:")
+                }?.let { delegateId ->
+                    { paseoDelegateParent = delegateId }
+                },
                 showAttachFromFiles = showAttachFromFiles,
                 onOpenAttachFromFiles = { showAttachFromFiles = true },
                 onDismissAttachFromFiles = { showAttachFromFiles = false },

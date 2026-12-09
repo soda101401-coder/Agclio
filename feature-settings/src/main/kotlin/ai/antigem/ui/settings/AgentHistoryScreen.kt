@@ -222,12 +222,6 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
 
         loadError?.let { err ->
             HistoryErrorText(err)
-            DsButton(
-                text = stringResource(R.string.checkpoint_restore_sheet_try_again),
-                onClick = { reload++ },
-                kind = DsButtonKind.TEXT,
-                minHeight = 36.dp
-            )
         }
         if (chats.isEmpty() && !loading && loadError == null) {
             DsEmptyState(

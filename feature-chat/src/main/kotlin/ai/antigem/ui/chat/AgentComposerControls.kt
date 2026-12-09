@@ -45,16 +45,15 @@ internal fun AgentConnectionStrip(
     val noticeModifier = modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp)
     when (connection) {
         AgentConnection.DISCONNECTED -> ai.antigem.ui.designsystem.DsConnectionNotice(
-            title = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_disconnected),
-            actionLabel = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_retry),
-            onAction = onConnect,
-            modifier = noticeModifier,
-            detail = if (missingExecutable != null)
+            title = if (missingExecutable != null)
                 androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_missing_service, missingExecutable)
-            else connectionError?.takeIf { it.isNotBlank() },
-            detailActionLabel = if (missingExecutable != null)
-                androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_install_guide) else null,
-            onDetailAction = if (missingExecutable != null) { { showInstallSheet = true } } else null
+            else androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_disconnected),
+            actionLabel = if (missingExecutable != null)
+                androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_install_guide)
+            else androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_retry),
+            onAction = if (missingExecutable != null) { { showInstallSheet = true } } else onConnect,
+            modifier = noticeModifier,
+            detail = if (missingExecutable != null) null else connectionError?.takeIf { it.isNotBlank() }
         )
         AgentConnection.CONNECTING -> ai.antigem.ui.designsystem.DsLoadingRow(
             androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_connecting), modifier = noticeModifier

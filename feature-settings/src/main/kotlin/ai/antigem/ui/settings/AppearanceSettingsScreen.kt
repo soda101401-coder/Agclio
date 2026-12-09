@@ -445,7 +445,7 @@ internal fun TerminalLauncherSettings(authPrefs: AuthPreferences, cardBg: Color)
         ai.antigem.data.device.TerminalLauncherManager.applyLauncherSetting(context = context, enabled = true, style = style)
         coroutineScope.launch { authPrefs.setTerminalLauncherStyle(style) }
     }
-    DsSectionHeader(stringResource(R.string.agclio_ui_terminal))
+    DsSectionHeader("桌面图标")
     DsSettingsGroup(if (isTerminalLauncherEnabled) 2 else 1, containerColor = cardBg) { index ->
         when (index) {
             0 -> DsSettingsRow(stringResource(R.string.settings_dialog_separate_terminal_app_icon),

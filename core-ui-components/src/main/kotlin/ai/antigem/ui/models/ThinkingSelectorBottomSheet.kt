@@ -29,7 +29,8 @@ import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.ui.graphics.Color
 import ai.antigem.domain.model.ThinkingLevel
 import ai.antigem.domain.model.ThinkingPreference
-import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsContentDialog
+import androidx.compose.ui.window.DialogProperties
 import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -49,14 +50,16 @@ fun ThinkingSelectorBottomSheet(
     var selectedLevel by remember { mutableStateOf(currentPreference.level) }
     var customTokensText by remember { mutableStateOf(currentPreference.customTokens.toString()) }
 
-    DsBottomSheet(onDismiss = onDismiss) {
+    DsContentDialog(
+        onDismiss = onDismiss,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp)
+                .padding(20.dp)
         ) {
-            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -64,28 +67,19 @@ fun ThinkingSelectorBottomSheet(
                 Icon(
                     imageVector = DsRoundedIcons.Reasoning,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(24.dp)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = stringResource(R.string.thinking_selector_bottom_sheet_thinking_reasoning_level),
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.thinking_selector_bottom_sheet_configure_reasoning_depth_and_token_budget),
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                    )
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.thinking_selector_bottom_sheet_thinking_reasoning_level),
+                    style = AntiGemDesign.typography.pageTitle,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Sliding Level Selector
             val levelOptions = remember {
                 ThinkingLevel.entries.map { level ->
                     DsSegmentOption(value = level, label = level.label)
@@ -98,6 +92,7 @@ fun ThinkingSelectorBottomSheet(
                     selectedLevel = level
                     if (level != ThinkingLevel.CUSTOM) {
                         onPreferenceSelected(ThinkingPreference(level = level))
+                        onDismiss()
                     }
                 },
                 equalWidth = true,
@@ -105,97 +100,32 @@ fun ThinkingSelectorBottomSheet(
                 itemContentPadding = PaddingValues(horizontal = 6.dp, vertical = DsSlidingSelectorSize.Compact.verticalPadding)
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            if (selectedLevel == ThinkingLevel.CUSTOM) {
+                Spacer(modifier = Modifier.height(14.dp))
+                val tokens = customTokensText.toIntOrNull() ?: 0
+                val chars = tokens * 4
+                DsTextField(
+                    value = customTokensText,
+                    onValueChange = { customTokensText = it.filter { char -> char.isDigit() } },
+                    label = stringResource(R.string.thinking_selector_bottom_sheet_token_budget_1_32_768),
+                    placeholder = stringResource(R.string.thinking_selector_bottom_sheet_e_g_2048),
+                    supportingText = stringResource(R.string.thinking_selector_bottom_sheet_allocates_characters_of_reasoning_capacity, chars.toString()),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-            // Active Level Detail & Custom Budget Editor
-            val isDark = isAppInDarkTheme()
-            val detailBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.25f)
-            DsCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = AntiGemDesign.radii.lg,
-                borderColor = detailBorderColor,
-                contentPadding = PaddingValues(0.dp),
-                flat = true
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AntiGemDesign.spacing.cardPadding, vertical = 14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = selectedLevel.label,
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                Spacer(modifier = Modifier.height(10.dp))
 
-                        if (selectedLevel == ThinkingLevel.MEDIUM) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                                    .background(dsSoftSelectedFill())
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = "默认",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.weight(1f))
-
-                        Icon(
-                            imageVector = DsRoundedIcons.Check,
-                            contentDescription = stringResource(R.string.project_picker_bottom_sheet_selected),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp)
-                        )
+                DsButton(
+                    text = stringResource(R.string.thinking_selector_bottom_sheet_apply_custom_budget),
+                    kind = DsButtonKind.PRIMARY,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val parsedTokens = (customTokensText.toIntOrNull() ?: 2048).coerceIn(1, 32768)
+                        onPreferenceSelected(ThinkingPreference(level = ThinkingLevel.CUSTOM, customTokens = parsedTokens))
+                        onDismiss()
                     }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = selectedLevel.description,
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    if (selectedLevel == ThinkingLevel.CUSTOM) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        val tokens = customTokensText.toIntOrNull() ?: 0
-                        val chars = tokens * 4
-                        DsTextField(
-                            value = customTokensText,
-                            onValueChange = { customTokensText = it.filter { char -> char.isDigit() } },
-                            label = stringResource(R.string.thinking_selector_bottom_sheet_token_budget_1_32_768),
-                            placeholder = stringResource(R.string.thinking_selector_bottom_sheet_e_g_2048),
-                            supportingText = stringResource(R.string.thinking_selector_bottom_sheet_allocates_characters_of_reasoning_capacity, chars.toString()),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        DsButton(
-                            text = stringResource(R.string.thinking_selector_bottom_sheet_apply_custom_budget),
-                            kind = DsButtonKind.PRIMARY,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                val parsedTokens = (customTokensText.toIntOrNull() ?: 2048).coerceIn(1, 32768)
-                                onPreferenceSelected(ThinkingPreference(level = ThinkingLevel.CUSTOM, customTokens = parsedTokens))
-                                onDismiss()
-                            }
-                        )
-                    }
-                }
+                )
             }
         }
     }

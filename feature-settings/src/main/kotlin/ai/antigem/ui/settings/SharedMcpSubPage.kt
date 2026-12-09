@@ -152,8 +152,7 @@ internal fun SharedMcpContent(
             }
         }
         if (busy) DsLoadingRow(label = stringResource(R.string.shared_mcp_loading))
-        if (failed) DsHintBanner(text = stringResource(R.string.shared_mcp_failure), tone = DsStatusTone.DANGER,
-            actionLabel = stringResource(R.string.shared_mcp_refresh), onAction = { perform { } })
+        if (failed) DsHintBanner(text = stringResource(R.string.shared_mcp_failure), tone = DsStatusTone.DANGER)
         val list = snapshot?.definitions.orEmpty()
         if (list.isEmpty() && snapshot != null) DsEmptyState(icon = DsRoundedIcons.Mcp,
             title = stringResource(R.string.shared_mcp_empty))

@@ -46,7 +46,7 @@ internal fun LinuxSystemManagementSettings(cardBg: Color, distro: LinuxTerminalR
     DsSettingsGroup(SystemSection.entries.size + 1, containerColor = cardBg) { index ->
         if (index == SystemSection.entries.size) {
             DsSettingsRow(title = stringResource(R.string.linux_dns_title), icon = DsRoundedIcons.Ethernet,
-                enabled = enabled, showChevron = true, onClick = onOpenNetwork)
+                enabled = enabled, onClick = onOpenNetwork)
         } else {
             val item = SystemSection.entries[index]
             val icon = when (item) {
@@ -57,7 +57,7 @@ internal fun LinuxSystemManagementSettings(cardBg: Color, distro: LinuxTerminalR
                 SystemSection.PATHS -> DsRoundedIcons.Folder
             }
             DsSettingsRow(title = stringResource(item.label), icon = icon,
-                enabled = enabled && policy != null, showChevron = true, onClick = { section = item })
+                enabled = enabled && policy != null, onClick = { section = item })
         }
     }
     val item = section
@@ -121,7 +121,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         if (preview != null && preview.exitCode != 0) {
             currentQuery = null
             result = preview
-            error = "APT simulation failed; no transaction started"
+            error = "APT 模拟检查失败，未开始执行"
         } else confirmation = prepared
     }
 
@@ -159,12 +159,12 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         if (snapshot?.sessions?.any { it.requestId == id } != true) {
             delay(10_000)
             if (snapshot?.sessions?.any { it.requestId == id } != true) {
-                error = "Package start unconfirmed: " + id + ". Inspect runtime tasks; do not retry automatically."
+                error = "包任务启动未确认：$id。请查看运行任务状态，切勿自动重试。"
                 return@LaunchedEffect
             }
         }
         snapshot?.sessions?.firstOrNull { it.requestId == id }?.let { task ->
-            if (task.packageAction == null) error = task.detail ?: "Package request rejected; inspect runtime tasks"
+            if (task.packageAction == null) error = task.detail ?: "包请求被拒绝，请查看运行任务"
         }
         requested = null
     }
@@ -246,14 +246,14 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             action(stringResource(R.string.linux_system_ports)) { perform { result = null; currentQuery = null; ports = LinuxSystemManagement.ports(context, distro, policy) } }
             ports?.let { report ->
                 Text(DateFormat.getDateTimeInstance().format(Date(report.observedAt)), style = AntiGemDesign.typography.rowSubtitle)
-                if (!report.complete) DsHintBanner(text = "Socket visibility incomplete or unavailable", tone = DsStatusTone.WARNING)
-                if (report.sockets.isEmpty()) Text("No visible socket rows; availability is not guaranteed", style = AntiGemDesign.typography.rowSubtitle)
+                if (!report.complete) DsHintBanner(text = "端口信息不完整或暂不可用", tone = DsStatusTone.WARNING)
+                if (report.sockets.isEmpty()) Text("未检测到可见端口（受环境权限限制）", style = AntiGemDesign.typography.rowSubtitle)
                 report.sockets.take(150).forEach { socket ->
                     Text(socket.protocol + " · " + (socket.family ?: "unknown") + " · " + socket.address + ":" + socket.port,
                         style = AntiGemDesign.typography.rowTitle)
-                    Text(socket.binding.name + " · " + (socket.ownerObservation ?: "owner unknown"), style = AntiGemDesign.typography.rowSubtitle)
+                    Text(socket.binding.name + " · " + (socket.ownerObservation ?: "归属未知"), style = AntiGemDesign.typography.rowSubtitle)
                 }
-                if (report.sockets.size > 150) Text("Showing first 150 of " + report.sockets.size, style = AntiGemDesign.typography.rowSubtitle)
+                if (report.sockets.size > 150) Text("仅显示前 150 条（共 ${report.sockets.size} 条）", style = AntiGemDesign.typography.rowSubtitle)
                 if (report.diagnostics.isNotBlank()) Text(report.diagnostics, style = AntiGemDesign.typography.rowSubtitle)
             }
             Text(stringResource(R.string.runtime_local_executions_title), style = AntiGemDesign.typography.rowTitle)
@@ -269,7 +269,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             }
             tabs.filter { tab -> tab.runtime?.let { RuntimeEnvironments.independentDistro(it) } == distro && !tab.serviceOwned }.forEach { tab ->
                 val exited by tab.isExited.collectAsState()
-                Text("PTY · " + tab.id + " · " + if (exited) "EXITED" else "ACTIVE TAB", style = AntiGemDesign.typography.rowSubtitle)
+                Text("PTY · " + tab.id + " · " + if (exited) "已退出" else "活动终端", style = AntiGemDesign.typography.rowSubtitle)
             }
         }
         SystemSection.STORAGE -> {
@@ -379,7 +379,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             }
             if (visible.size > shown.size) Text(stringResource(R.string.linux_system_filter_more), style = AntiGemDesign.typography.rowSubtitle)
         } else LogBox(observed.output.take(24000).ifBlank {
-            if (observed.exitCode == 0) "No rows reported" else "Unavailable"
+            if (observed.exitCode == 0) "无输出记录" else "暂不可用"
         }.lines())
     }
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }

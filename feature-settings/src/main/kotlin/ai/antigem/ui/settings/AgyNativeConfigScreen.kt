@@ -57,7 +57,7 @@ internal fun AgyNativeConfigScreen(
         var importNotice by remember { mutableStateOf<String?>(null) }
         var showEditor by remember { mutableStateOf(kind.markdown) }
         var selectedField by remember(snapshot) { mutableStateOf<ai.antigem.data.agent.agy.AgyNativeField?>(null) }
-        var expandedServer by remember(snapshot) { mutableStateOf<String?>(null) }
+        var selectedServer by remember(snapshot) { mutableStateOf<String?>(null) }
 
         fun perform(save: Boolean) {
             val before = snapshot
@@ -126,19 +126,9 @@ internal fun AgyNativeConfigScreen(
                     DsSettingsGroup(entries.size) { index ->
                         val entry = entries[index]
                         if (kind == AgyNativeConfigKind.MCP) {
-                            Column(Modifier.fillMaxWidth()) {
-                                DsSettingsRow(title = entry.name, subtitle = entry.detail,
-                                    expanded = expandedServer == entry.name, onClick = {
-                                        expandedServer = if (expandedServer == entry.name) null else entry.name
-                                    })
-                                DsExpandableContent(expanded = expandedServer == entry.name) {
-                                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        AgyNativeMcpFieldRows(state, entry.name, !busy && draft == state.text) { selectedField = it }
-                                        if (!historical) AgyNativeMcpCachePanel(state, entry.name, !busy)
-                                    }
-                                }
-                            }
+                            DsSettingsRow(title = entry.name, subtitle = entry.detail, onClick = {
+                                selectedServer = entry.name
+                            })
                         } else DsSettingsRow(title = entry.name, subtitle = entry.detail)
                     }
                 } else if (kind == AgyNativeConfigKind.MCP) {
@@ -201,10 +191,7 @@ internal fun AgyNativeConfigScreen(
             importNotice?.let { DsHintBanner(text = it) }
             if (busy) DsLoadingRow(label = "正在处理原生配置…")
             error?.let {
-                DsHintBanner(text = it, tone = DsStatusTone.DANGER,
-                    actionLabel = "重新读取", onAction = {
-                        if (snapshot?.text != draft && snapshot != null) confirmReload = true else perform(false)
-                    })
+                DsHintBanner(text = it, tone = DsStatusTone.DANGER)
             }
             if (saved) DsHintBanner(text = if (kind.markdown)
                 "文件已保存并核对。Skills 列表可通过官方 /skills reload 刷新；加载结果由 CLI 确认。"
@@ -219,6 +206,14 @@ internal fun AgyNativeConfigScreen(
                         kind.markdown -> "https://antigravity.google/docs/rules/"
                         else -> "https://antigravity.google/docs/customization-discovery?tab=cli"
                     }) })
+            }
+        }
+        val activeServer = selectedServer
+        val currentSnap = snapshot
+        if (kind == AgyNativeConfigKind.MCP && activeServer != null && currentSnap != null) {
+            SettingsSubPage(title = activeServer, onBack = { selectedServer = null }) {
+                AgyNativeMcpFieldRows(currentSnap, activeServer, !busy && draft == currentSnap.text) { selectedField = it }
+                if (!historical) AgyNativeMcpCachePanel(currentSnap, activeServer, !busy)
             }
         }
         selectedField?.let { field ->

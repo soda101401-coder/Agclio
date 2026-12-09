@@ -9,6 +9,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonElement
+import ai.antigem.theme.AntiGemDesign
+import androidx.compose.material3.Text
+import androidx.compose.ui.window.DialogProperties
 
 @Composable
 internal fun AgyNativeFieldRows(fields: List<AgyNativeField>, enabled: Boolean, onEdit: (AgyNativeField) -> Unit) {
@@ -16,7 +19,6 @@ internal fun AgyNativeFieldRows(fields: List<AgyNativeField>, enabled: Boolean, 
     DsSettingsGroup(fields.size) { index ->
         val field = fields[index]
         DsSettingsRow(title = field.label, subtitle = field.summary,
-            showChevron = field.structuredEditable,
             enabled = enabled && field.structuredEditable, onClick = { onEdit(field) })
     }
 }
@@ -38,18 +40,29 @@ internal fun AgyNativeMcpFieldRows(snapshot: AgyNativeConfigSnapshot, server: St
             title = "暂无逐工具配置", kind = DsEmptyStateKind.INLINE)
         if (visibleNames.isNotEmpty()) DsSettingsGroup(visibleNames.size) { index ->
             val item = visibleNames[index]
-            Column(Modifier.fillMaxWidth()) {
-                DsSettingsRow(title = item, expanded = tool == item, onClick = { tool = if (tool == item) null else item })
-                DsExpandableContent(expanded = tool == item) {
-                    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
-                        AgyNativeFieldRows(nativeAgyToolFields(snapshot.text, server, item), enabled, onEdit)
-                    }
-                }
-            }
+            DsSettingsRow(title = item, onClick = { tool = item })
         }
         DsSettingsGroup(1) {
             DsSettingsRow(title = "指定原生工具名称", icon = DsRoundedIcons.Add, enabled = enabled,
                 onClick = { name = ""; specify = true })
+        }
+    }
+    tool?.let { activeTool ->
+        DsContentDialog(
+            onDismiss = { tool = null },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(activeTool, style = AntiGemDesign.typography.rowTitle)
+                AgyNativeFieldRows(nativeAgyToolFields(snapshot.text, server, activeTool), enabled) { field ->
+                    tool = null
+                    onEdit(field)
+                }
+            }
         }
     }
     if (specify) DsConfirmDialog(title = "逐工具加载配置",

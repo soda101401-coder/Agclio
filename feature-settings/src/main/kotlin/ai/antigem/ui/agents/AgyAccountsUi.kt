@@ -162,8 +162,7 @@ fun AgyAccountsCard(
             if (busy) DsActivityIndicator(diameter = 14.dp)
             when {
                 st == null && error != null -> {
-                    DsHintBanner(text = error.orEmpty(), tone = DsStatusTone.DANGER,
-                        actionLabel = stringResource(R.string.chat_screen_retry), onAction = { AgyAccounts.refresh() })
+                    DsHintBanner(text = error.orEmpty(), tone = DsStatusTone.DANGER)
                 }
                 st == null -> DsLoadingRow(stringResource(R.string.upgrade_201_loading))
                 !st.supported -> Text(

@@ -129,11 +129,11 @@ fun CheckpointRestoreSheet(
                 is SheetState.Failed -> {
                     Notice(DsRoundedIcons.Error, AppColors.danger, s.message)
                     Spacer(Modifier.height(12.dp))
-                    DsActionPair(
-                        secondaryLabel = stringResource(R.string.accounts_ui_close),
-                        primaryLabel = stringResource(R.string.checkpoint_restore_sheet_try_again),
-                        onSecondary = onDismiss,
-                        onPrimary = { reload++ }
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss,
+                        kind = DsButtonKind.SECONDARY,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
                 is SheetState.Ready -> {

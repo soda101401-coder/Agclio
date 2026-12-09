@@ -625,83 +625,107 @@ internal fun ServersSubScreen(
         }
         LaunchedEffect(context) { DeveloperDebugPrefs.ensureInit(context) }
         val devDebug by DeveloperDebugPrefs.enabled.collectAsState()
-        DsSectionHeader(stringResource(R.string.linux_settings_local_management))
-        DsSettingsGroup(if (devDebug) 2 else 1, containerColor = cardBg) { index ->
-            when (index) {
-                0 -> DsSettingsRow(title = stringResource(R.string.linux_independent_title),
-                    icon = DsRoundedIcons.Runtime, enabled = !applying, showChevron = true,
-                    onClick = { runtimePage = RuntimePage.LINUX })
-                1 -> DsSettingsRow(title = stringResource(R.string.linux_settings_host_tasks),
-                    icon = DsRoundedIcons.Server, enabled = !applying, showChevron = true,
-                    onClick = { runtimePage = RuntimePage.HOST_TASKS })
+        val hasAllFilesRow = !remote && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
+        val allFilesGranted = if (hasAllFilesRow) rememberStoragePermission().value else false
+        val servicePages = buildList {
+            if (!remote) {
+                add(RuntimePage.LINUX)
+                if (phoneChroot) add(RuntimePage.UBUNTU)
+                add(RuntimePage.CONNECTION)
+                if (devDebug) add(RuntimePage.HOST_TASKS)
+                if (phoneLinux == null && devDebug) add(RuntimePage.PATHS)
+            } else {
+                add(RuntimePage.CONNECTION)
+                add(RuntimePage.SSH)
+                add(RuntimePage.FORWARDS)
+                if (!tunnel) add(RuntimePage.PROXY)
+                add(RuntimePage.PATHS)
             }
         }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            val allFilesGranted by rememberStoragePermission()
-            DsSettingsGroup(1, containerColor = cardBg) {
-                DsSettingsRow(title = stringResource(R.string.runtime_all_files_access),
+        DsSectionHeader(if (remote) "远程连接与服务" else "本地环境与服务")
+        DsSettingsGroup(servicePages.size + if (hasAllFilesRow) 1 else 0, containerColor = cardBg) { index ->
+            if (index == servicePages.size && hasAllFilesRow) {
+                DsSettingsRow(
+                    title = stringResource(R.string.runtime_all_files_access),
                     icon = DsRoundedIcons.Folder,
-                    trailing = { SettingsSwitch(allFilesGranted, onCheckedChange = {
-                        TermuxStorageSetupManager.requestStoragePermission(context)
-                    }) })
-            }
-        }
-        DsSectionHeader(stringResource(R.string.linux_settings_connection_group))
-        val pages = buildList {
-            if (!remote && phoneChroot) add(RuntimePage.UBUNTU)
-            add(RuntimePage.CONNECTION)
-            if (remote || (phoneLinux == null && devDebug)) add(RuntimePage.PATHS)
-            if (remote) add(RuntimePage.SSH)
-            if (remote && !tunnel) add(RuntimePage.PROXY)
-            if (remote) add(RuntimePage.FORWARDS)
-        }
-        DsSettingsGroup(pages.size, containerColor = cardBg) { index ->
-            val page = pages[index]
-            val value = when (page) {
-                RuntimePage.CONNECTION -> if (!remote)
-                    stringResource(if (liveBridge) R.string.linux_guide_host_connected else R.string.linux_guide_host_disconnected)
-                else if (liveHub && liveBridge) "已连接" else "未完全连接"
-                RuntimePage.UBUNTU -> ubuntuInstalls.size.toString()
-                else -> null
-            }
-            DsSettingsRow(title = if (page == RuntimePage.CONNECTION && !remote)
-                    stringResource(R.string.rust_host_title) else page.title,
-                icon = page.icon, enabled = !applying, showChevron = true,
-                trailing = { if (value != null) Text(value, style = AntiGemDesign.typography.rowSubtitle,
-                    color = if (page == RuntimePage.CONNECTION && liveBridge && (!remote || liveHub)) QuotaGreen else subtle) },
-                onClick = { runtimePage = page })
-        }
-        DsSectionHeader(stringResource(R.string.agclio_ui_runtime_profiles))
-        val profileCount = remember(profileTick) { authPrefs.listProfiles(true).size + authPrefs.listProfiles(false).size }
-        DsSettingsGroup(2, containerColor = cardBg) { index ->
-            when (index) {
-                0 -> DsSettingsRow(stringResource(R.string.agclio_ui_saved_profiles), icon = DsRoundedIcons.Folder, enabled = !applying,
-                    trailingText = profileCount.toString(), showChevron = true,
-                    onClick = { profileTick++; showProfileMenu = true })
-                1 -> DsSettingsRow(stringResource(R.string.servers_settings_screen_save_as_profile), icon = DsRoundedIcons.Save, enabled = !applying,
-                    showChevron = true,
-                    onClick = { profileName = loadedProfile?.takeIf { it.first == remote }?.second.orEmpty(); profileWithSecrets = false; showSaveProfile = true })
-            }
-        }
-        DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(
-                title = "开发者调试",
-                subtitle = "开启后显示内核探针、套接字、原生进程清单与路径覆盖等调试项",
-                icon = DsRoundedIcons.Code,
-                trailing = {
-                    SettingsSwitch(devDebug, onCheckedChange = {
-                        DeveloperDebugPrefs.setEnabled(context, it)
-                    })
+                    trailing = {
+                        SettingsSwitch(allFilesGranted, onCheckedChange = {
+                            TermuxStorageSetupManager.requestStoragePermission(context)
+                        })
+                    }
+                )
+            } else {
+                val page = servicePages[index]
+                val value = when (page) {
+                    RuntimePage.CONNECTION -> if (!remote)
+                        stringResource(if (liveBridge) R.string.linux_guide_host_connected else R.string.linux_guide_host_disconnected)
+                    else if (liveHub && liveBridge) "已连接" else "未完全连接"
+                    RuntimePage.UBUNTU -> ubuntuInstalls.size.toString()
+                    else -> null
                 }
-            )
+                val rowTitle = when {
+                    page == RuntimePage.LINUX -> stringResource(R.string.linux_independent_title)
+                    page == RuntimePage.HOST_TASKS -> stringResource(R.string.linux_settings_host_tasks)
+                    page == RuntimePage.CONNECTION && !remote -> stringResource(R.string.rust_host_title)
+                    else -> page.title
+                }
+                DsSettingsRow(
+                    title = rowTitle,
+                    icon = page.icon,
+                    enabled = !applying,
+                    trailing = {
+                        if (value != null) Text(
+                            value,
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = if (page == RuntimePage.CONNECTION && liveBridge && (!remote || liveHub)) QuotaGreen else subtle
+                        )
+                    },
+                    onClick = { runtimePage = page }
+                )
+            }
+        }
+        val profileCount = remember(profileTick) { authPrefs.listProfiles(true).size + authPrefs.listProfiles(false).size }
+        if (remote || profileCount > 0) {
+            DsSectionHeader(stringResource(R.string.agclio_ui_runtime_profiles))
+            DsSettingsGroup(2, containerColor = cardBg) { index ->
+                when (index) {
+                    0 -> DsSettingsRow(
+                        stringResource(R.string.agclio_ui_saved_profiles),
+                        icon = DsRoundedIcons.Folder,
+                        enabled = !applying,
+                        trailingText = profileCount.toString(),
+                        onClick = { profileTick++; showProfileMenu = true }
+                    )
+                    1 -> DsSettingsRow(
+                        stringResource(R.string.servers_settings_screen_save_as_profile),
+                        icon = DsRoundedIcons.Save,
+                        enabled = !applying,
+                        onClick = {
+                            profileName = loadedProfile?.takeIf { it.first == remote }?.second.orEmpty()
+                            profileWithSecrets = false
+                            showSaveProfile = true
+                        }
+                    )
+                }
+            }
         }
         if (devDebug) {
-            FeatureGuideRow(title = stringResource(R.string.agclio_ui_runtime_guide),
-                subtitle = stringResource(R.string.linux_guide_runtime_subtitle), onClick = { showGuide = true })
+            FeatureGuideRow(
+                title = stringResource(R.string.agclio_ui_runtime_guide),
+                subtitle = stringResource(R.string.linux_guide_runtime_subtitle),
+                onClick = { showGuide = true }
+            )
         }
-        if (canFactoryReset) DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(stringResource(R.string.agclio_ui_factory_reset),
-                destructive = true, enabled = !applying, showChevron = true, onClick = { showFactoryReset = true })
+        if (canFactoryReset) {
+            DsSectionHeader("维护")
+            DsSettingsGroup(1, containerColor = cardBg) {
+                DsSettingsRow(
+                    title = "重置内置环境",
+                    destructive = true,
+                    enabled = !applying,
+                    onClick = { showFactoryReset = true }
+                )
+            }
         }
         saveFeedback?.let {
             DsHintBanner(text = it, icon = if (saveIsError) DsRoundedIcons.Error else DsRoundedIcons.Success,

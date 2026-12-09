@@ -186,7 +186,6 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
                 if (visibleErrors.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     visibleErrors.forEach { Notice(DsRoundedIcons.Warning, AppColors.danger, it) }
-                    DsButton(text = stringResource(R.string.checkpoint_restore_sheet_try_again), onClick = { refresh++ }, kind = DsButtonKind.TEXT)
                 }
 
                 if (!managing && s != null) {

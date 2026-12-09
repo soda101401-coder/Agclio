@@ -20,9 +20,12 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.animation.core.animateDpAsState
+import android.content.Context
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.graphics.graphicsLayer
@@ -440,14 +443,6 @@ internal fun ChatTopBar(
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1
                                         )
-                                        if (orderedAgents.size > 1) {
-                                            Icon(
-                                                imageVector = DsRoundedIcons.Code,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -455,35 +450,57 @@ internal fun ChatTopBar(
                         }
                     }
                 } else if (navStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE) {
-                    // 方案三：手势滑动胶囊导航 + 顶部品牌氛围光晕 + 页面视差联动
+                    // 方案三（C1）：纯净方向感知叠片胶囊 + 首次轻推引导 + 页面视差联动
                     val reducedMotion = AntiGemDesign.reducedMotion
                     val haptic = LocalHapticFeedback.current
                     val density = LocalDensity.current
                     val canSwipe = orderedAgents.size > 1
+                    val activeIdx = remember(orderedAgents, activeAgent) {
+                        orderedAgents.indexOf(activeAgent).coerceAtLeast(0)
+                    }
+                    val hasLeftPeek = canSwipe && activeIdx > 0
+                    val hasRightPeek = canSwipe && activeIdx < orderedAgents.lastIndex
                     val switchThresholdPx = with(density) { 36.dp.toPx() }
                     val maxDragPx = with(density) { 78.dp.toPx() }
+                    val peekOffsetPx = with(density) { 6.5.dp.toPx() }
 
                     var rawDragPx by remember { mutableFloatStateOf(0f) }
                     var isDragging by remember { mutableStateOf(false) }
                     var crossedThreshold by remember { mutableStateOf(false) }
                     var lastSwipeDir by remember { mutableIntStateOf(1) }
 
-                    DisposableEffect(Unit) {
-                        onDispose { onCapsuleDragOffsetChange(0f) }
+                    // 首次进入且存在多个可用 Agent 时，播放一次轻微横向回弹轻推以提示可左右滑动切换
+                    val nudgeOffsetPx = remember { Animatable(0f) }
+                    LaunchedEffect(canSwipe, reducedMotion) {
+                        if (!canSwipe || reducedMotion) return@LaunchedEffect
+                        val prefs = context.getSharedPreferences("agclio_ui_hints", Context.MODE_PRIVATE)
+                        if (prefs.getBoolean("seen_topbar_swipe_nudge", false)) return@LaunchedEffect
+                        delay(650L)
+                        if (isDragging) return@LaunchedEffect
+                        prefs.edit().putBoolean("seen_topbar_swipe_nudge", true).apply()
+                        val firstDir = if (hasRightPeek) -1f else 1f
+                        val nudgePx = with(density) { 10.dp.toPx() }
+                        nudgeOffsetPx.animateTo(
+                            targetValue = firstDir * nudgePx,
+                            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                        )
+                        nudgeOffsetPx.animateTo(
+                            targetValue = -firstDir * nudgePx * 0.42f,
+                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                        )
+                        nudgeOffsetPx.animateTo(
+                            targetValue = 0f,
+                            animationSpec = AppMotion.Springs.snappy()
+                        )
+                    }
+                    LaunchedEffect(isDragging) {
+                        if (isDragging && nudgeOffsetPx.value != 0f) {
+                            nudgeOffsetPx.snapTo(0f)
+                        }
                     }
 
-                    val previewTargetAgent = remember(rawDragPx, orderedAgents, activeAgent, switchThresholdPx) {
-                        if (!canSwipe || abs(rawDragPx) < switchThresholdPx * 0.45f) {
-                            activeAgent
-                        } else {
-                            val idx = orderedAgents.indexOf(activeAgent).coerceAtLeast(0)
-                            val nextIdx = if (rawDragPx < 0f) {
-                                (idx + 1) % orderedAgents.size
-                            } else {
-                                (idx - 1 + orderedAgents.size) % orderedAgents.size
-                            }
-                            orderedAgents[nextIdx]
-                        }
+                    DisposableEffect(Unit) {
+                        onDispose { onCapsuleDragOffsetChange(0f) }
                     }
 
                     val capsuleSpecularBrush = remember(isDark, isDragging, crossedThreshold) {
@@ -519,16 +536,59 @@ internal fun ChatTopBar(
                         },
                         label = "swipe_capsule_offset"
                     )
+                    val leftPeekProgress by animateFloatAsState(
+                        targetValue = if (hasLeftPeek) 1f else 0f,
+                        animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else AppMotion.Springs.snappy(),
+                        label = "swipe_capsule_left_peek"
+                    )
+                    val rightPeekProgress by animateFloatAsState(
+                        targetValue = if (hasRightPeek) 1f else 0f,
+                        animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else AppMotion.Springs.snappy(),
+                        label = "swipe_capsule_right_peek"
+                    )
+
+                    val peekFill = dsMaterialCardColor(topControlBase).copy(alpha = if (isDark) 0.52f else 0.62f)
+                    val peekBorder = BorderStroke(
+                        AntiGemDesign.borders.hairline,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.30f)
+                    )
 
                     val latestPickAgent by rememberUpdatedState(handlePickAgent)
                     val latestDragCallback by rememberUpdatedState(onCapsuleDragOffsetChange)
                     val interaction = remember { MutableInteractionSource() }
 
                     Box(contentAlignment = Alignment.Center) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (leftPeekProgress > 0.01f) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = peekFill,
+                                    border = peekBorder,
+                                    shadowElevation = 0.dp,
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .graphicsLayer {
+                                            translationX = -peekOffsetPx * leftPeekProgress + displayOffsetPx * 0.16f + nudgeOffsetPx.value * 0.18f
+                                            scaleY = 0.80f
+                                            alpha = leftPeekProgress
+                                        }
+                                ) {}
+                            }
+                            if (rightPeekProgress > 0.01f) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = peekFill,
+                                    border = peekBorder,
+                                    shadowElevation = 0.dp,
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .graphicsLayer {
+                                            translationX = peekOffsetPx * rightPeekProgress + displayOffsetPx * 0.16f + nudgeOffsetPx.value * 0.18f
+                                            scaleY = 0.80f
+                                            alpha = rightPeekProgress
+                                        }
+                                ) {}
+                            }
                             Surface(
                                 shape = CircleShape,
                                 color = topControlFill,
@@ -536,7 +596,7 @@ internal fun ChatTopBar(
                                 shadowElevation = 0.dp,
                                 modifier = Modifier
                                     .graphicsLayer {
-                                        translationX = displayOffsetPx * 0.42f
+                                        translationX = displayOffsetPx * 0.42f + nudgeOffsetPx.value
                                         val s = if (isDragging) 1.035f else 1f
                                         scaleX = s
                                         scaleY = s
@@ -597,6 +657,7 @@ internal fun ChatTopBar(
                             ) {
                                 Row(
                                     modifier = Modifier
+                                        .height(40.dp)
                                         .pressScaleFeedback(interaction)
                                         .then(if (showTopContext) Modifier.capsuleContextProgress(contextState) else Modifier)
                                         .clip(CircleShape)
@@ -622,7 +683,7 @@ internal fun ChatTopBar(
                                                 }
                                             }
                                         )
-                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                        .padding(horizontal = 16.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                                 ) {
@@ -660,53 +721,6 @@ internal fun ChatTopBar(
                                                 maxLines = 1
                                             )
                                         }
-                                    }
-                                    if (canSwipe) {
-                                        Icon(
-                                            imageVector = DsRoundedIcons.Code,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            if (canSwipe) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    orderedAgents.forEach { agent ->
-                                        val isCurrent = agent == activeAgent
-                                        val isPreviewTarget = isDragging && crossedThreshold && agent == previewTargetAgent
-                                        val dotWidth by animateDpAsState(
-                                            targetValue = when {
-                                                isCurrent -> 14.dp
-                                                isPreviewTarget -> 9.dp
-                                                else -> 4.5.dp
-                                            },
-                                            animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else AppMotion.Springs.snappy(),
-                                            label = "swipe_capsule_dot_w"
-                                        )
-                                        val dotColor by animateColorAsState(
-                                            targetValue = when {
-                                                isCurrent -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                                                isPreviewTarget -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f)
-                                            },
-                                            animationSpec = AppMotion.standardTween(
-                                                durationMs = AppMotion.Durations.NORMAL,
-                                                reducedMotion = reducedMotion
-                                            ),
-                                            label = "swipe_capsule_dot_c"
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .width(dotWidth)
-                                                .height(4.dp)
-                                                .clip(CircleShape)
-                                                .background(dotColor)
-                                        )
                                     }
                                 }
                             }

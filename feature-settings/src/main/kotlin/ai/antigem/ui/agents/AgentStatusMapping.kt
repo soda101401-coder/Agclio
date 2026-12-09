@@ -158,7 +158,6 @@ fun claudeStatusEntry(
         isReady = state == ClaudeStatus.READY,
         isSignedOut = state == ClaudeStatus.SIGNED_OUT,
         secondaryAction = when (state) {
-            ClaudeStatus.NOT_INSTALLED, ClaudeStatus.BRIDGE_OUTDATED -> retryAction
             ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.ERROR -> AgentStatusAction("前往配置", onSetup)
             else -> null
         }

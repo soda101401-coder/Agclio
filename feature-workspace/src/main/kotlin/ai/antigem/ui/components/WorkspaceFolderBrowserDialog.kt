@@ -238,18 +238,11 @@ fun WorkspaceFolderBrowserDialog(
                                 .padding(AntiGemDesign.spacing.lg),
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = errorMessage ?: "",
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = AntiGemDesign.typography.rowSubtitle
-                                )
-                                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
-                                DsButton(
-                                    text = stringResource(R.string.chat_screen_retry),
-                                    onClick = { loadDir(currentPath) }
-                                )
-                            }
+                            Text(
+                                text = errorMessage ?: "",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = AntiGemDesign.typography.rowSubtitle
+                            )
                         }
                     }
                     directories.isEmpty() -> {
