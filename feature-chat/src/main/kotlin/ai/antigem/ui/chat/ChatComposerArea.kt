@@ -194,10 +194,18 @@ internal fun ChatComposerArea(
     var workspaceRuntimeTab by remember { mutableStateOf(false) }
     var workspaceAnchor by remember { mutableStateOf<IntRect?>(null) }
     var modelAnchor by remember { mutableStateOf<IntRect?>(null) }
+    var quickModelOpen by remember { mutableStateOf(false) }
+    var quickDragWindowPos by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    var quickHoveredEntry by remember { mutableStateOf<QuickModelEntry?>(null) }
     val workspaceTransition = remember { androidx.compose.animation.core.MutableTransitionState(false) }
     workspaceTransition.targetState = workspaceExpanded
     LaunchedEffect(state.activeConversationKey, state.isModelPopoverOpen, state.isAttachmentMenuOpen, state.isReadOnlyChat, state.isActivelyRunning) {
         workspaceExpanded = false
+    }
+    LaunchedEffect(state.activeConversationKey) {
+        quickModelOpen = false
+        quickDragWindowPos = null
+        quickHoveredEntry = null
     }
     BackHandler(enabled = workspaceExpanded) { workspaceExpanded = false }
     val claudeBackend = viewModel.claudeBackend
@@ -425,6 +433,33 @@ internal fun ChatComposerArea(
                     onComposerWidthChanged = onComposerWidthChanged,
                     onAttachmentAnchorChanged = onAttachmentAnchorChanged,
                     onModelAnchorChanged = { modelAnchor = it },
+                    onQuickModelDragStart = if (!state.isPaseoChat && !state.isReadOnlyChat) {
+                        {
+                            callbacks.onSetModelPopoverOpen(false)
+                            workspaceExpanded = false
+                            quickHoveredEntry = null
+                            quickDragWindowPos = null
+                            quickModelOpen = true
+                        }
+                    } else null,
+                    onQuickModelDragMove = { pos -> quickDragWindowPos = pos },
+                    onQuickModelDragEnd = { committed ->
+                        val picked = quickHoveredEntry
+                        quickModelOpen = false
+                        quickDragWindowPos = null
+                        quickHoveredEntry = null
+                        if (committed && picked != null) {
+                            if (picked.isMore) {
+                                callbacks.onOpenModelSelector()
+                            } else {
+                                val currentId = activeControls?.modelId?.takeIf { currentConv?.acpProvider != null }
+                                    ?: state.selectedModelId
+                                if (picked.id != currentId) {
+                                    viewModel.selectModelForConversation(currentConv?.id, picked.id)
+                                }
+                            }
+                        }
+                    },
                     isAttachmentMenuOpen = state.isAttachmentMenuOpen,
                     contextState = if (state.showContextUsage) state.activeContextState else null,
                     contextAtTop = state.contextAtComposerTop,
@@ -764,6 +799,73 @@ internal fun ChatComposerArea(
         hasBackendControls = hasBackendControls,
         isUploadingAttachment = isUploadingAttachment,
     )
+
+    val quickAnchor = modelAnchor
+    if (quickModelOpen && quickAnchor != null && composerWidthPx > 0 && !state.isPaseoChat) {
+        val claudeInfos = if (state.isClaudeChat) claudeBackend.modelInfos.collectAsStateWithLifecycle().value else emptyList()
+        val activeQuickModelId = activeControls?.modelId?.takeIf { currentConv?.acpProvider != null }
+            ?: state.selectedModelId
+        val quickEntries = remember(
+            currentConv?.acpProvider,
+            activeControls?.models,
+            state.isClaudeChat,
+            claudeInfos,
+            state.enabledModels,
+            activeQuickModelId
+        ) {
+            val raw: List<QuickModelEntry> = when {
+                currentConv?.acpProvider != null -> activeControls?.models.orEmpty().map { m ->
+                    QuickModelEntry(
+                        id = m.id,
+                        name = m.displayName.ifBlank { m.id },
+                        subtitle = m.description.takeIf { it.isNotBlank() },
+                        family = m.family
+                    )
+                }
+                state.isClaudeChat && claudeInfos.isNotEmpty() -> claudeInfos.filterNot { it.disabled }.map { m ->
+                    QuickModelEntry(
+                        id = m.value,
+                        name = m.displayName.ifBlank { m.value },
+                        subtitle = m.description.takeIf { it.isNotBlank() },
+                        family = ai.antigem.domain.model.ModelFamily.CLAUDE
+                    )
+                }
+                else -> state.enabledModels.map { m ->
+                    QuickModelEntry(
+                        id = m.id,
+                        name = m.displayName.ifBlank { m.id },
+                        subtitle = m.description.takeIf { it.isNotBlank() },
+                        family = m.family
+                    )
+                }
+            }
+            val capped = if (raw.size <= 6) raw else {
+                val top = raw.take(6).toMutableList()
+                val cur = raw.firstOrNull { it.id == activeQuickModelId }
+                if (cur != null && top.none { it.id == cur.id }) {
+                    top[top.lastIndex] = cur
+                }
+                top
+            }
+            buildList {
+                add(QuickModelEntry(id = "__more__", name = "全部模型…", subtitle = "打开完整列表", isMore = true))
+                addAll(capped)
+            }
+        }
+        ComposerQuickModelPopover(
+            entries = quickEntries,
+            currentModelId = activeQuickModelId,
+            composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },
+            anchor = quickAnchor,
+            dragWindowPos = quickDragWindowPos,
+            onHoveredEntryChanged = { quickHoveredEntry = it },
+            onDismiss = {
+                quickModelOpen = false
+                quickDragWindowPos = null
+                quickHoveredEntry = null
+            }
+        )
+    }
 }
 
 private enum class ComposerControlSource {

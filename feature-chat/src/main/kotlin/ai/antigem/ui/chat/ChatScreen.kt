@@ -27,7 +27,10 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.BlendMode
@@ -1105,14 +1108,21 @@ private fun rememberChatListScrollState(
     }
     LaunchedEffect(imeInsets, density, listState, emptyScrollState) {
         var previousIme = imeInsets.getBottom(density)
+        var settleJob: kotlinx.coroutines.Job? = null
         snapshotFlow { imeInsets.getBottom(density) }.collect { currentIme ->
             val delta = currentIme - previousIme
             if (delta > 0) {
                 isKeyboardAnimating = true
+                settleJob?.cancel()
+                settleJob = launch {
+                    delay(160)
+                    isKeyboardAnimating = false
+                }
                 if (hasFeedItems) listState.scrollBy(delta.toFloat())
                 else emptyScrollState.scrollBy(delta.toFloat())
             }
             if (currentIme == 0) {
+                settleJob?.cancel()
                 isKeyboardAnimating = false
                 if (!hasFeedItems) emptyScrollState.scrollTo(0)
             }
@@ -2521,14 +2531,13 @@ fun ChatScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .imePadding()
                                 .padding(
                                     start = paddingValues.calculateStartPadding(layoutDirection),
                                     end = paddingValues.calculateEndPadding(layoutDirection),
                                     top = if (overlayHeader) 0.dp else paddingValues.calculateTopPadding(),
                                     bottom = paddingValues.calculateBottomPadding()
                                 )
-                                .navigationBarsPadding()
-                                .imePadding()
                         ) {
                             if (mode.isPaseo && !conversationError.isNullOrBlank()) {
                                 Text(conversationError.orEmpty(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
@@ -2563,11 +2572,32 @@ fun ChatScreen(
                                     bottomOverlayPadding = overlayPadding,
                                     topOverlayPadding = if (overlayHeader) paddingValues.calculateTopPadding() else 0.dp
                                 )
+                                val bottomScrimColor = MaterialTheme.colorScheme.background
                                 Column(
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
                                         .fillMaxWidth()
                                         .onSizeChanged { bottomDockHeight = it.height }
+                                        .drawWithCache {
+                                            val fadeHeight = 64.dp.toPx().coerceAtMost(size.height)
+                                            val fadeStartY = (size.height - fadeHeight).coerceAtLeast(0f)
+                                            val scrimBrush = Brush.verticalGradient(
+                                                colorStops = arrayOf(
+                                                    0.0f to Color.Transparent,
+                                                    0.45f to bottomScrimColor.copy(alpha = 0.90f),
+                                                    0.70f to bottomScrimColor,
+                                                    1.0f to bottomScrimColor
+                                                ),
+                                                startY = fadeStartY,
+                                                endY = size.height
+                                            )
+                                            val topLeft = Offset(0f, fadeStartY)
+                                            val scrimSize = Size(size.width, size.height - fadeStartY)
+                                            onDrawBehind {
+                                                drawRect(brush = scrimBrush, topLeft = topLeft, size = scrimSize)
+                                            }
+                                        }
+                                        .navigationBarsPadding()
                                 ) {
                                     ChatComposerArea(
                                         viewModel = viewModel,

@@ -58,7 +58,7 @@ internal fun resolveComposerAvailability(
         state.isCodexChat -> codexState != CodexState.SIGNED_OUT
         state.isOpenCodeChat -> true
         state.isClaudeChat -> claudeChatState != ClaudeStatus.SIGNED_OUT && claudeChatState != ClaudeStatus.SIGNING_IN
-        else -> systemState.isAuth
+        else -> systemState.status != ai.antigem.data.remote.SystemStatus.UNAUTHENTICATED
     }
     val controlsReady = !state.serverRestarting && when {
         hasBackendControls -> activeControls?.connection == AgentConnection.READY

@@ -294,7 +294,11 @@ class CodexChatBackend(
                 val id = when (preset.str("mode")) { "default" -> "build"; "plan" -> "plan"; else -> return@mapNotNull null }
                 AgentControlChoice(id, application.getString(if (id == "plan") R.string.quick_permission_plan else R.string.codex_control_execute))
             }.distinctBy { it.id }.sortedBy { it.id != "build" }
-            AgentControl("mode", "模式", when (plan) { true -> "plan"; false -> "build"; null -> null },
+            val selectedModeId = when (plan) {
+                true -> "plan"
+                false, null -> if (choices.any { it.id == "build" }) "build" else choices.firstOrNull()?.id
+            }
+            AgentControl("mode", "模式", selectedModeId,
                 choices,
                 category = "mode")
         }
@@ -333,11 +337,33 @@ class CodexChatBackend(
                     val shortcuts = catalog?.shortcuts.orEmpty()
                     if (shortcuts.isEmpty()) null else {
                         val optionId = if (catalog?.source == "codex-native") "permission-profile" else "permission"
-                        AgentControl(optionId, "下一轮权限",
-                            if (mode == "inherit") "inherit" else shortcuts.firstOrNull { it.selected }?.id,
-                            listOf(AgentControlChoice("inherit", "默认")) + shortcuts.map { option ->
-                                AgentControlChoice(option.id, option.id, permissionKind = option.kind)
-                            }, category = "permission", confirmedWrite = optionId == "permission-profile")
+                        val selectedShortcut = shortcuts.firstOrNull { it.selected }
+                        val activeNonShortcut = if (mode != "inherit" && !needsReview && selectedShortcut == null) {
+                            catalog?.options?.firstOrNull { it.selected && shortcuts.none { s -> s.id == it.id } }
+                        } else null
+                        val displayedChoices = buildList {
+                            add(AgentControlChoice("inherit", "默认"))
+                            shortcuts.forEach { option ->
+                                add(AgentControlChoice(option.id, option.id, permissionKind = option.kind))
+                            }
+                            if (activeNonShortcut != null) {
+                                add(AgentControlChoice(activeNonShortcut.id, activeNonShortcut.id, permissionKind = activeNonShortcut.kind))
+                            }
+                        }
+                        val selectedPermissionId = when {
+                            mode == "inherit" || needsReview -> "inherit"
+                            selectedShortcut != null -> selectedShortcut.id
+                            activeNonShortcut != null -> activeNonShortcut.id
+                            else -> "inherit"
+                        }
+                        AgentControl(
+                            optionId,
+                            "下一轮权限",
+                            selectedPermissionId,
+                            displayedChoices,
+                            category = "permission",
+                            confirmedWrite = optionId == "permission-profile"
+                        )
                     }
                 })
             }

@@ -151,12 +151,28 @@ internal fun AgyNativeConfigScreen(
                 if (kind == AgyNativeConfigKind.MCP) AgyNativeMcpUsePanel(state, null,
                     configuredServers = entries.orEmpty().map { it.name }.toSet())
                 if (kind == AgyNativeConfigKind.SETTINGS && entries != null) {
-                    DsSectionHeader("权限与执行策略", subtitle = "优先级：拒绝 > 询问 > 允许")
+                    val acpFullAccess by remember(context) { AcpPreferences.get(context).agyFullAccessState }.collectAsState()
                     val fields = remember(state) { runCatching {
                         ai.antigem.data.agent.agy.nativeAgyPermissionFields(state.text)
                     }.getOrDefault(emptyList()) }
                     if (fields.isEmpty()) DsHintBanner(text = "无法读取结构化权限字段，请在下方高级配置中查看。", tone = DsStatusTone.WARNING)
-                    else AgyNativeFieldRows(fields, !busy && draft == state.text) { selectedField = it }
+                    else AgyNativePermissionsPanel(
+                        fields = fields,
+                        enabled = !busy && draft == state.text,
+                        acpFullAccess = showAcpControls && !historical && acpFullAccess,
+                        onPatch = { path, value ->
+                            val before = snapshot
+                            if (!busy && before != null && draft == before.text) {
+                                pageOperation.launch(scope, onStart = { saved = false; error = null }) {
+                                    try {
+                                        val after = manager.patch(before, path, value, targetRuntimeId)
+                                        snapshot = after; draft = after.text; saved = true
+                                    } catch (cancelled: CancellationException) { throw cancelled }
+                                    catch (failure: Exception) { error = failure.message ?: "无法修改原生字段。" }
+                                }
+                            }
+                        }
+                    )
                 }
                 DsGroupedCard {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -27,9 +27,11 @@ data class AgyNativeField(
     }
     val summary: String get() = when {
         !structuredEditable -> "非标准原生值 · 请在原文件中核对"
-        value == null -> "CLI 默认 / 未设置"
+        value == null -> "默认"
         sensitive -> "已配置（隐藏内容）"
         value is JsonArray -> value.size.toString() + " 项"
+        type == AgyFieldType.BOOLEAN -> if (value == JsonPrimitive(true)) "已开启" else "已关闭"
+        value is JsonPrimitive && value.isString -> value.content.ifBlank { "默认" }
         else -> value.toString()
     }
 

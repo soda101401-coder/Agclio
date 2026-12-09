@@ -476,7 +476,7 @@ class AgyBridgeService(
         _systemConnectionState.value = SystemConnectionState.Connected(
             hubStatus = currentHubStatus,
             error = currentHubError,
-            isAuth = currentAuthState,
+            isAuth = currentAuthState || currentAuthChecking,
             isAuthChecking = currentAuthChecking,
             hasCsrfToken = hasCsrf,
             bridgeUrl = if (localOwned) host?.baseUrl.orEmpty() else AuthPreferences.currentBridgeHttpUrl
@@ -634,9 +634,22 @@ class AgyBridgeService(
                     }.collect { state ->
                         if (!LocalServerManager.ownsAgyHub()) return@collect
                         val current = rustHubStatus() ?: return@collect
-                        currentAuthState = state.loggedIn == true
-                        currentAuthChecking = state.loggedIn == null &&
-                            (current.status == "starting" || current.status == "online")
+                        val generation = state.hostGeneration to state.generation
+                        val scopeChanged = previousRuntime != state.runtimeId || previousGeneration != generation ||
+                            previousRevision != state.accountRevision
+                        when (val observedAuth = state.loggedIn) {
+                            null -> {
+                                if (scopeChanged && previousGeneration != null) {
+                                    currentAuthState = true
+                                }
+                                currentAuthChecking = (current.status == "starting" || current.status == "online") &&
+                                    (scopeChanged || previousLoggedIn == null)
+                            }
+                            else -> {
+                                currentAuthState = observedAuth
+                                currentAuthChecking = false
+                            }
+                        }
                         applyHubStatus(current)
                         val bridgeOnline = _systemConnectionState.value.isBridgeOnline
                         if (bridgeOnline && previousBridgeOnline != true) {
@@ -649,9 +662,6 @@ class AgyBridgeService(
                             current.status == "online" -> BridgeConnectionState.CONNECTED_READY
                             else -> BridgeConnectionState.CONNECTING
                         }
-                        val generation = state.hostGeneration to state.generation
-                        val scopeChanged = previousRuntime != state.runtimeId || previousGeneration != generation ||
-                            previousRevision != state.accountRevision
                         if (previousRuntime != state.runtimeId) {
                             AgyAccounts.onNativeRuntimeChanged()
                             notifyAgyAccountChanged()
@@ -662,8 +672,9 @@ class AgyBridgeService(
                         previousRuntime = state.runtimeId
                         previousGeneration = generation
                         previousRevision = state.accountRevision
-                        val authChanged = previousLoggedIn != state.loggedIn
-                        previousLoggedIn = state.loggedIn
+                        val effectiveLoggedIn = state.loggedIn ?: previousLoggedIn.takeUnless { scopeChanged }
+                        val authChanged = previousLoggedIn != effectiveLoggedIn
+                        previousLoggedIn = effectiveLoggedIn
                         if (scopeChanged || authChanged || previousStatus != current || previousBridgeOnline != bridgeOnline) {
                             previousStatus = current
                             previousBridgeOnline = bridgeOnline

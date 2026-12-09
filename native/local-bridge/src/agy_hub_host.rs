@@ -296,7 +296,8 @@ async fn stop(State(host): State<Host>, Json(request): Json<StopRequest>) -> Res
 
 impl Host {
     async fn probe_once(&self, generation: u64, include_account_identity: bool,
-        early: Option<&watch::Sender<Option<Value>>>) -> Result<Value, ()> {
+        early: Option<&watch::Sender<Option<Value>>>,
+        cached_auth: Option<&ConfirmedAuth>) -> Result<Value, ()> {
         let (candidate, probe_error) = match self.manager.probe(generation).await {
             Ok(found) => (found, None),
             Err(err) => (None, Some(err.to_string())),
@@ -310,10 +311,18 @@ impl Host {
             .filter(|(id, _, _)| *id == generation)
             .map(|(_, _, framed)| framed.clone());
         let mut local_ready = false;
+        let mut reused_auth: Option<&ConfirmedAuth> = None;
         let auth = match (framed, token.as_deref()) {
             (Some(framed), Some(csrf)) => {
                 let port = current.port;
-                let auth = if let Some(publisher) = early {
+                let matching_cached = cached_auth.filter(|cached| cached.csrf == csrf);
+                let auth = if let Some(cached) = matching_cached {
+                    local_ready = agy_hub_rpc::local_ready(port, framed, csrf).await;
+                    if local_ready {
+                        reused_auth = Some(cached);
+                    }
+                    None
+                } else if let Some(publisher) = early {
                     let auth = agy_hub_rpc::auth(port, framed.clone(), csrf, include_account_identity);
                     let local = agy_hub_rpc::local_ready(port, framed, csrf);
                     tokio::pin!(auth, local);
@@ -371,6 +380,12 @@ impl Host {
             value["loggedIn"] = json!(logged_in);
             value["accountIdentity"] = json!(identity);
             value["grantedScopes"] = json!(scopes);
+        } else if !terminal && local_ready {
+            if let Some(cached) = reused_auth {
+                value["loggedIn"] = json!(cached.logged_in);
+                value["accountIdentity"] = cached.identity.clone();
+                value["grantedScopes"] = cached.scopes.clone();
+            }
         }
         if let Some(err) = probe_error {
             value["probeError"] = json!(err);
@@ -383,7 +398,7 @@ async fn probe(State(host): State<Host>, Json(request): Json<Generation>) -> Res
     // A pending discovery record is normal during CLI startup. Return the
     // actual process state in the same response rather than requiring a
     // second status request or treating not-yet-ready as a transport error.
-    match host.probe_once(request.generation, request.include_account_identity.unwrap_or(true), None).await {
+    match host.probe_once(request.generation, request.include_account_identity.unwrap_or(true), None, None).await {
         Ok(value) => reply(StatusCode::OK, value),
         Err(()) => failure(StatusCode::CONFLICT, "Hub generation changed"),
     }
@@ -399,6 +414,14 @@ async fn watch_hub(State(host): State<Host>, Query(query): Query<WatchQuery>, ws
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     ws.on_upgrade(move |socket| serve_watch(host, query.generation, socket))
+}
+
+#[derive(Clone)]
+struct ConfirmedAuth {
+    csrf: String,
+    logged_in: bool,
+    identity: Value,
+    scopes: Value,
 }
 
 struct HubObservation {
@@ -487,6 +510,7 @@ async fn observe_hub(
         .map(|(_, scope, _)| scope.clone());
     let mut last_stamp = scope.as_ref().and_then(AccountScope::live_token_stamp);
     let mut last_ready_csrf = None;
+    let mut last_confirmed_auth: Option<ConfirmedAuth> = None;
     let mut failed_probes = 0;
     let mut auth_unknown_probes: u32 = 0;
     loop {
@@ -495,11 +519,29 @@ async fn observe_hub(
         let was_ready = last_ready_csrf.is_some();
         if !was_ready {
             last_stamp = scope.as_ref().and_then(AccountScope::live_token_stamp);
+            last_confirmed_auth = None;
         }
-        let Ok(mut value) = host.probe_once(generation, was_ready, (!was_ready).then_some(&publisher)).await else { break; };
+        let Ok(mut value) = host.probe_once(generation, was_ready, (!was_ready).then_some(&publisher),
+            last_confirmed_auth.as_ref()).await else { break; };
         let phase = value["phase"].as_str().unwrap_or("");
         let terminal = matches!(phase, "stopped" | "exited" | "failed");
         let rpc_ready = value["rpcReady"].as_bool().unwrap_or(false);
+        if !terminal && rpc_ready {
+            match (value["csrfCandidate"].as_str(), value["loggedIn"].as_bool()) {
+                (Some(csrf), Some(true)) => {
+                    last_confirmed_auth = Some(ConfirmedAuth {
+                        csrf: csrf.to_owned(),
+                        logged_in: true,
+                        identity: value["accountIdentity"].clone(),
+                        scopes: value["grantedScopes"].clone(),
+                    });
+                }
+                (_, Some(false)) => {
+                    last_confirmed_auth = None;
+                }
+                _ => {}
+            }
+        }
         let auth_known = value["loggedIn"].is_boolean();
         let refresh_identity = !was_ready && rpc_ready && value["loggedIn"].as_bool() == Some(true);
         if !terminal {
@@ -528,9 +570,13 @@ async fn observe_hub(
                 let stamp = scope.as_ref().and_then(AccountScope::live_token_stamp);
                 if stamp != last_stamp {
                     last_stamp = stamp;
+                    last_confirmed_auth = None;
                     continue;
                 }
                 if let Some(identity) = identity {
+                    if let Some(ref mut cached) = last_confirmed_auth {
+                        cached.identity = json!(identity);
+                    }
                     publisher.send_modify(|snapshot| {
                         if let Some(snapshot) = snapshot {
                             snapshot["accountIdentity"] = json!(identity);
@@ -577,6 +623,7 @@ async fn observe_hub(
                             let current_stamp = scope.live_token_stamp();
                             if current_stamp != last_stamp {
                                 last_stamp = current_stamp;
+                                last_confirmed_auth = None;
                                 break;
                             }
                         }

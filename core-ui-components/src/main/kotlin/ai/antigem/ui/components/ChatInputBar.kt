@@ -16,7 +16,19 @@ import android.content.Intent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
@@ -123,6 +135,9 @@ fun ChatInputBar(
     allowQueueWhileStreaming: Boolean = true,
     onAttachmentAnchorChanged: ((IntRect) -> Unit)? = null,
     onModelAnchorChanged: ((IntRect) -> Unit)? = null,
+    onQuickModelDragStart: (() -> Unit)? = null,
+    onQuickModelDragMove: ((Offset) -> Unit)? = null,
+    onQuickModelDragEnd: ((Boolean) -> Unit)? = null,
     separateWorkspace: Boolean = false,
     workspaceStatus: (@Composable () -> Unit)? = null
 ) {
@@ -189,7 +204,7 @@ fun ChatInputBar(
             val glowConfig by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()
             val showActiveGlow = (isStreaming || isBackgroundActive) && glowConfig.isEnabled
             val composerRadius = AntiGemDesign.radii.composer
-            val composerShape = RoundedCornerShape(composerRadius)
+            val composerShape = remember(composerRadius) { RoundedCornerShape(composerRadius) }
             val composerBase = MaterialTheme.colorScheme.surface
             val hasGlassBackdrop = ai.antigem.ui.designsystem.dsMaterialHasBackdrop()
             Surface(
@@ -230,32 +245,44 @@ fun ChatInputBar(
                     ) {
                         // 1. Text Field Area on Top (Foundation BasicTextField avoids M3's forced 56dp minHeight
                         //    while preserving TextFieldState, IME composition, cursor & natural multi-line growth)
-                        val placeholderText = stringResource(
-                            R.string.chat_input_bar_reply_to,
-                            (selectedModel.displayName.split(" ").firstOrNull() ?: "Gemini").toString()
-                        )
+                        val modelPrefix = remember(selectedModel.displayName) {
+                            selectedModel.displayName.substringBefore(' ').ifBlank { "Gemini" }
+                        }
+                        val placeholderText = stringResource(R.string.chat_input_bar_reply_to, modelPrefix)
                         val inputLineHeight = 22.sp
                         val inputLineHeightDp = with(androidx.compose.ui.platform.LocalDensity.current) { inputLineHeight.toDp() }
+                        val localTextStyle = LocalTextStyle.current
+                        val inputTextColor = MaterialTheme.colorScheme.onSurface
+                        val placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                         @Suppress("DEPRECATION")
-                        val baseInputTextStyle = LocalTextStyle.current.copy(
-                            fontSize = 15.5.sp,
-                            lineHeight = inputLineHeight,
-                            lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
-                                alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
-                                trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.None
-                            ),
-                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
-                        )
+                        val baseInputTextStyle = remember(localTextStyle) {
+                            localTextStyle.copy(
+                                fontSize = 15.5.sp,
+                                lineHeight = inputLineHeight,
+                                lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                                    alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                                    trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.None
+                                ),
+                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
+                            )
+                        }
+                        val inputTextStyle = remember(baseInputTextStyle, inputTextColor) {
+                            baseInputTextStyle.copy(color = inputTextColor)
+                        }
+                        val placeholderStyle = remember(baseInputTextStyle, placeholderColor) {
+                            baseInputTextStyle.copy(color = placeholderColor)
+                        }
+                        val cursorBrush = remember(composerInk) {
+                            androidx.compose.ui.graphics.SolidColor(composerInk)
+                        }
                         androidx.compose.foundation.text.BasicTextField(
                             state = textFieldState,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester)
                                 .padding(horizontal = 6.dp, vertical = 8.dp),
-                            textStyle = baseInputTextStyle.copy(
-                                color = MaterialTheme.colorScheme.onSurface
-                            ),
-                            cursorBrush = androidx.compose.ui.graphics.SolidColor(composerInk),
+                            textStyle = inputTextStyle,
+                            cursorBrush = cursorBrush,
                             lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                             decorator = { innerTextField ->
@@ -268,9 +295,7 @@ fun ChatInputBar(
                                     if (textFieldState.text.isEmpty()) {
                                         Text(
                                             text = placeholderText,
-                                            style = baseInputTextStyle.copy(
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                                            ),
+                                            style = placeholderStyle,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -466,16 +491,83 @@ fun ChatInputBar(
                     }
 
                     val modelPicker: @Composable () -> Unit = {
-                        Surface(
-                            onClick = onOpenModelSelector,
-                            shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                            color = composerControlFill,
-                            modifier = Modifier.dsReportButtonAnchor(onModelAnchorChanged),
-                            border = BorderStroke(
-                                AntiGemDesign.borders.hairline,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        val haptic = LocalHapticFeedback.current
+                        var pillCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                        var isPressingModel by remember { mutableStateOf(false) }
+                        val pressScale by animateFloatAsState(
+                            targetValue = if (isPressingModel) 0.96f else 1f,
+                            animationSpec = AppMotion.Springs.snappy(AntiGemDesign.reducedMotion),
+                            label = "model_pill_press_scale"
+                        )
+                        val currentOpenModel by rememberUpdatedState(onOpenModelSelector)
+                        val currentDragStart by rememberUpdatedState(onQuickModelDragStart)
+                        val currentDragMove by rememberUpdatedState(onQuickModelDragMove)
+                        val currentDragEnd by rememberUpdatedState(onQuickModelDragEnd)
+                        val quickEnabled = onQuickModelDragStart != null
+                        val modelPillModifier = Modifier
+                            .dsReportButtonAnchor(onModelAnchorChanged)
+                            .onGloballyPositioned { pillCoords = it }
+                            .graphicsLayer {
+                                scaleX = pressScale
+                                scaleY = pressScale
+                            }
+                            .then(
+                                if (!quickEnabled) Modifier
+                                else Modifier
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        onClick {
+                                            currentOpenModel()
+                                            true
+                                        }
+                                    }
+                                    .pointerInput(Unit) {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            isPressingModel = true
+                                            var longPressTriggered = false
+                                            try {
+                                                val upBeforeTimeout = withTimeoutOrNull(260L) {
+                                                    waitForUpOrCancellation()
+                                                }
+                                                if (upBeforeTimeout != null) {
+                                                    // Normal short tap -> open Level-1 control card
+                                                    currentOpenModel()
+                                                } else if (currentEvent.changes.any { it.id == down.id && it.pressed }) {
+                                                    // Held past threshold -> Telegram-style quick model drag
+                                                    longPressTriggered = true
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    currentDragStart?.invoke()
+                                                    while (true) {
+                                                        val event = awaitPointerEvent(PointerEventPass.Main)
+                                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                                        if (change == null) {
+                                                            currentDragEnd?.invoke(false)
+                                                            break
+                                                        }
+                                                        pillCoords?.takeIf { it.isAttached }?.let { coords ->
+                                                            currentDragMove?.invoke(coords.localToWindow(change.position))
+                                                        }
+                                                        change.consume()
+                                                        if (!change.pressed) {
+                                                            currentDragEnd?.invoke(true)
+                                                            break
+                                                        }
+                                                    }
+                                                }
+                                            } catch (_: Throwable) {
+                                                if (longPressTriggered) currentDragEnd?.invoke(false)
+                                            } finally {
+                                                isPressingModel = false
+                                            }
+                                        }
+                                    }
                             )
-                        ) {
+                        val modelBorder = BorderStroke(
+                            AntiGemDesign.borders.hairline,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        )
+                        val modelPillContent: @Composable () -> Unit = {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -519,6 +611,24 @@ fun ChatInputBar(
                                     modifier = Modifier.size(13.dp)
                                 )
                             }
+                        }
+                        if (quickEnabled) {
+                            Surface(
+                                shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+                                color = composerControlFill,
+                                modifier = modelPillModifier,
+                                border = modelBorder,
+                                content = modelPillContent
+                            )
+                        } else {
+                            Surface(
+                                onClick = onOpenModelSelector,
+                                shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+                                color = composerControlFill,
+                                modifier = modelPillModifier,
+                                border = modelBorder,
+                                content = modelPillContent
+                            )
                         }
                     }
 

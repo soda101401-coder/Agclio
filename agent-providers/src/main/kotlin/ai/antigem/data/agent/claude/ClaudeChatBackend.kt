@@ -247,10 +247,24 @@ class ClaudeChatBackend(
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) { null }
-                val choices = catalog?.shortcuts.orEmpty()
-                if (choices.isNotEmpty()) emit(AgentControl("permission", "权限",
-                    choices.firstOrNull { it.selected }?.id,
-                    choices.map { AgentControlChoice(it.id, it.id, permissionKind = it.kind) }, category = "permission"))
+                val shortcuts = catalog?.shortcuts.orEmpty()
+                if (shortcuts.isNotEmpty()) {
+                    val selectedShortcut = shortcuts.firstOrNull { it.selected }
+                    val activeNonShortcut = if (selectedShortcut == null) {
+                        catalog?.options?.firstOrNull { it.selected && shortcuts.none { s -> s.id == it.id } }
+                    } else null
+                    val displayed = buildList {
+                        shortcuts.forEach { add(AgentControlChoice(it.id, it.id, permissionKind = it.kind)) }
+                        if (activeNonShortcut != null) {
+                            add(AgentControlChoice(activeNonShortcut.id, activeNonShortcut.id, permissionKind = activeNonShortcut.kind))
+                        }
+                    }
+                    val selectedPermissionId = selectedShortcut?.id
+                        ?: activeNonShortcut?.id
+                        ?: displayed.firstOrNull { it.id == "default" }?.id
+                        ?: displayed.firstOrNull()?.id
+                    emit(AgentControl("permission", "权限", selectedPermissionId, displayed, category = "permission"))
+                }
             }
         }
         val nativeFlags = combine(modelInfo, sessionFlags) { info, flags ->

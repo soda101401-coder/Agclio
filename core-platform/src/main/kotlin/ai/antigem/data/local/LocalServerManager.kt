@@ -370,10 +370,28 @@ object LocalServerManager {
                                      rpc: AgyHubRpcBinding? = null, error: String? = null,
                                       instance: HubInstance = foregroundHub, observation: JSONObject? = null) {
         val previous = instance.status
-        instance.rpc = rpc
+        val previousRpc = instance.rpc
+        val effectiveRpc = if (rpc != null && rpc.loggedIn == null &&
+            previousRpc != null && previousRpc.loggedIn != null &&
+            previousRpc.hostGeneration == rpc.hostGeneration &&
+            previousRpc.generation == rpc.generation &&
+            previousRpc.csrf == rpc.csrf) {
+            AgyHubRpcBinding(
+                hostGeneration = rpc.hostGeneration,
+                generation = rpc.generation,
+                port = rpc.port,
+                framedHeader = rpc.framedHeader,
+                csrf = rpc.csrf,
+                loggedIn = previousRpc.loggedIn,
+                accountIdentity = rpc.accountIdentity ?: previousRpc.accountIdentity,
+                runtimeId = rpc.runtimeId,
+                grantedScopes = rpc.grantedScopes.ifEmpty { previousRpc.grantedScopes },
+            )
+        } else rpc
+        instance.rpc = effectiveRpc
         // Unknown auth (loggedIn == null) is not evidence of an account switch.
-        val identity = when (rpc?.loggedIn) {
-            true -> rpc.accountIdentity
+        val identity = when (effectiveRpc?.loggedIn) {
+            true -> effectiveRpc.accountIdentity
             false -> "signed-out"
             null -> null
         }
@@ -391,13 +409,13 @@ object LocalServerManager {
         val status = AgyHubPreviewStatus(
             phase = phase,
             generation = activeBinding?.generation,
-            loggedIn = rpc?.loggedIn,
+            loggedIn = effectiveRpc?.loggedIn,
             selected = instance.port != null || instance.pending != null || phase == AgyHubPreviewPhase.STARTING,
             port = instance.port,
             hostGeneration = activeBinding?.session?.generation,
             accountRevision = previous.accountRevision + if (accountChanged) 1L else 0L,
             componentVersion = plan?.componentVersion,
-            lsVersion = activeBinding?.lsVersion.takeIf { rpc != null },
+            lsVersion = activeBinding?.lsVersion.takeIf { effectiveRpc != null },
             error = preservedError,
             runtimeId = instance.runtimeId,
             runtimeLabel = plan?.runtimeLabel,
