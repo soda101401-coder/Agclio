@@ -150,7 +150,7 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
     val delta = event.obj("content")?.text("text").orEmpty()
     when (type) {
         "agent_message_chunk", "agent_thought_chunk" -> if (delta.isEmpty()) return after
-        "tool_call", "tool_call_update", "plan", "plan_update", "plan_removed" -> Unit
+        "tool_call", "tool_call_update", "plan", "plan_update" -> Unit
         else -> return after
     }
     val blocks = before.structuredBlocks.toMutableList()
@@ -334,13 +334,38 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
                 }
             }
         }
-        "plan_removed" -> {
-            val planId = event.text("planId")?.takeIf { it.isNotBlank() } ?: return after
-            blocks.removeAll { it.id == "${before.id}:plan:$planId" }
-        }
         else -> return after
     }
     return if (after.structuredBlocks == blocks) after else after.copy(structuredBlocks = blocks)
+}
+
+internal fun JsonObject.acpRemovedPlanId(): String? =
+    text("planId")?.takeIf { text("sessionUpdate") == "plan_removed" && it.isNotBlank() }
+
+/** Discard only identified plans in this native session, without creating an assistant message. */
+internal fun removeAcpSessionPlans(
+    messages: List<ChatMessage>,
+    planIds: Set<String>,
+    previousMessageCount: Int = 0,
+): List<ChatMessage> {
+    if (planIds.isEmpty()) return messages
+    var result: MutableList<ChatMessage>? = null
+    for (index in previousMessageCount.coerceIn(0, messages.size) until messages.size) {
+        val message = messages[index]
+        if (message.role != MessageRole.ASSISTANT) continue
+        val remaining = message.structuredBlocks.filterNot { block ->
+            // History reconciliation can preserve the message's local UUID while replayed blocks
+            // retain their original UUID prefix; the full suffix identifies this ACP plan.
+            val suffix = block.id.substringAfter(':', "")
+            block is StructuredBlock.PlanProgress && suffix.startsWith("plan:") &&
+                suffix.removePrefix("plan:") in planIds
+        }
+        if (remaining.size != message.structuredBlocks.size) {
+            val changed = result ?: messages.toMutableList().also { result = it }
+            changed[index] = message.copy(structuredBlocks = remaining)
+        }
+    }
+    return result ?: messages
 }
 
 /** A preparing request has no foreground assistant; native wake-ups still own their updates. */

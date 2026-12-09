@@ -18,6 +18,43 @@ class AcpEventProjectionTest {
     private fun message() = ChatMessage(conversationId = "session", role = MessageRole.ASSISTANT, content = "", isStreaming = true)
 
     @Test
+    fun removingAPlanAcrossTurnsOnlyClearsMatchingPlanInTheNativeSession() {
+        val create = event("""{"sessionUpdate":"plan_update","plan":{"type":"items","planId":"a:plan:b","entries":[{"content":"Review","status":"pending"}]}}""")
+        val sibling = event("""{"sessionUpdate":"plan_update","plan":{"type":"items","planId":"b","entries":[{"content":"Ship","status":"pending"}]}}""")
+        val remove = event("""{"sessionUpdate":"plan_removed","planId":"a:plan:b"}""")
+        val previousSession = message().let { projectAcpBlocks(it, it, create) }
+        val previousTurn = message().let { projectAcpBlocks(it, it, create) }.let { projectAcpBlocks(it, it, sibling) }
+            // A merged history keeps the local message ID and the replayed block ID.
+            .copy(id = "retained-local-message-id")
+        val currentTurn = message().copy(content = "Follow-up")
+        val messages = listOf(previousSession, previousTurn, currentTurn)
+
+        val removedId = requireNotNull(remove.acpRemovedPlanId())
+        val result = removeAcpSessionPlans(messages, setOf(removedId), 1)
+        assertSame(previousSession, result.first())
+        assertEquals(listOf("Ship"), result[1].structuredBlocks.filterIsInstance<StructuredBlock.PlanProgress>()
+            .flatMap { it.steps }.map { it.text })
+        assertSame(currentTurn, result.last())
+        assertSame(result, removeAcpSessionPlans(result, setOf(removedId), 1))
+    }
+
+    @Test
+    fun replayedRemovalDoesNotRestoreAnObsoleteCachedPlan() {
+        val cachedMessage = message().copy(content = "Answer")
+        val create = event("""{"sessionUpdate":"plan_update","plan":{"type":"items","planId":"p","entries":[{"content":"Review","status":"pending"}]}}""")
+        val cached = projectAcpBlocks(cachedMessage, cachedMessage, create)
+        val replay = listOf(message().copy(content = "Answer"))
+        val sanitizedCache = removeAcpSessionPlans(listOf(cached), setOf("p"))
+
+        val restored = reconcileAcpHistory(sanitizedCache, replay).single()
+        assertEquals(cached.id, restored.id)
+        assertEquals("Answer", restored.content)
+        assertEquals(listOf("Answer"), restored.structuredBlocks.filterIsInstance<StructuredBlock.Text>().map { it.markdown })
+        assertTrue(restored.structuredBlocks.none { it is StructuredBlock.PlanProgress })
+        assertSame(null, create.acpRemovedPlanId())
+    }
+
+    @Test
     fun toolMetadataPreservesDescriptionsAndLocationsAcrossPartialUpdates() {
         val base = ToolCall(id = "t", command = "edit")
         val first = projectAcpToolMetadata(base, null, event("""{"title":"Update chat","locations":[{"path":"/src/Chat.kt","line":42},{"path":"/src/Model.kt"}]}"""))

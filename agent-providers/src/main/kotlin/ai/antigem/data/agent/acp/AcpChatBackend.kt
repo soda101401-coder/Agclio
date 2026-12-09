@@ -255,6 +255,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         var cancel: Job? = null
         var restoring = false
         val replay = mutableListOf<ChatMessage>()
+        val replayedPlanRemovals = mutableSetOf<String>()
         var verifiedAgyAccount: String? = null
         var verifiedAgyGeneration = -1L
         var authRevision = 0L
@@ -2654,6 +2655,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             executor.backgroundMessageId = null
             if (newNativeSession || conversation.sessionId.isBlank()) executor.pendingSessionUpdates = emptyList()
             executor.replay.clear()
+            executor.replayedPlanRemovals.clear()
             // AGY owns its tools, MCP configuration and permissions. Do not send
             // third-party filter metadata or inject client tools, even on restore.
             val mcpServers = effectiveMcpServers(record.provider, client)
@@ -2735,8 +2737,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
                 it.copy(transcript = transcript.copy(
                     conversation = transcript.conversation.copy(sessionId = sessionId),
-                    messages = transcript.messages.take(previousCount) +
-                        reconcileAcpHistory(transcript.messages.drop(previousCount), replay),
+                    messages = transcript.messages.take(previousCount) + reconcileAcpHistory(
+                        removeAcpSessionPlans(transcript.messages.drop(previousCount), executor.replayedPlanRemovals),
+                        replay
+                    ),
                     initialization = client.initialization,
                     setup = setup,
                     selectedMode = setup.nativeMode(),
@@ -2786,6 +2790,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             executor.pendingSessionUpdates = null
             executor.pendingLiveSessionUpdates = null
             executor.replay.clear()
+            executor.replayedPlanRemovals.clear()
         }
     }
 
@@ -3015,7 +3020,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 )
             } else transcript.conversation
             val knownChild: (String) -> Boolean = { childId -> executor.subagents?.registry?.child(childId) != null }
-            if (executor.restoring && update != null) replay(id, executor.replay, update, transcript.provider.id == "agy", transcript.provider.id, knownChild = knownChild)
+            val planRemoval = update?.acpRemovedPlanId()
+            if (executor.restoring && update != null) {
+                planRemoval?.let { executor.replayedPlanRemovals.add(it) }
+                replay(id, executor.replay, update, transcript.provider.id == "agy", transcript.provider.id, knownChild = knownChild)
+            }
             val toolOwner = if (!executor.restoring && transcript.provider.id == "agy" && update != null)
                 acpToolUpdateOwnerIndex(transcript.messages, update, transcript.previousMessageCount) else -1
             // The run job also includes account checks and attachment preparation.
@@ -3024,6 +3033,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 acpHasForegroundAssistant(transcript.messages))
             val messages = when {
                 executor.restoring || update == null -> transcript.messages
+                update.str("sessionUpdate") == "plan_removed" -> if (planRemoval == null) transcript.messages
+                    else removeAcpSessionPlans(transcript.messages, setOf(planRemoval), transcript.previousMessageCount)
                 toolOwner >= 0 -> transcript.messages.toMutableList().apply {
                     val original = this[toolOwner]
                     this[toolOwner] = reduceMessage(original.copy(isStreaming = true), update, knownChild, transcript.provider.id)
@@ -3031,7 +3042,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
                 foreground -> reduce(transcript.messages, update, knownChild, transcript.provider.id)
                 transcript.provider.id == "agy" && (!state.connecting || executor.client?.isOpen == true) &&
-                    update.str("sessionUpdate") in setOf("agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan", "plan_update", "plan_removed") -> {
+                    update.str("sessionUpdate") in setOf("agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan", "plan_update") -> {
                     // AGY can report background work after the foreground prompt has ended.
                     // Do not reopen or overwrite its completed prompt/usage.
                     val last = transcript.messages.lastOrNull()
@@ -3191,9 +3202,18 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
         }
         val type = update.str("sessionUpdate")
+        if (type == "plan_removed") {
+            val planId = update.acpRemovedPlanId() ?: return
+            val filtered = removeAcpSessionPlans(history, setOf(planId))
+            if (filtered !== history) {
+                history.clear()
+                history.addAll(filtered)
+            }
+            return
+        }
         val role = when (type) {
             "user_message_chunk" -> MessageRole.USER
-            "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan", "plan_update", "plan_removed" -> MessageRole.ASSISTANT
+            "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan", "plan_update" -> MessageRole.ASSISTANT
             else -> return
         }
         if (startNew || history.lastOrNull()?.role != role) {
