@@ -2576,8 +2576,6 @@ fun ChatScreen(
                                         fileLinkHandler = linkHandlers.fileLinkHandler,
                                         state = composerUiState,
                                         callbacks = composerCallbacks,
-                                        timelineState = timelineUiState,
-                                        timelineCallbacks = timelineCallbacks,
                                         composerWidthPx = composerWidthPx,
                                         onComposerWidthChanged = { composerWidthPx = it },
                                         onAttachmentAnchorChanged = { attachmentAnchor = it },

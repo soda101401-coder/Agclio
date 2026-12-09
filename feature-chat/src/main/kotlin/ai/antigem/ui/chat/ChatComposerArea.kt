@@ -178,8 +178,6 @@ internal fun ChatComposerArea(
     fileLinkHandler: FileLinkHandler,
     state: ChatComposerUiState,
     callbacks: ChatComposerCallbacks,
-    timelineState: ChatTimelineUiState,
-    timelineCallbacks: ChatTimelineCallbacks,
     composerWidthPx: Int,
     onComposerWidthChanged: (Int) -> Unit,
     onAttachmentAnchorChanged: (IntRect) -> Unit,
@@ -470,10 +468,8 @@ internal fun ChatComposerArea(
                     workspaceStatus = if (state.currentConv != null) {
                         val convId = state.currentConv.id
                         val latestPlan = remember(state.messages) { activeSessionPlan(state.messages) }
-                        val currentRecords = remember(timelineState.feedItems) { currentExecutionRecords(timelineState.feedItems) }
                         val activeSnapshot = visibleRunSnapshot ?: state.activeRunState.takeIf { it.conversationId == convId }
-                        val showProcessCapsule = latestPlan != null || currentRecords.isNotEmpty() || activeSnapshot?.isActive == true
-                        if (showProcessCapsule) {
+                        if (latestPlan != null) {
                             {
                                 var processAnchor by remember { mutableStateOf<IntRect?>(null) }
                                 var processExpanded by remember(convId) { mutableStateOf(false) }
@@ -481,10 +477,8 @@ internal fun ChatComposerArea(
                                 LaunchedEffect(processExpanded) { processTransition.targetState = processExpanded }
                                 BackHandler(enabled = processExpanded) { processExpanded = false }
                                 Box {
-                                    ExecutionProcessCapsule(
+                                    ExecutionPlanCapsule(
                                         plan = latestPlan,
-                                        records = currentRecords,
-                                        snapshot = activeSnapshot,
                                         expanded = processExpanded,
                                         modifier = Modifier.dsReportButtonAnchor { processAnchor = it },
                                         onClick = {
@@ -512,52 +506,24 @@ internal fun ChatComposerArea(
                                                     cornerRadius = AntiGemDesign.radii.popover,
                                                     backdrop = true
                                                 ) {
-                                                    if (latestPlan == null && currentRecords.isEmpty() && activeSnapshot != null) {
-                                                        Column(
-                                                            modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .verticalScroll(rememberScrollState()),
-                                                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
-                                                        ) {
-                                                            ExecutionPlanAgentStatus(
-                                                                viewModel = viewModel,
-                                                                conversation = state.currentConv,
-                                                                messages = state.messages,
-                                                                snapshot = activeSnapshot,
-                                                                nativeConversations = chatSubagents
-                                                            )
-                                                        }
-                                                    } else {
-                                                        val renderRecord = executionRecordRenderer(
-                                                            viewModel = viewModel,
-                                                            state = timelineState,
-                                                            callbacks = timelineCallbacks,
-                                                            beforeOpenChild = { processExpanded = false }
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .verticalScroll(rememberScrollState()),
+                                                        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                                                    ) {
+                                                        ai.antigem.ui.components.PlanProgressCard(
+                                                            block = latestPlan,
+                                                            initiallyExpanded = true,
+                                                            showStatusCounts = true
                                                         )
-                                                        ExecutionRecordDetails(
-                                                            records = currentRecords,
-                                                            renderRecord = renderRecord,
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            bounded = true,
-                                                            planContent = if (latestPlan != null) {
-                                                                {
-                                                                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                                                                        ai.antigem.ui.components.PlanProgressCard(
-                                                                            block = latestPlan,
-                                                                            initiallyExpanded = true,
-                                                                            showStatusCounts = true
-                                                                        )
-                                                                        ai.antigem.ui.designsystem.DsHairlineDivider()
-                                                                        ExecutionPlanAgentStatus(
-                                                                            viewModel = viewModel,
-                                                                            conversation = state.currentConv,
-                                                                            messages = state.messages,
-                                                                            snapshot = activeSnapshot,
-                                                                            nativeConversations = chatSubagents
-                                                                        )
-                                                                    }
-                                                                }
-                                                            } else null
+                                                        ai.antigem.ui.designsystem.DsHairlineDivider()
+                                                        ExecutionPlanAgentStatus(
+                                                            viewModel = viewModel,
+                                                            conversation = state.currentConv,
+                                                            messages = state.messages,
+                                                            snapshot = activeSnapshot,
+                                                            nativeConversations = chatSubagents
                                                         )
                                                     }
                                                 }
@@ -1237,70 +1203,36 @@ private fun ExecutionPlanAgentStatus(
 }
 
 @Composable
-private fun ExecutionProcessCapsule(
-    plan: ai.antigem.domain.model.StructuredBlock.PlanProgress?,
-    records: List<ChatFeedItem>,
-    snapshot: AgentRunSnapshot?,
+private fun ExecutionPlanCapsule(
+    plan: StructuredBlock.PlanProgress,
     expanded: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val stepCount = remember(records) { records.count { !it.isTechnicalLogOnly() } }
-    val diffFileCount = remember(records) {
-        records.asSequence()
-            .filterIsInstance<ChatFeedItem.Structured>()
-            .mapNotNull { it.block as? StructuredBlock.FileDiff }
-            .flatMap { it.entries.asSequence() }
-            .map { it.path.trim().ifBlank { "file" } }
-            .distinct()
-            .count()
+    val total = plan.steps.size
+    val completed = plan.completedCount
+    val stopped = plan.status in setOf(
+        ExecutionState.FAILED,
+        ExecutionState.REJECTED,
+        ExecutionState.TERMINATED,
+        ExecutionState.CANCELED
+    )
+    val runningStep = plan.steps.firstOrNull { it.executionState == ExecutionState.RUNNING }
+        ?.takeUnless { stopped }
+    val active = !stopped && (runningStep != null || (plan.status.isActive && (total == 0 || completed < total)))
+    val allDone = (total > 0 && completed == total) || (total == 0 && plan.status == ExecutionState.SUCCESS)
+    val failed = plan.status == ExecutionState.FAILED ||
+        plan.steps.any { it.executionState == ExecutionState.FAILED }
+    val statusTone = when {
+        failed -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
+        allDone -> ai.antigem.ui.designsystem.DsStatusTone.SUCCESS
+        else -> ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
     }
-    val active: Boolean
-    val statusTone: ai.antigem.ui.designsystem.DsStatusTone
-    val summary: String
-    if (plan != null) {
-        val total = plan.steps.size
-        val completed = plan.completedCount
-        val stopped = plan.status in setOf(
-            ExecutionState.FAILED,
-            ExecutionState.REJECTED,
-            ExecutionState.TERMINATED,
-            ExecutionState.CANCELED
-        )
-        val runningStep = plan.steps.firstOrNull { it.executionState == ExecutionState.RUNNING }
-            ?.takeUnless { stopped }
-        active = !stopped && (runningStep != null || (plan.status.isActive && (total == 0 || completed < total)) || snapshot?.isActive == true)
-        val allDone = !active && ((total > 0 && completed == total) || (total == 0 && plan.status == ExecutionState.SUCCESS))
-        val failed = plan.status == ExecutionState.FAILED ||
-            plan.steps.any { it.executionState == ExecutionState.FAILED }
-        statusTone = when {
-            failed -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
-            allDone -> ai.antigem.ui.designsystem.DsStatusTone.SUCCESS
-            else -> ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
-        }
-        val activeStepText = runningStep?.text?.trim().orEmpty()
-        summary = when {
-            total > 0 && activeStepText.isNotEmpty() -> "$completed/$total · $activeStepText"
-            total > 0 -> stringResource(R.string.agclio_execution_plan_progress, completed, total)
-            else -> displayExecutionPlanTitle(plan.title)
-        }
-    } else {
-        active = snapshot?.isActive == true || records.any { it.isLiveProcess() }
-        val failed = snapshot?.phase == AgentRunPhase.FAILED || records.any { it.isFailedExecutionRecord() }
-        statusTone = when {
-            failed -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
-            !active && records.isNotEmpty() -> ai.antigem.ui.designsystem.DsStatusTone.SUCCESS
-            else -> ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
-        }
-        summary = when {
-            active && snapshot != null -> planRunStatusLabel(snapshot)
-            diffFileCount > 0 && stepCount > 0 ->
-                stringResource(R.string.agclio_execution_capsule_steps, stepCount) + " · " +
-                    stringResource(R.string.agclio_execution_capsule_changes, diffFileCount)
-            diffFileCount > 0 -> stringResource(R.string.agclio_execution_capsule_changes, diffFileCount)
-            stepCount > 0 -> stringResource(R.string.agclio_execution_capsule_steps, stepCount)
-            else -> stringResource(R.string.agclio_execution_details)
-        }
+    val activeStepText = runningStep?.text?.trim().orEmpty()
+    val summary = when {
+        total > 0 && activeStepText.isNotEmpty() -> "$completed/$total · $activeStepText"
+        total > 0 -> stringResource(R.string.agclio_execution_plan_progress, completed, total)
+        else -> displayExecutionPlanTitle(plan.title)
     }
     val dotColor = if (active) MaterialTheme.colorScheme.primary
         else ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
