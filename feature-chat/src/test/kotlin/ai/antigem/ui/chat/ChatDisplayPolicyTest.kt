@@ -74,6 +74,23 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
+    fun standardFoldsWithLegacyZeroThresholdButDetailedKeepsRecordsSeparate() {
+        val records = listOf(tool(0), tool(1, status = "FAILED"))
+        val standard = ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD)
+        val folded = applyDisplayPolicyAndFolding(records, standard, emptySet(), foldMinimum = 0)
+        val group = folded.single() as ChatFeedItem.CompletedTools
+        assertFalse(group.expanded)
+        assertEquals(records, group.records)
+        assertEquals(1, group.failureCount)
+        val expanded = applyDisplayPolicyAndFolding(records, standard, setOf(group.firstBlockKey), foldMinimum = 0)
+        assertTrue((expanded.single() as ChatFeedItem.CompletedTools).expanded)
+        assertEquals(records, applyDisplayPolicyAndFolding(records,
+            ChatDisplayPolicy.forMode(ChatDisplayMode.DETAILED), emptySet(), foldMinimum = 0))
+        assertEquals(listOf(tool(0)), applyDisplayPolicyAndFolding(listOf(tool(0)),
+            standard, emptySet(), foldMinimum = 2))
+    }
+
+    @Test
     fun liveAndCompletedProcessKeepSameDisclosureKey() {
         val thought = ChatFeedItem.AssistantThinking("reply", "thinking", 100L, false)
         val running = tool(0, status = "RUNNING")
