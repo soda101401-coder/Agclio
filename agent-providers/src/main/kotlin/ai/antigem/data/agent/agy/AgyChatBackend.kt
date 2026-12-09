@@ -582,8 +582,12 @@ class AgyChatBackend(
                     return@launch
                 }
                 // A local Login response is not a second authentication state machine.
-                // The normal CLI status observation will present any later change.
-                if (managedLocal) return@launch
+                // Report an unconfirmed result rather than silently clearing the UI;
+                // the normal CLI status observation owns any later change.
+                if (managedLocal) {
+                    _agyLoginIssue.value = AgyLoginIssue("AGY 原生登录尚未确认，请检查 Hub 返回的登录状态。")
+                    return@launch
+                }
                 val confirmed = when {
                     result?.confirmationComplete == true -> false
                     observe != null -> kotlinx.coroutines.withTimeoutOrNull(120_000L) { observe() } == true

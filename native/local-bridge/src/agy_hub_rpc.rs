@@ -13,14 +13,23 @@ pub(crate) fn header(token: &str) -> io::Result<HeaderName> {
 pub(crate) async fn auth(port: u16, framed: HeaderName, csrf: &str, include_identity: bool)
     -> Result<(Option<bool>, Option<String>, Vec<String>), ()> {
     let status = unary(port, framed.clone(), csrf, "GetAuthStatus", b"{}", Duration::from_secs(5)).await?;
-    let logged_in = status.get("authResult")
-        .and_then(|result| result["hasValidAuth"].as_bool());
+    let logged_in = auth_result(&status);
     let identity = if logged_in == Some(true) && include_identity {
         account_identity(port, framed, csrf).await
     } else { None };
     let scopes = status["authResult"]["grantedScopes"].as_array().into_iter().flatten()
         .filter_map(Value::as_str).map(str::to_owned).collect();
     Ok((logged_in, identity, scopes))
+}
+
+// Proto3 JSON omits default scalar values. An actual AuthResult with no
+// hasValidAuth is a confirmed false; a missing result is still unknown.
+fn auth_result(status: &Value) -> Option<bool> {
+    let result = status.get("authResult")?.as_object()?;
+    match result.get("hasValidAuth") {
+        None | Some(Value::Null) => Some(false),
+        Some(value) => value.as_bool(),
+    }
 }
 
 /// A successful native local-info RPC proves the transport is usable without
@@ -129,6 +138,16 @@ mod tests {
         assert_eq!(response["authResult"]["verificationRequired"]["verificationUrl"], "https://example.invalid");
         assert_eq!(logout(port, framed, "fixture-csrf").await.unwrap(), serde_json::json!({}));
         server.abort();
+    }
+
+    #[test]
+    fn auth_result_distinguishes_default_false_from_no_result() {
+        assert_eq!(auth_result(&serde_json::json!({"authResult": {}})), Some(false));
+        assert_eq!(auth_result(&serde_json::json!({"authResult": {"hasValidAuth": false}})), Some(false));
+        assert_eq!(auth_result(&serde_json::json!({"authResult": {"hasValidAuth": true}})), Some(true));
+        assert_eq!(auth_result(&serde_json::json!({})), None);
+        assert_eq!(auth_result(&serde_json::json!({"authResult": null})), None);
+        assert_eq!(auth_result(&serde_json::json!({"authResult": {"hasValidAuth": "false"}})), None);
     }
 
     #[test]

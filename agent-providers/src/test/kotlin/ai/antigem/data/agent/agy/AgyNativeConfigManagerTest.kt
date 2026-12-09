@@ -6,6 +6,18 @@ import kotlinx.serialization.json.*
 
 class AgyNativeConfigManagerTest {
     @Test
+    fun disabledLocalSandboxUsesReviewInsteadOfSandboxOnlyExecution() {
+        val sandbox = "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX"
+        val review = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"
+        assertEquals(review, commandPolicyWithoutLocalSandbox(sandbox, true))
+        assertEquals(sandbox, commandPolicyWithoutLocalSandbox(sandbox, false))
+        for (policy in listOf(review, "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO",
+            "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED")) {
+            assertEquals(policy, commandPolicyWithoutLocalSandbox(policy, true))
+        }
+    }
+
+    @Test
     fun mcpJsoncIsAcceptedWithoutGuessingConnectionState() {
         val config = """
             {

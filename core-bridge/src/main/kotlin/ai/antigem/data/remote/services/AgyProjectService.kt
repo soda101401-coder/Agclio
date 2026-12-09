@@ -8,6 +8,7 @@ import ai.antigem.data.remote.AgyHubClient.ProjectItem
 import exa.language_server_pb.AgentPermissionPreset
 import exa.language_server_pb.AgentSettingPolicy
 import exa.language_server_pb.ArtifactReviewMode
+import exa.language_server_pb.BackendType
 import exa.language_server_pb.CascadeCommandsAutoExecution
 import exa.language_server_pb.DeleteMediaArtifactRequest
 import exa.language_server_pb.GetAllSkillsRequest
@@ -292,7 +293,10 @@ class AgyProjectService {
                         artifactReviewMode = artifactReview,
                         sandboxMode = sandbox,
                         isInheritingGlobal = isInheriting,
-                        conversationIds = p.project_conversations?.conversations.orEmpty().map { it.conversation_id }.toSet()
+                        conversationIds = p.project_conversations?.conversations.orEmpty().map { it.conversation_id }.toSet(),
+                        localExecution = p.backend_type == BackendType.BACKEND_TYPE_LOCAL ||
+                            (p.backend_type == BackendType.BACKEND_TYPE_UNSPECIFIED &&
+                                pid in setOf("default-cli-project", "outside-of-project"))
                     )
                 }
 

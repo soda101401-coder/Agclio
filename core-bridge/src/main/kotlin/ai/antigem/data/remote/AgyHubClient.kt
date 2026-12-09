@@ -300,7 +300,8 @@ class AgyHubClient {
         val artifactReviewMode: String? = null,
         val sandboxMode: Boolean? = null,
         val isInheritingGlobal: Boolean = true,
-        val conversationIds: Set<String> = emptySet()
+        val conversationIds: Set<String> = emptySet(),
+        val localExecution: Boolean = false
     )
 
     suspend fun readFileAsBase64(
