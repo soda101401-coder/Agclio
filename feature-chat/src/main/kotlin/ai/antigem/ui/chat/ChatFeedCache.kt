@@ -148,8 +148,9 @@ internal fun applyDisplayPolicyAndFolding(
         }
     }
     if (policy.mode == ChatDisplayMode.DETAILED) return filtered
-    if (!concise && foldMinimum <= 0) return filtered
-    return foldCompletedTools(filtered, expandedKeys, if (concise) 1 else foldMinimum)
+    // The display mode owns whether records fold. Legacy zero/unset thresholds
+    // must not silently disable STANDARD; DETAILED is the explicit opt-out.
+    return foldCompletedTools(filtered, expandedKeys, if (concise) 1 else foldMinimum.coerceAtLeast(1))
 }
 
 /** Walk the same contiguous process groups for both disclosure keys and rendering. */
