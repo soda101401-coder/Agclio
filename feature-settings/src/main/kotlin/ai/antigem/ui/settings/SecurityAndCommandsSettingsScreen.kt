@@ -122,7 +122,7 @@ internal fun CommandsSettingsScreen(
         onSetGlobalSecurityPreset = { presetId -> securityManager.applySecurityPreset(null, presetId) },
         onSetGlobalCustomTerminalPolicy = { securityManager.updateGlobalCustomTerminalPolicy(it) },
         onSetGlobalCustomFileAccessPolicy = { securityManager.updateGlobalCustomFileAccessPolicy(it) },
-        onSetGlobalTerminalSandbox = { securityManager.updateGlobalTerminalSandbox(it) },
+        onSetGlobalTerminalSandbox = { enabled, onComplete -> securityManager.updateGlobalTerminalSandbox(enabled, onComplete) },
         onSetProjectInheritGlobal = { securityManager.setProjectInheritGlobal(it) },
         onSetProjectPreset = { proj, presetId -> securityManager.applySecurityPreset(proj, presetId) },
         onSetProjectReview = { proj, review -> securityManager.updateProjectReview(proj, review) },
@@ -287,7 +287,7 @@ private fun CommandsSubScreen(
     onSetGlobalSecurityPreset: (presetId: String) -> Unit,
     onSetGlobalCustomTerminalPolicy: (String) -> Unit,
     onSetGlobalCustomFileAccessPolicy: (String) -> Unit,
-    onSetGlobalTerminalSandbox: (Boolean) -> Unit,
+    onSetGlobalTerminalSandbox: (Boolean, (Boolean) -> Unit) -> Unit,
     onSetProjectInheritGlobal: (ai.antigem.data.remote.AgyHubClient.ProjectItem) -> Unit,
     onSetProjectPreset: (ai.antigem.data.remote.AgyHubClient.ProjectItem, presetId: String) -> Unit,
     onSetProjectReview: (ai.antigem.data.remote.AgyHubClient.ProjectItem, review: String) -> Unit,
@@ -369,6 +369,16 @@ private fun CommandsSubScreen(
     }
     val selectedPreset = catalog?.options?.firstOrNull { it.selected }?.id
     var customExpanded by remember(hubUrl) { mutableStateOf(false) }
+    var pendingSandbox by remember(hubUrl) { mutableStateOf<Boolean?>(null) }
+    val displayedSandbox = pendingSandbox ?: activeSandbox
+    val toggleSandbox: (Boolean) -> Unit = { target ->
+        if (pendingSandbox == null) {
+            pendingSandbox = target
+            onSetGlobalTerminalSandbox(target) {
+                pendingSandbox = null
+            }
+        }
+    }
     var showRulesPage by remember { mutableStateOf(false) }
     var showProjectsPage by remember { mutableStateOf(false) }
     var selectedFilter by remember { mutableStateOf("ALL") }
@@ -592,15 +602,25 @@ private fun CommandsSubScreen(
         // 3. Sandbox & Advanced (collapsed by default to keep main page clean)
         Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             DsSectionHeader(title = "沙盒与高级规则")
+            globalSettingsError?.takeIf { it.isNotBlank() }?.let { err ->
+                DsHintBanner(text = err, tone = DsStatusTone.DANGER)
+            }
             SettingsGroupCard(color = cardBg) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     DsSettingsRow(
                         title = stringResource(R.string.settings_dialog_terminal_sandbox_isolation),
-                        subtitle = if (activeSandbox) "开启后命令在 AGY 沙盒中运行" else "已关闭，命令直接执行",
+                        subtitle = when {
+                            pendingSandbox != null -> "正在保存…"
+                            displayedSandbox -> "开启后命令在 AGY 沙盒中运行"
+                            else -> "已关闭，命令直接执行"
+                        },
+                        enabled = pendingSandbox == null,
+                        onClick = { toggleSandbox(!displayedSandbox) },
                         trailing = {
                             DsSwitch(
-                                checked = activeSandbox,
-                                onCheckedChange = onSetGlobalTerminalSandbox
+                                checked = displayedSandbox,
+                                enabled = pendingSandbox == null,
+                                onCheckedChange = toggleSandbox
                             )
                         }
                     )

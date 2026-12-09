@@ -250,25 +250,6 @@ internal fun SharedToolsScreen(cardBg: Color) {
                 style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         CliRepositoryImportSection(cardBg = cardBg, runtime = runtime, refreshRevision = inventoryRetry)
-        val localCliSandboxFlow = remember(context) { ai.antigem.data.local.LocalCliSandboxPrefs.observeEnabled(context) }
-        val localCliSandbox by localCliSandboxFlow.collectAsState()
-        DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(
-                title = "CLI 嵌套沙盒",
-                subtitle = "默认关闭（安卓已有应用沙盒，避免 PRoot/Termux 下 bubblewrap 报错）；开启后允许 Codex / Claude / AGY / Paseo 使用原生沙盒，新建或重连会话生效",
-                onClick = {
-                    ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(context, !localCliSandbox)
-                },
-                trailing = {
-                    ai.antigem.ui.designsystem.DsSwitch(
-                        checked = localCliSandbox,
-                        onCheckedChange = { enabled ->
-                            ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(context, enabled)
-                        }
-                    )
-                }
-            )
-        }
         val groups = listOf(
             R.string.shared_tools_languages to listOf(SharedTool.NODE, SharedTool.PYTHON, SharedTool.BUN, SharedTool.GO, SharedTool.RUST, SharedTool.JAVA, SharedTool.UV),
             R.string.shared_tools_commands to listOf(SharedTool.GIT, SharedTool.RIPGREP, SharedTool.JQ, SharedTool.FD, SharedTool.CODEX_ACP),

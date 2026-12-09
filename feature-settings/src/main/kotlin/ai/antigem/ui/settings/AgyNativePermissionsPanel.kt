@@ -220,21 +220,29 @@ internal fun AgyNativePermissionsPanel(
         DsSectionHeader(title = "沙盒与高级规则")
         DsGroupedCard {
             Column(modifier = Modifier.fillMaxWidth()) {
+                val context = androidx.compose.ui.platform.LocalContext.current
                 val sandboxOn = sandboxField.boolOrFalse()
                 val sandboxEditable = sandboxField?.structuredEditable != false
+                val toggleAgySandbox: (Boolean) -> Unit = { checked ->
+                    ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
+                        context,
+                        ai.antigem.data.local.LocalCliSandboxAgent.AGY,
+                        checked
+                    )
+                    onPatch(listOf("enableTerminalSandbox"), JsonPrimitive(checked))
+                }
                 DsSettingsRow(
                     title = "终端沙箱隔离",
                     subtitle = if (!sandboxEditable) "非标准原生值 · 请在下方高级配置中核对"
                         else if (sandboxOn) "开启后命令在 AGY 沙箱中运行（受设备环境支持限制）"
-                        else "已关闭，命令直接执行",
+                        else "默认关闭，命令直接执行",
                     enabled = enabled && sandboxEditable,
+                    onClick = { toggleAgySandbox(!sandboxOn) },
                     trailing = {
                         DsSwitch(
                             checked = sandboxOn,
                             enabled = enabled && sandboxEditable,
-                            onCheckedChange = { checked ->
-                                onPatch(listOf("enableTerminalSandbox"), JsonPrimitive(checked))
-                            }
+                            onCheckedChange = toggleAgySandbox
                         )
                     }
                 )

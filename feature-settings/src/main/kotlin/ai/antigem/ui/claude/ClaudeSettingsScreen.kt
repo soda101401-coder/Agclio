@@ -509,8 +509,38 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
 
     val context = LocalContext.current
     val localSandboxEnabled by remember(context) {
-        ai.antigem.data.local.LocalCliSandboxPrefs.observeEnabled(context)
+        ai.antigem.data.local.LocalCliSandboxPrefs.observeEnabled(
+            context,
+            ai.antigem.data.local.LocalCliSandboxAgent.CLAUDE
+        )
     }.collectAsState()
+    if (!AuthPreferences.currentRemoteMode) {
+        ai.antigem.ui.designsystem.DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = "本地终端沙箱",
+                subtitle = "默认关闭（避免 PRoot/Termux 下 bubblewrap 报错）；开启后允许本地 Claude 使用原生沙盒，新建或重连会话生效",
+                onClick = {
+                    ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
+                        context,
+                        ai.antigem.data.local.LocalCliSandboxAgent.CLAUDE,
+                        !localSandboxEnabled
+                    )
+                },
+                trailing = {
+                    DsSwitch(
+                        checked = localSandboxEnabled,
+                        onCheckedChange = { enabled ->
+                            ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
+                                context,
+                                ai.antigem.data.local.LocalCliSandboxAgent.CLAUDE,
+                                enabled
+                            )
+                        }
+                    )
+                }
+            )
+        }
+    }
     if (AuthPreferences.currentRemoteMode || localSandboxEnabled) {
         // The bridge reports prerequisite evidence, not a guarantee of effective isolation.
         val sandbox by deps.config.sandbox.collectAsState()

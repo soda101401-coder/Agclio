@@ -260,7 +260,7 @@ object RustCodexRuntime {
                         CodexSharedTransport.requireSocketPath(hostSocket)
                         socket
                     } else null
-                    val sandboxEnabled = LocalCliSandboxPrefs.isEnabled(context)
+                    val sandboxEnabled = LocalCliSandboxPrefs.isEnabled(context, LocalCliSandboxAgent.CODEX)
                     val argv = if (sharedSocket == null) CodexSharedTransport.localAppServerArgv(executable, disableSandbox = !sandboxEnabled)
                         else CodexSharedTransport.argv(
                             if (runtime is RuntimeEnvironment.IndependentLinux) "/bin/sh" else "/system/bin/sh",

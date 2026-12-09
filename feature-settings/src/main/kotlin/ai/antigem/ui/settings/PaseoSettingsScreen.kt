@@ -269,6 +269,38 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        val paseoContext = androidx.compose.ui.platform.LocalContext.current
+        val paseoSandboxEnabled by remember(paseoContext) {
+            ai.antigem.data.local.LocalCliSandboxPrefs.observeEnabled(
+                paseoContext,
+                ai.antigem.data.local.LocalCliSandboxAgent.PASEO
+            )
+        }.collectAsState()
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = "本地终端沙箱",
+                subtitle = "默认关闭（避免 PRoot/Termux 下 bubblewrap 报错）；开启后允许本地 Paseo 代理使用原生沙盒，新建会话生效",
+                onClick = {
+                    ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
+                        paseoContext,
+                        ai.antigem.data.local.LocalCliSandboxAgent.PASEO,
+                        !paseoSandboxEnabled
+                    )
+                },
+                trailing = {
+                    DsSwitch(
+                        checked = paseoSandboxEnabled,
+                        onCheckedChange = { enabled ->
+                            ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
+                                paseoContext,
+                                ai.antigem.data.local.LocalCliSandboxAgent.PASEO,
+                                enabled
+                            )
+                        }
+                    )
+                }
+            )
+        }
         key(saved.mode, saved.endpoint, saved.dataDirectory) {
             PaseoToolsSetting(backend, connected)
         }

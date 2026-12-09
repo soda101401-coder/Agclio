@@ -94,7 +94,22 @@ class AgySecuritySettingsManager(
             _globalSettingsError.value = null
             try {
                 withContext(pinned) {
-                    val globalRes = agyHubClient.fetchGlobalUserSettings(hubUrl)
+                    var globalRes = agyHubClient.fetchGlobalUserSettings(hubUrl)
+                    val loaded = globalRes.getOrNull()
+                    if (loaded != null && loaded.enableTerminalSandbox &&
+                        ai.antigem.data.local.LocalServerManager.ownsAgyHub() &&
+                        !ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(
+                            context, ai.antigem.data.local.LocalCliSandboxAgent.AGY
+                        )
+                    ) {
+                        val disabled = agyHubClient.writeGlobalUserSettings(
+                            enableTerminalSandbox = false,
+                            hubUrl = hubUrl
+                        )
+                        if (disabled.isSuccess) {
+                            globalRes = agyHubClient.fetchGlobalUserSettings(hubUrl)
+                        }
+                    }
                     val projectRes = agyHubClient.fetchAllProjects(hubUrl)
                     pinned.verify()
                     settingsHub = hubUrl
@@ -254,14 +269,23 @@ class AgySecuritySettingsManager(
         onComplete: ((Boolean) -> Unit)? = null,
         pinned: AgyHubPinnedOperation? = currentSettingsOrigin()
     ) {
-        if (pinned == null) { onComplete?.invoke(false); return }
+        if (pinned == null) {
+            val msg = "AGY Hub 目标运行环境未就绪或已切换"
+            _globalSettingsError.value = msg
+            _conversationError.value = msg
+            onComplete?.invoke(false)
+            return
+        }
         backendScope.launch(pinned) {
             var applied = false
             try {
+                _globalSettingsError.value = null
                 val hubUrl = targetHubUrl.trim()
                 if (hubUrl.isBlank() || settingsHub != hubUrl || _globalSecuritySettings.value == null ||
                     runCatching { pinned.verify() }.isFailure) {
-                    _conversationError.value = "AGY Hub 目标运行环境未就绪或已切换"
+                    val msg = "AGY Hub 目标运行环境未就绪或已切换"
+                    _globalSettingsError.value = msg
+                    _conversationError.value = msg
                     return@launch
                 }
                 val result = agyHubClient.writeGlobalUserSettings(
@@ -270,7 +294,9 @@ class AgySecuritySettingsManager(
                 )
                 if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
                 if (result.isFailure) {
-                    _conversationError.value = result.exceptionOrNull()?.message ?: "AGY Hub 设置保存失败"
+                    val msg = result.exceptionOrNull()?.message ?: "AGY Hub 设置保存失败"
+                    _globalSettingsError.value = msg
+                    _conversationError.value = msg
                     return@launch
                 }
                 val confirmed = agyHubClient.fetchGlobalUserSettings(hubUrl)
@@ -284,7 +310,18 @@ class AgySecuritySettingsManager(
                         (fileAccess == null || it.nonWorkspaceFileAccessPolicy == fileAccess) &&
                         (sandbox == null || it.enableTerminalSandbox == sandbox)
                 }
-                if (!applied) _conversationError.value = confirmed.exceptionOrNull()?.message ?: "AGY Hub 设置未确认"
+                if (applied && sandbox != null && ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
+                    ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
+                        context,
+                        ai.antigem.data.local.LocalCliSandboxAgent.AGY,
+                        sandbox
+                    )
+                }
+                if (!applied) {
+                    val msg = confirmed.exceptionOrNull()?.message ?: "AGY Hub 未应用该设置（可能被当前预设或服务端策略锁定）"
+                    _globalSettingsError.value = msg
+                    _conversationError.value = msg
+                }
             } finally {
                 onComplete?.invoke(applied)
             }

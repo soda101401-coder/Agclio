@@ -15,7 +15,7 @@ object AgyLocalSandbox {
     fun apply(context: Context, runtime: RuntimeEnvironment) {
         // Default off: Android already isolates the app. When the opt-in toggle is on,
         // respect the user's own AGY settings instead of forcing enableTerminalSandbox=true.
-        if (!LocalCliSandboxPrefs.isEnabled(context)) {
+        if (!LocalCliSandboxPrefs.isEnabled(context, LocalCliSandboxAgent.AGY)) {
             disable(context, runtime)
         }
     }

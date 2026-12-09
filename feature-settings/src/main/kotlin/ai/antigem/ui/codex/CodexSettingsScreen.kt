@@ -403,6 +403,39 @@ fun CodexSettingsScreen(
 
         // ---- approvals for new chats
         if (page == CodexSettingsPage.PERMISSIONS) {
+            if (managedLocal) {
+                val codexSandboxEnabled by remember(context) {
+                    ai.antigem.data.local.LocalCliSandboxPrefs.observeEnabled(
+                        context,
+                        ai.antigem.data.local.LocalCliSandboxAgent.CODEX
+                    )
+                }.collectAsState()
+                ai.antigem.ui.designsystem.DsSettingsGroup(1) {
+                    ai.antigem.ui.designsystem.DsSettingsRow(
+                        title = "本地终端沙箱",
+                        subtitle = "默认关闭（避免 PRoot/Termux 下 bubblewrap 报错）；开启后允许本地 Codex 使用原生沙盒，新建或重连会话生效",
+                        onClick = {
+                            ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
+                                context,
+                                ai.antigem.data.local.LocalCliSandboxAgent.CODEX,
+                                !codexSandboxEnabled
+                            )
+                        },
+                        trailing = {
+                            ai.antigem.ui.designsystem.DsSwitch(
+                                checked = codexSandboxEnabled,
+                                onCheckedChange = { enabled ->
+                                    ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
+                                        context,
+                                        ai.antigem.data.local.LocalCliSandboxAgent.CODEX,
+                                        enabled
+                                    )
+                                }
+                            )
+                        }
+                    )
+                }
+            }
             CodexPermissionProfilesPanel(backend)
         }
 

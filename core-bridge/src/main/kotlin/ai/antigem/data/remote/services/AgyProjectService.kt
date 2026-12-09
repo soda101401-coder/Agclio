@@ -211,16 +211,35 @@ class AgyProjectService {
                         allow = it.allow, deny = it.deny, ask = it.ask
                     )
                 }
+                val resolvedAutoExec = autoExec ?: if (
+                    enableTerminalSandbox == false &&
+                    current.auto_execution_policy == CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX
+                ) {
+                    CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_OFF
+                } else {
+                    current.auto_execution_policy
+                }
+                val resolvedPreset = if (
+                    enableTerminalSandbox != null ||
+                    autoExecutionPolicy != null ||
+                    nonWorkspaceFileAccessPolicy != null
+                ) {
+                    AgentPermissionPreset.AGENT_PERMISSION_PRESET_NONE
+                } else {
+                    current.permission_preset
+                }
                 val updated = current.copy(
-                    auto_execution_policy = autoExec ?: current.auto_execution_policy,
+                    auto_execution_policy = resolvedAutoExec,
                     artifact_review_mode = review ?: current.artifact_review_mode,
                     non_workspace_file_access_policy = fileAccess ?: current.non_workspace_file_access_policy,
                     allow_agent_access_non_workspace_files = fileAccess?.let { it == AgentSettingPolicy.AGENT_SETTING_POLICY_ALLOW }
                         ?: current.allow_agent_access_non_workspace_files,
                     enable_terminal_sandbox = enableTerminalSandbox ?: current.enable_terminal_sandbox,
+                    permission_preset = resolvedPreset,
                     global_permission_grants = grants ?: current.global_permission_grants
                 )
                 val req = JetboxWriteStateRequest(
+                    state = update.state?.copy(user_settings = updated),
                     user_config = (update.user_config ?: UserConfig()).copy(user_settings = updated)
                 )
                 withAgyHubAccount(hubUrl) { it.JetboxWriteState().execute(req); Unit }
@@ -324,8 +343,8 @@ class AgyProjectService {
                     artifact_review_mode = artifactReviewMode?.let { enumValueOf<ArtifactReviewMode>(it) }
                         ?: old?.artifact_review_mode ?: ArtifactReviewMode.ARTIFACT_REVIEW_MODE_UNSPECIFIED,
                     sandbox_mode = sandboxMode ?: old?.sandbox_mode ?: false,
-                    permission_preset = if (autoExecutionPolicy != null || fileAccessPolicy != null)
-                        AgentPermissionPreset.AGENT_PERMISSION_PRESET_UNSPECIFIED
+                    permission_preset = if (autoExecutionPolicy != null || fileAccessPolicy != null || sandboxMode != null)
+                        AgentPermissionPreset.AGENT_PERMISSION_PRESET_NONE
                     else old?.permission_preset ?: AgentPermissionPreset.AGENT_PERMISSION_PRESET_UNSPECIFIED
                 )
             }

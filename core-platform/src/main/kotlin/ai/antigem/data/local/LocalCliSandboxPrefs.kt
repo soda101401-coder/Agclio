@@ -4,20 +4,30 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.EnumMap
+
+enum class LocalCliSandboxAgent(val key: String) {
+    AGY("agy"),
+    CLAUDE("claude"),
+    CODEX("codex"),
+    PASEO("paseo"),
+}
 
 /**
- * Unified local Android CLI nested-sandbox preference (default: OFF).
+ * Per-agent local Android CLI nested-sandbox preference (default: OFF for every agent).
  *
  * Android already provides app-level UID/SELinux isolation, while Linux nested
  * sandboxes (bubblewrap / user namespaces) commonly fail under PRoot/Termux.
- * Turning this on allows Codex, Claude, AGY, and Paseo to use their native
- * nested sandboxes on local runtimes.
+ * Turning an agent's switch on allows that agent to use its native nested sandbox
+ * on local runtimes without affecting other agents.
  */
 object LocalCliSandboxPrefs {
     private const val PREFS_NAME = "local_cli_sandbox_prefs"
-    private const val KEY_ENABLED = "local_cli_sandbox_enabled"
+    private fun keyFor(agent: LocalCliSandboxAgent): String = "local_cli_sandbox_enabled_${agent.key}"
 
-    private val state = MutableStateFlow(false)
+    private val states = EnumMap<LocalCliSandboxAgent, MutableStateFlow<Boolean>>(LocalCliSandboxAgent::class.java).apply {
+        LocalCliSandboxAgent.entries.forEach { put(it, MutableStateFlow(false)) }
+    }
     @Volatile private var initialized = false
 
     private fun ensureLoaded(context: Context) {
@@ -25,25 +35,27 @@ object LocalCliSandboxPrefs {
         synchronized(this) {
             if (initialized) return
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            state.value = prefs.getBoolean(KEY_ENABLED, false)
+            LocalCliSandboxAgent.entries.forEach { agent ->
+                states.getValue(agent).value = prefs.getBoolean(keyFor(agent), false)
+            }
             initialized = true
         }
     }
 
-    fun isEnabled(context: Context): Boolean {
+    fun isEnabled(context: Context, agent: LocalCliSandboxAgent): Boolean {
         ensureLoaded(context)
-        return state.value
+        return states.getValue(agent).value
     }
 
-    fun observeEnabled(context: Context): StateFlow<Boolean> {
+    fun observeEnabled(context: Context, agent: LocalCliSandboxAgent): StateFlow<Boolean> {
         ensureLoaded(context)
-        return state.asStateFlow()
+        return states.getValue(agent).asStateFlow()
     }
 
-    fun setEnabled(context: Context, enabled: Boolean) {
+    fun setEnabled(context: Context, agent: LocalCliSandboxAgent, enabled: Boolean) {
         ensureLoaded(context)
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(KEY_ENABLED, enabled).apply()
-        state.value = enabled
+        prefs.edit().putBoolean(keyFor(agent), enabled).apply()
+        states.getValue(agent).value = enabled
     }
 }

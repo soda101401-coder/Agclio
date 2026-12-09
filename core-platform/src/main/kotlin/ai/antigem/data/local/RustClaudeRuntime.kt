@@ -283,7 +283,7 @@ object RustClaudeRuntime {
         plan.optJSONObject("env")?.let { env ->
             env.put(
                 "AGCLIO_LOCAL_CLI_SANDBOX",
-                if (LocalCliSandboxPrefs.isEnabled(context)) "1" else "0"
+                if (LocalCliSandboxPrefs.isEnabled(context, LocalCliSandboxAgent.CLAUDE)) "1" else "0"
             )
             // Claude Code v2.1.268+ disables TaskCreate/TaskUpdate/TodoWrite by default on newer/custom models.
             if (!env.has("CLAUDE_CODE_ENABLE_TODO_TOOLS")) {

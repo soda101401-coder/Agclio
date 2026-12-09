@@ -1327,7 +1327,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     override fun controls(conversationId: String) = stateOrNull(conversationId)?.let { state ->
         // Launch flags are managed in native settings, not session config options.
-        state.mapControls(state.connected, allowAgySandboxMode = ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app)).controls
+        state.mapControls(state.connected, allowAgySandboxMode = ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app, ai.antigem.data.local.LocalCliSandboxAgent.AGY)).controls
     }?.let { controls ->
         if (executionUnavailable(conversationId) == null) controls else controls.copy(canSend = false)
     }
@@ -1421,7 +1421,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     override fun selectModel(conversationId: String, modelId: String) {
-        val mapping = stateOrNull(conversationId)?.mapControls(false, allowAgySandboxMode = ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app)) ?: return
+        val mapping = stateOrNull(conversationId)?.mapControls(false, allowAgySandboxMode = ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app, ai.antigem.data.local.LocalCliSandboxAgent.AGY)) ?: return
         if (mapping.controls.models.none { it.id == modelId }) return
         val option = mapping.modelOption
         if (option == null) setLegacyOption(conversationId, true, modelId)
@@ -1430,7 +1430,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     override fun selectOption(conversationId: String, optionId: String, choiceId: String) {
         val state = stateOrNull(conversationId) ?: return
-        val mapping = state.mapControls(false, allowAgySandboxMode = ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app))
+        val mapping = state.mapControls(false, allowAgySandboxMode = ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app, ai.antigem.data.local.LocalCliSandboxAgent.AGY))
         if (optionId == LEGACY_MODE) {
             if (mapping.controls.options.any { it.id == optionId && it.choices.any { item -> item.id == choiceId } }) {
                 setLegacyOption(conversationId, false, choiceId)
@@ -2015,8 +2015,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     fun setLegacyOption(id: String, model: Boolean, value: String) = runControl(id) { executor, client ->
         val record = state(id).transcript
-        check(model || record.provider.id != "agy" || value != "auto" || ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app)) {
-            "AGY 自动模式需要终端沙箱，请在组件与工具中开启 CLI 嵌套沙盒后再切换。"
+        check(model || record.provider.id != "agy" || value != "auto" || ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app, ai.antigem.data.local.LocalCliSandboxAgent.AGY)) {
+            "AGY 自动模式需要终端沙箱，请在 AGY 权限设置中开启终端沙箱后再切换。"
         }
         val sessionId = record.conversation.sessionId
         val key = if (model) "models" else "modes"
@@ -2037,7 +2037,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val current = state(id)
         // Connection recovery and account checks can suspend. Reuse the current native mapping,
         // not an option that may have disappeared or changed type while the operation was queued.
-        val nativeValue = current.mapControls(false, allowAgySandboxMode = ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app)).values[configId]?.get(value.content)
+        val nativeValue = current.mapControls(false, allowAgySandboxMode = ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app, ai.antigem.data.local.LocalCliSandboxAgent.AGY)).values[configId]?.get(value.content)
         if (nativeValue != value) {
             controlNotice("原生配置已变化，请重新选择。")
             return@runControl
@@ -2768,7 +2768,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
             // Restored sessions use the Agent's current configuration.
             // Apply launch preferences only when creating a new native session.
-            if (record.provider.id == "agy" && setup.nativeMode() == "auto" && !ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app)) {
+            if (record.provider.id == "agy" && setup.nativeMode() == "auto" && !ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(app, ai.antigem.data.local.LocalCliSandboxAgent.AGY)) {
                 // A resumed native session may have persisted Auto despite the
                 // local settings change. Only use an advertised standard mode.
                 val preferred = setup.agyNonSandboxMode()
