@@ -528,7 +528,7 @@ class PaseoChatBackend(
 
     fun saveConnectionConfig(config: PaseoConnectionConfig) {
         val current = _connectionConfig.value
-        connectionPreferences.save(config.copy(selection = current.selection, startupPolicy = current.startupPolicy))
+        connectionPreferences.save(config.copy(enabled = current.enabled, selection = current.selection, startupPolicy = current.startupPolicy))
         val saved = connectionPreferences.load()
         _connectionConfig.value = saved
         if (!saved.sameConnectionAs(current)) {
@@ -569,6 +569,7 @@ class PaseoChatBackend(
     }
 
     fun reconnect() {
+        if (!_connectionConfig.value.enabled) return
         _error.value = null
         _startupError.value = null
         // Avoid tearing down an already in-flight cold start, which causes a redundant bind race.
@@ -783,16 +784,52 @@ class PaseoChatBackend(
 
     fun selectWorkspace(workspaceId: String?) = persistSelection(selection.copy(workspaceId = workspaceId))
 
+    fun setEnabled(enabled: Boolean) {
+        val current = _connectionConfig.value
+        if (current.enabled == enabled) return
+        val updated = current.copy(enabled = enabled)
+        connectionPreferences.save(updated)
+        _connectionConfig.value = updated
+        if (!enabled) {
+            startupJob?.cancel()
+            directoryDetailsJob?.cancel()
+            connectionTestJob?.cancel()
+            _teamDirectoryReady.value = false
+            _connectionTest.value = null
+            _submissions.value = emptyMap()
+            _sessionControls.value = emptyMap()
+            _usage.value = emptyMap()
+            client.resetConnection()
+            _connected.value = false
+            _providers.value = emptyList()
+            _conversations.value = emptyList()
+            _toolsInjected.value = null
+            _startupError.value = null
+            _error.value = null
+            _startupPhase.value = PaseoStartupPhase.IDLE
+            _diagnostic.value = null
+            currentId = null
+            if (store.currentConversation.value?.paseo == true) {
+                store.currentConversation.value = null
+                store.messages.value = emptyList()
+            }
+        } else {
+            if (updated.startupPolicy == PaseoStartupPolicy.MANAGED) startOnAppLaunch()
+            else refresh()
+        }
+    }
+
     fun setStartupPolicy(policy: PaseoStartupPolicy) {
         val config = _connectionConfig.value.copy(startupPolicy = policy)
         connectionPreferences.save(config)
         _connectionConfig.value = config
-        if (policy == PaseoStartupPolicy.MANAGED) startOnAppLaunch()
+        if (config.enabled && policy == PaseoStartupPolicy.MANAGED) startOnAppLaunch()
     }
 
     /** Managed startup prepares the same backend that Team uses; never depends on notification permission. */
     fun startOnAppLaunch() {
-        if (_connectionConfig.value.startupPolicy == PaseoStartupPolicy.MANAGED &&
+        if (_connectionConfig.value.enabled &&
+            _connectionConfig.value.startupPolicy == PaseoStartupPolicy.MANAGED &&
             _startupPhase.value != PaseoStartupPhase.READY) launchInitialSync()
     }
 
@@ -804,6 +841,7 @@ class PaseoChatBackend(
 
     /** Explicit Team entry waits for authentication and the requested provider instead of reading an empty cache. */
     suspend fun prepareTeam(providerId: String): Boolean = withContext(Dispatchers.IO) {
+        check(_connectionConfig.value.enabled) { "Paseo 已禁用，请先在设置 → Paseo 中启用。" }
         if (!client.connected || _startupPhase.value != PaseoStartupPhase.READY) launchInitialSync()
         prepareCore(requiredProvider = providerId)
         val provider = _providers.value.firstOrNull { it.id == providerId && it.available }
@@ -1521,6 +1559,7 @@ class PaseoChatBackend(
     }
 
     fun refresh() {
+        if (!_connectionConfig.value.enabled) return
         reconnecting = false
         _error.value = null
         scope.launch(Dispatchers.IO) { syncAgents() }

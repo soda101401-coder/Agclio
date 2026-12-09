@@ -172,4 +172,18 @@
     <string name="composer_panel_reasoning">推理</string>
     <string name="composer_panel_permission">权限</string>
     <string name="composer_panel_speed">速度</string>
+    <string-array name="chat_welcome_paseo">
+        <item>一个指挥，多个帮手</item>
+        <item>让不同模型分工完成你的任务。</item>
+        <item>让模型各展所长</item>
+        <item>组织你的 Agent 团队，一起开工。</item>
+        <item>一个统筹，多个执行</item>
+        <item>今天有什么任务需要分工？</item>
+        <item>不同模型，同一个目标</item>
+        <item>让多个 Agent 协作完成任务。</item>
+        <item>把模型组织起来</item>
+        <item>让擅长不同工作的 Agent 各司其职。</item>
+        <item>一个任务，多路并进</item>
+        <item>交给多个 Agent 分头处理吧。</item>
+    </string-array>
 </resources>

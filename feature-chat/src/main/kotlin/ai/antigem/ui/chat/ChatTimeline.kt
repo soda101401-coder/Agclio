@@ -231,7 +231,11 @@ internal fun ChatTimeline(
                             ) {
                                 val showGreeting = engineStatus == null && loadError == null && !state.connectingAcp
                                 if (showGreeting) {
-                                    ChatWelcome()
+                                    if (state.currentConv?.paseo == true) {
+                                        PaseoChatWelcome(seed = state.currentConv?.id.orEmpty())
+                                    } else {
+                                        ChatWelcome()
+                                    }
                                 } else {
                                     AppIconImage(
                                         contentDescription = null,

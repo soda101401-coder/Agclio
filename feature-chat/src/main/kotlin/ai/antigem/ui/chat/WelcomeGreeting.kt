@@ -157,3 +157,38 @@ internal fun ChatWelcome() {
         }
     }
 }
+
+@Composable
+internal fun PaseoChatWelcome(seed: String) {
+    val copy = stringArrayResource(R.array.chat_welcome_paseo)
+    val pairCount = (copy.size / 2).coerceAtLeast(1)
+    val index = remember(seed, pairCount) {
+        kotlin.random.Random.nextInt(pairCount) * 2
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+    ) {
+        AppIconImage(
+            contentDescription = stringResource(R.string.app_name),
+            modifier = Modifier.size(64.dp),
+            showBackground = false
+        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+        ) {
+            Text(
+                text = copy[index],
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = copy[index + 1],
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}

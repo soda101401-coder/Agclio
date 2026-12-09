@@ -203,13 +203,35 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     val defaultCwd = defaultWorkspace?.let { it.workspaceDirectory.ifBlank { it.projectRootPath } }?.takeIf(String::isNotBlank)
 
     var page by rememberSaveable { mutableStateOf<PaseoSettingsPage?>(null) }
+    LaunchedEffect(saved.enabled) { if (!saved.enabled) page = null }
     var expandedHosts by remember { mutableStateOf(emptySet<String>()) }
     var diagnosticsExpanded by remember { mutableStateOf(false) }
     val connectionUnavailable = !connected && (startupPhase == PaseoStartupPhase.IDLE || startupPhase == PaseoStartupPhase.FAILED || startupPhase == PaseoStartupPhase.READY)
+    val paseoScreenContext = androidx.compose.ui.platform.LocalContext.current
     Column(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = "启用 Paseo",
+                subtitle = "关闭后不启动本机 Daemon 并在聊天入口隐藏；开启后由 Paseo 自行管理全部模型与插件",
+                icon = DsRoundedIcons.Hub,
+                onClick = { backend.setEnabled(!saved.enabled) },
+                trailing = {
+                    DsSwitch(
+                        checked = saved.enabled,
+                        onCheckedChange = backend::setEnabled,
+                    )
+                }
+            )
+        }
+        if (!saved.enabled) {
+            DsHintBanner(
+                text = "Paseo 已禁用。打开上方开关即可恢复本机 Daemon 连接、多 Agent 编排与 Web 管理界面。",
+                tone = DsStatusTone.NEUTRAL,
+            )
+        } else {
         DsSectionHeader(stringResource(R.string.settings_group_service))
         DsGroupedCard {
             DsSettingsRow(
@@ -219,6 +241,16 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 trailing = {
                     DsStatusPill(startupLabel, tone = startupTone)
                 }
+            )
+            DsHairlineDivider()
+            val consoleUrl = backend.consoleWebUrl()
+            DsSettingsRow(
+                title = "打开 Paseo Web 管理界面",
+                subtitle = if (connected) "$consoleUrl · 管理 30+ ACP/原生模型、岗位与插件" else "请先启动或连接 Paseo Daemon",
+                icon = DsRoundedIcons.External,
+                enabled = connected,
+                showChevron = true,
+                onClick = { openAgentSignInBrowser(paseoScreenContext, consoleUrl) }
             )
             if (saved.mode == PaseoConnectionMode.AUTO) {
                 DsHairlineDivider()
@@ -363,6 +395,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             }
         }
         FeatureGuideRow(title = stringResource(R.string.agclio_paseo_guide), subtitle = stringResource(R.string.agclio_paseo_guide_subtitle), onClick = { showGuide = true })
+        }
     }
 
     page?.let { currentPage ->
@@ -493,6 +526,19 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             }
 
             if (currentPage == PaseoSettingsPage.MODELS) {
+                if (!connected || providers.none { it.available }) {
+                    DsHintBanner(
+                        text = if (!connected) "Paseo Daemon 尚未连接，无法拉取可用模型列表。请先启动或重连后再试。"
+                        else "Paseo 已连接，但当前未检测到可用模型 CLI。可点击下方刷新，或前往 Paseo Web 界面管理 Provider。",
+                        tone = DsStatusTone.WARNING,
+                    )
+                    DsButton(
+                        text = if (!connected) "连接 Paseo Daemon" else "刷新模型列表",
+                        kind = DsButtonKind.PRIMARY,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { if (!connected) backend.reconnect() else backend.refresh() },
+                    )
+                }
                 DsSectionHeader(stringResource(R.string.agclio_paseo_new_agent_defaults))
                 DsGroupedCard {
                     PaseoChoice("Provider", providers.filter { it.available }.map { it.id }, selectedProviderId) { value ->

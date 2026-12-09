@@ -197,6 +197,7 @@ internal fun ChatHistoryDrawerHost(
     }
 
     val runStates by viewModel.activeRunStates.collectAsState()
+    val paseoConfig by viewModel.paseoBackend.connectionConfig.collectAsState()
     val paseoAgents by viewModel.paseoBackend.conversations.collectAsState()
     val paseoConnected by viewModel.paseoBackend.connected.collectAsState()
     val paseoDirectoryReady by viewModel.paseoBackend.teamDirectoryReady.collectAsState()
@@ -206,6 +207,7 @@ internal fun ChatHistoryDrawerHost(
                 drawerState = drawerState,
                 conversations = conversations,
                 canForkAcp = { id -> id in acpForkSessions && viewModel.acpBackend.canFork(id) },
+                paseoEnabled = paseoConfig.enabled,
                 paseoAgents = paseoAgents,
                 paseoConnected = paseoConnected,
                 paseoDirectoryReady = paseoDirectoryReady,

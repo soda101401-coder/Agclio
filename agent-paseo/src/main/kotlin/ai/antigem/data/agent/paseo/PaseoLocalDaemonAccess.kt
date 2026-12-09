@@ -516,7 +516,7 @@ object PaseoStartupPrewarmer {
     suspend fun prewarmIfManaged(context: Context) {
         val app = context.applicationContext
         val config = PaseoConnectionPreferences(app).load()
-        if (config.mode != PaseoConnectionMode.AUTO || config.startupPolicy != PaseoStartupPolicy.MANAGED) return
+        if (!config.enabled || config.mode != PaseoConnectionMode.AUTO || config.startupPolicy != PaseoStartupPolicy.MANAGED) return
         if (!RuntimeEnvironments.current(app).isInstalled) return
         runCatching {
             PaseoLocalDaemonAccess(app).connect(config, startIfMissing = true)

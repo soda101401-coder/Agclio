@@ -172,4 +172,18 @@
     <string name="composer_panel_reasoning">Reasoning</string>
     <string name="composer_panel_permission">Permissions</string>
     <string name="composer_panel_speed">Speed</string>
+    <string-array name="chat_welcome_paseo">
+        <item>One lead, many hands</item>
+        <item>Split your task across different models.</item>
+        <item>Play to each model\'s strengths</item>
+        <item>Assemble your agent team and get started.</item>
+        <item>One planner, multiple runners</item>
+        <item>What task would you like to delegate today?</item>
+        <item>Different models, one shared goal</item>
+        <item>Let multiple agents collaborate on the job.</item>
+        <item>Bring your models together</item>
+        <item>Let specialized agents handle what they do best.</item>
+        <item>One task, parallel paths</item>
+        <item>Hand it off to multiple agents in parallel.</item>
+    </string-array>
 </resources>

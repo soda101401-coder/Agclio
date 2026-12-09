@@ -7,6 +7,7 @@ enum class PaseoConnectionMode { AUTO, MANUAL }
 enum class PaseoAuthMode { LOCAL_CREDENTIAL, PASSWORD, NONE }
 
 data class PaseoConnectionConfig(
+    val enabled: Boolean = true,
     val mode: PaseoConnectionMode = PaseoConnectionMode.AUTO,
     val endpoint: String = DEFAULT_ENDPOINT,
     val authMode: PaseoAuthMode = PaseoAuthMode.LOCAL_CREDENTIAL,
@@ -45,6 +46,7 @@ class PaseoConnectionPreferences(context: Context) {
         val auth = runCatching { PaseoAuthMode.valueOf(prefs.getString(KEY_AUTH, null).orEmpty()) }
             .getOrDefault(PaseoAuthMode.LOCAL_CREDENTIAL)
         return PaseoConnectionConfig(
+            enabled = prefs.getBoolean(KEY_ENABLED, true),
             mode = mode,
             endpoint = prefs.getString(KEY_ENDPOINT, PaseoConnectionConfig.DEFAULT_ENDPOINT) ?: PaseoConnectionConfig.DEFAULT_ENDPOINT,
             authMode = auth,
@@ -63,6 +65,7 @@ class PaseoConnectionPreferences(context: Context) {
             "无认证模式仅允许用于本机 Paseo Daemon"
         }
         val editor = prefs.edit()
+            .putBoolean(KEY_ENABLED, config.enabled)
             .putString(KEY_MODE, config.mode.name)
             .putString(KEY_ENDPOINT, config.endpoint.trim())
             .putString(KEY_AUTH, config.authMode.name)
@@ -79,6 +82,7 @@ class PaseoConnectionPreferences(context: Context) {
 
     private companion object {
         const val PREFS = "paseo_connection"
+        const val KEY_ENABLED = "enabled"
         const val KEY_MODE = "mode"
         const val KEY_ENDPOINT = "endpoint"
         const val KEY_AUTH = "auth"

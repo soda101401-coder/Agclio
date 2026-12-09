@@ -287,7 +287,12 @@ private fun MainSettingsMenu(
                 agentRow(ai.antigem.domain.model.AgentKind.CODEX, SettingsSection.CODEX),
                 agentRow(ai.antigem.domain.model.AgentKind.OPENCODE, SettingsSection.OPENCODE),
                 agentRow(ai.antigem.domain.model.AgentKind.DSH, SettingsSection.DSH),
-                row(SettingsSection.PASEO, DsRoundedIcons.Hub, c.info),
+                SettingsRowItem(
+                    DsRoundedIcons.Hub,
+                    c.info,
+                    "Paseo",
+                    if (ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled) "已启用" else "已禁用"
+                ) { onNavigate(SettingsSection.PASEO) },
                 SettingsRowItem(DsRoundedIcons.Hub, MaterialTheme.colorScheme.primary, "自定义 ACP",
                     acpProviders.size.takeIf { it > 0 }?.let { "$it 个提供商" }) { onNavigate(SettingsSection.AGENTS) },
                 row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt),

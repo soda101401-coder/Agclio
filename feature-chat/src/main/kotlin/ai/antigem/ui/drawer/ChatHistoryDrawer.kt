@@ -225,6 +225,7 @@ fun ChatHistoryDrawer(
     onOpenProjectInstructions: ((String) -> Unit)? = null,
     onTerminal: () -> Unit = {},
     onFiles: (() -> Unit)? = null,
+    paseoEnabled: Boolean = true,
     paseoAgents: List<Conversation> = emptyList(),
     paseoConnected: Boolean = false,
     paseoDirectoryReady: Boolean = false,
@@ -276,6 +277,7 @@ fun ChatHistoryDrawer(
     val teams = remember(paseoAgents) { buildPaseoTeams(paseoAgents) }
     val selectedTeam = teams.firstOrNull { it.root.id == selectedTeamId }
     LaunchedEffect(teamsOnly) { if (!teamsOnly) selectedTeamId = null }
+    LaunchedEffect(paseoEnabled) { if (!paseoEnabled) { teamsOnly = false; selectedTeamId = null } }
     var agentFilter by remember { mutableStateOf<ai.antigem.domain.model.AgentKind?>(null) }
     val visibleAgents = remember(enabledAgents, conversations) {
         val base = if (enabledAgents.isNotEmpty()) enabledAgents else conversations.map { it.agent }.distinct().toSet()
@@ -688,26 +690,29 @@ fun ChatHistoryDrawer(
                             Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            val shortcutCount = if (onFiles != null) 4 else 3
+                            val shortcutCount = 2 + (if (paseoEnabled) 1 else 0) + (if (onFiles != null) 1 else 0)
+                            var shortcutIndex = 0
                             DrawerShortcut(DsRoundedIcons.FolderOpen, stringResource(R.string.agy_cloud_ui_projects),
-                                0, shortcutCount, onClick = {
+                                shortcutIndex++, shortcutCount, onClick = {
                                     focusManager.clearFocus(force = true)
                                     keyboard?.hide()
                                     searchActive = false
                                     onProjects()
                                 })
-                            DrawerShortcut(DsRoundedIcons.Branch, stringResource(R.string.chat_history_drawer_team),
-                                1, shortcutCount, selected = teamsOnly, onClick = {
-                                    agentFilter = null
-                                    teamsOnly = !teamsOnly
-                                    selectedTeamId = null
-                                    if (teamsOnly) onRefreshTeams()
-                                    if (showArchived) onToggleShowArchived(false)
-                                })
+                            if (paseoEnabled) {
+                                DrawerShortcut(DsRoundedIcons.Branch, stringResource(R.string.chat_history_drawer_team),
+                                    shortcutIndex++, shortcutCount, selected = teamsOnly, onClick = {
+                                        agentFilter = null
+                                        teamsOnly = !teamsOnly
+                                        selectedTeamId = null
+                                        if (teamsOnly) onRefreshTeams()
+                                        if (showArchived) onToggleShowArchived(false)
+                                    })
+                            }
                             DrawerShortcut(DsRoundedIcons.Terminal, stringResource(R.string.settings_section_terminal_title),
-                                2, shortcutCount, onClick = onTerminal)
+                                shortcutIndex++, shortcutCount, onClick = onTerminal)
                             onFiles?.let { DrawerShortcut(DsRoundedIcons.Copy, stringResource(R.string.chat_history_drawer_files),
-                                3, shortcutCount, onClick = it) }
+                                shortcutIndex++, shortcutCount, onClick = it) }
                         }
                     }
                 }

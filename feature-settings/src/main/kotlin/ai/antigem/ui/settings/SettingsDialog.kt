@@ -44,6 +44,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -377,7 +379,19 @@ fun SettingsDialog(
                             onNavigate = { currentSection = it }
                         )
 
-                        SettingsSection.PASEO -> if (paseo != null) PaseoSettingsScreen(paseo)
+                        SettingsSection.PASEO -> if (paseo != null) {
+                            PaseoSettingsScreen(paseo)
+                        } else {
+                            Column(
+                                Modifier.fillMaxSize().padding(SettingsDesign.PageGutter),
+                                verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing),
+                            ) {
+                                DsHintBanner(
+                                    text = "Paseo 服务尚未初始化，请稍后重试或检查当前运行环境。",
+                                    tone = DsStatusTone.WARNING,
+                                )
+                            }
+                        }
 
                         SettingsSection.APPEARANCE -> AppearanceSettingsScreen(
                             authPrefs = authPreferences,
