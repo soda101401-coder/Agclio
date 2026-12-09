@@ -9,14 +9,15 @@ import ai.antigem.ui.components.BrandMarks
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.DsCompactPopoverMotion
 import ai.antigem.ui.designsystem.DsFloatingPopover
-import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsGestureMenuActionItem
+import ai.antigem.ui.designsystem.DsAnimatedSelectionCheck
+import ai.antigem.ui.designsystem.dsGestureMenuHighlight
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,8 +27,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 
@@ -141,7 +140,7 @@ internal fun ComposerQuickModelPopover(
                     Column(
                         Modifier.fillMaxWidth()
                             .verticalScroll(scroll, enabled = false)
-                            .gestureMenuHighlight(highlightIndex, rowHeight)
+                            .dsGestureMenuHighlight(highlightIndex, rowHeight)
                     ) {
                         entries.forEach { entry ->
                             key(entry.id) {
@@ -153,16 +152,10 @@ internal fun ComposerQuickModelPopover(
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    DsActionItem(
-                                        text = {
-                                            Text(
-                                                text = entry.name,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        },
+                                    DsGestureMenuActionItem(
+                                        title = entry.name,
+                                        highlighted = entry.id == resolvedHover?.id,
+                                        current = isCurrent,
                                         leadingIcon = {
                                             val mark = remember(entry.id, entry.name, entry.family) {
                                                 if (entry.isMore) null else BrandMarks.forModel(entry.id, entry.name, entry.family)
@@ -184,13 +177,17 @@ internal fun ComposerQuickModelPopover(
                                         },
                                         leadingIconSize = BrandLogoSizes.Row,
                                         trailingIcon = {
-                                            if (isCurrent || entry.isMore) {
+                                            if (entry.isMore) {
                                                 Icon(
-                                                    imageVector = if (isCurrent) DsRoundedIcons.Check else DsRoundedIcons.Right,
+                                                    imageVector = DsRoundedIcons.Right,
                                                     contentDescription = null,
-                                                    tint = if (isCurrent) colors.onSurface else colors.onSurfaceVariant,
+                                                    tint = colors.onSurfaceVariant,
                                                     modifier = Modifier.size(AntiGemDesign.iconSizes.xs)
                                                 )
+                                            } else {
+                                                Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+                                                    DsAnimatedSelectionCheck(isCurrent)
+                                                }
                                             }
                                         },
                                         onClick = { onSelect(entry) }

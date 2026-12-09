@@ -3,14 +3,12 @@ package ai.antigem.ui.chat
 import ai.antigem.core.resources.R
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogoSizes
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -57,7 +55,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -196,16 +193,15 @@ internal fun RecentConversationPopup(
                 ) {
                     Column(
                         Modifier.fillMaxWidth().verticalScroll(scroll, enabled = !sliding)
-                            .gestureMenuHighlight(highlightIndex, rowHeight)
+                            .dsGestureMenuHighlight(highlightIndex, rowHeight)
                     ) {
-                        displayed.forEach { conversation ->
+                        displayed.forEachIndexed { index, conversation ->
                             key(conversation.id) {
                                 Box(Modifier.fillMaxWidth().height(rowHeight), contentAlignment = Alignment.Center) {
-                                    DsActionItem(
-                                        text = {
-                                            Text(conversation.title, style = MaterialTheme.typography.bodyMedium,
-                                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        },
+                                    DsGestureMenuActionItem(
+                                        title = conversation.title,
+                                        highlighted = sliding && index == hovered,
+                                        current = conversation.id == currentId,
                                         leadingIcon = {
                                             AgentBrandLogo(conversation.agent, size = BrandLogoSizes.Title)
                                         },
@@ -222,10 +218,8 @@ internal fun RecentConversationPopup(
                                                         strokeWidth = 1.5.dp
                                                     )
                                                 }
-                                                if (conversation.id == currentId) {
-                                                    Icon(DsRoundedIcons.Check, null,
-                                                        modifier = Modifier.size(AntiGemDesign.iconSizes.xs),
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+                                                    DsAnimatedSelectionCheck(conversation.id == currentId)
                                                 }
                                             }
                                         },
@@ -238,27 +232,6 @@ internal fun RecentConversationPopup(
                 }
             }
         }
-    }
-}
-
-/** One sliding selection surface, shared by the history and model press-and-drag menus. */
-@Composable
-internal fun Modifier.gestureMenuHighlight(index: Int, rowHeight: Dp): Modifier {
-    if (index < 0) return this
-    val fill = dsSoftSelectedFill()
-    val radius = AntiGemDesign.radii.md
-    val highlightY by animateDpAsState(
-        targetValue = rowHeight * index,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
-        label = "gesture_menu_highlight"
-    )
-    return drawBehind {
-        drawRoundRect(
-            color = fill,
-            topLeft = Offset(0f, highlightY.toPx()),
-            size = Size(size.width, rowHeight.toPx()),
-            cornerRadius = CornerRadius(radius.toPx())
-        )
     }
 }
 

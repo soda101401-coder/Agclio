@@ -5,6 +5,8 @@ import ai.antigem.theme.AppMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -21,6 +23,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -29,6 +36,7 @@ import androidx.compose.ui.layout.positionInWindow
 import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -38,6 +46,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -91,6 +100,84 @@ fun DsActionItem(
             }
         }
     }
+}
+
+/** A single sliding surface for long-press gesture menus; the rows never resize. */
+@Composable
+fun Modifier.dsGestureMenuHighlight(index: Int, rowHeight: Dp): Modifier {
+    if (index < 0) return this
+    val fill = dsSoftSelectedFill()
+    val radius = AntiGemDesign.radii.md
+    val highlightY by animateDpAsState(
+        targetValue = rowHeight * index,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+        label = "gesture_menu_highlight"
+    )
+    return drawBehind {
+        drawRoundRect(
+            color = fill,
+            topLeft = Offset(0f, highlightY.toPx()),
+            size = Size(size.width, rowHeight.toPx()),
+            cornerRadius = CornerRadius(radius.toPx())
+        )
+    }
+}
+
+/** The finger's preview is distinct from the confirmed selection; only content is transformed. */
+@Composable
+fun DsGestureMenuActionItem(
+    title: String,
+    highlighted: Boolean,
+    current: Boolean,
+    leadingIcon: @Composable () -> Unit,
+    onClick: () -> Unit,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    leadingIconSize: Dp = DsRoundedIcons.popoverSize
+) {
+    val reducedMotion = AntiGemDesign.reducedMotion
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val progress by animateFloatAsState(
+        targetValue = if (highlighted) 1f else 0f,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
+        label = "gesture_menu_item_focus"
+    )
+    DsActionItem(
+        text = {
+            // Reserve the small expansion inside the text slot, never across the trailing controls.
+            Box(Modifier.fillMaxWidth().clipToBounds()) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (highlighted || current) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth(if (reducedMotion) 1f else 0.95f)
+                        .graphicsLayer {
+                            val motion = if (reducedMotion) 0f else progress
+                            scaleX = 1f + 0.035f * motion
+                            scaleY = scaleX
+                            translationX = 2.dp.toPx() * motion * (if (rtl) -1f else 1f)
+                            transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f)
+                            alpha = if (current) 1f else 0.79f + 0.21f * progress
+                        }
+                )
+            }
+        },
+        leadingIcon = {
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    val scale = 1f + 0.12f * (if (reducedMotion) 0f else progress)
+                    scaleX = scale
+                    scaleY = scale
+                },
+                contentAlignment = Alignment.Center
+            ) { leadingIcon() }
+        },
+        leadingIconSize = leadingIconSize,
+        trailingIcon = trailingIcon,
+        onClick = onClick
+    )
 }
 
 /** Report the actual trigger's bounds, in the coordinate space used by Popup. */
