@@ -8,8 +8,6 @@ import androidx.compose.runtime.key
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -58,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntRect
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.DsCompactPopoverMotion
@@ -68,7 +67,6 @@ import ai.antigem.ui.components.ModelBrandLogo
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsFloatingPopover
@@ -118,7 +116,6 @@ internal fun ComposerModelCardPopover(
     onDismiss: () -> Unit,
 ) {
     var exit by remember { mutableStateOf<PopoverExit?>(null) }
-    var showAdvanced by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val keyboard = LocalSoftwareKeyboardController.current
     val imeBottom = WindowInsets.ime.getBottom(density)
@@ -173,14 +170,14 @@ internal fun ComposerModelCardPopover(
                     Modifier.fillMaxWidth().heightIn(max = 520.dp)
                         .onSizeChanged { viewportHeight = it.height }
                         .verticalScroll(scroll, enabled = scroll.maxValue > 0)
-                        .padding(horizontal = 8.dp, vertical = 8.dp)
+                        .padding(horizontal = 10.dp, vertical = 10.dp)
                 ) {
                     val sections = quotaSections.ifEmpty {
                         if (quotaWindows.isEmpty()) emptyList() else listOf("" to quotaWindows)
                     }
                     if (sections.isNotEmpty() || quotaLoading || !quotaError.isNullOrBlank()) {
                         Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (sections.isNotEmpty()) {
@@ -195,81 +192,94 @@ internal fun ComposerModelCardPopover(
                                 )
                             }
                         }
-                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                        DsHairlineDivider(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                        )
                     }
+
+                    val unifiedControls = remember(executionModes, controlGroups) {
+                        buildList {
+                            if (executionModes.isNotEmpty()) {
+                                add(
+                                    ComposerOptionGroup(
+                                        category = AgentControlCategory.OTHER,
+                                        title = "运行方式",
+                                        options = executionModes,
+                                        advanced = false,
+                                        id = "execution-mode"
+                                    )
+                                )
+                            }
+                            addAll(
+                                controlGroups
+                                    .filter { it.options.isNotEmpty() && !it.advanced }
+                                    .sortedBy { cardCategoryOrder(it.category) }
+                            )
+                        }
+                    }
+                    if (unifiedControls.isNotEmpty()) {
+                        UnifiedControlsList(unifiedControls)
+                        DsHairlineDivider(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                        )
+                    }
+
+                    // Anchored bottom model row closest to the composer model pill.
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-                            .clip(RoundedCornerShape(AntiGemDesign.radii.md)).clickable(enabled = exit == null, role = Role.Button) {
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                            .clickable(enabled = exit == null, role = Role.Button) {
                                 exit = PopoverExit.OPEN_PICKER
-                            }.heightIn(min = 48.dp).padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            }
+                            .heightIn(min = 46.dp)
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ModelBrandLogo(
                             modelId = currentModel.id, displayName = currentModel.displayName, family = currentModel.family,
-                            size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = BrandLogoTone.BrandColor
+                            size = ai.antigem.ui.components.BrandLogoSizes.Menu, tone = BrandLogoTone.BrandColor
                         )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                stringResource(R.string.chat_controls_current_model),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                currentModel.displayName,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Box(
-                            Modifier.size(30.dp).clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(DsRoundedIcons.Right, null, tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    if (executionModes.isNotEmpty()) {
-                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(DsRoundedIcons.Lightbulb, "运行方式", executionModes)
-                    }
-                    val (primaryGroups, advancedOptions) = remember(controlGroups) {
-                        val sorted = controlGroups
-                            .filter { it.options.isNotEmpty() }
-                            .sortedBy { cardCategoryOrder(it.category) }
-                        sorted.partition { !it.advanced }
-                    }
-                    primaryGroups.forEach { group ->
-                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        key(group.id) { ComposerCapabilityOptions(group) }
-                    }
-                    if (advancedOptions.isNotEmpty()) {
-                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                        Text(
+                            currentModel.displayName,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.md))
-                                .clickable { showAdvanced = !showAdvanced }.padding(horizontal = 8.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(if (showAdvanced) "收起更多会话选项" else "更多会话选项",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f))
-                            Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(16.dp))
-                        }
-                        if (showAdvanced) advancedOptions.forEach { group ->
-                            key(group.id) { ComposerCapabilityOptions(group) }
+                            Text(
+                                "切换",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Icon(
+                                DsRoundedIcons.Right,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
                     }
+
                     if (extraActions.isNotEmpty()) {
-                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                        DsHairlineDivider(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                        )
                         extraActions.forEach { (actionLabel, onAction) ->
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.md))
                                     .clickable(enabled = exit == null, role = Role.Button) {
                                         exit = PopoverExit.DISMISS
                                         onAction()
-                                    }.padding(horizontal = 8.dp, vertical = 12.dp),
+                                    }.padding(horizontal = 6.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
@@ -287,7 +297,6 @@ internal fun ComposerModelCardPopover(
                             }
                         }
                     }
-
                 }
             }
         }
@@ -317,94 +326,118 @@ private fun unifiedCardTitle(group: ComposerOptionGroup): String {
     }
 }
 
-/** One renderer for native and ACP controls. Native labels and choice IDs are preserved. */
-@Composable
-private fun ComposerCapabilityOptions(group: ComposerOptionGroup) {
-    val icon = when (group.category) {
-        AgentControlCategory.MODE -> DsRoundedIcons.Lightbulb
-        AgentControlCategory.PERMISSION -> DsRoundedIcons.Security
-        AgentControlCategory.MODEL, AgentControlCategory.MODEL_CONFIG -> DsRoundedIcons.Model
-        AgentControlCategory.REASONING -> DsRoundedIcons.Reasoning
-        AgentControlCategory.REVIEW -> DsRoundedIcons.Check
-        AgentControlCategory.SPEED -> DsRoundedIcons.Bolt
-        AgentControlCategory.OTHER -> DsRoundedIcons.Settings
-    }
-    ControlOptions(icon, unifiedCardTitle(group), group.options,
-        compactPermissionLabels = group.category == AgentControlCategory.PERMISSION,
-        type = group.type)
+private fun ComposerOptionGroup.isPairableShortSelect(): Boolean {
+    val selectedId = options.firstOrNull { it.selected }?.id
+    val optionIds = options.map { it.id }
+    if (type.canRenderSwitch(selectedId, optionIds)) return false
+    return options.size in 2..3 && options.sumOf { it.label.length } <= 14
 }
 
 @Composable
-private fun ControlOptions(
-    icon: ImageVector,
+private fun UnifiedControlsList(groups: List<ComposerOptionGroup>) {
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
+        val canPair = maxWidth >= 276.dp && density.fontScale <= 1.3f
+        val rows = remember(groups, canPair) {
+            buildList<List<ComposerOptionGroup>> {
+                var i = 0
+                while (i < groups.size) {
+                    val current = groups[i]
+                    val next = groups.getOrNull(i + 1)
+                    if (canPair && next != null && current.isPairableShortSelect() && next.isPairableShortSelect()) {
+                        add(listOf(current, next))
+                        i += 2
+                    } else {
+                        add(listOf(current))
+                        i += 1
+                    }
+                }
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            rows.forEach { rowGroups ->
+                if (rowGroups.size == 2) {
+                    val left = rowGroups[0]
+                    val right = rowGroups[1]
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        key(left.id) {
+                            ControlBlock(
+                                title = unifiedCardTitle(left),
+                                options = left.options,
+                                compactPermissionLabels = left.category == AgentControlCategory.PERMISSION,
+                                type = left.type,
+                                modifier = Modifier.weight(left.options.size.coerceAtLeast(2).toFloat())
+                            )
+                        }
+                        key(right.id) {
+                            ControlBlock(
+                                title = unifiedCardTitle(right),
+                                options = right.options,
+                                compactPermissionLabels = right.category == AgentControlCategory.PERMISSION,
+                                type = right.type,
+                                modifier = Modifier.weight(right.options.size.coerceAtLeast(2).toFloat())
+                            )
+                        }
+                    }
+                } else {
+                    val single = rowGroups[0]
+                    key(single.id) {
+                        ControlBlock(
+                            title = unifiedCardTitle(single),
+                            options = single.options,
+                            compactPermissionLabels = single.category == AgentControlCategory.PERMISSION,
+                            type = single.type,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControlBlock(
     title: String,
     options: List<ComposerControlOption>,
     compactPermissionLabels: Boolean = false,
     type: AgentControlType = AgentControlType.SELECT,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val density = LocalDensity.current
-    val textMeasurer = rememberTextMeasurer()
-    val optionStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-    val titleStyle = MaterialTheme.typography.titleMedium
-    val optionLabels = remember(options) { options.map { it.label } }
     val optionIds = remember(options) { options.map { it.id } }
     val booleanChoice = type.canRenderSwitch(options.firstOrNull { it.selected }?.id, optionIds)
     if (booleanChoice) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Row(
+            modifier.padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
             ControlSelector(options, Modifier, booleanToggle = true)
         }
         return
     }
-    Column(Modifier.fillMaxWidth()) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        val compactWidth = remember(optionLabels, optionStyle, density, textMeasurer) {
-            if (optionLabels.size <= 3) {
-                val textWidth = optionLabels.sumOf { label ->
-                    textMeasurer.measure(
-                        AnnotatedString(label), style = optionStyle, maxLines = 1, softWrap = false
-                    ).size.width
-                }
-                maxOf(144.dp, with(density) { textWidth.toDp() } + 12.dp * optionLabels.size + 8.dp)
-            } else 0.dp
-        }
-        // Keep simple work modes inline; larger or longer model-specific sets get a full-width track.
-        val titleWidth = remember(title, titleStyle, density, textMeasurer) {
-            with(density) {
-                textMeasurer.measure(AnnotatedString(title), style = titleStyle,
-                    maxLines = 1, softWrap = false).size.width.toDp()
-            } + 28.dp
-        }
-        // Inline controls leave breathing room between the measured heading and the selector.
-        // Preserve the content minimum on narrow screens; longer sets use two rows.
-        val inlineAvailable = maxWidth - titleWidth - 16.dp
-        val compact = compactWidth > 0.dp && inlineAvailable >= compactWidth + 10.dp && density.fontScale <= 1.3f
-        val inlineSelectorWidth = maxOf(compactWidth, inlineAvailable - 28.dp)
-        val label: @Composable () -> Unit = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
-                Text(title, style = MaterialTheme.typography.titleMedium)
-            }
-        }
-        if (compact) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                label()
-                ControlSelector(options, Modifier.width(inlineSelectorWidth), compactPermissionLabels)
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.padding(horizontal = 8.dp)) { label() }
-                ControlSelector(options, Modifier.fillMaxWidth().padding(horizontal = 4.dp), compactPermissionLabels)
-            }
-        }
-    }
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 2.dp)
+        )
+        ControlSelector(options, Modifier.fillMaxWidth(), compactPermissionLabels)
     }
 }
 
@@ -462,7 +495,7 @@ private fun ControlSelector(
             DsSegmentOption<String?>(value = option.id, label = labels[index], contentDescription = option.label)
         }
     }
-    val textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+    val textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {

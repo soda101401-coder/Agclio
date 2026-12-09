@@ -271,18 +271,30 @@ fun ModelChoiceRow(
                         onSelect()
                     }
                 )
-                .heightIn(min = AntiGemDesign.sizes.listRow + if (description.isBlank()) 0.dp else AntiGemDesign.spacing.sm)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .heightIn(min = 44.dp + if (description.isBlank()) 0.dp else 10.dp)
+                .padding(horizontal = 12.dp, vertical = if (description.isBlank()) 7.dp else 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (leading != null) leading()
             else ModelBrandLogo(modelId = title, displayName = title, size = ai.antigem.ui.components.BrandLogoSizes.Menu, tone = BrandLogoTone.BrandColor)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, color = colors.onSurface, fontSize = 15.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, lineHeight = 20.sp)
+                Text(
+                    title,
+                    color = colors.onSurface,
+                    fontSize = 15.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    lineHeight = 20.sp,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
                 if (description.isNotBlank()) Text(
-                    description, color = if (warning) ai.antigem.theme.QuotaAmber else colors.onSurfaceVariant,
-                    fontSize = 12.5.sp, lineHeight = 17.sp
+                    description,
+                    color = if (warning) ai.antigem.theme.QuotaAmber else colors.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
             }
             when {

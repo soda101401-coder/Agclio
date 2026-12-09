@@ -20,6 +20,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.dsGroupedRowShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.codex.CodexPending
 import ai.antigem.data.agent.codex.CodexTranscript
@@ -190,6 +210,10 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
     }) { query, noMatches, choose ->
         if (error != null) item("error") { ModelChoiceMessage(error.orEmpty(), error = true) }
         val shown = models.filter { modelMatches(query, "Codex", it.displayName, it.id, it.description) }
+        val activeTiers = if (query.isBlank() && conversationId != null) {
+            tierCatalog[selected]?.takeIf { it.isNotEmpty() }
+        } else null
+        val totalRows = shown.size + if (activeTiers != null && shown.isNotEmpty()) 1 else 0
         if (shown.isNotEmpty()) {
             item("quota") {
                 val title = stringResource(R.string.codex_chat_ui_all_models)
@@ -198,44 +222,95 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
             itemsIndexed(shown, key = { _, model -> "model:${model.id}" }, contentType = { _, _ -> "model" }) { index, model ->
                 ModelChoiceRow(
                     model.displayName + if (model.isDefault) stringResource(R.string.codex_chat_ui_default_suffix) else "",
-                    model.description, index, shown.size, model.id == selected,
+                    "", index, totalRows, model.id == selected,
                     onSelect = {
                         choose {
                             if (backend.currentConversation.value?.id == conversationId &&
                                 backend.availableModels.value.any { it.id == model.id }) backend.selectModel(model.id)
                         }
                     },
-                    leading = { ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = 24.dp) }
+                    leading = { ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = 22.dp) }
                 )
+            }
+            if (activeTiers != null) {
+                item("native-tier-slider") {
+                    val choice = tierChoice?.takeIf { it.conversationId == conversationId && it.modelId == selected }
+                    val options = backend.serviceTierOptions(activeTiers)
+                    val selectedId = choice?.tierId
+                    val selectedOption = options.firstOrNull { it.id == selectedId }
+                    val isWarning = selectedId != null && selectedId.isNotBlank() && selectedId != "default" && selectedId != "flex"
+                    val segmentOptions = listOf(
+                        DsSegmentOption<String?>(value = null, label = "跟随会话")
+                    ) + options.map { option ->
+                        DsSegmentOption<String?>(
+                            value = option.id,
+                            label = if (option.id == "default") "标准" else option.name
+                        )
+                    }
+                    val hintText = when {
+                        selectedId == null -> "不发送额外档位覆盖"
+                        selectedOption != null && selectedOption.description.isNotBlank() -> selectedOption.description
+                        else -> "仅覆盖下一次手动轮次"
+                    }
+                    val colors = MaterialTheme.colorScheme
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .clip(dsGroupedRowShape(shown.size, totalRows, ai.antigem.ui.theme.AntiGemDesign.radii.cardGroup, 0.dp))
+                            .background(colors.surface)
+                            .padding(bottom = 12.dp)
+                    ) {
+                        DsHairlineDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            color = colors.onSurface.copy(alpha = 0.08f)
+                        )
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "服务档位",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurface
+                                )
+                                Text(
+                                    text = hintText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isWarning) ai.antigem.theme.QuotaAmber else colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 12.dp)
+                                )
+                            }
+                            DsSlidingSelector(
+                                options = segmentOptions,
+                                selected = selectedId,
+                                onSelect = { targetId ->
+                                    if (backend.currentConversation.value?.id == conversationId &&
+                                        backend.selectedModelId.value == selected
+                                    ) {
+                                        backend.selectNativeServiceTier(targetId)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                style = DsSlidingSelectorStyle.HighContrast,
+                                enabled = !refreshing,
+                                equalWidth = true,
+                                size = DsSlidingSelectorSize.Compact,
+                                textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                            )
+                        }
+                    }
+                }
             }
         } else if (error == null) {
             item("empty") {
                 ModelChoiceMessage(if (query.isNotEmpty()) noMatches else stringResource(R.string.main_ui_no_models_loaded))
-            }
-        }
-        if (query.isBlank() && conversationId != null) tierCatalog[selected]?.takeIf { it.isNotEmpty() }?.let { tiers ->
-            item("native-tier-heading") {
-                ModelChoiceMessage(stringResource(R.string.codex_control_next_turn_speed))
-            }
-            val choice = tierChoice?.takeIf { it.conversationId == conversationId && it.modelId == selected }
-            val options = backend.serviceTierOptions(tiers)
-            itemsIndexed(options, key = { _, option -> "service-tier:${option.id}" }) { index, option ->
-                ModelChoiceRow(option.name, option.description, index, options.size,
-                    selected = option.id == choice?.tierId,
-                    enabled = !refreshing,
-                    onSelect = {
-                        if (backend.currentConversation.value?.id == conversationId && backend.selectedModelId.value == selected)
-                            backend.selectNativeServiceTier(option.id)
-                    },
-                    warning = option.id.isNotBlank() && option.id != "default" && option.id != "flex")
-            }
-            if (choice != null) item("clear-service-tier") {
-                ModelChoiceRow(stringResource(R.string.codex_control_cancel_speed), "", 0, 1, false,
-                    enabled = !refreshing,
-                    onSelect = {
-                        if (backend.currentConversation.value?.id == conversationId && backend.selectedModelId.value == selected)
-                            backend.selectNativeServiceTier(null)
-                    })
             }
         }
     }
