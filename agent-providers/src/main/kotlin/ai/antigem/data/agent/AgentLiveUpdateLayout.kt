@@ -10,6 +10,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
@@ -27,6 +29,7 @@ import org.json.JSONObject
 /**
  * Approved single-run live card design: 654 x 164 reference units.
  * Horizontal slots: 29 + 106 + 30 + 348 + 22 + 90 + 29.
+ * Status glyph: visible outline fits 80 x 80 within the 106 x 106 slot, without a badge.
  * Android promoted layouts are OEM-owned; the width budget is conservative on that path.
  * Optional focus extras never replace the promoted notification or bypass system permission.
  */
@@ -119,9 +122,7 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
             setTextColor(R.id.live_ratio_title, foreground)
             setTextColor(R.id.live_ratio_model, secondary)
             setTextColor(R.id.live_ratio_clock, foreground)
-            setImageViewBitmap(R.id.live_ratio_icon, badge(iconRes,
-                apple?.badgeBackground?.toInt() ?: accent,
-                if (appleStyle) accent else 0xFF20232B.toInt()))
+            setImageViewBitmap(R.id.live_ratio_icon, statusGlyph(iconRes, accent))
             if (appleStyle) {
                 setColorStateList(R.id.live_ratio_wave, "setIndeterminateTintList", ColorStateList.valueOf(secondary))
                 setInt(R.id.live_ratio_wave_static, "setColorFilter", secondary)
@@ -133,16 +134,47 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
         }
     }
 
-    private fun badge(iconRes: Int, background: Int, glyph: Int): Bitmap {
+    private fun statusGlyph(iconRes: Int, color: Int): Bitmap {
         val size = 128
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawCircle(64f, 64f, 64f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = background })
-        context.getDrawable(iconRes)?.mutate()?.apply {
-            setTint(glyph)
-            setBounds(16, 16, 112, 112)
-            draw(canvas)
+        val drawable = context.getDrawable(iconRes)?.mutate() ?: return bitmap
+
+        // The public small-icon vectors include safe-zone padding. Measure their
+        // actual painted pixels before fitting the bare glyph into the 80/106 slot.
+        val sourceSize = size * 2
+        val source = Bitmap.createBitmap(sourceSize, sourceSize, Bitmap.Config.ARGB_8888)
+        try {
+            drawable.setTint(color)
+            drawable.setBounds(0, 0, sourceSize, sourceSize)
+            drawable.draw(Canvas(source))
+            val pixels = IntArray(sourceSize * sourceSize)
+            source.getPixels(pixels, 0, sourceSize, 0, 0, sourceSize, sourceSize)
+            var left = sourceSize
+            var top = sourceSize
+            var right = 0
+            var bottom = 0
+            for (y in 0 until sourceSize) for (x in 0 until sourceSize) {
+                if (pixels[y * sourceSize + x] ushr 24 == 0) continue
+                left = minOf(left, x)
+                top = minOf(top, y)
+                right = maxOf(right, x + 1)
+                bottom = maxOf(bottom, y + 1)
+            }
+            if (left >= right || top >= bottom) return bitmap
+
+            val bounds = Rect(left, top, right, bottom)
+            val scale = size * (80f / 106f) / maxOf(bounds.width(), bounds.height())
+            val width = bounds.width() * scale
+            val height = bounds.height() * scale
+            val destination = RectF(
+                (size - width) / 2f, (size - height) / 2f,
+                (size + width) / 2f, (size + height) / 2f
+            )
+            Canvas(bitmap).drawBitmap(source, bounds, destination,
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            return bitmap
+        } finally {
+            source.recycle()
         }
-        return bitmap
     }
 }

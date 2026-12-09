@@ -41,9 +41,6 @@ class ChatContentColorsTest {
             assertEquals(Color(native.success), chat.success)
             assertEquals(Color(native.error), chat.error)
             assertEquals(Color(native.warning), chat.warning)
-            for (glyph in listOf(chat.activity, chat.success, chat.error, chat.warning)) {
-                assertTrue(ChatContentColors.contrast(glyph, Color(native.badgeBackground)) >= 3f)
-            }
         }
     }
 

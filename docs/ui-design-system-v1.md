@@ -588,7 +588,7 @@ FeedbackControlsPreview 与 AgentExecutionPreview 提供浅色、深色和交互
 
 #### 聊天内容语义色（已确认）
 
-聊天内容配色独立于全局主题、Agent 品牌、正文/执行展示样式。唯一入口为 core-designsystem 的 ChatContentColors / ChatPaletteSettings。外观 → 聊天内容配色提供专注（默认）、经典、苹果色系、跃色四套预设及自定义。苹果色系替换原光谱槽位（保存标识 `SPECTRUM` 保持不变），参考 [Apple HIG 系统色与灰阶](https://developer.apple.com/design/human-interface-guidelines/color)，部分前景色按 Agclio 中性阅读表面的 4.5:1 对比度调整。苹果色系的共享值位于 core-ui-resources 的 `AppleChatPalette`；聊天和实时通知使用同一来源，普通运行图标用中性前景，关注状态使用橙、绿、红，比例卡采用中性灰底及灰阶波形。Android 原生通知模板由系统控制底色与图标样式。深浅主题各有独立色值，自定义基于预设逐角色覆盖、持久保存、即时生效，可恢复预设；低于 4.5:1 的中性预览背景文字对比度给出提示。Markdown 行内富文本及表格渲染缓存以当前 `ChatContentColors` 快照为缓存键，切换预设或自定义色后实时与历史消息均即时刷新。代码语法高亮、Diff 和终端 ANSI 保留各自专业语义。
+聊天内容配色独立于全局主题、Agent 品牌、正文/执行展示样式。唯一入口为 core-designsystem 的 ChatContentColors / ChatPaletteSettings。外观 → 聊天内容配色提供专注（默认）、经典、苹果色系、跃色四套预设及自定义。苹果色系替换原光谱槽位（保存标识 `SPECTRUM` 保持不变），参考 [Apple HIG 系统色与灰阶](https://developer.apple.com/design/human-interface-guidelines/color)，部分前景色按 Agclio 中性阅读表面的 4.5:1 对比度调整。苹果色系的共享值位于 core-ui-resources 的 `AppleChatPalette`；聊天和实时通知使用同一来源，普通运行图标用中性前景，关注状态使用橙、绿、红，比例卡采用无底座状态图标（实际轮廓最长边为 80/106）及灰阶波形。Android 原生通知模板由系统控制底色与图标样式。深浅主题各有独立色值，自定义基于预设逐角色覆盖、持久保存、即时生效，可恢复预设；低于 4.5:1 的中性预览背景文字对比度给出提示。Markdown 行内富文本及表格渲染缓存以当前 `ChatContentColors` 快照为缓存键，切换预设或自定义色后实时与历史消息均即时刷新。代码语法高亮、Diff 和终端 ANSI 保留各自专业语义。
 
 | 角色 | 专注 浅 / 深 | 经典 浅 / 深 | 苹果色系 浅 / 深 | 跃色 浅 / 深 |
 | --- | --- | --- | --- | --- |

@@ -25,8 +25,8 @@ import java.util.UUID
 /**
  * Android 17 (API 37) Live Update for active agent turns (Dynamic Island / status bar chip / AOD).
  *
- * Uses native API 37 promoted templates without custom RemoteViews:
- * - Action-driven 24dp monochrome icons optically centered in a 16dp safe zone with theme-matched vivid badge color.
+ * Uses native API 37 promoted templates, with an optional OEM focus view:
+ * - Native small-icon vectors retain the status-bar safe zone; the optional focus view fits bare glyphs to 80/106.
  * - Single card-wide content intent without a trailing large icon so full horizontal width stays available for single-line text.
  * - Native progress only for an explicit plan; ordinary phases use a concise single-line text summary.
  * - System dismissal remains available without a redundant action row.
@@ -58,6 +58,24 @@ internal object AgentLiveUpdateNotification {
         caution = 0xFFF5B73B.toInt(),
         safe = 0xFF34D399.toInt(),
         danger = 0xFFFF5C6C.toInt()
+    )
+    private val PALETTE_FOCUSED_LIGHT = IslandAccentPalette(
+        active = 0xFF0369A1.toInt(),
+        caution = 0xFF925600.toInt(),
+        safe = 0xFF15803D.toInt(),
+        danger = 0xFFC81E1E.toInt()
+    )
+    private val PALETTE_CLASSIC_LIGHT = IslandAccentPalette(
+        active = 0xFF175AC4.toInt(),
+        caution = 0xFF855800.toInt(),
+        safe = 0xFF08783A.toInt(),
+        danger = 0xFFC52F42.toInt()
+    )
+    private val PALETTE_VIVID_LIGHT = IslandAccentPalette(
+        active = 0xFF2146C7.toInt(),
+        caution = 0xFF896000.toInt(),
+        safe = 0xFF397500.toInt(),
+        danger = 0xFFCF2035.toInt()
     )
     private fun appleIslandPalette(dark: Boolean) = AppleChatPalette.colors(dark).let {
         IslandAccentPalette(it.activity.toInt(), it.warning.toInt(), it.success.toInt(),
@@ -104,7 +122,7 @@ internal object AgentLiveUpdateNotification {
         val singlePhase = active.singleOrNull()?.phase
         val darkPalette = resolveIslandPalette(app)
         val badgeColor = badgeColorOf(darkPalette, singlePhase)
-        val lightBadgeColor = if (darkPalette.apple) badgeColorOf(resolveIslandPalette(app, dark = false), singlePhase) else badgeColor
+        val lightBadgeColor = badgeColorOf(resolveIslandPalette(app, dark = false), singlePhase)
         val conversation = active.singleOrNull()?.let { snap -> conversations.firstOrNull { it.id == snap.conversationId } }
         val layout = AgentLiveUpdateLayout(app)
         val rawTitle = buildContentTitle(app, active)
@@ -250,12 +268,12 @@ internal object AgentLiveUpdateNotification {
     private fun resolveIslandPalette(context: Context, dark: Boolean = true): IslandAccentPalette {
         val prefs = runCatching {
             context.applicationContext.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
-        }.getOrNull() ?: return PALETTE_FOCUSED
+        }.getOrNull() ?: return if (dark) PALETTE_FOCUSED else PALETTE_FOCUSED_LIGHT
         val base = when (prefs.getString("chat_palette_preset", null)) {
-            "CLASSIC" -> PALETTE_CLASSIC
+            "CLASSIC" -> if (dark) PALETTE_CLASSIC else PALETTE_CLASSIC_LIGHT
             AppleChatPalette.STORED_PRESET -> appleIslandPalette(dark)
-            "VIVID" -> PALETTE_VIVID
-            else -> PALETTE_FOCUSED
+            "VIVID" -> if (dark) PALETTE_VIVID else PALETTE_VIVID_LIGHT
+            else -> if (dark) PALETTE_FOCUSED else PALETTE_FOCUSED_LIGHT
         }
         if (!prefs.getBoolean("chat_palette_custom", false)) return base
         val mode = if (dark) "dark" else "light"
