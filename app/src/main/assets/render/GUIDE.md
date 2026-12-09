@@ -4,6 +4,7 @@ How AntiGem's chat draws these blocks. Each one is a fenced code block with the 
 
 | Block | Library (exact version) | Best for |
 |---|---|---|
+| ```` ```a2ui ```` | built-in (A2UI v1.0) | KPI cards, status lists, progress bars, bar charts |
 | `\ce{...}` in `$...$` | built-in (mhchem syntax) | reactions, formulas, ions, equilibria |
 | ```` ```smiles ```` | SmilesDrawer 2.4.1 | organic structures |
 | ```` ```functionplot ```` | function-plot 1.26.0 | calculus graphs |
@@ -13,6 +14,53 @@ How AntiGem's chat draws these blocks. Each one is a fenced code block with the 
 | ```` ```mermaid ```` | Mermaid 10.9.8 | flowcharts, mind maps |
 
 Files of the bundle: `{{BUNDLE_DIR}}`
+
+---
+
+## 0. A2UI Structured UI: ```` ```a2ui ````
+
+Rendered natively in Compose (works offline, no bundle download required). Supports both A2UI v1.0 (`components` + `dataModel` with `{"path":"/key"}` bindings) and compact card JSON (`title`, `subtitle`, `blocks`).
+
+```a2ui
+{
+  "title": "Agent 任务概览",
+  "subtitle": "示例数据",
+  "blocks": [
+    {
+      "type": "metrics",
+      "items": [
+        { "label": "总任务", "value": "24" },
+        { "label": "已完成", "value": "18", "tone": "success" },
+        { "label": "执行中", "value": "6", "tone": "info" }
+      ]
+    },
+    {
+      "type": "progress",
+      "items": [
+        { "label": "Codex", "value": 8, "max": 10, "tone": "success" },
+        { "label": "Antigravity", "value": 6, "max": 8, "tone": "success" },
+        { "label": "OpenCode", "value": 4, "max": 6, "tone": "info" }
+      ]
+    },
+    { "type": "divider" },
+    {
+      "type": "status",
+      "items": [
+        { "status": "ok", "title": "zsh 5.9", "detail": "/usr/bin/zsh 可直接调用", "badge": "已装" },
+        { "status": "error", "title": "fish / pwsh", "detail": "当前环境未安装", "badge": "未装" },
+        { "status": "info", "title": "~/.zshrc", "detail": "文件不存在，使用默认提示符" }
+      ]
+    },
+    { "type": "divider" },
+    {
+      "type": "bar_chart",
+      "categories": ["Codex", "Antigravity", "OpenCode"],
+      "series": ["已完成", "执行中"],
+      "values": [[8, 6, 4], [2, 2, 2]]
+    }
+  ]
+}
+```
 
 ---
 

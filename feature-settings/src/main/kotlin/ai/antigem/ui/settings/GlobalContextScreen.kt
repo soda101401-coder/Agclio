@@ -72,6 +72,8 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
     val builtInOn by GlobalContext.builtInEnabled.collectAsState()
     val entries by GlobalContext.entries.collectAsState()
     val tellAgents by ai.antigem.data.render.RenderBundle.tellAgents.collectAsState()
+    val renderActive by ai.antigem.data.render.RenderBundle.active.collectAsState()
+    val a2uiOn = ai.antigem.data.render.RenderComponent.A2UI in renderActive
     var showBuiltIn by remember { mutableStateOf(false) }
     var showDeliveryPreview by remember { mutableStateOf(false) }
     var nativeFile by remember { mutableStateOf<Pair<String, AgyNativeConfigTarget>?>(null) }
@@ -92,16 +94,19 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
     ) {
-        DsSettingsGroup(4) { index ->
+        DsSettingsGroup(5) { index ->
             when (index) {
                 0 -> DsSettingsRow(
                     title = stringResource(R.string.global_context_screen_built_in_context),
                     subtitle = GlobalContext.runtimeDisplayName.takeIf { it.isNotBlank() },
                     trailing = { DsSwitch(builtInOn, { GlobalContext.setBuiltInEnabled(it) }) }
                 )
-                3 -> DsSettingsRow(title = "图形渲染能力说明",
+                4 -> DsSettingsRow(title = "图形渲染能力说明",
                     subtitle = "向模型说明已启用的图形及结构化输出格式",
                     trailing = { DsSwitch(tellAgents, { ai.antigem.data.render.RenderBundle.setTellAgents(it) }) })
+                3 -> DsSettingsRow(title = "A2UI 结构化界面输出",
+                    subtitle = "开启后引导模型以原生卡片、状态图标、进度条与柱状图输出",
+                    trailing = { DsSwitch(a2uiOn, { ai.antigem.data.render.RenderBundle.setEnabled(ai.antigem.data.render.RenderComponent.A2UI, it) }) })
                 2 -> DsSettingsRow(title = "应用实际注入预览",
                     subtitle = "查看新会话拼接的应用与用户指令",
                     icon = DsRoundedIcons.Context, showChevron = true,

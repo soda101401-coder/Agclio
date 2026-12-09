@@ -25,6 +25,7 @@
     <string name="review_ui_action_mcp_description">MCP server or tool pattern</string>
     <string name="review_ui_action_read_file_description">Filesystem directory or file read path</string>
     <string name="review_ui_action_write_file_description">Filesystem directory or file write path</string>
+    <string name="review_ui_stem_a2ui_title">A2UI structured UI</string>
     <string name="review_ui_stem_chem_title">Chemistry equations</string>
     <string name="review_ui_stem_smiles_title">Molecular structures</string>
     <string name="review_ui_stem_function_plot_title">Function plots</string>
@@ -32,6 +33,7 @@
     <string name="review_ui_stem_matter_title">Physics simulation</string>
     <string name="review_ui_stem_tikz_title">TikZ, circuits and illustrations</string>
     <string name="review_ui_stem_mermaid_title">Offline Mermaid</string>
+    <string name="review_ui_stem_a2ui_summary">```a2ui blocks: native KPI cards, status lists, progress bars and bar charts (built-in)</string>
     <string name="review_ui_stem_chem_summary">\ce{…} reactions and formulas, written in $…$, rendered natively</string>
     <string name="review_ui_stem_smiles_summary">```smiles blocks: draw 2D structures from SMILES strings</string>
     <string name="review_ui_stem_function_plot_summary">```functionplot blocks: curves, derivatives, tangents and areas</string>

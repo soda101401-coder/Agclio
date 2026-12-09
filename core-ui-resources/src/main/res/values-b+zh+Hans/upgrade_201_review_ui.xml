@@ -25,6 +25,7 @@
     <string name="review_ui_action_mcp_description">MCP 服务器或工具匹配</string>
     <string name="review_ui_action_read_file_description">文件系统目录或文件读取路径</string>
     <string name="review_ui_action_write_file_description">文件系统目录或文件写入路径</string>
+    <string name="review_ui_stem_a2ui_title">A2UI 结构化界面</string>
     <string name="review_ui_stem_chem_title">化学方程式</string>
     <string name="review_ui_stem_smiles_title">分子结构</string>
     <string name="review_ui_stem_function_plot_title">函数图像</string>
@@ -32,6 +33,7 @@
     <string name="review_ui_stem_matter_title">物理模拟</string>
     <string name="review_ui_stem_tikz_title">TikZ、电路与插图</string>
     <string name="review_ui_stem_mermaid_title">离线 Mermaid</string>
+    <string name="review_ui_stem_a2ui_summary">```a2ui 块：原生指标卡片、状态清单、进度条与柱状图（无需下载资源包）</string>
     <string name="review_ui_stem_chem_summary">\ce{…} 反应式与化学式，写在 $…$ 内，原生绘制</string>
     <string name="review_ui_stem_smiles_summary">```smiles 块：由 SMILES 字符串绘制二维结构</string>
     <string name="review_ui_stem_function_plot_summary">```functionplot 块：函数曲线、导数、切线、面积</string>

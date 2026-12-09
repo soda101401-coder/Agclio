@@ -40,6 +40,7 @@ enum class RenderComponent(
     val version: String,
     val fromBundle: Boolean
 ) {
+    A2UI("a2ui", "A2UI structured UI", "```a2ui blocks: native KPI cards, status lists, progress bars and bar charts", "A2UI v1.0", "built in", false),
     CHEM("chem", "Chemical equations", "\\ce{…} reactions and formulas inside \$…\$, drawn natively", "mhchem syntax", "built in", false),
     SMILES("smiles", "Molecule structures", "```smiles blocks: 2D structures from SMILES strings", "SmilesDrawer", "2.4.1", true),
     FUNCTION_PLOT("functionplot", "Function plots", "```functionplot blocks: graphs, derivatives, tangents, areas", "function-plot", "1.26.0", true),
@@ -333,6 +334,16 @@ object RenderBundle {
         // nothing switched on: nothing to tell (every part starts off)
         if (on.isEmpty()) return null
         val lines = mutableListOf<String>()
+        if (RenderComponent.A2UI in on) lines += """
+            - ```a2ui: Native A2UI structured UI card (JSON). Use for status checks (instead of raw ✅/❌/ℹ️ emoji lists), task/KPI overviews, progress bars, and bar charts. Supports both A2UI v1.0 (`components` + `dataModel` with `{"path":"/key"}` bindings) and compact card JSON:
+              `{"title":"...","subtitle":"...","blocks":[...]}` where each block has `type`:
+              - `metrics`: `{"type":"metrics","items":[{"label":"Total","value":"24","tone":"default|success|info|warning|error"}]}`
+              - `status`: `{"type":"status","items":[{"status":"ok|error|warning|info","title":"...","detail":"...","badge":"..."}]}`
+              - `progress`: `{"type":"progress","items":[{"label":"Codex","value":8,"max":10,"tone":"success|info|warning|error"}]}`
+              - `bar_chart`: `{"type":"bar_chart","categories":["A","B"],"series":["Done","Active"],"values":[[8,6],[2,2]]}`
+              - `callout`: `{"type":"callout","tone":"info|success|warning|error","title":"...","text":"..."}`
+              - `kv`: `{"type":"kv","items":[{"key":"...","value":"..."}]}` | `text` | `divider`
+        """.trimIndent()
         if (RenderComponent.CHEM in on) lines += "- Chemistry: `\\ce{...}` (mhchem syntax) inside `\$...\$` or `\$\$...\$\$`, e.g. `\$\\ce{N2 + 3H2 <=>[Fe][450 °C] 2NH3}\$`, `\$\\ce{SO4^2-}\$`, `\$\\ce{CuSO4*5H2O}\$`; units: `\\pu{25 kJ/mol}`"
         if (RenderComponent.SMILES in on) lines += "- ```smiles: one molecule per line: a SMILES string, then an optional caption (SmilesDrawer ${RenderComponent.SMILES.version})"
         if (RenderComponent.FUNCTION_PLOT in on) lines += "- ```functionplot: function-plot ${RenderComponent.FUNCTION_PLOT.version} options as JSON without `target`, e.g. `{\"data\":[{\"fn\":\"x^3-3x\"},{\"fn\":\"3x^2-3\",\"color\":\"red\"}]}`"

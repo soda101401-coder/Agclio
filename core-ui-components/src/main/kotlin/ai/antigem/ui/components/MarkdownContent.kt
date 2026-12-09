@@ -140,6 +140,8 @@ sealed class MarkdownBlock {
     @androidx.compose.runtime.Immutable
     data class Stem(val kind: StemKind, val code: String) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
+    data class A2Ui(val json: String, val complete: Boolean) : MarkdownBlock()
+    @androidx.compose.runtime.Immutable
     data class InteractiveUi(val htmlCode: String, val title: String = "交互式应用") : MarkdownBlock()
     /** An ```antigem-memory block (Agent memory): shown as a chip; [complete] once its closing fence arrived. */
     @androidx.compose.runtime.Immutable
@@ -198,6 +200,9 @@ fun MarkdownBlockView(
         }
         is MarkdownBlock.AgentError -> {
             AgentErrorCard(error = block, modifier = modifier, detailMode = toolDetailMode)
+        }
+        is MarkdownBlock.A2Ui -> {
+            A2UiBlockView(json = block.json, complete = block.complete, modifier = modifier)
         }
         is MarkdownBlock.InteractiveUi -> {
             InteractiveUiView(htmlCode = block.htmlCode, title = block.title, modifier = modifier)
@@ -2770,7 +2775,7 @@ private fun parseErrorPayloadToBlock(raw: String): MarkdownBlock.AgentError {
 private val MARKDOWN_FENCE = Regex("^ {0,3}(`{3,}|~{3,})")
 
 private val NATIVE_FENCE_LANGUAGES = setOf(
-    "math", "latex", "katex", MemoryBlocks.LANG, "mermaid",
+    "math", "latex", "katex", MemoryBlocks.LANG, "mermaid", "a2ui",
     "interactive_ui", "interactive_app", "html_app", "canvas_app", "widget", "ui", "mini_app"
 )
 
@@ -3054,6 +3059,8 @@ fun parseMarkdownBlocks(
             } else if (lang.equals(MemoryBlocks.LANG, ignoreCase = true)) {
                 // Agent memory: the bridge saves it, the chat shows a chip
                 addSpecial(MarkdownBlock.MemoryChip(body = codeLines.joinToString("\n"), complete = i < lines.size))
+            } else if (lang.equals("a2ui", ignoreCase = true)) {
+                addSpecial(MarkdownBlock.A2Ui(json = codeLines.joinToString("\n").trim(), complete = i < lines.size))
             } else if (lang.equals("mermaid", ignoreCase = true)) {
                 addSpecial(MarkdownBlock.Mermaid(code = codeLines.joinToString("\n").trim()))
             } else if (StemKind.fromLang(lang) != null && i < lines.size) {

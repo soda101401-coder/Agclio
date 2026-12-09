@@ -223,6 +223,7 @@ private fun StemGuideDialog(onDismiss: () -> Unit) {
 /** Resource-backed labels in Settings → STEM & diagrams. */
 private val RenderComponent.zhTitleRes: Int
     get() = when (this) {
+        RenderComponent.A2UI -> R.string.review_ui_stem_a2ui_title
         RenderComponent.CHEM -> R.string.review_ui_stem_chem_title
         RenderComponent.SMILES -> R.string.review_ui_stem_smiles_title
         RenderComponent.FUNCTION_PLOT -> R.string.review_ui_stem_function_plot_title
@@ -234,6 +235,7 @@ private val RenderComponent.zhTitleRes: Int
 
 private val RenderComponent.zhSummaryRes: Int
     get() = when (this) {
+        RenderComponent.A2UI -> R.string.review_ui_stem_a2ui_summary
         RenderComponent.CHEM -> R.string.review_ui_stem_chem_summary
         RenderComponent.SMILES -> R.string.review_ui_stem_smiles_summary
         RenderComponent.FUNCTION_PLOT -> R.string.review_ui_stem_function_plot_summary
