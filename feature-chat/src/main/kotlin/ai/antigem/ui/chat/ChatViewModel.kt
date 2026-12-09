@@ -1455,7 +1455,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 AgentKind.OPENCODE -> openCodeBackend.regenerate(target.id)
                 AgentKind.CODEX -> codexBackend.regenerate(target.id)
                 AgentKind.AGY -> agyBackend.retryMessage(target.id)
-                AgentKind.DSH, null -> Unit
+                AgentKind.DSH -> dshBackend.regenerate(target.id)
+                null -> Unit
             }
         }
     }
@@ -1508,7 +1509,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             AgentKind.OPENCODE -> openCodeBackend.editMessage(targetMsg.id, restoreFiles = false, restored)
             AgentKind.CLAUDE -> claudeBackend.editMessage(targetMsg.id, restoreCode = false, restored)
             AgentKind.AGY -> agyBackend.revertAndEditLastUserMessage(targetMsg, restored)
-            AgentKind.DSH -> Unit
+            AgentKind.DSH -> dshBackend.editMessage(targetMsg.id, restored)
         }
     }
 
@@ -1546,7 +1547,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val queuedMessages = routed({ backend -> when (backend.kind) {
         AgentKind.AGY -> agyBackend.queuedMessages
         AgentKind.CLAUDE -> claudeBackend.queuedMessages
-        AgentKind.OPENCODE, AgentKind.DSH -> flowOf(emptyList<ai.antigem.domain.model.QueuedMessage>())
+        AgentKind.DSH -> dshBackend.queuedMessages
+        AgentKind.OPENCODE -> flowOf(emptyList<ai.antigem.domain.model.QueuedMessage>())
         AgentKind.CODEX -> codexBackend.queuedMessages
     } }, paseoBackend.queuedMessages, acpFallback = emptyList())
     fun sendQueuedNow(conversationId: String?, id: String) {
@@ -1560,7 +1562,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             AgentKind.CODEX -> codexBackend.sendQueuedNow(id)
             AgentKind.CLAUDE -> claudeBackend.sendQueuedNow(id)
             AgentKind.AGY -> agyBackend.sendQueuedNow(id)
-            AgentKind.OPENCODE, AgentKind.DSH -> Unit
+            AgentKind.DSH -> dshBackend.sendQueuedNow(id)
+            AgentKind.OPENCODE -> Unit
         }
     }
 
@@ -1574,7 +1577,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         when (conversation.agent) {
             AgentKind.CODEX -> codexBackend.deleteQueued(id)
             AgentKind.AGY -> agyBackend.deleteQueued(id)
-            AgentKind.CLAUDE, AgentKind.OPENCODE, AgentKind.DSH -> Unit
+            AgentKind.DSH -> dshBackend.deleteQueued(id)
+            AgentKind.CLAUDE, AgentKind.OPENCODE -> Unit
         }
     }
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) {

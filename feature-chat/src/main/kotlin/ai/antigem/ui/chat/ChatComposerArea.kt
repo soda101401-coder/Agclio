@@ -334,7 +334,7 @@ internal fun ChatComposerArea(
                     }
                 }
                 // Both native backends publish parent-linked child conversations.
-                if ((isClaudeChat || isOpenCodeChat) && chatSubagents.isNotEmpty()) {
+                if ((isClaudeChat || isOpenCodeChat || state.isDshChat) && chatSubagents.isNotEmpty()) {
                     Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                         ai.antigem.ui.claude.ClaudeSubagentsControl(
                             chatSubagents, onOpen = { id -> fileLinkHandler.onOpenConversation(id) }
@@ -448,6 +448,64 @@ internal fun ChatComposerArea(
                 val panelWidth = (configuration.screenWidthDp.dp - 24.dp).coerceIn(1.dp, 400.dp)
 
                 val availability = resolveComposerAvailability(state, activeControls, hasBackendControls)
+
+                // Shared Plan Mode status pill with one-tap exit across DSH, Codex, and Claude.
+                val dshActionCards by viewModel.dshBackend.actionCards.collectAsStateWithLifecycle()
+                DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && dshActionCards.isNotEmpty()) {
+                    ai.antigem.ui.dsh.DshActionCardsPanel(
+                        cards = dshActionCards,
+                        onAct = { cardId, verb -> viewModel.dshBackend.actOnActionCard(cardId, verb) }
+                    )
+                }
+
+                val dshGoal by viewModel.dshBackend.goalState.collectAsStateWithLifecycle()
+                val dshTeam by viewModel.dshBackend.agentTeamState.collectAsStateWithLifecycle()
+                val dshJobs by viewModel.dshBackend.backgroundJobs.collectAsStateWithLifecycle()
+                DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && dshGoal?.isVisible == true) {
+                    dshGoal?.let { g ->
+                        ai.antigem.ui.dsh.DshGoalBar(
+                            goal = g,
+                            onEdit = { viewModel.dshBackend.editGoal(it) },
+                            onPause = { viewModel.dshBackend.pauseGoal() },
+                            onResume = { viewModel.dshBackend.resumeGoal() },
+                            onClear = { viewModel.dshBackend.clearGoal() }
+                        )
+                    }
+                }
+                DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat) {
+                    ai.antigem.ui.dsh.DshSessionToolsStrip(
+                        backend = viewModel.dshBackend,
+                        jobs = dshJobs,
+                        teamState = dshTeam,
+                        onInsertMention = { mention ->
+                            inputState.edit {
+                                val prefix = if (length > 0 && !asCharSequence().endsWith(" ")) " " else ""
+                                append("$prefix$mention ")
+                            }
+                        }
+                    )
+                }
+
+                val dshPlanActive by viewModel.dshBackend.planModeActive.collectAsStateWithLifecycle()
+                val codexPlanActive by viewModel.codexBackend.planMode.collectAsStateWithLifecycle()
+                val claudePermMode by viewModel.claudeBackend.permissionMode.collectAsStateWithLifecycle()
+                val isPlanModeActive = !isReadOnlyChat && when {
+                    state.isDshChat -> dshPlanActive
+                    state.isCodexChat -> codexPlanActive == true
+                    state.isClaudeChat -> claudePermMode.equals("plan", ignoreCase = true)
+                    else -> false
+                }
+                DsExpandableContent(expanded = isPlanModeActive) {
+                    PlanModeStatusBar(
+                        onExit = {
+                            when {
+                                state.isDshChat -> viewModel.dshBackend.exitPlanMode()
+                                state.isCodexChat -> viewModel.codexBackend.setPlanMode(false)
+                                state.isClaudeChat -> viewModel.claudeBackend.setPermissionMode("default")
+                            }
+                        }
+                    )
+                }
 
                 // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
                 if (!isReadOnlyChat) ChatInputBar(
@@ -1323,6 +1381,62 @@ private fun ExecutionPlanCapsule(
                 modifier = Modifier.size(12.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun PlanModeStatusBar(
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+            border = BorderStroke(
+                AntiGemDesign.borders.hairline,
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            )
+        ) {
+            Row(
+                modifier = Modifier
+                    .clickable(onClick = onExit)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = DsRoundedIcons.Plan,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "计划模式",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = "· 退出",
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                )
+                Icon(
+                    imageVector = DsRoundedIcons.Close,
+                    contentDescription = "退出计划模式",
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                    modifier = Modifier.size(12.dp)
+                )
+            }
         }
     }
 }

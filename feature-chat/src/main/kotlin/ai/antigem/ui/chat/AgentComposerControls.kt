@@ -455,15 +455,17 @@ internal fun AgentComposerRequests(
                 requestId = question.eventId,
                 questionnaire = questionnaire,
                 onSubmit = { responses, _ ->
-                    val answers = responses.flatMap { r ->
-                        r.selectedOptionIds.orEmpty() + listOfNotNull(r.writeInResponse?.takeIf { it.isNotBlank() })
+                    val answers = questionnaire.questions.zip(responses).map { (q, r) ->
+                        ai.antigem.protocol.dsh.DshQuestionAnswer(
+                            id = q.id,
+                            selected = r.selectedOptionIds.orEmpty(),
+                            custom = r.writeInResponse?.takeIf { it.isNotBlank() }
+                        )
                     }
-                    val sid = question.sessionId.ifBlank { currentConv?.id.orEmpty() }
-                    if (sid.isNotBlank()) viewModel.dshBackend.answerQuestion(sid, question.callId, answers)
+                    viewModel.dshBackend.answerQuestion(question, answers)
                 },
                 onDismiss = {
-                    val sid = question.sessionId.ifBlank { currentConv?.id.orEmpty() }
-                    if (sid.isNotBlank()) viewModel.dshBackend.answerQuestion(sid, question.callId, emptyList())
+                    viewModel.dshBackend.rejectQuestion(question)
                 },
                 submitting = false,
             )

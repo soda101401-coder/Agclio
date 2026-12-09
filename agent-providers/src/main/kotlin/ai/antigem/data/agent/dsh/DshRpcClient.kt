@@ -8,10 +8,39 @@ import ai.antigem.protocol.dsh.DshModelCatalog
 import ai.antigem.protocol.dsh.DshModelSelection
 import ai.antigem.protocol.dsh.DshPromptImage
 import ai.antigem.protocol.dsh.DshProtocol
+import ai.antigem.protocol.dsh.DshProtocolException
+import ai.antigem.protocol.dsh.DshQuestionAnswer
+import android.util.Base64
+import kotlinx.serialization.json.booleanOrNull
 import ai.antigem.protocol.dsh.DshRemoteException
 import ai.antigem.protocol.dsh.DshRpcOutcome
 import ai.antigem.protocol.dsh.DshSessionCreated
+import ai.antigem.protocol.dsh.DshActionCardResult
+import ai.antigem.protocol.dsh.DshAgentPreset
+import ai.antigem.protocol.dsh.DshConfigurableProvider
+import ai.antigem.protocol.dsh.DshCredentialInfo
+import ai.antigem.protocol.dsh.DshDiscoveredModel
+import ai.antigem.protocol.dsh.DshExtensionsProtocol
+import ai.antigem.protocol.dsh.DshBackgroundJob
+import ai.antigem.protocol.dsh.DshConnectorAccount
+import ai.antigem.protocol.dsh.DshGoalState
+import ai.antigem.protocol.dsh.DshJobOutputFrame
+import ai.antigem.protocol.dsh.DshProviderInfo
+import ai.antigem.protocol.dsh.DshSessionRefCandidate
+import ai.antigem.protocol.dsh.DshMarketIndexSummary
+import ai.antigem.protocol.dsh.DshMarketPlugin
+import ai.antigem.protocol.dsh.DshMcpProbeResult
+import ai.antigem.protocol.dsh.DshMcpServerView
+import ai.antigem.protocol.dsh.DshPermissionPreset
+import ai.antigem.protocol.dsh.DshPluginBundle
+import ai.antigem.protocol.dsh.DshPluginEntry
+import ai.antigem.protocol.dsh.DshPluginOperationResult
+import ai.antigem.protocol.dsh.DshPluginRegistries
 import ai.antigem.protocol.dsh.DshSessionSummary
+import ai.antigem.protocol.dsh.DshSettingsNamespace
+import ai.antigem.protocol.dsh.DshSettingsOp
+import ai.antigem.protocol.dsh.DshSkillInfo
+import ai.antigem.protocol.dsh.DshSlashCommand
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -41,6 +70,9 @@ class DshRpcClient(
     private val mux: DshMuxClient,
     private val metadataProvider: () -> DshAccountClientMetadata = { DshAccountClientMetadata() }
 ) {
+    @Volatile
+    private var streamedUploadMissing = false
+
     suspend fun call(endpoint: String, args: JsonObject = buildJsonObject {}): JsonElement {
         return when (val outcome = connection.callRpc(endpoint, args)) {
             is DshRpcOutcome.Ok -> outcome.value
@@ -200,6 +232,126 @@ class DshRpcClient(
         call("session/cancel", requestArgs { put("sessionId", JsonPrimitive(sessionId)) })
     }
 
+    /** Edits, removes, or steers a queued prompt (`session/updateQueue`). */
+    suspend fun updateQueue(
+        sessionId: String,
+        itemId: String,
+        editText: String? = null,
+        remove: Boolean = false,
+        steer: Boolean = false
+    ) {
+        val action = when {
+            remove -> buildJsonObject { put("kind", JsonPrimitive("remove")) }
+            steer -> buildJsonObject { put("kind", JsonPrimitive("steer")) }
+            else -> buildJsonObject {
+                put("kind", JsonPrimitive("edit"))
+                put("content", buildJsonArray {
+                    add(buildJsonObject {
+                        put("type", JsonPrimitive("text"))
+                        put("text", JsonPrimitive(editText.orEmpty()))
+                    })
+                })
+            }
+        }
+        call(
+            "session/updateQueue",
+            requestArgs {
+                put("sessionId", JsonPrimitive(sessionId))
+                put("itemId", JsonPrimitive(itemId))
+                put("action", action)
+            }
+        )
+    }
+
+    /**
+     * Stages a non-image file for a prompt, returning its `receiptId`.
+     * Prefers `POST /api/session/uploadFileBinary` and falls back to `fileUploads/upload`
+     * when the Host predates the binary streaming route (404).
+     */
+    suspend fun uploadFile(sessionId: String, bytes: ByteArray, name: String? = null): String {
+        if (!streamedUploadMissing) {
+            val query = buildMap {
+                put("sessionId", sessionId)
+                name?.takeIf { it.isNotBlank() }?.let { put("name", it) }
+            }
+            val (statusCode, body) = connection.postBytes("/api/session/uploadFileBinary", bytes, query)
+            if (statusCode == 404) {
+                streamedUploadMissing = true
+            } else if (statusCode !in 200..299) {
+                throw DshConnection.HttpStatusException(statusCode, body.take(240).ifBlank { "文件上传失败" })
+            } else {
+                val root = runCatching { DshProtocol.json.parseToJsonElement(body).jsonObject }.getOrNull()
+                    ?: throw DshProtocolException("session/uploadFileBinary: invalid response")
+                if ((root["ok"] as? JsonPrimitive)?.booleanOrNull != true) {
+                    val err = root["error"] as? JsonObject
+                    throw DshRemoteException(
+                        code = err?.str("code") ?: "upload/failed",
+                        remoteMessage = err?.str("message") ?: "文件上传失败",
+                        details = err?.get("details")
+                    )
+                }
+                val receiptId = (root["value"] as? JsonObject)?.str("receiptId")
+                if (!receiptId.isNullOrBlank()) return receiptId
+                throw DshProtocolException("session/uploadFileBinary: missing receiptId")
+            }
+        }
+        val res = call(
+            "fileUploads/upload",
+            buildJsonObject {
+                put("agentId", JsonPrimitive(sessionId))
+                put("request", buildJsonObject {
+                    put("data", JsonPrimitive(Base64.encodeToString(bytes, Base64.NO_WRAP)))
+                    name?.takeIf { it.isNotBlank() }?.let { put("name", JsonPrimitive(it)) }
+                })
+            }
+        ) as? JsonObject
+        return res?.str("receiptId")?.takeIf { it.isNotBlank() }
+            ?: throw DshProtocolException("fileUploads/upload: missing receiptId")
+    }
+
+    /**
+     * Reads a durable historical image attachment (`session/attachment`).
+     * Tries the full attachment reference first and falls back to bare `attachmentId`
+     * for older Hosts that reject the `attachment` object.
+     */
+    suspend fun readAttachment(
+        sessionId: String,
+        attachmentId: String,
+        mediaType: String? = null,
+        name: String? = null
+    ): ByteArray? {
+        suspend fun fetch(fullRef: Boolean): JsonElement = call(
+            "session/attachment",
+            requestArgs {
+                put("sessionId", JsonPrimitive(sessionId))
+                if (fullRef) {
+                    put("attachment", buildJsonObject {
+                        put("attachmentId", JsonPrimitive(attachmentId))
+                        mediaType?.takeIf { it.isNotBlank() }?.let { put("mediaType", JsonPrimitive(it)) }
+                        name?.takeIf { it.isNotBlank() }?.let { put("name", JsonPrimitive(it)) }
+                    })
+                } else {
+                    put("attachmentId", JsonPrimitive(attachmentId))
+                }
+            }
+        )
+        val res = try {
+            fetch(fullRef = true)
+        } catch (e: DshRemoteException) {
+            if (e.code == "gateway/arguments-invalid" || e.code == "gateway/input-invalid") {
+                fetch(fullRef = false)
+            } else {
+                throw e
+            }
+        } as? JsonObject ?: return null
+        val data = res.str("data")?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching { Base64.decode(data, Base64.DEFAULT) }.getOrNull()
+    }
+
+    /** Switches a session's permission preset through the official `/permission` host command. */
+    suspend fun setPermissionPreset(sessionId: String, preset: String): JsonElement =
+        executeCommand(sessionId, "/permission ${preset.trim()}")
+
     /**
      * Opens `session/follow` on `/api/remote.mux` for [sessionId].
      * Emits raw follow frames (`snapshot`, `event`, `assistant-stream`).
@@ -264,36 +416,110 @@ class DshRpcClient(
         )
     }
 
+    suspend fun describeCredentials(refs: List<String>): Map<String, DshCredentialInfo> {
+        if (refs.isEmpty()) return emptyMap()
+        val res = call(
+            "credentials/describe",
+            buildJsonObject {
+                put("refs", buildJsonArray { refs.forEach { add(JsonPrimitive(it)) } })
+            }
+        )
+        return DshExtensionsProtocol.decodeCredentialMap(res)
+    }
+
+    suspend fun listProviders(): List<DshProviderInfo> =
+        DshExtensionsProtocol.decodeProviderList(call("llm/listProviders"))
+
+    suspend fun listConfigurableProviders(): List<DshConfigurableProvider> =
+        DshExtensionsProtocol.decodeConfigurableProviders(call("llm/listConfigurableProviders"))
+
+    suspend fun discoverModels(
+        settingsNs: String,
+        provider: String? = null,
+        baseURL: String? = null,
+        api: String? = null,
+        apiKey: String? = null
+    ): List<DshDiscoveredModel> {
+        val res = call(
+            "llm/discoverModels",
+            buildJsonObject {
+                put("settingsNs", JsonPrimitive(settingsNs))
+                put("request", buildJsonObject {
+                    provider?.takeIf { it.isNotBlank() }?.let { put("provider", JsonPrimitive(it)) }
+                    baseURL?.takeIf { it.isNotBlank() }?.let { put("baseURL", JsonPrimitive(it)) }
+                    api?.takeIf { it.isNotBlank() }?.let { put("api", JsonPrimitive(it)) }
+                    apiKey?.takeIf { it.isNotBlank() }?.let { put("apiKey", JsonPrimitive(it)) }
+                })
+            }
+        )
+        return DshExtensionsProtocol.decodeDiscoveredModels(res)
+    }
+
     suspend fun clearProviderKey(ref: String = "DEEPSEEK_API_KEY") {
         call("credentials/unset", buildJsonObject { put("ref", JsonPrimitive(ref)) })
     }
 
     // ── Approvals & User Questions ──────────────────────────────────────────
 
-    /** Responds to a waterfall `approval/request` via `$events/result`. */
-    suspend fun respondApproval(eventId: String, decision: String, reason: String? = null) {
+    /**
+     * Responds to a waterfall `approval/request` via `$events/result`.
+     * Official wire values: `"allowed-once"`, `"rejected"`, or `"next"` (pass).
+     */
+    suspend fun respondApproval(eventId: String, decision: String) {
+        val outcome = if (decision == "next") {
+            buildJsonObject { put("kind", JsonPrimitive("next")) }
+        } else {
+            buildJsonObject {
+                put("kind", JsonPrimitive("result"))
+                put("value", JsonPrimitive(decision))
+            }
+        }
+        respondHostEvent(eventId, outcome)
+    }
+
+    /** Answers an open `user-questions/request` waterfall via `$events/result`. */
+    suspend fun answerUserQuestionWaterfall(
+        eventId: String,
+        answers: List<DshQuestionAnswer>
+    ) {
         val outcome = buildJsonObject {
             put("kind", JsonPrimitive("result"))
             put("value", buildJsonObject {
-                put("decision", JsonPrimitive(decision))
-                reason?.let { put("reason", JsonPrimitive(it)) }
+                put("answers", buildJsonArray { answers.forEach { add(it.toJson()) } })
             })
         }
         respondHostEvent(eventId, outcome)
     }
 
-    /** Answers a `userQuestions/answer` prompt. */
-    suspend fun answerUserQuestion(
+    /** Rejects/dismisses an open `user-questions/request` waterfall via `$events/result`. */
+    suspend fun rejectUserQuestionWaterfall(
+        eventId: String,
+        message: String = "declined"
+    ) {
+        val outcome = buildJsonObject {
+            put("kind", JsonPrimitive("rejected"))
+            put("error", buildJsonObject {
+                put("name", JsonPrimitive("UserQuestionError"))
+                put("message", JsonPrimitive(message))
+            })
+        }
+        respondHostEvent(eventId, outcome)
+    }
+
+    /** Answers a timed-out `continued` question via `userQuestions/answer`. */
+    suspend fun answerContinuedUserQuestion(
         sessionId: String,
         callId: String,
-        answers: List<String>
+        answers: List<DshQuestionAnswer>
     ) {
         call(
             "userQuestions/answer",
             buildJsonObject {
                 put("agentId", JsonPrimitive(sessionId))
                 put("callId", JsonPrimitive(callId))
-                put("answers", buildJsonArray { answers.forEach { add(JsonPrimitive(it)) } })
+                put("answer", buildJsonObject {
+                    put("answers", buildJsonArray { answers.forEach { add(it.toJson()) } })
+                })
             }
         )
     }
@@ -320,6 +546,333 @@ class DshRpcClient(
         }
     }
 
+    // ── Plugins & Plugin Market (`pluginManager/*`, `pluginMarket/*`) ───────
+
+    suspend fun listPluginBundles(): List<DshPluginBundle> =
+        DshExtensionsProtocol.decodePluginBundles(call("pluginManager/listBundles"))
+
+    suspend fun listPluginEntries(): List<DshPluginEntry> =
+        DshExtensionsProtocol.decodePluginEntries(call("pluginManager/listPlugins"))
+
+    suspend fun setPluginBundleEnabled(name: String, enabled: Boolean): DshPluginOperationResult =
+        DshExtensionsProtocol.decodePluginOperationResult(
+            call(
+                "pluginManager/setBundleEnabled",
+                buildJsonObject {
+                    put("name", JsonPrimitive(name))
+                    put("enabled", JsonPrimitive(enabled))
+                }
+            )
+        )
+
+    suspend fun setPluginEntryEnabled(entryId: String, enabled: Boolean): DshPluginOperationResult =
+        DshExtensionsProtocol.decodePluginOperationResult(
+            call(
+                "pluginManager/setPluginEnabled",
+                buildJsonObject {
+                    put("id", JsonPrimitive(entryId))
+                    put("enabled", JsonPrimitive(enabled))
+                }
+            )
+        )
+
+    suspend fun installPluginBundle(
+        spec: String,
+        enabled: Boolean = true,
+        registry: String? = null,
+        requestId: String = UUID.randomUUID().toString()
+    ): DshPluginOperationResult {
+        val options = buildJsonObject {
+            put("enabled", JsonPrimitive(enabled))
+            put("requestId", JsonPrimitive(requestId))
+            registry?.takeIf { it.isNotBlank() }?.let { put("registry", JsonPrimitive(it)) }
+        }
+        return DshExtensionsProtocol.decodePluginOperationResult(
+            call(
+                "pluginManager/installBundle",
+                buildJsonObject {
+                    put("spec", JsonPrimitive(spec.trim()))
+                    put("options", options)
+                }
+            )
+        )
+    }
+
+    suspend fun cancelPluginInstall(requestId: String) {
+        call("pluginManager/cancelInstall", buildJsonObject { put("requestId", JsonPrimitive(requestId)) })
+    }
+
+    suspend fun removePluginBundle(name: String): DshPluginOperationResult =
+        DshExtensionsProtocol.decodePluginOperationResult(
+            call("pluginManager/removeBundle", buildJsonObject { put("name", JsonPrimitive(name)) })
+        )
+
+    suspend fun updatePluginBundle(name: String, version: String): DshPluginOperationResult =
+        DshExtensionsProtocol.decodePluginOperationResult(
+            call(
+                "pluginManager/updateBundle",
+                buildJsonObject {
+                    put("name", JsonPrimitive(name))
+                    put("version", JsonPrimitive(version))
+                }
+            )
+        )
+
+    suspend fun pluginRegistries(): DshPluginRegistries =
+        DshExtensionsProtocol.decodePluginRegistries(call("pluginManager/registries"))
+
+    suspend fun listMarketIndexes(): List<DshMarketIndexSummary> =
+        DshExtensionsProtocol.decodeMarketIndexes(call("pluginMarket/listIndexes"))
+
+    suspend fun searchMarket(
+        url: String,
+        text: String = "",
+        offset: Int = 0,
+        limit: Int = 50
+    ): List<DshMarketPlugin> = DshExtensionsProtocol.decodeMarketSearchResults(
+        call(
+            "pluginMarket/search",
+            buildJsonObject {
+                put("url", JsonPrimitive(url))
+                put("query", buildJsonObject {
+                    if (text.isNotBlank()) put("text", JsonPrimitive(text.trim()))
+                    put("offset", JsonPrimitive(offset))
+                    put("limit", JsonPrimitive(limit))
+                })
+            }
+        )
+    )
+
+    // ── MCP Manager & Settings (`mcpManager/*`, `settings/*`) ───────────────
+
+    /** Subscribes to `mcpManager/watch` on `/api/remote.mux`. */
+    fun watchMcpServers(): Flow<List<DshMcpServerView>> = flow {
+        while (true) {
+            val handle = mux.openStream("mcpManager/watch")
+            try {
+                handle.asFlow().collect { item ->
+                    emit(DshExtensionsProtocol.decodeMcpServerViews(item))
+                }
+                delay(1_000L)
+            } catch (_: IOException) {
+                delay(1_000L)
+            }
+        }
+    }
+
+    // ── Goals, Agent Teams, Background Jobs, Connector Accounts & @session ──
+
+    suspend fun goalGet(sessionId: String): DshGoalState? =
+        DshExtensionsProtocol.decodeGoalState(
+            call("goals/get", buildJsonObject { put("sessionId", JsonPrimitive(sessionId)) })
+        )
+
+    suspend fun goalEdit(sessionId: String, id: String, revision: Int, objective: String): DshGoalState? =
+        DshExtensionsProtocol.decodeGoalState(
+            call(
+                "goals/edit",
+                buildJsonObject {
+                    put("sessionId", JsonPrimitive(sessionId))
+                    put("ref", buildJsonObject {
+                        put("id", JsonPrimitive(id))
+                        put("revision", JsonPrimitive(revision))
+                    })
+                    put("request", buildJsonObject {
+                        put("objective", JsonPrimitive(objective))
+                    })
+                }
+            )
+        )
+
+    suspend fun goalPause(sessionId: String, id: String, revision: Int): DshGoalState? =
+        goalSimpleTransition("goals/pause", sessionId, id, revision)
+
+    suspend fun goalResume(sessionId: String, id: String, revision: Int): DshGoalState? =
+        goalSimpleTransition("goals/resume", sessionId, id, revision)
+
+    suspend fun goalClear(sessionId: String, id: String, revision: Int) {
+        goalSimpleTransition("goals/clear", sessionId, id, revision)
+    }
+
+    private suspend fun goalSimpleTransition(
+        method: String,
+        sessionId: String,
+        id: String,
+        revision: Int
+    ): DshGoalState? = DshExtensionsProtocol.decodeGoalState(
+        call(
+            method,
+            buildJsonObject {
+                put("sessionId", JsonPrimitive(sessionId))
+                put("ref", buildJsonObject {
+                    put("id", JsonPrimitive(id))
+                    put("revision", JsonPrimitive(revision))
+                })
+            }
+        )
+    )
+
+    suspend fun setAgentTeamEnabled(sessionId: String, enabled: Boolean) {
+        call(
+            "agentTeams/setEnabled",
+            buildJsonObject {
+                put("sessionId", JsonPrimitive(sessionId))
+                put("enabled", JsonPrimitive(enabled))
+            }
+        )
+    }
+
+    fun watchJobs(sessionId: String): Flow<List<DshBackgroundJob>> = flow {
+        while (true) {
+            val handle = mux.openStream(
+                "job/list",
+                requestArgs { put("sessionId", JsonPrimitive(sessionId)) }
+            )
+            try {
+                handle.asFlow().collect { item ->
+                    DshExtensionsProtocol.decodeJobListFrame(item)?.let { emit(it) }
+                }
+                delay(1_000L)
+            } catch (_: IOException) {
+                delay(1_000L)
+            }
+        }
+    }
+
+    fun followJobOutput(sessionId: String?, jobId: String, from: Long? = null): Flow<DshJobOutputFrame> = flow {
+        val handle = mux.openStream(
+            "job/follow",
+            requestArgs {
+                sessionId?.takeIf { it.isNotBlank() }?.let { put("sessionId", JsonPrimitive(it)) }
+                put("jobId", JsonPrimitive(jobId))
+                from?.let { put("from", JsonPrimitive(it)) }
+            }
+        )
+        handle.asFlow().collect { item ->
+            DshExtensionsProtocol.decodeJobOutputFrame(item)?.let { emit(it) }
+        }
+    }
+
+    suspend fun killJob(sessionId: String, jobId: String): String {
+        val res = call(
+            "job/kill",
+            requestArgs {
+                put("sessionId", JsonPrimitive(sessionId))
+                put("jobId", JsonPrimitive(jobId))
+            }
+        ) as? JsonObject
+        return res?.str("outcome") ?: "requested"
+    }
+
+    fun watchConnectorAccounts(): Flow<List<DshConnectorAccount>> = flow {
+        while (true) {
+            val handle = mux.openStream("connectorAccounts/watch")
+            try {
+                handle.asFlow().collect { item ->
+                    emit(DshExtensionsProtocol.decodeConnectorAccounts(item))
+                }
+                delay(1_000L)
+            } catch (_: IOException) {
+                delay(1_000L)
+            }
+        }
+    }
+
+    suspend fun startConnectorOperation(key: String, operation: String): String {
+        val res = call(
+            "connectorAccounts/start",
+            buildJsonObject {
+                put("key", JsonPrimitive(key))
+                put("operation", JsonPrimitive(operation))
+            }
+        )
+        return (res as? JsonPrimitive)?.contentOrNull
+            ?: (res as? JsonObject)?.str("id")
+            ?: ""
+    }
+
+    suspend fun cancelConnectorOperation(key: String, id: String) {
+        call(
+            "connectorAccounts/cancel",
+            buildJsonObject {
+                put("key", JsonPrimitive(key))
+                put("id", JsonPrimitive(id))
+            }
+        )
+    }
+
+    suspend fun sessionRefCandidates(sessionId: String, query: String): List<DshSessionRefCandidate> =
+        DshExtensionsProtocol.decodeSessionRefCandidates(
+            call(
+                "sessionReferenceResolver/candidates",
+                buildJsonObject {
+                    put("sessionId", JsonPrimitive(sessionId))
+                    put("query", JsonPrimitive(query))
+                }
+            )
+        )
+
+    suspend fun probeMcpServer(name: String): DshMcpProbeResult =
+        DshExtensionsProtocol.decodeMcpProbeResult(
+            call("mcpManager/probe", buildJsonObject { put("name", JsonPrimitive(name)) })
+        )
+
+    suspend fun restartMcpServer(name: String) {
+        call("mcpManager/restart", buildJsonObject { put("name", JsonPrimitive(name)) })
+    }
+
+    suspend fun describeSettings(): List<DshSettingsNamespace> =
+        DshExtensionsProtocol.decodeSettingsNamespaces(call("settings/describe"))
+
+    suspend fun mutateSettings(
+        ns: String,
+        ops: List<DshSettingsOp>,
+        expectedRevision: Int? = null
+    ): JsonElement = call(
+        "settings/mutate",
+        buildJsonObject {
+            put("ns", JsonPrimitive(ns))
+            put("ops", buildJsonArray { ops.forEach { add(it.toJson()) } })
+            expectedRevision?.let { put("expectedRevision", JsonPrimitive(it)) }
+        }
+    )
+
+    // ── Skills, Slash Commands & Presets ────────────────────────────────────
+
+    suspend fun listSkills(sessionId: String): List<DshSkillInfo> =
+        DshExtensionsProtocol.decodeSkills(
+            call("skills/list", requestArgs { put("sessionId", JsonPrimitive(sessionId)) })
+        )
+
+    suspend fun listCommands(sessionId: String?): List<DshSlashCommand> =
+        DshExtensionsProtocol.decodeCommands(
+            call(
+                "commands/list",
+                buildJsonObject {
+                    sessionId?.takeIf { it.isNotBlank() }?.let { put("agentId", JsonPrimitive(it)) }
+                }
+            )
+        )
+
+    suspend fun executeCommand(sessionId: String, commandLine: String): JsonElement =
+        call(
+            "commands/execute",
+            buildJsonObject {
+                put("agentId", JsonPrimitive(sessionId))
+                put("input", JsonPrimitive(commandLine))
+            }
+        )
+
+    suspend fun listPermissionPresets(): List<DshPermissionPreset> =
+        DshExtensionsProtocol.decodePermissionPresets(call("permissionPresets/catalog"))
+
+    suspend fun listAgentPresets(): List<DshAgentPreset> =
+        DshExtensionsProtocol.decodeAgentPresets(call("agentPresets/list"))
+
+    suspend fun selectAgentPreset(presetId: String) {
+        call("agentPresets/select", buildJsonObject { put("agentPreset", JsonPrimitive(presetId)) })
+    }
+
     private fun clientArgs(block: JsonObjectBuilder.() -> Unit = {}): JsonObject = buildJsonObject {
         put("client", metadataProvider().toJson())
         block()
@@ -327,6 +880,30 @@ class DshRpcClient(
 
     private fun requestArgs(block: JsonObjectBuilder.() -> Unit): JsonObject = buildJsonObject {
         put("request", buildJsonObject(block))
+    }
+
+    /** Dispatches a user verb (`enable`, `approve`, `dismiss`, etc.) on a DSH action card. */
+    suspend fun actOnActionCard(
+        sessionId: String,
+        cardId: String,
+        verb: String,
+        payload: JsonObject? = null
+    ): DshActionCardResult {
+        val res = call(
+            "actionCards/act",
+            buildJsonObject {
+                put("agentId", JsonPrimitive(sessionId))
+                put("cardId", JsonPrimitive(cardId))
+                put("verb", JsonPrimitive(verb))
+                payload?.let { put("payload", it) }
+            }
+        ) as? JsonObject
+        val decision = res?.get("decision") as? JsonObject
+        return DshActionCardResult(
+            status = res?.str("status") ?: "settled",
+            reason = res?.str("reason"),
+            phase = decision?.str("phase")
+        )
     }
 
     private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull

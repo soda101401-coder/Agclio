@@ -213,6 +213,7 @@ private fun rememberChatSlashCommands(
         mode.isClaude -> viewModel.claudeBackend.slashCommands.collectAsStateWithLifecycle().value
         mode.isCodex -> viewModel.codexBackend.slashCommands.collectAsStateWithLifecycle().value
         mode.isOpenCode -> viewModel.openCodeBackend.slashCommands.collectAsStateWithLifecycle().value
+        mode.isDsh -> viewModel.dshBackend.slashCommands.collectAsStateWithLifecycle().value
         mode.isAgy -> {
             val agySlashScope = ai.antigem.data.remote.SlashCommandsCache.Scope(
                 agyHubUrl,
@@ -1993,7 +1994,7 @@ fun ChatScreen(
 
     val subagentRoot = currentConv?.takeIf {
         !it.paseo && it.acpProvider == null &&
-            (it.agent == AgentKind.CLAUDE || it.agent == AgentKind.OPENCODE)
+            (it.agent == AgentKind.CLAUDE || it.agent == AgentKind.OPENCODE || it.agent == AgentKind.DSH)
     }?.id
     val chatSubagents = if (subagentRoot == null) emptyList() else remember(conversations, subagentRoot) {
         val byParent = conversations.filter { it.parentConversationId != null }.groupBy { it.parentConversationId }
@@ -2839,6 +2840,11 @@ fun ChatScreen(
                         settingsRequest = ChatSettingsRequest(
                             openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.MCP,
                             openCodeMcpConversation = currentConv
+                        )
+                    } }
+                    mode.isDsh -> { {
+                        settingsRequest = ChatSettingsRequest(
+                            dshPage = ai.antigem.ui.dsh.DshSettingsPage.MCP
                         )
                     } }
                     mode.isAgy || (statuses.isAgyAcpChat && !AuthPreferences.currentRemoteMode) -> { {

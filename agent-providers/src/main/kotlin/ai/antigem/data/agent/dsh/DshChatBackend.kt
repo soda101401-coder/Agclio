@@ -13,13 +13,41 @@ import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.QueuedMessage
 import ai.antigem.domain.model.SessionUsageSummary
+import ai.antigem.protocol.dsh.DshActionCard
+import ai.antigem.protocol.dsh.DshAgentPreset
+import ai.antigem.protocol.dsh.DshPermissionPreset
+import ai.antigem.protocol.dsh.DshQuestionAnswer
 import ai.antigem.protocol.dsh.DshPromptImage
 import android.util.Base64
 import java.io.File
 import ai.antigem.protocol.dsh.DshApprovalRequest
 import ai.antigem.protocol.dsh.DshModelCatalog
+import ai.antigem.data.remote.SlashCommandItem
+import ai.antigem.protocol.dsh.DshMarketIndexSummary
+import ai.antigem.protocol.dsh.DshMarketPlugin
+import ai.antigem.protocol.dsh.DshMcpProbeResult
+import ai.antigem.protocol.dsh.DshMcpServerView
+import ai.antigem.protocol.dsh.DshPluginBundle
+import ai.antigem.protocol.dsh.DshPluginOperationResult
+import ai.antigem.protocol.dsh.DshPluginRegistries
+import ai.antigem.protocol.dsh.DshConfigurableProvider
+import ai.antigem.protocol.dsh.DshCredentialInfo
+import ai.antigem.protocol.dsh.DshDiscoveredModel
+import ai.antigem.protocol.dsh.DshAgentTeamState
+import ai.antigem.protocol.dsh.DshBackgroundJob
+import ai.antigem.protocol.dsh.DshConnectorAccount
+import ai.antigem.protocol.dsh.DshGoalState
+import ai.antigem.protocol.dsh.DshJobOutputFrame
+import ai.antigem.protocol.dsh.DshProviderInfo
+import ai.antigem.protocol.dsh.DshSessionRefCandidate
+import ai.antigem.protocol.dsh.DshSettingsNamespace
+import ai.antigem.protocol.dsh.DshSettingsOp
+import ai.antigem.protocol.dsh.DshSkillInfo
 import ai.antigem.protocol.dsh.DshUserQuestionRequest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +96,19 @@ class DshChatBackend(
     val reasoningEffort: StateFlow<String> get() = service.reasoningEffort
     val remoteBaseUrl: StateFlow<String> get() = service.preferences.remoteBaseUrl
     val remoteHostHeader: StateFlow<String> get() = service.preferences.remoteHostHeader
+    val mcpServers: StateFlow<List<DshMcpServerView>> get() = service.mcpServers
+    val runtimeSkills: StateFlow<List<DshSkillInfo>> get() = service.runtimeSkills
+    val slashCommands: StateFlow<List<SlashCommandItem>> get() = service.slashCommands
+    val queuedMessages: StateFlow<List<QueuedMessage>> get() = service.queuedMessages
+    val permissionPresets: StateFlow<List<DshPermissionPreset>> get() = service.permissionPresets
+    val activePermissionPreset: StateFlow<String> get() = service.activePermissionPreset
+    val agentPresets: StateFlow<List<DshAgentPreset>> get() = service.agentPresets
+    val activeAgentPreset: StateFlow<String> get() = service.activeAgentPreset
+    val planModeActive: StateFlow<Boolean> get() = service.planModeActive
+    val actionCards: StateFlow<List<DshActionCard>> get() = service.actionCards
+    val goalState: StateFlow<DshGoalState?> get() = service.goalState
+    val agentTeamState: StateFlow<DshAgentTeamState?> get() = service.agentTeamState
+    val backgroundJobs: StateFlow<List<DshBackgroundJob>> get() = service.backgroundJobs
 
     override val kind: AgentKind = AgentKind.DSH
     override val conversations: StateFlow<List<Conversation>> get() = service.conversations
@@ -159,6 +200,110 @@ class DshChatBackend(
         }
     }
 
+    fun refreshSlashCommands() {
+        scope.launch {
+            service.refreshSlashCommandsAndSkills()
+        }
+    }
+
+    suspend fun listPluginBundles(): Result<List<DshPluginBundle>> = service.listPluginBundles()
+
+    suspend fun setPluginBundleEnabled(name: String, enabled: Boolean): Result<DshPluginOperationResult> =
+        service.setPluginBundleEnabled(name, enabled)
+
+    suspend fun installPluginBundle(
+        spec: String,
+        enabled: Boolean = true,
+        registry: String? = null
+    ): Result<DshPluginOperationResult> = service.installPluginBundle(spec, enabled, registry)
+
+    suspend fun removePluginBundle(name: String): Result<DshPluginOperationResult> =
+        service.removePluginBundle(name)
+
+    suspend fun updatePluginBundle(name: String, version: String): Result<DshPluginOperationResult> =
+        service.updatePluginBundle(name, version)
+
+    suspend fun pluginRegistries(): Result<DshPluginRegistries> = service.pluginRegistries()
+
+    suspend fun listMarketIndexes(): Result<List<DshMarketIndexSummary>> = service.listMarketIndexes()
+
+    suspend fun searchMarket(
+        url: String,
+        text: String = "",
+        offset: Int = 0,
+        limit: Int = 50
+    ): Result<List<DshMarketPlugin>> = service.searchMarket(url, text, offset, limit)
+
+    suspend fun describeSettings(): Result<List<DshSettingsNamespace>> = service.describeSettings()
+
+    suspend fun mutateSettings(
+        ns: String,
+        ops: List<DshSettingsOp>,
+        expectedRevision: Int? = null
+    ): Result<DshSettingsNamespace> = service.mutateSettings(ns, ops, expectedRevision)
+
+    suspend fun listProviders(): Result<List<DshProviderInfo>> = service.listProviders()
+
+    suspend fun listConfigurableProviders(): Result<List<DshConfigurableProvider>> =
+        service.listConfigurableProviders()
+
+    suspend fun discoverModels(
+        settingsNs: String,
+        provider: String? = null,
+        baseURL: String? = null,
+        api: String? = null,
+        apiKey: String? = null
+    ): Result<List<DshDiscoveredModel>> = service.discoverModels(
+        settingsNs = settingsNs,
+        provider = provider,
+        baseURL = baseURL,
+        api = api,
+        apiKey = apiKey
+    )
+
+    suspend fun describeCredentials(refs: List<String>): Result<Map<String, DshCredentialInfo>> =
+        service.describeCredentials(refs)
+
+    suspend fun setCredential(ref: String, value: String): Result<Unit> =
+        service.setCredential(ref, value)
+
+    suspend fun unsetCredential(ref: String): Result<Unit> =
+        service.unsetCredential(ref)
+
+    suspend fun editGoal(objective: String): Result<DshGoalState?> = service.editGoal(objective)
+    suspend fun pauseGoal(): Result<DshGoalState?> = service.pauseGoal()
+    suspend fun resumeGoal(): Result<DshGoalState?> = service.resumeGoal()
+    suspend fun clearGoal(): Result<Unit> = service.clearGoal()
+    suspend fun setAgentTeamEnabled(enabled: Boolean): Result<Unit> = service.setAgentTeamEnabled(enabled)
+    fun followJobOutput(jobId: String, from: Long? = null): Flow<DshJobOutputFrame>? = service.followJobOutput(jobId, from)
+    suspend fun killJob(jobId: String): Result<String> = service.killJob(jobId)
+    fun watchConnectorAccounts(): Flow<List<DshConnectorAccount>>? = service.watchConnectorAccounts()
+    suspend fun startConnectorOperation(key: String, operation: String): Result<String> =
+        service.startConnectorOperation(key, operation)
+    suspend fun cancelConnectorOperation(key: String, id: String): Result<Unit> =
+        service.cancelConnectorOperation(key, id)
+    suspend fun sessionRefCandidates(query: String): Result<List<DshSessionRefCandidate>> =
+        service.sessionRefCandidates(query)
+
+    suspend fun refreshModelCatalog(): Result<DshModelCatalog> = service.refreshModelCatalog()
+
+    suspend fun configuredMcpServers(): Result<Map<String, JsonObject>> = service.configuredMcpServers()
+
+    suspend fun upsertMcpServer(name: String, config: JsonObject): Result<Unit> =
+        service.upsertMcpServer(name, config)
+
+    suspend fun removeMcpServer(name: String): Result<Unit> = service.removeMcpServer(name)
+
+    suspend fun setMcpServerEnabled(name: String, enabled: Boolean): Result<Unit> =
+        service.setMcpServerEnabled(name, enabled)
+
+    suspend fun probeMcpServer(name: String): Result<DshMcpProbeResult> = service.probeMcpServer(name)
+
+    suspend fun restartMcpServer(name: String): Result<Unit> = service.restartMcpServer(name)
+
+    suspend fun executeSlashCommand(commandLine: String): Result<JsonElement> =
+        service.executeSlashCommand(commandLine)
+
     fun connectRemote(baseUrlOrLaunchUrl: String, hostHeader: String? = null) {
         scope.launch {
             service.connectRemote(baseUrlOrLaunchUrl, hostHeader)
@@ -188,48 +333,99 @@ class DshChatBackend(
     }
 
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
-        combine(modelCatalog, reasoningEffort) { catalog, selectedEffort ->
+        combine(
+            combine(modelCatalog, reasoningEffort) { a, b -> a to b },
+            combine(permissionPresets, activePermissionPreset) { a, b -> a to b },
+            combine(agentPresets, activeAgentPreset) { a, b -> a to b }
+        ) { (catalog, selectedEffort), (permPresets, activePerm), (aPresets, activeAgent) ->
+            val controls = ArrayList<AgentControl>(3)
             val spec = catalog.providers
                 .asSequence()
                 .flatMap { it.models.asSequence() }
                 .firstOrNull { it.compositeId == modelId }
             val efforts = spec?.reasoningEfforts.orEmpty()
-            if (efforts.isEmpty()) {
-                emptyList()
-            } else {
+            if (efforts.isNotEmpty()) {
                 val active = selectedEffort.takeIf { it in efforts } ?: efforts.firstOrNull()
-                listOf(
-                    AgentControl(
-                        id = "reasoning",
-                        label = "推理",
-                        selectedId = active,
-                        choices = efforts.map { effort ->
-                            AgentControlChoice(
-                                id = effort,
-                                label = when (effort.lowercase()) {
-                                    "off" -> "关闭"
-                                    "low" -> "低"
-                                    "medium" -> "中"
-                                    "high" -> "高"
-                                    "xhigh", "max" -> "极高"
-                                    else -> effort.replaceFirstChar { it.uppercase() }
-                                }
-                            )
-                        },
-                        category = "thought_level"
-                    )
+                controls += AgentControl(
+                    id = "reasoning",
+                    label = "推理",
+                    selectedId = active,
+                    choices = efforts.map { effort ->
+                        AgentControlChoice(
+                            id = effort,
+                            label = when (effort.lowercase()) {
+                                "off" -> "关闭"
+                                "low" -> "低"
+                                "medium" -> "中"
+                                "high" -> "高"
+                                "xhigh", "max" -> "极高"
+                                else -> effort.replaceFirstChar { it.uppercase() }
+                            }
+                        )
+                    },
+                    category = "thought_level"
                 )
             }
+            if (permPresets.isNotEmpty()) {
+                val active = activePerm.takeIf { id -> permPresets.any { it.value == id } }
+                    ?: permPresets.firstOrNull()?.value
+                controls += AgentControl(
+                    id = "permission_preset",
+                    label = "权限",
+                    selectedId = active,
+                    choices = permPresets.map { preset ->
+                        AgentControlChoice(
+                            id = preset.value,
+                            label = permissionPresetLabel(preset),
+                            description = preset.description.orEmpty()
+                        )
+                    },
+                    category = "permission"
+                )
+            }
+            if (aPresets.size > 1) {
+                val active = activeAgent.takeIf { id -> aPresets.any { it.id == id } }
+                    ?: aPresets.firstOrNull { it.selected }?.id
+                    ?: aPresets.firstOrNull()?.id
+                controls += AgentControl(
+                    id = "agent_preset",
+                    label = "预设",
+                    selectedId = active,
+                    choices = aPresets.map { preset ->
+                        AgentControlChoice(
+                            id = preset.id,
+                            label = preset.name.ifBlank { preset.id },
+                            description = preset.description.orEmpty()
+                        )
+                    },
+                    category = "mode"
+                )
+            }
+            controls
         }
 
+    private fun permissionPresetLabel(preset: DshPermissionPreset): String = when (preset.value.lowercase()) {
+        "read-only" -> "只读"
+        "workspace-write" -> "工作区可写"
+        "auto" -> "自动允许"
+        "danger-full-access" -> "完全访问"
+        else -> preset.name.ifBlank { preset.value }
+    }
+
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
-        if (optionId == "reasoning") {
-            scope.launch {
+        when (optionId) {
+            "reasoning" -> scope.launch {
                 if (modelId.contains(':')) {
                     service.selectModel(modelId, reasoningEffort = choiceId)
                 } else {
                     service.setReasoningEffort(choiceId)
                 }
+            }
+            "permission_preset" -> scope.launch {
+                service.setPermissionPreset(choiceId)
+            }
+            "agent_preset" -> scope.launch {
+                service.selectAgentPreset(choiceId)
             }
         }
     }
@@ -240,9 +436,61 @@ class DshChatBackend(
         }
     }
 
-    fun answerQuestion(sessionId: String, callId: String, answers: List<String>) {
+    fun approveAndEnableAutoPreset(eventId: String, sessionId: String, preset: String = "auto") {
         scope.launch {
-            service.answerQuestion(sessionId, callId, answers)
+            service.approveAndSwitchPermissionPreset(eventId, sessionId, preset)
+        }
+    }
+
+    fun answerQuestion(request: DshUserQuestionRequest, answers: List<DshQuestionAnswer>) {
+        scope.launch {
+            service.answerQuestion(request, answers)
+        }
+    }
+
+    fun rejectQuestion(request: DshUserQuestionRequest) {
+        scope.launch {
+            service.rejectQuestion(request)
+        }
+    }
+
+    fun sendQueuedNow(id: String) {
+        scope.launch {
+            service.sendQueuedNow(id)
+        }
+    }
+
+    fun deleteQueued(id: String) {
+        scope.launch {
+            service.deleteQueued(id)
+        }
+    }
+
+    fun exitPlanMode() {
+        scope.launch {
+            service.exitPlanMode()
+        }
+    }
+
+    fun actOnActionCard(cardId: String, verb: String, payload: JsonObject? = null) {
+        scope.launch {
+            service.actOnActionCard(cardId, verb, payload)
+        }
+    }
+
+    fun regenerate(messageId: String) {
+        scope.launch {
+            service.regenerateMessage(messageId)
+        }
+    }
+
+    fun editMessage(messageId: String, onRestored: (String) -> Unit) {
+        scope.launch {
+            service.editMessage(messageId).onSuccess { restoredText ->
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    onRestored(restoredText)
+                }
+            }
         }
     }
 
@@ -278,6 +526,7 @@ class DshChatBackend(
         attached = true
         service.selectSession(id)
         service.currentConversation.value?.let(onCurrentConversationChanged)
+        refreshSlashCommands()
     }
 
     override fun sendMessageWithReceipt(
@@ -287,28 +536,64 @@ class DshChatBackend(
     ): Boolean {
         val text = content.trim()
         val atts = store?.attachments?.value.orEmpty()
-        if (text.isEmpty() && atts.none { it.isImage }) return false
+        if (text.isEmpty() && atts.isEmpty()) return false
         if (store != null && atts.isNotEmpty()) {
             store.attachments.value = emptyList()
         }
         scope.launch {
-            val images = atts.mapNotNull { it.toDshPromptImage() }
+            fun restoreAttachments() {
+                if (store != null && atts.isNotEmpty() && store.attachments.value.isEmpty()) {
+                    store.attachments.value = atts
+                }
+            }
             if (!service.connected.value) {
                 val conn = service.connectLocal(autoInstallIfMissing = false)
                 if (conn.isFailure) {
-                    if (store != null && atts.isNotEmpty() && store.attachments.value.isEmpty()) {
-                        store.attachments.value = atts
-                    }
+                    restoreAttachments()
                     onNotSent(conn.exceptionOrNull()?.message ?: "DSH 本地引擎未连接")
                     return@launch
                 }
             }
-            val result = service.sendMessage(text, images = images)
+            val images = atts.filter { it.isImage && !it.reference }.mapNotNull { it.toDshPromptImage() }
+            val nonImageFiles = atts.filter { !it.isImage && !it.reference }
+            val fileReceiptIds = ArrayList<String>(nonImageFiles.size)
+            if (nonImageFiles.isNotEmpty()) {
+                val sessionId = service.ensureActiveSessionId().getOrElse { err ->
+                    restoreAttachments()
+                    onNotSent(err.message ?: "创建 DSH 会话失败")
+                    return@launch
+                }
+                for (att in nonImageFiles) {
+                    val file = File(att.path)
+                    if (!file.isFile) {
+                        restoreAttachments()
+                        onNotSent("无法读取附件：${att.name}")
+                        return@launch
+                    }
+                    val bytes = runCatching { file.readBytes() }.getOrElse { err ->
+                        restoreAttachments()
+                        onNotSent("读取附件失败（${att.name}）：${err.message}")
+                        return@launch
+                    }
+                    val receiptId = service.uploadFile(sessionId, bytes, att.name).getOrElse { err ->
+                        restoreAttachments()
+                        onNotSent("上传附件失败（${att.name}）：${err.message}")
+                        return@launch
+                    }
+                    fileReceiptIds += receiptId
+                }
+            }
+            val firstToken = text.substringBefore(' ').substringBefore('\n')
+            val isHostSlashCommand = images.isEmpty() && fileReceiptIds.isEmpty() && firstToken.startsWith("/") &&
+                service.slashCommands.value.any { it.type == "command" && it.command.equals(firstToken, ignoreCase = true) }
+            val result = if (isHostSlashCommand) {
+                service.executeSlashCommand(text).map { "cmd-${System.currentTimeMillis()}" }
+            } else {
+                service.sendMessage(text, images = images, fileReceiptIds = fileReceiptIds)
+            }
             result.onSuccess { reqId -> onAccepted(reqId) }
                 .onFailure { err ->
-                    if (store != null && atts.isNotEmpty() && store.attachments.value.isEmpty()) {
-                        store.attachments.value = atts
-                    }
+                    restoreAttachments()
                     onNotSent(err.message ?: "发送给 DSH 失败")
                 }
         }

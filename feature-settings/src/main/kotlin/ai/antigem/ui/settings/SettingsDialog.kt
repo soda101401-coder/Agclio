@@ -409,7 +409,8 @@ fun SettingsDialog(
                             mcpManager = mcpManager,
                             cardBg = cardBg,
                             claude = claude?.config, codex = codex, openCode = openCode,
-                            enabledAgents = enabledAgents
+                            enabledAgents = enabledAgents,
+                            dsh = dsh
                         )
 
                         SettingsSection.SHARED_TOOLS -> SharedToolsScreen(cardBg)

@@ -336,12 +336,21 @@ fun dshStatusEntry(
             isSignedOut = true,
             secondaryAction = settingsAction
         )
-        connected -> AgentStatusEntry(
+        connected && accountState.phase == ai.antigem.data.agent.dsh.DshAccountManager.Phase.UNSUPPORTED -> AgentStatusEntry(
             agent = AgentKind.DSH,
             label = stringResource(R.string.main_ui_ready),
             color = AppColors.success,
-            detail = runtimeStatus.baseUrl ?: "DeepSeek DSH 已连接",
+            detail = runtimeStatus.baseUrl ?: "DeepSeek DSH 已连接（API Key 模式）",
             isReady = true
+        )
+        connected -> AgentStatusEntry(
+            agent = AgentKind.DSH,
+            label = "检查登录状态",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            detail = "已连接本地 DSH 引擎，正在同步 DeepSeek 账号状态…",
+            action = AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn),
+            pending = true,
+            secondaryAction = settingsAction
         )
         !runtimeStatus.installed -> AgentStatusEntry(
             agent = AgentKind.DSH,

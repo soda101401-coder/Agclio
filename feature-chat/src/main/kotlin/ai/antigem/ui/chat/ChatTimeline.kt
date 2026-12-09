@@ -662,6 +662,7 @@ private fun BoxScope.TimelineSlashSuggestions(
             isClaudeChat -> claudeBackend.refreshInfoForChat()
             isCodexChat -> codexBackend.refreshSkills(includeExtensions = true)
             isOpenCodeChat -> openCodeBackend.refreshSlashCommands()
+            currentConv?.agent == ai.antigem.domain.model.AgentKind.DSH -> viewModel.dshBackend.refreshSlashCommands()
             isAgyChat && systemConnectionState.isHubOnline -> SlashCommandsCache.refresh(agyHubUrl,
                 scope = SlashCommandsCache.Scope(
                     agyHubUrl,

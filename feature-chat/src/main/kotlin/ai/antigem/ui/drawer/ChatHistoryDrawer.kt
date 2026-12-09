@@ -664,26 +664,78 @@ fun ChatHistoryDrawer(
             ) {
                 item("history-intro") {
                     Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            DsCircleIconButton(
-                                icon = DsRoundedIcons.Account,
-                                contentDescription = stringResource(R.string.accounts_ui_accounts),
-                                containerColor = card,
-                                separatedSurface = true,
-                                contentColor = colors.onSurface,
-                                onClick = onAccounts
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.app_name), Modifier.weight(1f),
-                                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                            DsCircleIconButton(
-                                icon = DsRoundedIcons.SidebarCollapsed,
-                                contentDescription = stringResource(R.string.chat_history_drawer_back_to_conversation),
-                                containerColor = card,
-                                separatedSurface = true,
-                                contentColor = colors.onSurface,
-                                onClick = onClose
-                            )
+                        if (searchActive && isOpen) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HistorySearch(
+                                    searchQuery,
+                                    onQueryChange = {
+                                        searchQuery = it
+                                        onSearchQueryChange(it)
+                                    },
+                                    hint = stringResource(R.string.browser_screen_search),
+                                    modifier = Modifier.weight(1f).focusRequester(searchFocusRequester)
+                                        .onFocusChanged { searchFocused = it.hasFocus },
+                                    onSearch = {
+                                        focusManager.clearFocus(force = true)
+                                        keyboard?.hide()
+                                        searchActive = false
+                                        if (!teamsOnly) advancedQuery = searchQuery
+                                    }
+                                )
+                                DsCircleIconButton(
+                                    icon = DsRoundedIcons.Close,
+                                    contentDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                                    containerColor = card,
+                                    separatedSurface = true,
+                                    contentColor = colors.onSurface,
+                                    onClick = {
+                                        focusManager.clearFocus(force = true)
+                                        keyboard?.hide()
+                                        searchQuery = ""
+                                        onSearchQueryChange("")
+                                        searchActive = false
+                                    }
+                                )
+                            }
+                            LaunchedEffect(Unit) {
+                                searchFocusRequester.requestFocus()
+                                keyboard?.show()
+                            }
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                DsCircleIconButton(
+                                    icon = DsRoundedIcons.Account,
+                                    contentDescription = stringResource(R.string.accounts_ui_accounts),
+                                    containerColor = card,
+                                    separatedSurface = true,
+                                    contentColor = colors.onSurface,
+                                    onClick = onAccounts
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.app_name), Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                                DsCircleIconButton(
+                                    icon = DsRoundedIcons.Search,
+                                    contentDescription = stringResource(R.string.browser_screen_search),
+                                    containerColor = card,
+                                    separatedSurface = true,
+                                    contentColor = if (searchQuery.isNotBlank()) colors.primary else colors.onSurface,
+                                    onClick = { if (isOpen) searchActive = true }
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                DsCircleIconButton(
+                                    icon = DsRoundedIcons.SidebarCollapsed,
+                                    contentDescription = stringResource(R.string.chat_history_drawer_back_to_conversation),
+                                    containerColor = card,
+                                    separatedSurface = true,
+                                    contentColor = colors.onSurface,
+                                    onClick = onClose
+                                )
+                            }
                         }
 
                         Column(
@@ -1158,49 +1210,42 @@ fun ChatHistoryDrawer(
             }
             Row(
                 Modifier.fillMaxWidth().imePadding().padding(top = 6.dp, bottom = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (searchActive && isOpen) {
-                    HistorySearch(
-                        searchQuery,
-                        onQueryChange = {
-                            searchQuery = it
-                            onSearchQueryChange(it)
-                        },
-                        hint = stringResource(R.string.browser_screen_search),
-                        modifier = Modifier.weight(1f).focusRequester(searchFocusRequester)
-                            .onFocusChanged { searchFocused = it.hasFocus },
-                        onSearch = {
-                            focusManager.clearFocus(force = true)
-                            keyboard?.hide()
-                            searchActive = false
-                            if (!teamsOnly) advancedQuery = searchQuery
-                        }
-                    )
-                    LaunchedEffect(Unit) {
-                        searchFocusRequester.requestFocus()
-                        keyboard?.show()
-                    }
-                } else {
-                    val hint = stringResource(R.string.browser_screen_search)
+                DsCircleIconButton(
+                    icon = DsRoundedIcons.Settings,
+                    contentDescription = stringResource(R.string.chat_history_drawer_settings),
+                    containerColor = card,
+                    separatedSurface = true,
+                    contentColor = colors.onSurface,
+                    onClick = onOpenSettings
+                )
+                Spacer(Modifier.weight(1f))
+                Surface(
+                    onClick = onNewChat,
+                    shape = CircleShape,
+                    color = dsHighContrastFill(),
+                    contentColor = dsOnHighContrastFill(),
+                    modifier = Modifier.height(AntiGemDesign.sizes.topBarCircleButton)
+                ) {
                     Row(
-                        Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
-                            .background(dsMaterialCardColor(card)).clickable(enabled = isOpen) { searchActive = true }
-                            .padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.padding(horizontal = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(DsRoundedIcons.Search, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
-                        Text(searchQuery.ifBlank { hint }, style = MaterialTheme.typography.bodyMedium,
-                            color = if (searchQuery.isBlank()) colors.onSurfaceVariant else colors.onSurface,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(
+                            imageVector = DsRoundedIcons.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.main_ui_new_chat_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
                     }
                 }
-                HistoryCircleButton(DsRoundedIcons.Settings, stringResource(R.string.chat_history_drawer_settings),
-                    Color.Transparent, colors.onSurface, onOpenSettings)
-                HistoryCircleButton(DsRoundedIcons.Edit, stringResource(R.string.main_ui_new_chat_title),
-                    dsHighContrastFill(), dsOnHighContrastFill(), onNewChat)
             }
             advancedQuery?.let { query ->
                 SearchChatsDialog(
@@ -1214,21 +1259,6 @@ fun ChatHistoryDrawer(
         }
     }
     }
-}
-
-@Composable
-private fun HistoryCircleButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    background: Color,
-    tint: Color,
-    onClick: () -> Unit
-) {
-    DsIconButton(
-        icon = icon, label = label, onClick = onClick,
-        modifier = Modifier.size(48.dp).background(background, CircleShape),
-        tint = tint, iconSize = 23.dp
-    )
 }
 
 @Composable

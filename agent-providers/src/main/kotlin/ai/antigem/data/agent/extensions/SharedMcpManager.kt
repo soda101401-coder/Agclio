@@ -14,6 +14,7 @@ import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.data.agent.claude.ClaudeMcpAddRequest
 import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.local.RuntimeEnvironments
@@ -76,7 +77,8 @@ class SharedMcpManager(
     private val claude: ClaudeConfigManager?,
     private val codex: CodexChatBackend?,
     private val openCode: OpenCodeChatBackend?,
-    private val enabledAgents: Set<AgentKind>
+    private val enabledAgents: Set<AgentKind>,
+    private val dsh: DshChatBackend? = null
 ) {
     private val app = context.applicationContext
     private val nativeAgy = AgyNativeConfigManager(app)
@@ -118,7 +120,7 @@ class SharedMcpManager(
         AgentKind.CLAUDE -> claude != null
         AgentKind.CODEX -> codex != null
         AgentKind.OPENCODE -> openCode != null
-        AgentKind.DSH -> false
+        AgentKind.DSH -> dsh != null && dsh.connected.value
     }
 
     private suspend fun nativeAgySnapshot(workspace: String?): AgyNativeConfigSnapshot =
@@ -198,7 +200,8 @@ class SharedMcpManager(
             AgentKind.OPENCODE -> checkNotNull(openCode).client.mcpList().getOrThrow().associate {
                 it.name to Native(it.config, it.saved)
             }
-            AgentKind.DSH -> emptyMap()
+            AgentKind.DSH -> checkNotNull(dsh).configuredMcpServers().getOrThrow()
+                .mapValues { Native(it.value) }
         }
     }
 
@@ -462,7 +465,11 @@ class SharedMcpManager(
                 check(IdeApiClient.saveMcpConfig(next.toString())) { "AGY MCP configuration write failed" }
                 agy.refreshMcpServers()
             }
-            AgentKind.DSH -> error("DeepSeek Harness 暂不支持共享 MCP 自动同步")
+            AgentKind.DSH -> {
+                val backend = checkNotNull(dsh)
+                if (enable) backend.upsertMcpServer(name, expected(def, agent)).getOrThrow()
+                else backend.removeMcpServer(name).getOrThrow()
+            }
         }
     }
 
@@ -504,6 +511,10 @@ internal fun nativeMcpConfig(def: SharedMcpDefinition, agent: AgentKind, default
         if (def.remote) {
             if (agent == AgentKind.OPENCODE) put("type", "remote")
             if (agent == AgentKind.CLAUDE) put("type", "http")
+            if (agent == AgentKind.DSH) {
+                put("transport", "streamable-http")
+                put("enabled", true)
+            }
             put(if (agent == AgentKind.AGY) "serverUrl" else "url", def.url)
             put(if (agent == AgentKind.CODEX) "http_headers" else "headers", strings(def.headers))
         } else {
@@ -512,6 +523,10 @@ internal fun nativeMcpConfig(def: SharedMcpDefinition, agent: AgentKind, default
                 put("command", JsonArray(def.command.map { JsonPrimitive(it) }))
             } else {
                 if (agent == AgentKind.CLAUDE) put("type", "stdio")
+                if (agent == AgentKind.DSH) {
+                    put("transport", "stdio")
+                    put("enabled", true)
+                }
                 put("command", def.command.first())
                 put("args", JsonArray(def.command.drop(1).map { JsonPrimitive(it) }))
             }

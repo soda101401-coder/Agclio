@@ -397,7 +397,10 @@ fun UserMessageBubble(
 
                 // 4. Text content (if not just placeholder "Voice note")
                 val displayContent = remember(message.content) { formatUserDisplayContent(message.content) }
-                val lineCount = remember(displayContent) { displayContent.lines().size }
+                val secretMask = remember(displayContent) { SecretMasking.mask(displayContent) }
+                var revealSecrets by remember(message.id, displayContent) { mutableStateOf(false) }
+                val visibleContent = if (secretMask.hasSecrets && !revealSecrets) secretMask.maskedText else displayContent
+                val lineCount = remember(visibleContent) { visibleContent.lines().size }
                 // Keyed on the message so an edited/resent prompt always starts collapsed
                 var isTextExpanded by remember(message.id, displayContent) { mutableStateOf(false) }
                 // Measured, not guessed: wrapped lines count too, and short text never gets the toggle
@@ -405,10 +408,10 @@ fun UserMessageBubble(
 
                 // Slash commands that expanded (plugins, custom commands) stand out from the typed text
                 val technicalColor = chatContentColors().inlineCode
-                val styledContent = remember(displayContent, technicalColor) {
-                    val ranges = ai.antigem.data.remote.PromptExpansion.commandRanges(displayContent)
+                val styledContent = remember(visibleContent, technicalColor) {
+                    val ranges = ai.antigem.data.remote.PromptExpansion.commandRanges(visibleContent)
                     androidx.compose.ui.text.buildAnnotatedString {
-                        append(displayContent)
+                        append(visibleContent)
                         ranges.forEach {
                             addStyle(
                                 androidx.compose.ui.text.SpanStyle(
@@ -432,6 +435,30 @@ fun UserMessageBubble(
                                 overflow = TextOverflow.Ellipsis,
                                 onTextLayout = { if (!isTextExpanded) isTextOverflowing = it.hasVisualOverflow }
                             )
+                        }
+                        if (secretMask.hasSecrets) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                                    .clickable { revealSecrets = !revealSecrets }
+                                    .padding(vertical = 2.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (revealSecrets) DsRoundedIcons.EyeOff else DsRoundedIcons.Eye,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = if (revealSecrets) "隐藏已显示密钥" else "已隐藏 ${secretMask.secretCount} 处敏感密钥 · 点击查看",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                         if (isTextExpanded || isTextOverflowing) {
                             Spacer(modifier = Modifier.height(4.dp))

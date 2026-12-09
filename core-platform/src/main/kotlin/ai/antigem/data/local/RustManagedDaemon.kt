@@ -117,6 +117,8 @@ internal class RustManagedDaemon(
     private val lifecycleMutex = Mutex()
     private val logLock = Any()
     private val logRing = ArrayDeque<String>(spec.maxRecentLogLines)
+    @Volatile
+    private var lastInstallLogPublishMs = 0L
 
     private val inventory = RuntimeBindingInventory<Binding, Slot, RustLocalBridge.Session>(
         create = ::Slot,
@@ -204,10 +206,12 @@ internal class RustManagedDaemon(
             val runtime = currentSupportedRuntime(context)
                 ?: return@withContext Result.failure(IOException(UNSUPPORTED_RUNTIME_MSG))
 
-            publishState(_state.value.copy(phase = Phase.INSTALLING, runtimeId = runtime.id, error = null))
-            appendLog("Installing ${spec.npmPackage} in ${runtime.id}...")
+            clearLogs()
+            lastInstallLogPublishMs = 0L
+            appendLog("准备在 ${runtime.id} 中安装 ${spec.npmPackage}...")
+            publishState(_state.value.copy(phase = Phase.INSTALLING, runtimeId = runtime.id, error = null, recentLogs = snapshotLogs()))
             installInRuntime(runtime) { line ->
-                appendLog(line)
+                publishInstallLogLine(line)
                 onProgressLine(line)
             }.fold(
                 onSuccess = { binary ->
@@ -269,9 +273,11 @@ internal class RustManagedDaemon(
 
             var binary = resolveBinary(runtime)
             if (binary == null && autoInstallIfMissing) {
-                publishState(_state.value.copy(phase = Phase.INSTALLING, runtimeId = runtime.id, error = null))
-                appendLog("Installing ${spec.npmPackage} in ${runtime.id}...")
-                binary = installInRuntime(runtime) { appendLog(it) }.getOrElse { failure ->
+                clearLogs()
+                lastInstallLogPublishMs = 0L
+                appendLog("准备在 ${runtime.id} 中安装 ${spec.npmPackage}...")
+                publishState(_state.value.copy(phase = Phase.INSTALLING, runtimeId = runtime.id, error = null, recentLogs = snapshotLogs()))
+                binary = installInRuntime(runtime) { publishInstallLogLine(it) }.getOrElse { failure ->
                     if (failure is CancellationException) throw failure
                     val msg = failure.message ?: "安装 ${spec.npmPackage} 失败"
                     failInstall(msg)
@@ -371,13 +377,61 @@ internal class RustManagedDaemon(
         onProgressLine: suspend (String) -> Unit,
     ): Result<String> = RuntimeEnvironments.withUse(runtime) {
         try {
-            val env = sanitizedBaseEnv(runtime)
-            val npm = runCatching { runtime.resolveExecutable("npm", runtime.homePath, env) }.getOrNull()
-                ?: return@withUse Result.failure(IOException("未在运行环境中找到 npm，请先安装 Node.js 20+"))
+            val baseEnv = sanitizedBaseEnv(runtime)
+            val installEnv = baseEnv.toMutableMap().apply {
+                if (get("NODE_OPTIONS").isNullOrBlank()) {
+                    put("NODE_OPTIONS", "--max-old-space-size=2048")
+                }
+            }
+            val pnpm = runCatching { runtime.resolveExecutable("pnpm", runtime.homePath, installEnv) }.getOrNull()
+            val sh = if (pnpm != null) {
+                runCatching { runtime.resolveExecutable("sh", runtime.homePath, installEnv) }.getOrNull()
+            } else null
+
+            if (pnpm != null && sh != null) {
+                val globalBinDir = "${runtime.homePath}/.local/bin"
+                val globalDir = "${runtime.homePath}/.local/share/pnpm/global"
+                val pnpmEnv = installEnv + mapOf("PNPM_HOME" to globalBinDir)
+                onProgressLine("检测到 pnpm，优先使用 pnpm 并发安装 ${spec.npmPackage}…")
+                val pnpmResult = runtime.executeArgvLive(
+                    argv = listOf(
+                        sh, "-c",
+                        "mkdir -p \"\$1\" \"\$2\" && exec \"\$3\" add -g --global-bin-dir \"\$1\" --global-dir \"\$2\" --reporter=append-only \"\$4\"",
+                        "sh", globalBinDir, globalDir, pnpm, spec.npmPackage
+                    ),
+                    workingDir = runtime.homePath,
+                    environment = pnpmEnv,
+                ) { line -> onProgressLine(redactSensitive(line)) }
+                if (pnpmResult.exitCode == 0) {
+                    val binary = resolveBinary(runtime)
+                    if (binary != null) {
+                        return@withUse Result.success(binary)
+                    }
+                    onProgressLine("pnpm 安装完成但未在 PATH 中找到 ${spec.cliName}，改用 npm 重试…")
+                } else {
+                    onProgressLine("pnpm 安装退出 (exit=${pnpmResult.exitCode})，自动回退到 npm…")
+                }
+            }
+
+            val npm = runCatching { runtime.resolveExecutable("npm", runtime.homePath, installEnv) }.getOrNull()
+                ?: return@withUse Result.failure(IOException("未在运行环境中找到 npm 或 pnpm，请先安装 Node.js 20+"))
+            onProgressLine("使用 npm 安装 ${spec.npmPackage}（首次需下载完整依赖树，已开启实时下载日志）…")
             val result = runtime.executeArgvLive(
-                argv = listOf(npm, "install", "-g", spec.npmPackage),
+                argv = listOf(
+                    npm, "install", "-g",
+                    "--no-audit",
+                    "--no-fund",
+                    "--no-update-notifier",
+                    "--prefer-offline",
+                    "--progress=false",
+                    "--loglevel=http",
+                    "--fetch-retries=3",
+                    "--fetch-retry-mintimeout=2000",
+                    "--fetch-retry-maxtimeout=10000",
+                    spec.npmPackage,
+                ),
                 workingDir = runtime.homePath,
-                environment = env,
+                environment = installEnv,
             ) { line -> onProgressLine(redactSensitive(line)) }
             if (result.exitCode != 0) {
                 return@withUse Result.failure(
@@ -650,6 +704,18 @@ internal class RustManagedDaemon(
         synchronized(logLock) {
             if (logRing.size >= spec.maxRecentLogLines) logRing.removeFirst()
             logRing.addLast(trimmed)
+        }
+    }
+
+    private fun publishInstallLogLine(line: String) {
+        appendLog(line)
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastInstallLogPublishMs >= 250L || _state.value.recentLogs.isEmpty()) {
+            lastInstallLogPublishMs = now
+            val current = _state.value
+            if (current.phase == Phase.INSTALLING) {
+                publishState(current.copy(recentLogs = snapshotLogs()))
+            }
         }
     }
 

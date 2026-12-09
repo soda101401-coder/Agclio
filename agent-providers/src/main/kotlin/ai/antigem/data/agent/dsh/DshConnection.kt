@@ -57,19 +57,28 @@ class DshConnection(
             .followRedirects(false)
             .followSslRedirects(false)
             .build()
-        val req = baseRequestBuilder("$baseUrl/?token=$encoded")
-            .get()
-            .build()
-
-        noRedirectClient.newCall(req).execute().use { resp ->
-            val setCookies = resp.headers("Set-Cookie")
-            val parsed = parseAuthCookie(setCookies, authority)
-                ?: throw DshProtocolException(
-                    "dsh web 未返回有效会话 Cookie (status=${resp.code}, headers=${setCookies.size})"
-                )
-            cookie = parsed
-            parsed
+        val candidates = listOf(
+            "$baseUrl/?token=$encoded",
+            "$baseUrl/connect?token=$encoded&interactions=none",
+        )
+        var lastStatus = 0
+        var lastHeaderCount = 0
+        for (url in candidates) {
+            val req = baseRequestBuilder(url).get().build()
+            noRedirectClient.newCall(req).execute().use { resp ->
+                lastStatus = resp.code
+                val setCookies = resp.headers("Set-Cookie")
+                lastHeaderCount = setCookies.size
+                val parsed = parseAuthCookie(setCookies, authority)
+                if (parsed != null) {
+                    cookie = parsed
+                    return@withContext parsed
+                }
+            }
         }
+        throw DshProtocolException(
+            "dsh web 未返回有效会话 Cookie (status=$lastStatus, headers=$lastHeaderCount)"
+        )
     }
 
     /** Checks reachability and cookie validity (`GET /`). */
@@ -105,6 +114,36 @@ class DshConnection(
                 throw HttpStatusException(resp.code, text.take(240).ifBlank { resp.message })
             }
             DshProtocol.decodeRpcResponse(text)
+        }
+    }
+
+    /**
+     * Streams raw bytes to an authenticated Host HTTP route (e.g. `POST /api/session/uploadFileBinary`).
+     * Returns `(statusCode, responseText)` so callers can detect 404 fallback cleanly.
+     */
+    suspend fun postBytes(
+        path: String,
+        bytes: ByteArray,
+        query: Map<String, String> = emptyMap()
+    ): Pair<Int, String> = withContext(Dispatchers.IO) {
+        val qs = if (query.isEmpty()) "" else {
+            query.entries.joinToString("&", prefix = "?") { (k, v) ->
+                "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
+            }
+        }
+        val normalizedPath = if (path.startsWith("/")) path else "/$path"
+        val uploadClient = httpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .writeTimeout(10, TimeUnit.MINUTES)
+            .readTimeout(10, TimeUnit.MINUTES)
+            .build()
+        val req = baseRequestBuilder("$baseUrl$normalizedPath$qs")
+            .post(bytes.toRequestBody(OCTET_STREAM_MEDIA_TYPE))
+            .header("Accept", "application/json")
+            .build()
+        uploadClient.newCall(req).execute().use { resp ->
+            resp.code to resp.body?.string().orEmpty()
         }
     }
 
@@ -176,6 +215,7 @@ class DshConnection(
 
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val OCTET_STREAM_MEDIA_TYPE = "application/octet-stream".toMediaType()
         private val HTTP_DATE_PATTERNS = arrayOf(
             "EEE, dd MMM yyyy HH:mm:ss zzz",
             "EEE, dd-MMM-yy HH:mm:ss zzz"

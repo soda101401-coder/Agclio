@@ -170,7 +170,7 @@ object DshProtocol {
         }
     }
 
-    /** Parses a `$events` stream item. */
+    /** Parses a `$events` stream item (`ready`, `emit`, `waterfall`, `cancel`). */
     fun decodeHostEvent(element: JsonElement): DshHostEvent {
         val obj = element.jsonObject
         return when (val type = obj.str("type")) {
@@ -179,17 +179,107 @@ object DshProtocol {
                 hostHome = (obj["host"] as? JsonObject)?.str("home").orEmpty()
             )
             "emit" -> DshHostEvent.Emit(
-                name = obj.str("name").orEmpty(),
-                payload = obj["payload"] ?: JsonNull
+                name = obj.str("event") ?: obj.str("name").orEmpty(),
+                payload = obj["args"] ?: obj["payload"] ?: JsonNull
             )
             "waterfall" -> DshHostEvent.Waterfall(
                 eventId = obj.str("eventId").orEmpty(),
-                name = obj.str("name").orEmpty(),
-                payload = obj["payload"] ?: JsonNull
+                name = obj.str("event") ?: obj.str("name").orEmpty(),
+                agentId = obj.str("agentId").orEmpty(),
+                payload = obj["request"] ?: obj["payload"] ?: JsonNull
             )
             "cancel" -> DshHostEvent.Cancel(eventId = obj.str("eventId").orEmpty())
             else -> DshHostEvent.Unknown(type = type.orEmpty(), raw = obj)
         }
+    }
+
+    /** Decodes an `approval/request` waterfall payload into [DshApprovalRequest]. */
+    fun decodeApprovalRequest(eventId: String, agentId: String, payload: JsonObject): DshApprovalRequest {
+        val displayReason = (payload["displayReason"] as? JsonObject)?.entries
+            ?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }
+            ?.toMap()
+            .orEmpty()
+        val reason = payload.str("reason")
+            ?: payload.str("description")
+            ?: payload.str("summary")
+            ?: ""
+        return DshApprovalRequest(
+            eventId = eventId,
+            sessionId = agentId.ifBlank { payload.str("sessionId") ?: payload.str("agentId").orEmpty() },
+            callId = payload.str("callId").orEmpty(),
+            toolName = payload.str("toolName") ?: payload.str("name") ?: "tool",
+            description = reason,
+            displayReason = displayReason,
+            rawPayload = payload
+        )
+    }
+
+    /** Decodes a `user-questions/request` waterfall payload into [DshUserQuestionRequest]. */
+    fun decodeUserQuestionRequest(eventId: String, agentId: String, payload: JsonObject): DshUserQuestionRequest {
+        val waitObj = payload["wait"] as? JsonObject
+        val waitCallId = waitObj?.str("callId")
+        val timed = waitObj?.bool("timed") == true
+        val rawQuestions = payload["questions"] as? JsonArray
+        val questions = if (rawQuestions != null && rawQuestions.isNotEmpty()) {
+            rawQuestions.mapIndexedNotNull { idx, el ->
+                val qObj = el as? JsonObject ?: return@mapIndexedNotNull null
+                val opts = (qObj["options"] as? JsonArray).orEmpty().mapNotNull { oEl ->
+                    when (oEl) {
+                        is JsonObject -> {
+                            val label = oEl.str("label") ?: oEl.str("value") ?: return@mapNotNull null
+                            DshQuestionOption(label = label, description = oEl.str("description"))
+                        }
+                        is JsonPrimitive -> oEl.contentOrNull?.let { DshQuestionOption(label = it) }
+                        else -> null
+                    }
+                }
+                val intentObj = qObj["intent"] as? JsonObject
+                val isPlanReview = intentObj?.str("kind") == "plan-review"
+                DshUserQuestion(
+                    id = qObj.str("id")?.takeIf { it.isNotBlank() } ?: "q-$idx",
+                    question = qObj.str("question") ?: qObj.str("prompt") ?: "",
+                    detail = qObj.str("detail"),
+                    header = qObj.str("header"),
+                    options = opts,
+                    multiSelect = qObj.bool("multiSelect") == true,
+                    isPlanReview = isPlanReview,
+                    planApproveLabel = intentObj?.str("approve")
+                )
+            }
+        } else {
+            val legacyOpts = (payload["options"] as? JsonArray).orEmpty().mapNotNull { oEl ->
+                when (oEl) {
+                    is JsonObject -> oEl.str("label")?.let { DshQuestionOption(label = it, description = oEl.str("description")) }
+                    is JsonPrimitive -> oEl.contentOrNull?.let { DshQuestionOption(label = it) }
+                    else -> null
+                }
+            }
+            val legacyQ = payload.str("question") ?: payload.str("message") ?: ""
+            if (legacyQ.isNotBlank() || legacyOpts.isNotEmpty()) {
+                listOf(
+                    DshUserQuestion(
+                        id = payload.str("callId")?.takeIf { it.isNotBlank() } ?: eventId,
+                        question = legacyQ,
+                        options = legacyOpts,
+                        multiSelect = payload.bool("multiSelect") == true
+                    )
+                )
+            } else {
+                emptyList()
+            }
+        }
+        val first = questions.firstOrNull()
+        return DshUserQuestionRequest(
+            eventId = eventId,
+            sessionId = agentId.ifBlank { payload.str("sessionId") ?: payload.str("agentId").orEmpty() },
+            callId = waitCallId ?: payload.str("callId").orEmpty(),
+            question = first?.question ?: payload.str("question") ?: payload.str("message") ?: "",
+            options = first?.options?.map { it.label }.orEmpty(),
+            questions = questions,
+            waitCallId = waitCallId,
+            timed = timed,
+            rawPayload = payload
+        )
     }
 
     /** Parses `AccountView` from `account/getState`, `account/watch`, `account/startSignIn`, etc. */
@@ -255,11 +345,16 @@ object DshProtocol {
     fun decodeSessionSummary(element: JsonElement): DshSessionSummary? {
         val obj = element as? JsonObject ?: return null
         val id = obj.str("sessionId") ?: obj.str("id") ?: return null
+        val projections = obj["projections"] as? JsonObject
+        val projValues = (projections?.get("values") as? JsonObject) ?: projections
         return DshSessionSummary(
             sessionId = id,
-            title = obj.str("title")?.takeIf { it.isNotBlank() },
+            title = obj.str("title")?.takeIf { it.isNotBlank() }
+                ?: projValues?.str("title")?.takeIf { it.isNotBlank() },
             cwd = obj.str("cwd"),
             workspaceId = obj.str("workspaceId"),
+            parentSessionId = obj.str("parentSessionId")?.takeIf { it.isNotBlank() },
+            origin = obj.str("origin")?.takeIf { it.isNotBlank() },
             createdAtMs = obj.long("createdAt") ?: 0L,
             updatedAtMs = obj.long("updatedAt") ?: obj.long("lastActivityAt") ?: 0L,
             archived = obj.bool("archived") == true,
@@ -421,7 +516,7 @@ sealed interface DshMuxFrame {
 sealed interface DshHostEvent {
     data class Ready(val clientId: String, val hostHome: String) : DshHostEvent
     data class Emit(val name: String, val payload: JsonElement) : DshHostEvent
-    data class Waterfall(val eventId: String, val name: String, val payload: JsonElement) : DshHostEvent
+    data class Waterfall(val eventId: String, val name: String, val agentId: String = "", val payload: JsonElement) : DshHostEvent
     data class Cancel(val eventId: String) : DshHostEvent
     data class Unknown(val type: String, val raw: JsonObject) : DshHostEvent
 }
@@ -524,6 +619,8 @@ data class DshSessionSummary(
     val title: String? = null,
     val cwd: String? = null,
     val workspaceId: String? = null,
+    val parentSessionId: String? = null,
+    val origin: String? = null,
     val createdAtMs: Long = 0L,
     val updatedAtMs: Long = 0L,
     val archived: Boolean = false,
@@ -580,8 +677,44 @@ data class DshApprovalRequest(
     val callId: String,
     val toolName: String,
     val description: String,
+    val displayReason: Map<String, String> = emptyMap(),
     val rawPayload: JsonObject
+) {
+    fun describe(locale: String = "zh"): String =
+        displayReason[locale]
+            ?: displayReason["zh-CN"]
+            ?: displayReason["en"]
+            ?: description.takeIf { it.isNotBlank() }
+            ?: toolName
+}
+
+data class DshQuestionOption(
+    val label: String,
+    val description: String? = null
 )
+
+data class DshUserQuestion(
+    val id: String,
+    val question: String,
+    val detail: String? = null,
+    val header: String? = null,
+    val options: List<DshQuestionOption> = emptyList(),
+    val multiSelect: Boolean = false,
+    val isPlanReview: Boolean = false,
+    val planApproveLabel: String? = null
+)
+
+data class DshQuestionAnswer(
+    val id: String,
+    val selected: List<String> = emptyList(),
+    val custom: String? = null
+) {
+    fun toJson(): JsonObject = buildJsonObject {
+        put("id", JsonPrimitive(id))
+        put("selected", buildJsonArray { selected.forEach { add(JsonPrimitive(it)) } })
+        custom?.takeIf { it.isNotBlank() }?.let { put("custom", JsonPrimitive(it)) }
+    }
+}
 
 data class DshUserQuestionRequest(
     val eventId: String,
@@ -589,5 +722,8 @@ data class DshUserQuestionRequest(
     val callId: String,
     val question: String,
     val options: List<String> = emptyList(),
+    val questions: List<DshUserQuestion> = emptyList(),
+    val waitCallId: String? = null,
+    val timed: Boolean = false,
     val rawPayload: JsonObject
 )

@@ -28,6 +28,7 @@ import ai.antigem.data.agent.extensions.SharedMcpDefinition
 import ai.antigem.data.agent.extensions.SharedMcpManager
 import ai.antigem.data.agent.extensions.SharedMcpSnapshot
 import ai.antigem.data.agent.extensions.SharedMcpState
+import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.remote.AndroidLocalBridgeServer
 import ai.antigem.domain.model.AgentKind
@@ -60,11 +61,12 @@ internal fun SharedMcpContent(
     claude: ClaudeConfigManager?,
     codex: CodexChatBackend?,
     openCode: OpenCodeChatBackend?,
-    agents: Set<AgentKind>
+    agents: Set<AgentKind>,
+    dsh: DshChatBackend? = null
 ) {
     val context = LocalContext.current
-    val manager = remember(context, agy, claude, codex, openCode, agents) {
-        SharedMcpManager(context, agy, claude, codex, openCode, agents)
+    val manager = remember(context, agy, claude, codex, openCode, agents, dsh) {
+        SharedMcpManager(context, agy, claude, codex, openCode, agents, dsh)
     }
     val scope = rememberCoroutineScope()
     val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()

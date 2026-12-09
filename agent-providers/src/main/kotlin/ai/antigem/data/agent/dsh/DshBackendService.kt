@@ -11,18 +11,50 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.MetricValue
 import ai.antigem.domain.model.SessionUsageSummary
+import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ModelFamily
+import ai.antigem.domain.model.QueuedMessage
+import ai.antigem.protocol.dsh.DshActionCard
+import ai.antigem.protocol.dsh.DshActionCardResult
+import ai.antigem.protocol.dsh.DshAgentPreset
+import ai.antigem.protocol.dsh.DshPermissionPreset
+import ai.antigem.protocol.dsh.DshQuestionAnswer
 import ai.antigem.protocol.dsh.DshApprovalRequest
 import ai.antigem.protocol.dsh.DshHostEvent
 import ai.antigem.protocol.dsh.DshModelCatalog
 import ai.antigem.protocol.dsh.DshPromptImage
 import ai.antigem.protocol.dsh.DshProtocol
 import ai.antigem.protocol.dsh.DshSessionSummary
+import ai.antigem.data.remote.SlashCommandItem
+import ai.antigem.protocol.dsh.DshMarketIndexSummary
+import ai.antigem.protocol.dsh.DshMarketPlugin
+import ai.antigem.protocol.dsh.DshMcpProbeResult
+import ai.antigem.protocol.dsh.DshMcpServerView
+import ai.antigem.protocol.dsh.DshPluginBundle
+import ai.antigem.protocol.dsh.DshPluginOperationResult
+import ai.antigem.protocol.dsh.DshPluginRegistries
+import ai.antigem.protocol.dsh.DshConfigurableProvider
+import ai.antigem.protocol.dsh.DshCredentialInfo
+import ai.antigem.protocol.dsh.DshDiscoveredModel
+import ai.antigem.protocol.dsh.DshAgentTeamState
+import ai.antigem.protocol.dsh.DshBackgroundJob
+import ai.antigem.protocol.dsh.DshConnectorAccount
+import ai.antigem.protocol.dsh.DshGoalState
+import ai.antigem.protocol.dsh.DshJobOutputFrame
+import ai.antigem.protocol.dsh.DshProviderInfo
+import ai.antigem.protocol.dsh.DshSessionRefCandidate
+import ai.antigem.protocol.dsh.DshSettingsNamespace
+import ai.antigem.protocol.dsh.DshSettingsOp
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import ai.antigem.protocol.dsh.DshSkillInfo
 import ai.antigem.protocol.dsh.DshUserQuestionRequest
+import kotlinx.serialization.json.JsonElement
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -98,6 +130,43 @@ class DshBackendService(
     private val _pendingQuestions = MutableStateFlow<List<DshUserQuestionRequest>>(emptyList())
     val pendingQuestions: StateFlow<List<DshUserQuestionRequest>> = _pendingQuestions.asStateFlow()
 
+    private val _mcpServers = MutableStateFlow<List<DshMcpServerView>>(emptyList())
+    val mcpServers: StateFlow<List<DshMcpServerView>> = _mcpServers.asStateFlow()
+
+    private val _runtimeSkills = MutableStateFlow<List<DshSkillInfo>>(emptyList())
+    val runtimeSkills: StateFlow<List<DshSkillInfo>> = _runtimeSkills.asStateFlow()
+
+    private val _slashCommands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
+    val slashCommands: StateFlow<List<SlashCommandItem>> = _slashCommands.asStateFlow()
+
+    private val _queuedMessages = MutableStateFlow<List<QueuedMessage>>(emptyList())
+    val queuedMessages: StateFlow<List<QueuedMessage>> = _queuedMessages.asStateFlow()
+
+    private val _permissionPresets = MutableStateFlow<List<DshPermissionPreset>>(emptyList())
+    val permissionPresets: StateFlow<List<DshPermissionPreset>> = _permissionPresets.asStateFlow()
+
+    private val _activePermissionPreset = MutableStateFlow("")
+    val activePermissionPreset: StateFlow<String> = _activePermissionPreset.asStateFlow()
+
+    private val _agentPresets = MutableStateFlow<List<DshAgentPreset>>(emptyList())
+    val agentPresets: StateFlow<List<DshAgentPreset>> = _agentPresets.asStateFlow()
+
+    private val _activeAgentPreset = MutableStateFlow("")
+    val activeAgentPreset: StateFlow<String> = _activeAgentPreset.asStateFlow()
+
+    private val _planModeActive = MutableStateFlow(false)
+    val planModeActive: StateFlow<Boolean> = _planModeActive.asStateFlow()
+
+    private val _actionCards = MutableStateFlow<List<DshActionCard>>(emptyList())
+    private val _goalState = MutableStateFlow<DshGoalState?>(null)
+    val goalState: StateFlow<DshGoalState?> = _goalState.asStateFlow()
+    private val _agentTeamState = MutableStateFlow<DshAgentTeamState?>(null)
+    val agentTeamState: StateFlow<DshAgentTeamState?> = _agentTeamState.asStateFlow()
+    private val _backgroundJobs = MutableStateFlow<List<DshBackgroundJob>>(emptyList())
+    val backgroundJobs: StateFlow<List<DshBackgroundJob>> = _backgroundJobs.asStateFlow()
+    private var jobsWatchJob: Job? = null
+    val actionCards: StateFlow<List<DshActionCard>> = _actionCards.asStateFlow()
+
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
@@ -114,7 +183,13 @@ class DshBackendService(
     private var followJob: Job? = null
 
     @Volatile
+    private var mcpWatchJob: Job? = null
+
+    @Volatile
     private var pendingWorkspaceCwd: String? = null
+
+    private val hydratedImagePaths = ConcurrentHashMap<String, String>()
+    private val inFlightImageFetches = ConcurrentHashMap.newKeySet<String>()
     /**
      * Connects to the on-device `dsh web` engine (starting it if needed, and optionally
      * installing `@deepseek-ai/dsh` if missing), performs launch-token -> Cookie login,
@@ -134,6 +209,10 @@ class DshBackendService(
                 callbackOrigin = session.callbackOrigin
             )
             Result.success(Unit)
+        } catch (timeout: TimeoutCancellationException) {
+            val err = IOException("连接本地 DSH 引擎超时（等待服务就绪超时）", timeout)
+            _error.value = err.message
+            Result.failure(err)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
@@ -166,6 +245,10 @@ class DshBackendService(
                 callbackOrigin = DshProtocol.loopbackCallbackOrigin(baseUrl)
             )
             Result.success(Unit)
+        } catch (timeout: TimeoutCancellationException) {
+            val err = IOException("连接远程 DSH 引擎超时（等待服务就绪超时）", timeout)
+            _error.value = err.message
+            Result.failure(err)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
@@ -182,7 +265,7 @@ class DshBackendService(
     suspend fun startOfficialSignIn(autoInstallIfMissing: Boolean = false): Result<Unit> {
         val conn = connectLocal(autoInstallIfMissing = autoInstallIfMissing)
         if (conn.isFailure) return Result.failure(conn.exceptionOrNull() ?: IOException("本地引擎启动失败"))
-        return accountManager.startSignIn(autoOpenBrowser = true).map { Unit }
+        return accountManager.startSignIn(autoOpenBrowser = false).map { Unit }
     }
 
     suspend fun refreshCatalogAndSessions() {
@@ -196,6 +279,34 @@ class DshBackendService(
             val catalog = client.listModels()
             applyModelCatalog(catalog)
         }.onFailure { Log.w(TAG, "listModels failed: ${it.message}") }
+
+        refreshPresets()
+    }
+
+    suspend fun refreshPresets() {
+        val client = rpc ?: return
+        runCatching {
+            val catalog = client.listPermissionPresets()
+            _permissionPresets.value = catalog.options
+            if (_activePermissionPreset.value.isBlank() && catalog.defaultPreset.isNotBlank()) {
+                _activePermissionPreset.value = catalog.defaultPreset
+            }
+        }.onFailure { Log.w(TAG, "permissionPresets/catalog failed: ${it.message}") }
+
+        runCatching {
+            val presets = client.listAgentPresets()
+            _agentPresets.value = presets
+            val selected = presets.firstOrNull { it.selected }?.id
+                ?: presets.firstOrNull()?.id
+            if (!selected.isNullOrBlank()) {
+                _activeAgentPreset.value = selected
+            }
+        }.onFailure { Log.w(TAG, "agentPresets/list failed: ${it.message}") }
+    }
+
+    suspend fun ensureActiveSessionId(): Result<String> = withRpc {
+        _currentConversation.value?.id?.takeIf { it.isNotBlank() }
+            ?: createAndSelectSession().getOrThrow()
     }
 
     fun setWorkspaceOfNewChat(path: String): Conversation? {
@@ -237,16 +348,124 @@ class DshBackendService(
         startFollowingSession(sessionId)
     }
 
+    suspend fun uploadFile(sessionId: String, bytes: ByteArray, name: String? = null): Result<String> = withRpc { client ->
+        client.uploadFile(sessionId = sessionId, bytes = bytes, name = name)
+    }
+
     suspend fun sendMessage(
         text: String,
         images: List<DshPromptImage> = emptyList(),
+        fileReceiptIds: List<String> = emptyList(),
         mode: String = "queue"
     ): Result<String> = withRpc { client ->
         val sessionId = _currentConversation.value?.id ?: createAndSelectSession().getOrThrow()
-        val reqId = client.prompt(sessionId = sessionId, text = text, mode = mode, images = images)
+        val reqId = client.prompt(
+            sessionId = sessionId,
+            text = text,
+            mode = mode,
+            images = images,
+            fileReceiptIds = fileReceiptIds
+        )
         _isStreaming.value = true
         _runState.value = AgentRunSnapshot(phase = AgentRunPhase.WAITING_MODEL)
         reqId
+    }.onFailure { e ->
+        _error.value = e.message
+    }
+
+    suspend fun sendQueuedNow(itemId: String): Result<Unit> = withRpc { client ->
+        val sessionId = _currentConversation.value?.id ?: throw IllegalStateException("无活动 DSH 会话")
+        client.updateQueue(sessionId = sessionId, itemId = itemId, steer = true)
+    }
+
+    suspend fun deleteQueued(itemId: String): Result<Unit> = withRpc { client ->
+        val sessionId = _currentConversation.value?.id ?: throw IllegalStateException("无活动 DSH 会话")
+        client.updateQueue(sessionId = sessionId, itemId = itemId, remove = true)
+    }
+
+    suspend fun setPermissionPreset(preset: String): Result<Unit> = withRpc { client ->
+        val trimmed = preset.trim()
+        if (trimmed.isEmpty()) return@withRpc
+        val sessionId = _currentConversation.value?.id ?: createAndSelectSession().getOrThrow()
+        client.setPermissionPreset(sessionId = sessionId, preset = trimmed)
+        _activePermissionPreset.value = trimmed
+    }
+
+    suspend fun selectAgentPreset(presetId: String): Result<Unit> = withRpc { client ->
+        val trimmed = presetId.trim()
+        if (trimmed.isEmpty()) return@withRpc
+        client.selectAgentPreset(trimmed)
+        _activeAgentPreset.value = trimmed
+        refreshPresets()
+    }
+
+    /** Leaves DSH plan mode via the official `/plan off` host command. */
+    suspend fun exitPlanMode(): Result<Unit> = withRpc { client ->
+        val sessionId = _currentConversation.value?.id ?: return@withRpc
+        client.executeCommand(sessionId, "/plan off")
+        _planModeActive.value = false
+    }
+
+    /** Executes an action card verb (`enable`, `approve`, `dismiss`) and updates local state. */
+    suspend fun actOnActionCard(
+        cardId: String,
+        verb: String,
+        payload: JsonObject? = null
+    ): Result<DshActionCardResult> = withRpc { client ->
+        val sessionId = _currentConversation.value?.id ?: throw IllegalStateException("无活动 DSH 会话")
+        val res = client.actOnActionCard(sessionId, cardId, verb, payload)
+        if (verb == "dismiss" || res.status == "settled") {
+            _actionCards.value = _actionCards.value.filterNot { it.cardId == cardId }
+        }
+        if (verb == "enable" || verb == "approve") {
+            refreshSlashCommandsAndSkills(sessionId)
+        }
+        res
+    }.onFailure { err ->
+        _error.value = err.message
+    }
+
+    /**
+     * Regenerates from [messageId] by forking the session right before the corresponding
+     * user turn (`session/fork(sessionId, atSeq)`) and re-sending that prompt.
+     */
+    suspend fun regenerateMessage(messageId: String): Result<Unit> = withRpc { client ->
+        val sessionId = _currentConversation.value?.id ?: throw IllegalStateException("无活动 DSH 会话")
+        val msgs = _messages.value
+        val targetIdx = msgs.indexOfFirst { it.id == messageId }
+        if (targetIdx < 0) throw IllegalStateException("未找到目标消息")
+        val userMsg = if (msgs[targetIdx].role == MessageRole.USER) {
+            msgs[targetIdx]
+        } else {
+            msgs.subList(0, targetIdx).lastOrNull { it.role == MessageRole.USER }
+                ?: throw IllegalStateException("未找到对应的用户消息")
+        }
+        val atSeq = ((userMsg.sequence ?: 1) - 1).coerceAtLeast(0)
+        val forkedId = client.forkSession(sessionId = sessionId, atSeq = atSeq)
+        if (forkedId.isBlank()) throw IllegalStateException("DSH 分叉会话失败")
+        refreshCatalogAndSessions()
+        selectSession(forkedId)
+        client.prompt(sessionId = forkedId, text = userMsg.content)
+        _isStreaming.value = true
+        _runState.value = AgentRunSnapshot(phase = AgentRunPhase.WAITING_MODEL)
+    }.onFailure { e ->
+        _error.value = e.message
+    }
+
+    /**
+     * Rewinds to right before [messageId] by forking the session at `seq - 1` and returns
+     * the original user text for restoration into the composer.
+     */
+    suspend fun editMessage(messageId: String): Result<String> = withRpc { client ->
+        val sessionId = _currentConversation.value?.id ?: throw IllegalStateException("无活动 DSH 会话")
+        val userMsg = _messages.value.firstOrNull { it.id == messageId && it.role == MessageRole.USER }
+            ?: throw IllegalStateException("未找到可编辑的用户消息")
+        val atSeq = ((userMsg.sequence ?: 1) - 1).coerceAtLeast(0)
+        val forkedId = client.forkSession(sessionId = sessionId, atSeq = atSeq)
+        if (forkedId.isBlank()) throw IllegalStateException("DSH 回退分叉失败")
+        refreshCatalogAndSessions()
+        selectSession(forkedId)
+        userMsg.content
     }.onFailure { e ->
         _error.value = e.message
     }
@@ -295,15 +514,51 @@ class DshBackendService(
     }
 
     suspend fun respondApproval(eventId: String, allow: Boolean, reason: String? = null): Result<Unit> = withRpc { client ->
-        client.respondApproval(eventId = eventId, decision = if (allow) "allow" else "deny", reason = reason)
+        client.respondApproval(
+            eventId = eventId,
+            decision = if (allow) "allowed-once" else "rejected"
+        )
         _pendingApprovals.value = _pendingApprovals.value.filterNot { it.eventId == eventId }
     }
 
-    suspend fun answerQuestion(sessionId: String, callId: String, answers: List<String>): Result<Unit> = withRpc { client ->
-        client.answerUserQuestion(sessionId = sessionId, callId = callId, answers = answers)
-        _pendingQuestions.value = _pendingQuestions.value.filterNot {
-            it.sessionId == sessionId && it.callId == callId
+    /** Approves the current call once and switches the session permission preset (e.g. `auto`). */
+    suspend fun approveAndSwitchPermissionPreset(
+        eventId: String,
+        sessionId: String,
+        preset: String = "auto"
+    ): Result<Unit> = withRpc { client ->
+        client.respondApproval(eventId = eventId, decision = "allowed-once")
+        _pendingApprovals.value = _pendingApprovals.value.filterNot { it.eventId == eventId }
+        val sid = sessionId.ifBlank { _currentConversation.value?.id.orEmpty() }
+        if (sid.isNotBlank()) {
+            runCatching {
+                client.setPermissionPreset(sid, preset)
+                _activePermissionPreset.value = preset
+            }.onFailure { Log.w(TAG, "setPermissionPreset($preset) failed: ${it.message}") }
         }
+    }
+
+    suspend fun answerQuestion(
+        request: DshUserQuestionRequest,
+        answers: List<DshQuestionAnswer>
+    ): Result<Unit> = withRpc { client ->
+        try {
+            client.answerUserQuestionWaterfall(eventId = request.eventId, answers = answers)
+        } catch (e: Exception) {
+            val sid = request.sessionId.ifBlank { _currentConversation.value?.id.orEmpty() }
+            val callId = request.waitCallId?.takeIf { it.isNotBlank() } ?: request.callId
+            if (sid.isNotBlank() && callId.isNotBlank()) {
+                client.answerContinuedUserQuestion(sessionId = sid, callId = callId, answers = answers)
+            } else {
+                throw e
+            }
+        }
+        _pendingQuestions.value = _pendingQuestions.value.filterNot { it.eventId == request.eventId }
+    }
+
+    suspend fun rejectQuestion(request: DshUserQuestionRequest): Result<Unit> = withRpc { client ->
+        runCatching { client.rejectUserQuestionWaterfall(eventId = request.eventId) }
+        _pendingQuestions.value = _pendingQuestions.value.filterNot { it.eventId == request.eventId }
     }
 
     suspend fun disconnect(stopLocalEngine: Boolean = false) {
@@ -311,6 +566,11 @@ class DshBackendService(
         followJob = null
         hostEventsJob?.cancel()
         hostEventsJob = null
+        mcpWatchJob?.cancel()
+        mcpWatchJob = null
+        _mcpServers.value = emptyList()
+        _runtimeSkills.value = emptyList()
+        _slashCommands.value = emptyList()
         accountManager.detach()
         mux?.close()
         mux = null
@@ -322,6 +582,28 @@ class DshBackendService(
         _sessionUsage.value = SessionUsageSummary.EMPTY
         _pendingApprovals.value = emptyList()
         _pendingQuestions.value = emptyList()
+        _queuedMessages.value = emptyList()
+        _planModeActive.value = false
+        _permissionPresets.value = emptyList()
+        _activePermissionPreset.value = ""
+        _agentPresets.value = emptyList()
+        _activeAgentPreset.value = ""
+        _planModeActive.value = false
+        _actionCards.value = emptyList()
+        _goalState.value = null
+        _agentTeamState.value = null
+        _backgroundJobs.value = emptyList()
+        jobsWatchJob?.cancel()
+        jobsWatchJob = scope.launch {
+            val c = rpc ?: return@launch
+            runCatching {
+                c.watchJobs(sessionId).collect { jobs ->
+                    if (_currentConversation.value?.id == sessionId) {
+                        _backgroundJobs.value = jobs
+                    }
+                }
+            }
+        }
         if (stopLocalEngine) {
             DshLocalRuntime.stop()
         }
@@ -344,6 +626,260 @@ class DshBackendService(
         refreshCatalogAndSessions()
         if (forkedId.isNotBlank()) selectSession(forkedId)
         forkedId
+    }
+
+    // ── Plugins, Market, MCP & Skills (Official DSH RPCs) ───────────────────
+
+    suspend fun listPluginBundles(): Result<List<DshPluginBundle>> = withRpc { it.listPluginBundles() }
+
+    suspend fun setPluginBundleEnabled(name: String, enabled: Boolean): Result<DshPluginOperationResult> = withRpc { client ->
+        val res = client.setPluginBundleEnabled(name, enabled)
+        refreshSlashCommandsAndSkills()
+        res
+    }
+
+    suspend fun installPluginBundle(
+        spec: String,
+        enabled: Boolean = true,
+        registry: String? = null
+    ): Result<DshPluginOperationResult> = withRpc { client ->
+        val res = client.installPluginBundle(spec = spec, enabled = enabled, registry = registry)
+        refreshSlashCommandsAndSkills()
+        res
+    }
+
+    suspend fun removePluginBundle(name: String): Result<DshPluginOperationResult> = withRpc { client ->
+        val res = client.removePluginBundle(name)
+        refreshSlashCommandsAndSkills()
+        res
+    }
+
+    suspend fun updatePluginBundle(name: String, version: String): Result<DshPluginOperationResult> = withRpc { client ->
+        val res = client.updatePluginBundle(name, version)
+        refreshSlashCommandsAndSkills()
+        res
+    }
+
+    suspend fun pluginRegistries(): Result<DshPluginRegistries> = withRpc { it.pluginRegistries() }
+
+    suspend fun listMarketIndexes(): Result<List<DshMarketIndexSummary>> = withRpc { it.listMarketIndexes() }
+
+    suspend fun searchMarket(
+        url: String,
+        text: String = "",
+        offset: Int = 0,
+        limit: Int = 50
+    ): Result<List<DshMarketPlugin>> = withRpc { it.searchMarket(url, text, offset, limit) }
+
+    suspend fun describeSettings(): Result<List<DshSettingsNamespace>> = withRpc { it.describeSettings() }
+
+    suspend fun mutateSettings(
+        ns: String,
+        ops: List<DshSettingsOp>,
+        expectedRevision: Int? = null
+    ): Result<DshSettingsNamespace> = withRpc { client ->
+        client.mutateSettings(ns = ns, ops = ops, expectedRevision = expectedRevision)
+    }
+
+    suspend fun listProviders(): Result<List<DshProviderInfo>> = withRpc { it.listProviders() }
+
+    suspend fun listConfigurableProviders(): Result<List<DshConfigurableProvider>> =
+        withRpc { it.listConfigurableProviders() }
+
+    suspend fun discoverModels(
+        settingsNs: String,
+        provider: String? = null,
+        baseURL: String? = null,
+        api: String? = null,
+        apiKey: String? = null
+    ): Result<List<DshDiscoveredModel>> = withRpc { client ->
+        client.discoverModels(
+            settingsNs = settingsNs,
+            provider = provider,
+            baseURL = baseURL,
+            api = api,
+            apiKey = apiKey
+        )
+    }
+
+    suspend fun describeCredentials(refs: List<String>): Result<Map<String, DshCredentialInfo>> =
+        withRpc { it.describeCredentials(refs) }
+
+    suspend fun setCredential(ref: String, value: String): Result<Unit> =
+        withRpc { it.setProviderKey(apiKey = value, ref = ref) }
+
+    suspend fun unsetCredential(ref: String): Result<Unit> =
+        withRpc { it.clearProviderKey(ref = ref) }
+
+    suspend fun editGoal(objective: String): Result<DshGoalState?> = withRpc { client ->
+        val sid = _currentConversation.value?.id ?: error("没有活跃会话")
+        val cur = _goalState.value ?: client.goalGet(sid) ?: error("当前会话没有活跃目标")
+        val next = client.goalEdit(sid, cur.id, cur.revision, objective)
+        if (next != null) _goalState.value = next
+        next
+    }
+
+    suspend fun pauseGoal(): Result<DshGoalState?> = withRpc { client ->
+        val sid = _currentConversation.value?.id ?: error("没有活跃会话")
+        val cur = _goalState.value ?: client.goalGet(sid) ?: error("当前会话没有活跃目标")
+        val next = client.goalPause(sid, cur.id, cur.revision)
+        if (next != null) _goalState.value = next
+        next
+    }
+
+    suspend fun resumeGoal(): Result<DshGoalState?> = withRpc { client ->
+        val sid = _currentConversation.value?.id ?: error("没有活跃会话")
+        val cur = _goalState.value ?: client.goalGet(sid) ?: error("当前会话没有活跃目标")
+        val next = client.goalResume(sid, cur.id, cur.revision)
+        if (next != null) _goalState.value = next
+        next
+    }
+
+    suspend fun clearGoal(): Result<Unit> = withRpc { client ->
+        val sid = _currentConversation.value?.id ?: error("没有活跃会话")
+        val cur = _goalState.value ?: client.goalGet(sid) ?: error("当前会话没有活跃目标")
+        client.goalClear(sid, cur.id, cur.revision)
+        _goalState.value = null
+    }
+
+    suspend fun setAgentTeamEnabled(enabled: Boolean): Result<Unit> = withRpc { client ->
+        val sid = _currentConversation.value?.id ?: error("没有活跃会话")
+        client.setAgentTeamEnabled(sid, enabled)
+        _agentTeamState.value = (_agentTeamState.value ?: DshAgentTeamState()).copy(enabled = enabled)
+    }
+
+    fun followJobOutput(jobId: String, from: Long? = null): Flow<DshJobOutputFrame>? {
+        val c = rpc ?: return null
+        return c.followJobOutput(_currentConversation.value?.id, jobId, from)
+    }
+
+    suspend fun killJob(jobId: String): Result<String> = withRpc { client ->
+        val sid = _currentConversation.value?.id ?: error("没有活跃会话")
+        client.killJob(sid, jobId)
+    }
+
+    fun watchConnectorAccounts(): Flow<List<DshConnectorAccount>>? = rpc?.watchConnectorAccounts()
+
+    suspend fun startConnectorOperation(key: String, operation: String): Result<String> =
+        withRpc { it.startConnectorOperation(key, operation) }
+
+    suspend fun cancelConnectorOperation(key: String, id: String): Result<Unit> =
+        withRpc { it.cancelConnectorOperation(key, id) }
+
+    suspend fun sessionRefCandidates(query: String): Result<List<DshSessionRefCandidate>> = withRpc { client ->
+        val sid = _currentConversation.value?.id ?: return@withRpc emptyList()
+        client.sessionRefCandidates(sid, query)
+    }
+
+    suspend fun refreshModelCatalog(): Result<DshModelCatalog> = withRpc { client ->
+        val catalog = client.modelCatalog()
+        applyModelCatalog(catalog)
+        catalog
+    }
+
+    suspend fun configuredMcpServers(): Result<Map<String, JsonObject>> = withRpc { client ->
+        val ns = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
+        val serversObj = ns?.value?.get("servers") as? JsonObject ?: return@withRpc emptyMap()
+        serversObj.entries.mapNotNull { (k, v) ->
+            (v as? JsonObject)?.let { k to it }
+        }.toMap()
+    }
+
+    suspend fun upsertMcpServer(name: String, config: JsonObject): Result<Unit> = withRpc { client ->
+        val ns = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
+            ?: throw IllegalStateException("当前 DSH 引擎未启用 mcp-manager 设置命名空间")
+        client.mutateSettings(
+            ns = MCP_MANAGER_NAMESPACE,
+            ops = listOf(DshSettingsOp.Set(listOf("servers", name), config)),
+            expectedRevision = ns.revision
+        )
+    }
+
+    suspend fun removeMcpServer(name: String): Result<Unit> = withRpc { client ->
+        val ns = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
+            ?: throw IllegalStateException("当前 DSH 引擎未启用 mcp-manager 设置命名空间")
+        client.mutateSettings(
+            ns = MCP_MANAGER_NAMESPACE,
+            ops = listOf(DshSettingsOp.Unset(listOf("servers", name))),
+            expectedRevision = ns.revision
+        )
+    }
+
+    suspend fun setMcpServerEnabled(name: String, enabled: Boolean): Result<Unit> = withRpc { client ->
+        val ns = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
+            ?: throw IllegalStateException("当前 DSH 引擎未启用 mcp-manager 设置命名空间")
+        client.mutateSettings(
+            ns = MCP_MANAGER_NAMESPACE,
+            ops = listOf(DshSettingsOp.Set(listOf("servers", name, "enabled"), JsonPrimitive(enabled))),
+            expectedRevision = ns.revision
+        )
+    }
+
+    suspend fun probeMcpServer(name: String): Result<DshMcpProbeResult> = withRpc { it.probeMcpServer(name) }
+
+    suspend fun restartMcpServer(name: String): Result<Unit> = withRpc { it.restartMcpServer(name) }
+
+    suspend fun refreshSlashCommandsAndSkills(sessionId: String? = _currentConversation.value?.sessionId) {
+        val client = rpc ?: return
+        val effectiveSessionId = sessionId?.takeIf { it.isNotBlank() }
+            ?: _conversations.value.firstOrNull()?.sessionId
+        val hostCommands = runCatching { client.listCommands(effectiveSessionId) }
+            .onFailure { Log.w(TAG, "commands/list failed: ${it.message}") }
+            .getOrDefault(emptyList())
+        val skills = if (!effectiveSessionId.isNullOrBlank()) {
+            runCatching { client.listSkills(effectiveSessionId) }
+                .onFailure { Log.w(TAG, "skills/list failed: ${it.message}") }
+                .getOrDefault(emptyList())
+        } else emptyList()
+        _runtimeSkills.value = skills
+
+        val items = ArrayList<SlashCommandItem>(hostCommands.size + skills.size)
+        val seen = HashSet<String>()
+        for (cmd in hostCommands) {
+            if (cmd.name.equals("export", ignoreCase = true)) continue
+            val key = cmd.name.lowercase()
+            if (!seen.add(key)) continue
+            items += SlashCommandItem(
+                name = cmd.name,
+                command = "/${cmd.name}",
+                description = cmd.description,
+                type = "command",
+                argumentHint = cmd.inputHint.orEmpty()
+            )
+        }
+        for (skill in skills) {
+            val key = skill.name.lowercase()
+            if (!seen.add(key)) continue
+            items += SlashCommandItem(
+                name = skill.name,
+                command = "/${skill.name}",
+                description = skill.description.ifBlank { skill.whenToUse.orEmpty() },
+                type = "skill",
+                path = skill.path.orEmpty()
+            )
+        }
+        _slashCommands.value = items
+    }
+
+    suspend fun executeSlashCommand(commandLine: String): Result<JsonElement> = withRpc { client ->
+        val sid = _currentConversation.value?.sessionId?.takeIf { it.isNotBlank() }
+            ?: createAndSelectSession().getOrThrow()
+        client.executeCommand(sid, commandLine)
+    }
+
+    private fun startWatchingMcpServers(rpcClient: DshRpcClient) {
+        mcpWatchJob?.cancel()
+        mcpWatchJob = scope.launch {
+            runCatching {
+                rpcClient.watchMcpServers().collect { servers ->
+                    _mcpServers.value = servers
+                }
+            }.onFailure { e ->
+                if (e !is CancellationException) {
+                    Log.w(TAG, "mcpManager/watch unavailable: ${e.message}")
+                }
+            }
+        }
     }
 
     private suspend inline fun <T> withRpc(block: suspend (DshRpcClient) -> T): Result<T> {
@@ -387,7 +923,9 @@ class DshBackendService(
 
         accountManager.attach(rpcClient, callbackOrigin)
         observeHostEvents(muxClient)
+        startWatchingMcpServers(rpcClient)
         refreshCatalogAndSessions()
+        refreshSlashCommandsAndSkills()
     }
 
     private fun observeHostEvents(muxClient: DshMuxClient) {
@@ -399,29 +937,17 @@ class DshBackendService(
                     val questions = ArrayList<DshUserQuestionRequest>()
                     for ((eventId, wf) in map) {
                         val payload = wf.payload as? JsonObject ?: continue
-                        val sid = payload.str("sessionId") ?: payload.str("agentId") ?: ""
-                        val callId = payload.str("callId") ?: ""
                         when (wf.name) {
-                            "approval/request" -> approvals += DshApprovalRequest(
+                            "approval/request" -> approvals += DshProtocol.decodeApprovalRequest(
                                 eventId = eventId,
-                                sessionId = sid,
-                                callId = callId,
-                                toolName = payload.str("toolName") ?: payload.str("name") ?: "tool",
-                                description = payload.str("description") ?: payload.str("summary") ?: "",
-                                rawPayload = payload
+                                agentId = wf.agentId,
+                                payload = payload
                             )
-                            "user-questions/request" -> {
-                                val opts = (payload["options"] as? JsonArray).orEmpty()
-                                    .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                                questions += DshUserQuestionRequest(
-                                    eventId = eventId,
-                                    sessionId = sid,
-                                    callId = callId,
-                                    question = payload.str("question") ?: payload.str("message") ?: "",
-                                    options = opts,
-                                    rawPayload = payload
-                                )
-                            }
+                            "user-questions/request" -> questions += DshProtocol.decodeUserQuestionRequest(
+                                eventId = eventId,
+                                agentId = wf.agentId,
+                                payload = payload
+                            )
                         }
                     }
                     _pendingApprovals.value = approvals
@@ -429,8 +955,22 @@ class DshBackendService(
                 }
             }
             muxClient.hostEvents.collect { ev ->
-                if (ev is DshHostEvent.Emit && ev.name in REFRESH_TRIGGER_EVENTS) {
-                    refreshCatalogAndSessions()
+                if (ev is DshHostEvent.Emit) {
+                    if (ev.name in REFRESH_TRIGGER_EVENTS) {
+                        refreshCatalogAndSessions()
+                    }
+                    if (ev.name in EXTENSION_REFRESH_EVENTS) {
+                        refreshSlashCommandsAndSkills()
+                        refreshPresets()
+                    }
+                    if (ev.name == "api-session/error") {
+                        val args = ev.payload as? JsonArray
+                        val errSid = (args?.getOrNull(0) as? JsonPrimitive)?.contentOrNull
+                        val errMsg = (args?.getOrNull(1) as? JsonPrimitive)?.contentOrNull
+                        if (!errMsg.isNullOrBlank() && (errSid.isNullOrBlank() || errSid == _currentConversation.value?.id)) {
+                            _error.value = errMsg
+                        }
+                    }
                 }
             }
         }
@@ -438,8 +978,17 @@ class DshBackendService(
 
     private fun startFollowingSession(sessionId: String) {
         followJob?.cancel()
-        val transcript = DshTranscript(sessionId)
+        val sessionCwd = _currentConversation.value?.workingDirectory
+            ?: _conversations.value.firstOrNull { it.id == sessionId }?.workingDirectory
+        val transcript = DshTranscript(
+            conversationId = sessionId,
+            sessionCwd = sessionCwd,
+            resolveCachedImagePath = { attId -> resolveHydratedImagePath(sessionId, attId) }
+        )
         _messages.value = emptyList()
+        _queuedMessages.value = emptyList()
+        _planModeActive.value = false
+        _actionCards.value = emptyList()
         _contextState.value = ContextWindowState.EMPTY
         _sessionUsage.value = SessionUsageSummary.EMPTY
 
@@ -452,8 +1001,23 @@ class DshBackendService(
                         transcript.applyFollowFrame(frame)
                         val msgs = transcript.toChatMessages()
                         _messages.value = msgs
+                        _queuedMessages.value = transcript.queuedMessages()
+                        _planModeActive.value = transcript.isPlanModeActive
+                        _actionCards.value = transcript.activeActionCards()
+                        _goalState.value = transcript.currentGoal
+                        _agentTeamState.value = transcript.currentAgentTeam
+                        val missingImages = transcript.missingImageRefs()
+                        if (missingImages.isNotEmpty()) {
+                            hydrateHistoricalImages(sessionId, missingImages, transcript)
+                        }
                         _isStreaming.value = transcript.isRunning
                         _runState.value = AgentRunSnapshot(phase = transcript.currentPhase())
+                        transcript.currentPermissionPreset?.takeIf { it.isNotBlank() }?.let {
+                            _activePermissionPreset.value = it
+                        }
+                        transcript.currentAgentPreset?.takeIf { it.isNotBlank() }?.let {
+                            _activeAgentPreset.value = it
+                        }
                         updateTelemetry(sessionId, msgs)
                         transcript.sessionTitle?.let { t ->
                             _currentConversation.value = _currentConversation.value?.copy(title = t)
@@ -554,28 +1118,97 @@ class DshBackendService(
         }
     }
 
-    private fun DshSessionSummary.toConversation(): Conversation = Conversation(
-        id = sessionId,
-        title = title ?: DEFAULT_SESSION_TITLE,
-        sessionId = sessionId,
-        createdAt = createdAtMs,
-        updatedAt = updatedAtMs,
-        isRunning = running,
-        agent = AgentKind.DSH,
-        archived = archived,
-        workspaceUri = cwd?.takeIf { it.isNotBlank() }?.let { ai.antigem.data.agent.workspaceUri(it) }.orEmpty(),
-        workingDirectory = cwd
-    )
+    private fun resolveHydratedImagePath(sessionId: String, attachmentId: String): String? {
+        val key = "$sessionId:$attachmentId"
+        hydratedImagePaths[key]?.let { path ->
+            if (File(path).isFile) return path
+        }
+        val dir = File(context.cacheDir, "dsh-attachments/${sessionId.replace(Regex("[^A-Za-z0-9._-]"), "_")}")
+        val safeId = attachmentId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val existing = dir.listFiles()?.firstOrNull { it.nameWithoutExtension == safeId && it.isFile }
+        if (existing != null) {
+            hydratedImagePaths[key] = existing.absolutePath
+            return existing.absolutePath
+        }
+        return null
+    }
+
+    private fun hydrateHistoricalImages(
+        sessionId: String,
+        refs: List<DshTranscript.RemoteImageRef>,
+        transcript: DshTranscript
+    ) {
+        val client = rpc ?: return
+        for (ref in refs) {
+            val key = "$sessionId:${ref.attachmentId}"
+            if (!inFlightImageFetches.add(key)) continue
+            scope.launch {
+                try {
+                    val bytes = client.readAttachment(
+                        sessionId = sessionId,
+                        attachmentId = ref.attachmentId,
+                        mediaType = ref.mediaType,
+                        name = ref.name
+                    ) ?: return@launch
+                    val dir = File(context.cacheDir, "dsh-attachments/${sessionId.replace(Regex("[^A-Za-z0-9._-]"), "_")}")
+                    dir.mkdirs()
+                    val ext = when (ref.mediaType?.lowercase()) {
+                        "image/jpeg", "image/jpg" -> "jpg"
+                        "image/webp" -> "webp"
+                        "image/gif" -> "gif"
+                        else -> "png"
+                    }
+                    val safeId = ref.attachmentId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    val outFile = File(dir, "$safeId.$ext")
+                    outFile.writeBytes(bytes)
+                    hydratedImagePaths[key] = outFile.absolutePath
+                    if (_currentConversation.value?.id == sessionId) {
+                        _messages.value = transcript.toChatMessages()
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "hydrate image ${ref.attachmentId} failed: ${e.message}")
+                } finally {
+                    inFlightImageFetches.remove(key)
+                }
+            }
+        }
+    }
+
+    private fun DshSessionSummary.toConversation(): Conversation {
+        val isSubagent = !parentSessionId.isNullOrBlank() || origin == "subagent"
+        return Conversation(
+            id = sessionId,
+            title = title ?: if (isSubagent) "DSH 子任务" else DEFAULT_SESSION_TITLE,
+            sessionId = sessionId,
+            createdAt = createdAtMs,
+            updatedAt = updatedAtMs,
+            isRunning = running,
+            agent = AgentKind.DSH,
+            archived = archived,
+            parentConversationId = parentSessionId,
+            subagentRole = if (isSubagent) (title ?: "子任务") else null,
+            subagentTypeName = if (isSubagent) "DSH Subagent" else null,
+            nestingDepth = if (isSubagent) 1 else 0,
+            workspaceUri = cwd?.takeIf { it.isNotBlank() }?.let { ai.antigem.data.agent.workspaceUri(it) }.orEmpty(),
+            workingDirectory = cwd
+        )
+    }
 
     private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
 
     companion object {
         private const val TAG = "DshBackendService"
         private const val DEFAULT_SESSION_TITLE = "DeepSeek DSH"
+        private const val MCP_MANAGER_NAMESPACE = "mcp-manager"
         private val REFRESH_TRIGGER_EVENTS = setOf(
             "api-session/added",
             "api-session/removed",
             "credentials/reference-updated"
+        )
+        private val EXTENSION_REFRESH_EVENTS = setOf(
+            "plugin-manager/changed",
+            "commands/change",
+            "agent-preset/selected"
         )
     }
 }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -83,6 +84,9 @@ class DshAccountManager(
     private var watchJob: Job? = null
 
     @Volatile
+    private var signInPollJob: Job? = null
+
+    @Volatile
     private var openedAttemptId: String? = null
 
     @Volatile
@@ -106,16 +110,21 @@ class DshAccountManager(
                 Log.w(TAG, "Initial account/getState failed: ${e.message}")
             }
 
-            try {
-                client.watchAccount().collect { view ->
-                    applyView(view)
+            while (true) {
+                try {
+                    client.watchAccount().collect { view ->
+                        applyView(view, autoOpenBrowser = false)
+                    }
+                    delay(1_000L)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (e: DshRemoteException) {
+                    if (handleRemoteError(e)) return@launch
+                    delay(1_500L)
+                } catch (e: Exception) {
+                    Log.w(TAG, "account/watch interrupted, retrying: ${e.message}")
+                    delay(1_500L)
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: DshRemoteException) {
-                handleRemoteError(e)
-            } catch (e: Exception) {
-                Log.w(TAG, "account/watch stopped: ${e.message}")
             }
         }
     }
@@ -123,6 +132,8 @@ class DshAccountManager(
     fun detach() {
         watchJob?.cancel()
         watchJob = null
+        signInPollJob?.cancel()
+        signInPollJob = null
         rpc = null
         callbackOrigin = null
         openedAttemptId = null
@@ -134,7 +145,7 @@ class DshAccountManager(
      * Begins official DeepSeek OAuth sign-in (WeChat / Phone / Password).
      * Automatically opens the authorization URL in the browser once the host provides it.
      */
-    suspend fun startSignIn(autoOpenBrowser: Boolean = true): Result<DshAccountView> {
+    suspend fun startSignIn(autoOpenBrowser: Boolean = false): Result<DshAccountView> {
         val client = rpc ?: return Result.failure(IllegalStateException("DSH 本地引擎尚未连接"))
         val origin = callbackOrigin
             ?: return Result.failure(IllegalStateException("官方账号登录仅支持本机回环引擎 (http://127.0.0.1:<port>)"))
@@ -147,6 +158,9 @@ class DshAccountManager(
         return try {
             val view = client.startSignIn(callbackOrigin = origin, loginSource = "web")
             applyView(view, autoOpenBrowser = autoOpenBrowser)
+            if (!view.signedIn && view.attempt?.phase == DshSignInPhase.INITIALIZING) {
+                startInitializingFallbackPoll(client, autoOpenBrowser)
+            }
             Result.success(view)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -302,6 +316,27 @@ class DshAccountManager(
         )
     }
 
+    /**
+     * Fallback poller while an attempt is still in `initializing` (before `authorizeUrl`
+     * arrives) so a transient `account/watch` hiccup never strands the user on "申请授权链接…".
+     */
+    private fun startInitializingFallbackPoll(client: DshRpcClient, autoOpenBrowser: Boolean) {
+        signInPollJob?.cancel()
+        signInPollJob = scope.launch {
+            repeat(50) {
+                delay(400L)
+                if (rpc !== client) return@launch
+                val cur = _state.value
+                if (cur.signedIn || !cur.signingIn || !cur.authorizeUrl.isNullOrBlank()) return@launch
+                val latest = runCatching { client.getAccountState() }.getOrNull() ?: return@repeat
+                applyView(latest, autoOpenBrowser = autoOpenBrowser)
+                if (latest.signedIn || latest.attempt?.phase != DshSignInPhase.INITIALIZING) {
+                    return@launch
+                }
+            }
+        }
+    }
+
     private fun mapErrorCode(code: DshSignInErrorCode?): String = when (code) {
         DshSignInErrorCode.NO_RESPONSE -> "无法连接 DeepSeek 登录服务，请检查网络"
         DshSignInErrorCode.NETWORK -> "DeepSeek 服务暂时不可用，请稍后重试"
@@ -314,11 +349,14 @@ class DshAccountManager(
         private const val TAG = "DshAccountManager"
 
         fun openSystemBrowser(context: Context, url: String): Boolean = runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
             true
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to open system browser for DSH auth URL: ${err.message}", err)
         }.getOrDefault(false)
     }
 }

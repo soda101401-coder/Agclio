@@ -238,7 +238,8 @@ internal fun ExtensionsMenuScreen(
     claude: ai.antigem.data.agent.claude.ClaudeConfigManager?,
     codex: ai.antigem.data.agent.codex.CodexChatBackend?,
     openCode: ai.antigem.data.agent.opencode.OpenCodeChatBackend?,
-    enabledAgents: Set<ai.antigem.domain.model.AgentKind>
+    enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
+    dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null
 ) {
     var selectedTab by remember { mutableStateOf(0) }
     val c = AppColors
@@ -262,7 +263,7 @@ internal fun ExtensionsMenuScreen(
         )
         SettingsSectionFooter(stringResource(R.string.agclio_extensions_scope))
         if (selectedTab == 0) {
-            SharedMcpContent(mcpManager, claude, codex, openCode, enabledAgents)
+            SharedMcpContent(mcpManager, claude, codex, openCode, enabledAgents, dsh)
         } else {
             AgentSkillsContent(null, c.primary, showAdd = true, showInstalled = true)
         }

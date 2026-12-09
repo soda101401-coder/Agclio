@@ -1,15 +1,27 @@
 package ai.antigem.data.agent.dsh
 
 import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.PlanStepItem
+import ai.antigem.domain.model.StructuredBlock
+import ai.antigem.domain.model.QueuedMessage
 import ai.antigem.domain.model.TokenUsage
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
+import ai.antigem.protocol.dsh.DshActionCard
+import ai.antigem.protocol.dsh.DshAgentTeamState
+import ai.antigem.protocol.dsh.DshExtensionsProtocol
+import ai.antigem.protocol.dsh.DshGoalState
+import ai.antigem.protocol.dsh.DshProtocol
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
@@ -17,16 +29,39 @@ import java.util.TreeMap
 
 /**
  * Folds official `@deepseek-ai/dsh` `session/follow` frames (`snapshot`, `event`,
- * `assistant-stream`) into Agclio's [ChatMessage] list and [AgentRunPhase].
+ * `assistant-stream`) into Agclio's [ChatMessage] list, [QueuedMessage] inbox,
+ * session presets, and [AgentRunPhase].
  */
-class DshTranscript(private val conversationId: String) {
+class DshTranscript(
+    private val conversationId: String,
+    private val sessionCwd: String? = null,
+    private val resolveCachedImagePath: (String) -> String? = { null }
+) {
+    data class RemoteImageRef(
+        val attachmentId: String,
+        val mediaType: String?,
+        val name: String?
+    )
     private val durableEvents = TreeMap<Int, JsonObject>()
+    private var cursorSeq: Int = -1
     private var draftAttemptId: String? = null
     private val draftText = StringBuilder()
     private val draftReasoning = StringBuilder()
     private val draftToolCalls = LinkedHashMap<String, MutableToolDraft>()
+    private val inbox = linkedMapOf(
+        "next-step" to mutableListOf<JsonObject>(),
+        "next-turn" to mutableListOf<JsonObject>()
+    )
     private var running = false
     private var title: String? = null
+    private var permissionPreset: String? = null
+    private var agentPreset: String? = null
+    private var planModeActive: Boolean = false
+    private var snapshotTodos: List<PlanStepItem> = emptyList()
+    private val actionCardProposals = LinkedHashMap<String, DshActionCard>()
+    private val actionCardDecisions = HashMap<String, String>()
+    private var goalState: DshGoalState? = null
+    private var agentTeamState: DshAgentTeamState? = null
 
     private data class MutableToolDraft(
         val callId: String,
@@ -36,6 +71,11 @@ class DshTranscript(private val conversationId: String) {
 
     val isRunning: Boolean get() = running
     val sessionTitle: String? get() = title
+    val currentPermissionPreset: String? get() = permissionPreset
+    val currentAgentPreset: String? get() = agentPreset
+    val isPlanModeActive: Boolean get() = planModeActive
+    val currentGoal: DshGoalState? get() = goalState
+    val currentAgentTeam: DshAgentTeamState? get() = agentTeamState
 
     /** Applies one JSON frame emitted by `session/follow`. */
     fun applyFollowFrame(frame: JsonElement) {
@@ -50,17 +90,56 @@ class DshTranscript(private val conversationId: String) {
     private fun applySnapshot(snapshot: JsonObject) {
         durableEvents.clear()
         clearDraft()
-        val projections = snapshot["projections"] as? JsonObject
-        projections?.str("title")?.takeIf { it.isNotBlank() }?.let { title = it }
-        (snapshot["events"] as? JsonArray)?.forEach { el ->
-            (el as? JsonObject)?.let { recordDurableEvent(it) }
+        cursorSeq = snapshot.int("cursor") ?: -1
+        val rawProjections = snapshot["projections"] as? JsonObject
+        val values = (rawProjections?.get("values") as? JsonObject) ?: rawProjections
+        values?.str("title")?.takeIf { it.isNotBlank() }?.let { title = it }
+        values?.str("agentPreset")?.takeIf { it.isNotBlank() }?.let { agentPreset = it }
+        (values?.get("permissions") as? JsonObject)?.str("currentValue")?.takeIf { it.isNotBlank() }?.let {
+            permissionPreset = it
         }
-        projections?.str("running")?.let { running = it == "true" }
+        (values?.get("plan") as? JsonObject)?.let { planObj ->
+            val active = planObj.bool("active") == true
+            val pending = planObj.bool("pending") == true
+            planModeActive = if (pending) !active else active
+        }
+        snapshotTodos = parseTodoItems(values?.get("todos") as? JsonArray)
+        applyActionCardsProjection(values?.get("actionCards") as? JsonObject)
+        goalState = DshExtensionsProtocol.decodeGoalState(values?.get("goal"))
+        agentTeamState = DshExtensionsProtocol.decodeAgentTeamState(values?.get("agentTeam"))
+        applyInboxProjection(values?.get("inbox") as? JsonObject)
+
+        (snapshot["events"] as? JsonArray)?.forEach { el ->
+            (el as? JsonObject)?.let { recordDurableEvent(it, fromSnapshot = true) }
+        }
+        val runningBool = rawProjections?.bool("running")
+            ?: values?.bool("running")
+            ?: (snapshot["header"] as? JsonObject)?.bool("running")
+        if (runningBool != null) {
+            running = runningBool
+        }
     }
 
-    private fun recordDurableEvent(event: JsonObject) {
+    private fun applyInboxProjection(inboxObj: JsonObject?) {
+        inbox["next-step"] = mutableListOf()
+        inbox["next-turn"] = mutableListOf()
+        if (inboxObj == null) return
+        for (target in listOf("next-step", "next-turn")) {
+            val arr = inboxObj[target] as? JsonArray ?: continue
+            val list = inbox.getOrPut(target) { mutableListOf() }
+            for (item in arr) {
+                (item as? JsonObject)?.let(list::add)
+            }
+        }
+    }
+
+    private fun recordDurableEvent(event: JsonObject, fromSnapshot: Boolean = false) {
         val seq = event.int("seq") ?: ((if (durableEvents.isEmpty()) 0 else durableEvents.lastKey()) + 1)
+        val fresh = !fromSnapshot && seq > cursorSeq
         durableEvents[seq] = event
+        if (fresh) cursorSeq = seq
+
+        val data = (event["data"] as? JsonObject) ?: event
         when (event.str("type")) {
             "turn/start" -> running = true
             "turn/end" -> {
@@ -68,7 +147,45 @@ class DshTranscript(private val conversationId: String) {
                 clearDraft()
             }
             "assistant/message" -> clearDraft()
-            "session/title" -> event.str("title")?.takeIf { it.isNotBlank() }?.let { title = it }
+            "session/title" -> (data.str("title") ?: event.str("title"))?.takeIf { it.isNotBlank() }?.let { title = it }
+            "agent/inbox/spliced" -> if (fresh) applyInboxSplice(data)
+            "approval/policy" -> {
+                val preset = data.str("preset") ?: data.str("currentValue") ?: data.str("value")
+                if (!preset.isNullOrBlank()) permissionPreset = preset
+            }
+            "plan-mode/entered", "plan/enter" -> planModeActive = true
+            "plan-mode/exited", "plan/exit" -> planModeActive = false
+            "plan-mode/changed", "plan/state" -> {
+                val active = data.bool("active")
+                val pending = data.bool("pending") == true
+                if (active != null) planModeActive = if (pending) !active else active
+            }
+            "todo/write" -> {
+                val parsed = parseTodoItems(data["todos"] as? JsonArray)
+                snapshotTodos = parsed
+            }
+            "action-cards/decision" -> {
+                val cid = data.str("cardId")
+                val phase = data.str("phase")
+                if (!cid.isNullOrBlank() && !phase.isNullOrBlank()) {
+                    actionCardDecisions[cid] = phase
+                }
+            }
+        }
+    }
+
+    private fun applyInboxSplice(data: JsonObject) {
+        val target = data.str("target") ?: return
+        val list = inbox.getOrPut(target) { mutableListOf() }
+        val start = (data.int("start") ?: 0).coerceIn(0, list.size)
+        val removed = (data.int("removedCount") ?: 0).coerceAtLeast(0)
+        val end = (start + removed).coerceIn(start, list.size)
+        if (end > start) {
+            list.subList(start, end).clear()
+        }
+        val inserted = (data["inserted"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        if (inserted.isNotEmpty()) {
+            list.addAll(start, inserted)
         }
     }
 
@@ -109,6 +226,32 @@ class DshTranscript(private val conversationId: String) {
         return AgentRunPhase.WAITING_MODEL
     }
 
+    /** Projects queued/steering inbox items into Agclio's unified [QueuedMessage] list. */
+    fun queuedMessages(): List<QueuedMessage> {
+        val result = ArrayList<QueuedMessage>()
+        fun appendTarget(target: String, steering: Boolean) {
+            val items = inbox[target] ?: return
+            for ((idx, msg) in items.withIndex()) {
+                val id = msg.str("id")?.takeIf { it.isNotBlank() } ?: "$target-$idx"
+                val parts = msg["content"] as? JsonArray
+                val text = extractPartsByType(parts, "text").trim()
+                val attCount = countAttachments(parts)
+                result += QueuedMessage(
+                    id = id,
+                    text = text.ifBlank { if (attCount > 0) "[$attCount 个附件]" else "" },
+                    attachmentCount = attCount,
+                    canSendNow = !steering,
+                    canDelete = true,
+                    isPending = false,
+                    interruptsCurrentTurn = false
+                )
+            }
+        }
+        appendTarget("next-step", steering = true)
+        appendTarget("next-turn", steering = false)
+        return result
+    }
+
     /** Projects durable events + active streaming draft into Agclio [ChatMessage]s. */
     fun toChatMessages(): List<ChatMessage> {
         val result = ArrayList<ChatMessage>(durableEvents.size + 1)
@@ -116,39 +259,51 @@ class DshTranscript(private val conversationId: String) {
 
         for (event in durableEvents.values) {
             if (event.str("type") == "tool/result") {
-                val callId = event.str("callId") ?: continue
-                val ok = event["failure"] == null
-                val parts = event["parts"] as? JsonArray ?: event["content"] as? JsonArray
+                val data = (event["data"] as? JsonObject) ?: event
+                val callId = data.str("callId") ?: continue
+                val ok = data["failure"] == null
+                val parts = data["parts"] as? JsonArray ?: data["content"] as? JsonArray
                 val text = extractPartsByType(parts, "text")
-                    .ifBlank { (event["failure"] as? JsonObject)?.str("message").orEmpty() }
+                    .ifBlank { (data["failure"] as? JsonObject)?.str("message").orEmpty() }
                 toolResults[callId] = text to ok
             }
         }
 
         for ((seq, event) in durableEvents) {
             val type = event.str("type") ?: continue
-            val ts = event.long("timestamp") ?: System.currentTimeMillis()
+            val data = (event["data"] as? JsonObject) ?: event
+            val ts = event.long("timestamp") ?: event.long("time") ?: System.currentTimeMillis()
             when (type) {
                 "user/message" -> {
-                    val sourceKind = (event["source"] as? JsonObject)?.str("kind")
+                    val sourceKind = (data["source"] as? JsonObject)?.str("kind")
                     if (sourceKind != null && sourceKind != "user") continue
-                    val text = extractPartsByType(event["content"] as? JsonArray, "text")
-                    if (text.isBlank()) continue
+                    val parts = data["content"] as? JsonArray
+                    val text = extractPartsByType(parts, "text")
+                    val attachments = extractAttachments(parts, seq)
+                    if (text.isBlank() && attachments.isEmpty()) continue
                     result += ChatMessage(
                         id = "dsh-u-$seq",
                         conversationId = conversationId,
                         role = MessageRole.USER,
                         content = text,
+                        attachments = attachments,
                         createdAt = ts,
                         sequence = seq
                     )
                 }
                 "assistant/message" -> {
-                    val contentArr = event["content"] as? JsonArray
-                    val text = extractPartsByType(contentArr, "text")
+                    val msgObj = (data["message"] as? JsonObject) ?: data
+                    val contentArr = msgObj["content"] as? JsonArray
+                    val rawText = extractPartsByType(contentArr, "text")
+                    val msgId = msgObj.str("id")?.takeIf { it.isNotBlank() } ?: "dsh-a-$seq"
+                    val (text, inlineCard) = stripActionCardFences(rawText, msgId, data.int("turn") ?: 0)
+                    if (inlineCard != null && inlineCard.cardId !in actionCardProposals) {
+                        actionCardProposals[inlineCard.cardId] = inlineCard
+                    }
                     val reasoning = extractPartsByType(contentArr, "reasoning").takeIf { it.isNotBlank() }
                     val calls = extractToolCalls(contentArr, toolResults)
-                    val usage = parseUsage(event["usage"] as? JsonObject)
+                    val subagentBlocks = extractSubagentBlocks(contentArr, toolResults, seq, ts)
+                    val usage = parseUsage(data["usage"] as? JsonObject)
                     result += ChatMessage(
                         id = "dsh-a-$seq",
                         conversationId = conversationId,
@@ -156,13 +311,143 @@ class DshTranscript(private val conversationId: String) {
                         content = text,
                         thoughtText = reasoning,
                         toolCalls = calls,
+                        structuredBlocks = subagentBlocks,
                         isStreaming = false,
                         tokenUsage = usage,
                         createdAt = ts,
-                        modelId = event.str("model"),
+                        modelId = data.str("model") ?: msgObj.str("model"),
                         sequence = seq
                     )
                 }
+                "turn/end" -> {
+                    val reason = data["reason"] as? JsonObject ?: continue
+                    val kind = reason.str("kind") ?: continue
+                    if (kind == "error") {
+                        val errObj = reason["error"] as? JsonObject
+                        val code = errObj?.str("code")?.takeIf { it.isNotBlank() }
+                        val msg = errObj?.str("message")?.takeIf { it.isNotBlank() }
+                            ?: reason.str("message")?.takeIf { it.isNotBlank() }
+                            ?: "本轮请求执行失败"
+                        val formatted = if (code != null) "**执行失败（$code）：** $msg" else "**执行失败：** $msg"
+                        result += ChatMessage(
+                            id = "dsh-err-$seq",
+                            conversationId = conversationId,
+                            role = MessageRole.SYSTEM,
+                            content = formatted,
+                            createdAt = ts,
+                            sequence = seq
+                        )
+                    } else if (kind == "max-tokens") {
+                        result += ChatMessage(
+                            id = "dsh-max-$seq",
+                            conversationId = conversationId,
+                            role = MessageRole.SYSTEM,
+                            content = "本轮输出已达到最大 Token 上限。",
+                            createdAt = ts,
+                            sequence = seq
+                        )
+                    }
+                }
+                "tool-workflow/run-start", "tool-workflow/agent-start",
+                "tool-workflow/agent-end", "tool-workflow/run-end" -> {
+                    // Folded below into workflow blocks on assistant messages.
+                }
+                "deliverables/presented" -> {
+                    val files = (data["files"] as? JsonArray).orEmpty().mapIndexedNotNull { idx, el ->
+                        val fObj = el as? JsonObject ?: return@mapIndexedNotNull null
+                        val rawPath = fObj.str("path")?.trim()?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+                        val resolvedPath = if (rawPath.startsWith("/") || sessionCwd.isNullOrBlank()) rawPath
+                            else "${sessionCwd.trimEnd('/')}/$rawPath"
+                        val fileName = resolvedPath.substringAfterLast('/').ifBlank { rawPath }
+                        val desc = fObj.str("description")?.trim().orEmpty()
+                        StructuredBlock.ArtifactDelivery(
+                            id = "dsh-deliv-$seq-$idx",
+                            sequence = seq,
+                            timestampMs = ts,
+                            status = ExecutionState.SUCCESS,
+                            nativeEventId = data.str("callId") ?: "dsh-deliv-$seq",
+                            name = fileName,
+                            uri = resolvedPath,
+                            summary = desc,
+                            userFacing = true
+                        )
+                    }
+                    if (files.isNotEmpty()) {
+                        val lastAssistantIdx = result.indexOfLast { it.role == MessageRole.ASSISTANT }
+                        if (lastAssistantIdx >= 0) {
+                            val existing = result[lastAssistantIdx]
+                            result[lastAssistantIdx] = existing.copy(
+                                structuredBlocks = existing.structuredBlocks + files
+                            )
+                        } else {
+                            result += ChatMessage(
+                                id = "dsh-deliv-msg-$seq",
+                                conversationId = conversationId,
+                                role = MessageRole.ASSISTANT,
+                                content = "",
+                                structuredBlocks = files,
+                                createdAt = ts,
+                                sequence = seq
+                            )
+                        }
+                    }
+                }
+                "todo/write" -> {
+                    val steps = parseTodoItems(data["todos"] as? JsonArray)
+                    val planBlock = buildPlanProgressBlock(
+                        id = "dsh-todo-$seq",
+                        seq = seq,
+                        ts = ts,
+                        steps = steps
+                    )
+                    val lastAssistantIdx = result.indexOfLast { it.role == MessageRole.ASSISTANT }
+                    if (lastAssistantIdx >= 0) {
+                        val existing = result[lastAssistantIdx]
+                        result[lastAssistantIdx] = existing.copy(
+                            structuredBlocks = existing.structuredBlocks + planBlock
+                        )
+                    } else if (steps.isNotEmpty()) {
+                        result += ChatMessage(
+                            id = "dsh-todo-msg-$seq",
+                            conversationId = conversationId,
+                            role = MessageRole.ASSISTANT,
+                            content = "",
+                            structuredBlocks = listOf(planBlock),
+                            createdAt = ts,
+                            sequence = seq
+                        )
+                    }
+                }
+                "turn/error", "session/error" -> {
+                    val errObj = (data["error"] as? JsonObject) ?: data
+                    val msg = errObj.str("message") ?: data.str("reason") ?: "会话发生错误"
+                    result += ChatMessage(
+                        id = "dsh-err-$seq",
+                        conversationId = conversationId,
+                        role = MessageRole.SYSTEM,
+                        content = "**执行失败：** $msg",
+                        createdAt = ts,
+                        sequence = seq
+                    )
+                }
+            }
+        }
+
+        // If the session snapshot holds active todos from before the loaded window, attach them so
+        // Agclio's existing ExecutionPlanCapsule displays them immediately on open.
+        if (snapshotTodos.isNotEmpty() && result.none { msg -> msg.structuredBlocks.any { it is StructuredBlock.PlanProgress } }) {
+            val planBlock = buildPlanProgressBlock(
+                id = "dsh-todo-snapshot",
+                seq = (durableEvents.lastKeyOrNull() ?: 0) + 1,
+                ts = System.currentTimeMillis(),
+                steps = snapshotTodos
+            )
+            val lastAssistantIdx = result.indexOfLast { it.role == MessageRole.ASSISTANT }
+            if (lastAssistantIdx >= 0) {
+                val existing = result[lastAssistantIdx]
+                result[lastAssistantIdx] = existing.copy(
+                    structuredBlocks = existing.structuredBlocks + planBlock
+                )
             }
         }
 
@@ -171,7 +456,7 @@ class DshTranscript(private val conversationId: String) {
                 val argsText = td.args.toString()
                 ToolCall(
                     id = td.callId,
-                    name = td.name,
+                    name = formatToolName(td.name),
                     toolType = classifyToolType(td.name),
                     command = argsText,
                     status = "RUNNING",
@@ -183,13 +468,108 @@ class DshTranscript(private val conversationId: String) {
                 id = "dsh-draft-${draftAttemptId ?: "live"}",
                 conversationId = conversationId,
                 role = MessageRole.ASSISTANT,
-                content = draftText.toString(),
+                content = stripActionCardFences(draftText.toString(), "draft", 0).first,
                 thoughtText = draftReasoning.toString().takeIf { it.isNotBlank() },
                 toolCalls = liveTools,
                 isStreaming = true
             )
         }
+        val workflowBlocks = buildWorkflowBlocks()
+        if (workflowBlocks.isNotEmpty()) {
+            val lastAssistantIdx = result.indexOfLast { it.role == MessageRole.ASSISTANT }
+            if (lastAssistantIdx >= 0) {
+                val existing = result[lastAssistantIdx]
+                result[lastAssistantIdx] = existing.copy(
+                    structuredBlocks = existing.structuredBlocks + workflowBlocks
+                )
+            } else {
+                result += ChatMessage(
+                    id = "dsh-wf-summary",
+                    conversationId = conversationId,
+                    role = MessageRole.ASSISTANT,
+                    content = "",
+                    structuredBlocks = workflowBlocks,
+                    createdAt = System.currentTimeMillis(),
+                    sequence = cursorSeq.coerceAtLeast(0)
+                )
+            }
+        }
         return result
+    }
+
+    private fun buildWorkflowBlocks(): List<StructuredBlock.SubagentActivity> {
+        data class WfMember(
+            val runId: String,
+            val runName: String,
+            val phase: String?,
+            val label: String,
+            val childId: String?,
+            var status: ExecutionState,
+            val seq: Int,
+            val ts: Long
+        )
+        val runNames = HashMap<String, String>()
+        val members = LinkedHashMap<String, WfMember>()
+        for ((seq, event) in durableEvents) {
+            val type = event.str("type") ?: continue
+            val data = (event["data"] as? JsonObject) ?: event
+            val runId = data.str("runId") ?: continue
+            val ts = event.long("timestamp") ?: event.long("ts") ?: 0L
+            when (type) {
+                "tool-workflow/run-start" -> {
+                    runNames[runId] = data.str("name") ?: data.str("workflowName") ?: "Workflow"
+                }
+                "tool-workflow/agent-start" -> {
+                    val childId = data.str("childId") ?: data.str("sessionId")
+                    val key = "$runId:${childId ?: seq}"
+                    members[key] = WfMember(
+                        runId = runId,
+                        runName = runNames[runId] ?: "Workflow",
+                        phase = data.str("phase"),
+                        label = data.str("label") ?: data.str("role") ?: data.str("name") ?: "工作流成员",
+                        childId = childId,
+                        status = ExecutionState.RUNNING,
+                        seq = seq,
+                        ts = ts
+                    )
+                }
+                "tool-workflow/agent-end" -> {
+                    val childId = data.str("childId") ?: data.str("sessionId")
+                    val key = "$runId:${childId ?: seq}"
+                    val outcome = data.str("outcome") ?: data.str("status") ?: "completed"
+                    val state = when (outcome.lowercase()) {
+                        "completed", "ok", "success" -> ExecutionState.SUCCESS
+                        "cancelled", "interrupted" -> ExecutionState.CANCELLED
+                        else -> ExecutionState.FAILED
+                    }
+                    members[key]?.status = state
+                }
+                "tool-workflow/run-end" -> {
+                    val reason = data.str("stopReason") ?: data.str("status") ?: "completed"
+                    val fallback = when (reason.lowercase()) {
+                        "completed", "ok", "success" -> ExecutionState.SUCCESS
+                        "cancelled", "interrupted" -> ExecutionState.CANCELLED
+                        else -> ExecutionState.FAILED
+                    }
+                    members.values.filter { it.runId == runId && it.status == ExecutionState.RUNNING }
+                        .forEach { it.status = fallback }
+                }
+            }
+        }
+        return members.values.map { m ->
+            val phasePrefix = m.phase?.takeIf { it.isNotBlank() }?.let { "[$it] " }.orEmpty()
+            StructuredBlock.SubagentActivity(
+                id = "dsh-wf-${m.runId}-${m.childId ?: m.seq}",
+                sequence = m.seq,
+                timestampMs = m.ts,
+                status = m.status,
+                nativeEventId = m.runId,
+                childConversationId = m.childId,
+                role = "$phasePrefix${m.label}",
+                agentType = "Workflow · ${m.runName}",
+                taskPrompt = m.label
+            )
+        }
     }
 
     private fun clearDraft() {
@@ -211,6 +591,55 @@ class DshTranscript(private val conversationId: String) {
         }
     }
 
+    private fun countAttachments(parts: JsonArray?): Int {
+        if (parts == null) return 0
+        var count = 0
+        for (el in parts) {
+            val type = (el as? JsonObject)?.str("type")
+            if (type == "image" || type == "file") count++
+        }
+        return count
+    }
+
+    private fun extractAttachments(parts: JsonArray?, seq: Int): List<ChatAttachment> {
+        if (parts == null) return emptyList()
+        val list = ArrayList<ChatAttachment>()
+        for ((idx, el) in parts.withIndex()) {
+            val obj = el as? JsonObject ?: continue
+            when (obj.str("type")) {
+                "image" -> {
+                    val attId = obj.str("attachmentId") ?: "dsh-img-$seq-$idx"
+                    val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: "image.png"
+                    val mediaType = obj.str("mediaType") ?: "image/png"
+                    val cachedPath = resolveCachedImagePath(attId).orEmpty()
+                    list += ChatAttachment(
+                        id = attId,
+                        name = name,
+                        path = cachedPath,
+                        isImage = true,
+                        localUri = cachedPath.takeIf { it.isNotBlank() }?.let { "file://$it" },
+                        size = obj.long("bytes") ?: 0L,
+                        mimeType = mediaType,
+                        base64 = obj.str("data")
+                    )
+                }
+                "file" -> {
+                    val attId = obj.str("attachmentId") ?: obj.str("receiptId") ?: "dsh-file-$seq-$idx"
+                    val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: "file"
+                    list += ChatAttachment(
+                        id = attId,
+                        name = name,
+                        path = "",
+                        isImage = false,
+                        size = obj.long("bytes") ?: 0L,
+                        mimeType = obj.str("mediaType")
+                    )
+                }
+            }
+        }
+        return list
+    }
+
     private fun extractToolCalls(
         parts: JsonArray?,
         results: Map<String, Pair<String, Boolean>>
@@ -226,7 +655,7 @@ class DshTranscript(private val conversationId: String) {
             val res = results[callId]
             list += ToolCall(
                 id = callId,
-                name = name,
+                name = formatToolName(name),
                 toolType = classifyToolType(name),
                 command = rawArgs,
                 status = when {
@@ -258,12 +687,22 @@ class DshTranscript(private val conversationId: String) {
         )
     }
 
+    private fun formatToolName(rawName: String): String {
+        if (!rawName.startsWith("mcp__")) return rawName
+        val parts = rawName.removePrefix("mcp__").split("__", limit = 2)
+        return if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+            "${parts[0]} · ${parts[1]}"
+        } else {
+            rawName
+        }
+    }
+
     private fun classifyToolType(name: String): ToolType {
         val lower = name.lowercase()
         return when {
             lower.contains("bash") || lower.contains("shell") || lower.contains("exec") -> ToolType.BASH
             lower.contains("read") || lower.contains("view") -> ToolType.VIEW_FILE
-            lower.contains("edit") || lower.contains("write") || lower.contains("patch") -> ToolType.EDIT_FILE
+            lower.contains("edit") || lower.contains("patch") || lower.contains("write") -> ToolType.EDIT_FILE
             lower.contains("grep") || lower.contains("search") -> ToolType.GREP_SEARCH
             lower.contains("glob") || lower.contains("find") -> ToolType.FIND
             lower.contains("list") || lower.contains("ls") -> ToolType.LIST_DIR
@@ -272,7 +711,212 @@ class DshTranscript(private val conversationId: String) {
         }
     }
 
+    /** Lists historical image attachments that have an `attachmentId` without inline base64 or local cache yet. */
+    fun missingImageRefs(): List<RemoteImageRef> {
+        val refs = ArrayList<RemoteImageRef>()
+        val seen = HashSet<String>()
+        for (event in durableEvents.values) {
+            if (event.str("type") != "user/message") continue
+            val data = (event["data"] as? JsonObject) ?: event
+            val parts = data["content"] as? JsonArray ?: continue
+            for (el in parts) {
+                val obj = el as? JsonObject ?: continue
+                if (obj.str("type") != "image") continue
+                val attId = obj.str("attachmentId")?.takeIf { it.isNotBlank() } ?: continue
+                if (!obj.str("data").isNullOrBlank()) continue
+                if (!resolveCachedImagePath(attId).isNullOrBlank()) continue
+                if (seen.add(attId)) {
+                    refs += RemoteImageRef(
+                        attachmentId = attId,
+                        mediaType = obj.str("mediaType"),
+                        name = obj.str("name")
+                    )
+                }
+            }
+        }
+        return refs
+    }
+
+    private fun extractSubagentBlocks(
+        parts: JsonArray?,
+        results: Map<String, Pair<String, Boolean>>,
+        seq: Int,
+        ts: Long
+    ): List<StructuredBlock.SubagentActivity> {
+        if (parts == null) return emptyList()
+        val out = ArrayList<StructuredBlock.SubagentActivity>()
+        for (el in parts) {
+            val obj = el as? JsonObject ?: continue
+            if (obj.str("type") != "tool-call") continue
+            val name = obj.str("name") ?: continue
+            val lower = name.lowercase()
+            if (lower !in SUBAGENT_TOOL_NAMES && !lower.contains("subagent")) continue
+            val callId = obj.str("callId") ?: continue
+            val argsObj = (obj["input"] as? JsonObject)
+                ?: obj.str("arguments")?.let { runCatching { DshProtocol.json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+            val res = results[callId]
+            val state = when {
+                res == null -> if (running) ExecutionState.RUNNING else ExecutionState.SUCCESS
+                res.second -> ExecutionState.SUCCESS
+                else -> ExecutionState.FAILED
+            }
+            out += StructuredBlock.SubagentActivity(
+                id = callId,
+                sequence = seq,
+                timestampMs = ts,
+                status = state,
+                nativeEventId = callId,
+                childConversationId = argsObj?.str("sessionId") ?: argsObj?.str("agentId"),
+                role = argsObj?.str("description") ?: argsObj?.str("role") ?: argsObj?.str("subagent_type") ?: name,
+                agentType = argsObj?.str("subagent_type") ?: argsObj?.str("agentPreset") ?: "DSH Subagent",
+                taskPrompt = argsObj?.str("prompt") ?: argsObj?.str("task") ?: argsObj?.str("description").orEmpty(),
+                resultSummary = res?.first?.take(240).orEmpty()
+            )
+        }
+        return out
+    }
+
+    /** Returns unsettled DSH action cards for the current session. */
+    fun activeActionCards(): List<DshActionCard> =
+        actionCardProposals.values.mapNotNull { card ->
+            val phase = actionCardDecisions[card.cardId] ?: card.phase
+            val merged = card.copy(phase = phase)
+            merged.takeUnless { it.isSettled }
+        }
+
+    private fun applyActionCardsProjection(obj: JsonObject?) {
+        actionCardProposals.clear()
+        actionCardDecisions.clear()
+        if (obj == null) return
+        (obj["decisions"] as? JsonObject)?.entries?.forEach { (cardId, el) ->
+            val phase = (el as? JsonObject)?.str("phase")
+            if (!phase.isNullOrBlank()) actionCardDecisions[cardId] = phase
+        }
+        (obj["proposals"] as? JsonObject)?.entries?.forEach { (cardId, el) ->
+            val pObj = el as? JsonObject ?: return@forEach
+            val action = pObj.str("action")?.takeIf { it.isNotBlank() } ?: return@forEach
+            val title = pObj.str("title")?.trim()?.takeIf { it.isNotBlank() } ?: return@forEach
+            val brief = pObj.str("brief")?.trim()?.takeIf { it.isNotBlank() } ?: return@forEach
+            actionCardProposals[cardId] = DshActionCard(
+                cardId = pObj.str("cardId")?.takeIf { it.isNotBlank() } ?: cardId,
+                turn = pObj.int("turn") ?: 0,
+                action = action,
+                title = title,
+                brief = brief,
+                details = (pObj["details"] as? JsonObject) ?: buildJsonObject {},
+                phase = actionCardDecisions[cardId]
+            )
+        }
+    }
+
+    /**
+     * Strips ```` ```action-card ```` / `~~~action-card` fenced blocks from assistant text
+     * (mirroring official `ui-action-cards`) and returns the first valid parsed proposal if any.
+     */
+    private fun stripActionCardFences(text: String, cardId: String, turn: Int): Pair<String, DshActionCard?> {
+        if (!text.contains("action-card", ignoreCase = true)) return text to null
+        val keptLines = ArrayList<String>()
+        var inActionFence = false
+        var fenceChar = '`'
+        var fenceLen = 3
+        val fenceBuf = StringBuilder()
+        var parsedCard: DshActionCard? = null
+
+        for (line in text.lines()) {
+            if (!inActionFence) {
+                val m = ACTION_CARD_OPEN_REGEX.matchEntire(line)
+                if (m != null) {
+                    inActionFence = true
+                    val marker = m.groupValues[1]
+                    fenceChar = marker.first()
+                    fenceLen = marker.length
+                    fenceBuf.setLength(0)
+                } else {
+                    keptLines += line
+                }
+            } else {
+                val trimmed = line.trimStart()
+                val closes = trimmed.length >= fenceLen &&
+                    trimmed.takeWhile { it == fenceChar }.length >= fenceLen &&
+                    trimmed.dropWhile { it == fenceChar }.isBlank()
+                if (closes) {
+                    inActionFence = false
+                    if (parsedCard == null) {
+                        parsedCard = parseActionCardJson(fenceBuf.toString(), cardId, turn)
+                    }
+                } else {
+                    if (fenceBuf.isNotEmpty()) fenceBuf.append('
+')
+                    fenceBuf.append(line)
+                }
+            }
+        }
+        return keptLines.joinToString("
+").trimEnd() to parsedCard
+    }
+
+    private fun parseActionCardJson(raw: String, cardId: String, turn: Int): DshActionCard? {
+        val obj = runCatching { DshProtocol.json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
+        val action = obj.str("action")?.takeIf { it.isNotBlank() } ?: return null
+        val title = obj.str("title")?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val brief = obj.str("brief")?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val details = (obj["details"] as? JsonObject) ?: buildJsonObject {}
+        return DshActionCard(
+            cardId = cardId,
+            turn = turn,
+            action = action,
+            title = title,
+            brief = brief,
+            details = details,
+            phase = actionCardDecisions[cardId]
+        )
+    }
+
+    private fun parseTodoItems(arr: JsonArray?): List<PlanStepItem> {
+        if (arr == null) return emptyList()
+        return arr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val text = obj.str("content")?.trim().orEmpty()
+            if (text.isEmpty()) return@mapNotNull null
+            PlanStepItem(
+                text = text,
+                status = obj.str("status") ?: "pending"
+            )
+        }
+    }
+
+    private fun buildPlanProgressBlock(
+        id: String,
+        seq: Int,
+        ts: Long,
+        steps: List<PlanStepItem>
+    ): StructuredBlock.PlanProgress {
+        val status = when {
+            steps.isEmpty() -> ExecutionState.SUCCESS
+            steps.all { it.executionState == ExecutionState.SUCCESS } -> ExecutionState.SUCCESS
+            steps.any { it.executionState == ExecutionState.RUNNING } || running -> ExecutionState.RUNNING
+            else -> ExecutionState.QUEUED
+        }
+        return StructuredBlock.PlanProgress(
+            id = id,
+            sequence = seq,
+            timestampMs = ts,
+            status = status,
+            nativeEventId = id,
+            title = "待办清单",
+            steps = steps
+        )
+    }
+
+    private fun TreeMap<Int, JsonObject>.lastKeyOrNull(): Int? = if (isEmpty()) null else lastKey()
+
     private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
+    private fun JsonObject.bool(key: String): Boolean? = (get(key) as? JsonPrimitive)?.booleanOrNull
     private fun JsonObject.int(key: String): Int? = (get(key) as? JsonPrimitive)?.intOrNull
     private fun JsonObject.long(key: String): Long? = (get(key) as? JsonPrimitive)?.longOrNull
+
+    companion object {
+        private val ACTION_CARD_OPEN_REGEX = Regex("""^ {0,3}(`{3,}|~{3,})\s*action-card(?:\s.*)?$""", RegexOption.IGNORE_CASE)
+        private val SUBAGENT_TOOL_NAMES = setOf("task", "agent", "subagent", "spawn_subagent", "delegate_task")
+    }
 }

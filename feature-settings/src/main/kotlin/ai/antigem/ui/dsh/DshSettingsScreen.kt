@@ -14,6 +14,7 @@ import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogoSizes
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -26,6 +27,7 @@ import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.SettingsRowItem
 import ai.antigem.ui.designsystem.SettingsRowList
 import ai.antigem.ui.settings.AgentSettingAction
+import ai.antigem.ui.settings.AutoOpenAgentSignIn
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsDesign
 import androidx.compose.foundation.layout.Arrangement
@@ -68,7 +70,11 @@ import androidx.compose.ui.unit.dp
 enum class DshSettingsPage(val title: String, val subtitle: String) {
     ACCOUNT("账号与登录", "DeepSeek 官方账号 OAuth 登录、余额与 API Key"),
     SERVER("引擎与连接", "本机 dsh 安装、运行状态与远程端点"),
-    SKILLS("技能", "管理 ~/.dsh/skills/ 下的 Agent 技能")
+    MODELS("模型与提供方", "接入 OpenAI、Anthropic、Gemini 或自定义兼容 API"),
+    ENGINE("引擎与运行参数", "联网搜索、子 Agent、终端与并发上限"),
+    MCP("MCP 服务器", "热管理 DSH MCP 服务器、实时状态与测试连接"),
+    PLUGINS("插件与市场", "管理官方/第三方插件、实验性开关与官方插件市场"),
+    SKILLS("技能", "管理 DSH 运行时技能与 ~/.dsh/skills/ 本地技能")
 }
 
 /** Settings → DeepSeek DSH: overview rows for account, local engine, and skills. */
@@ -83,6 +89,8 @@ fun DshSettingsGroup(
     val accountState by backend.accountState.collectAsState()
     val connected by backend.connected.collectAsState()
     val models by backend.availableModels.collectAsState()
+    val mcpServers by backend.mcpServers.collectAsState()
+    val runtimeSkills by backend.runtimeSkills.collectAsState()
 
     LaunchedEffect(backend) {
         backend.probeLocalEngine()
@@ -144,10 +152,23 @@ fun DshSettingsGroup(
         groups = listOf(
             listOf(
                 row(DshSettingsPage.ACCOUNT, DsRoundedIcons.Account, accountValue, accountColor),
-                row(DshSettingsPage.SERVER, DsRoundedIcons.Server, engineValue, engineColor)
+                row(DshSettingsPage.SERVER, DsRoundedIcons.Server, engineValue, engineColor),
+                row(DshSettingsPage.MODELS, DsRoundedIcons.Model),
+                row(DshSettingsPage.ENGINE, DsRoundedIcons.Runtime)
             ),
             listOf(
-                row(DshSettingsPage.SKILLS, DsRoundedIcons.Skills)
+                row(
+                    DshSettingsPage.MCP,
+                    DsRoundedIcons.Mcp,
+                    value = if (mcpServers.isNotEmpty()) "${mcpServers.count { it.isConnected }}/${mcpServers.size} 已连接" else null,
+                    valueColor = if (mcpServers.any { it.isConnected }) QuotaGreen else null
+                ),
+                row(DshSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
+                row(
+                    DshSettingsPage.SKILLS,
+                    DsRoundedIcons.Skills,
+                    value = if (runtimeSkills.isNotEmpty()) "${runtimeSkills.size} 项" else null
+                )
             )
         )
     )
@@ -157,21 +178,17 @@ fun DshSettingsGroup(
 @Composable
 fun DshSettingsScreen(
     backend: DshChatBackend,
-    page: DshSettingsPage = DshSettingsPage.ACCOUNT
+    page: DshSettingsPage = DshSettingsPage.ACCOUNT,
+    onBack: () -> Unit = {}
 ) {
     when (page) {
         DshSettingsPage.ACCOUNT -> DshAccountPage(backend)
         DshSettingsPage.SERVER -> DshServerPage(backend)
-        DshSettingsPage.SKILLS -> Column(
-            Modifier
-                .fillMaxSize()
-                .bouncyVerticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(SettingsDesign.PageGutter),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            ai.antigem.ui.settings.AgentSkillsPanel(AgentKind.DSH, AppColors.primary)
-        }
+        DshSettingsPage.MODELS -> DshModelsSettingsPage(backend, onBack)
+        DshSettingsPage.ENGINE -> DshEngineSettingsPage(backend, onBack)
+        DshSettingsPage.MCP -> DshMcpPage(backend)
+        DshSettingsPage.PLUGINS -> DshPluginsPage(backend)
+        DshSettingsPage.SKILLS -> DshSkillsPage(backend)
     }
 }
 
@@ -201,6 +218,12 @@ private fun DshAccountPage(backend: DshChatBackend) {
             backend.refreshAccountInfo()
         }
     }
+
+    AutoOpenAgentSignIn(
+        attempt = accountState.attemptId,
+        url = accountState.authorizeUrl,
+        enabled = accountState.signingIn
+    )
 
     val engineBusy = runtimeStatus.phase == DshLocalRuntime.Phase.INSTALLING ||
         runtimeStatus.phase == DshLocalRuntime.Phase.STARTING
@@ -250,12 +273,34 @@ private fun DshAccountPage(backend: DshChatBackend) {
 
             when {
                 engineBusy -> {
+                    val installing = runtimeStatus.phase == DshLocalRuntime.Phase.INSTALLING
                     DsLoadingRow(
-                        label = if (runtimeStatus.phase == DshLocalRuntime.Phase.INSTALLING)
+                        label = if (installing)
                             "正在安装 DeepSeek Harness (@deepseek-ai/dsh)…"
                         else
                             "正在启动本地 dsh 引擎…"
                     )
+                    if (installing) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "首次安装需下载约 200 个依赖包（~260 MB），已优先尝试 pnpm 并发下载；下方实时显示下载进度。",
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    val tailLogs = runtimeStatus.recentLogs.takeLast(6)
+                    if (tailLogs.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        SelectionContainer {
+                            Text(
+                                text = tailLogs.joinToString("\n"),
+                                style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 8,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
 
                 accountState.signingIn -> {
@@ -285,7 +330,11 @@ private fun DshAccountPage(backend: DshChatBackend) {
                             kind = DsButtonKind.PRIMARY,
                             leadingIcon = androidx.compose.material.icons.Icons.Outlined.OpenInBrowser,
                             enabled = !accountState.authorizeUrl.isNullOrBlank(),
-                            onClick = { backend.reopenSignInBrowser() },
+                            onClick = {
+                                accountState.authorizeUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                                    openAgentSignInBrowser(context, url)
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         )
                         DsButton(
@@ -336,14 +385,14 @@ private fun DshAccountPage(backend: DshChatBackend) {
                                 text = "查看用量",
                                 kind = DsButtonKind.TEXT,
                                 leadingIcon = androidx.compose.material.icons.Icons.Outlined.OpenInBrowser,
-                                onClick = { DshAccountManager.openSystemBrowser(context, links.usageUrl) },
+                                onClick = { openAgentSignInBrowser(context, links.usageUrl) },
                                 modifier = Modifier.weight(1f)
                             )
                             DsButton(
                                 text = "前往充值",
                                 kind = DsButtonKind.TEXT,
                                 leadingIcon = androidx.compose.material.icons.Icons.Outlined.OpenInBrowser,
-                                onClick = { DshAccountManager.openSystemBrowser(context, links.topUpUrl) },
+                                onClick = { openAgentSignInBrowser(context, links.topUpUrl) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -546,6 +595,17 @@ private fun DshServerPage(backend: DshChatBackend) {
             if (busy) {
                 Spacer(Modifier.height(10.dp))
                 DsLoadingRow(label = if (installing) "正在安装 ${DshLocalRuntime.NPM_PACKAGE}…" else "正在启动本地引擎…")
+                if (installing) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        runtimeStatus.recentLogs.lastOrNull()
+                            ?: "首次安装需下载约 200 个依赖包（~260 MB），已优先尝试 pnpm 并发下载…",
+                        style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             val err = runtimeStatus.error ?: serviceError
