@@ -1,6 +1,7 @@
 package ai.antigem.theme
 
 import androidx.compose.ui.graphics.Color
+import ai.antigem.core.resources.AppleChatPalette
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -23,10 +24,27 @@ class ChatContentColorsTest {
         assertEquals(focused.execution, focused.editing)
         assertNotEquals(focused.reading, focused.editing)
         val classic = ChatContentColors.forTheme(false, ChatPalettePreset.CLASSIC)
-        val spectrum = ChatContentColors.forTheme(false, ChatPalettePreset.SPECTRUM)
+        val apple = ChatContentColors.forTheme(false, ChatPalettePreset.SPECTRUM)
         assertEquals(classic.reading, classic.searching)
-        assertNotEquals(spectrum.reading, spectrum.searching)
-        assertNotEquals(spectrum.collaboration, spectrum.interaction)
+        assertNotEquals(apple.reading, apple.searching)
+        assertNotEquals(apple.collaboration, apple.interaction)
+    }
+
+    @Test
+    fun appleReplacesSpectrumSlotAndSharesNativeSemanticColors() {
+        assertEquals(4, ChatPalettePreset.entries.size)
+        assertEquals(ChatPalettePreset.SPECTRUM.name, AppleChatPalette.STORED_PRESET)
+        for (dark in listOf(false, true)) {
+            val native = AppleChatPalette.colors(dark)
+            val chat = ChatContentColors.forTheme(dark, ChatPalettePreset.SPECTRUM)
+            assertEquals(Color(native.activity), chat.activity)
+            assertEquals(Color(native.success), chat.success)
+            assertEquals(Color(native.error), chat.error)
+            assertEquals(Color(native.warning), chat.warning)
+            for (glyph in listOf(chat.activity, chat.success, chat.error, chat.warning)) {
+                assertTrue(ChatContentColors.contrast(glyph, Color(native.badgeBackground)) >= 3f)
+            }
+        }
     }
 
     @Test

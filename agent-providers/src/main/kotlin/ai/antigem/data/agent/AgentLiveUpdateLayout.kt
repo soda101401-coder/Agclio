@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -20,6 +21,7 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import ai.antigem.core.resources.R
+import ai.antigem.core.resources.AppleChatPalette
 import org.json.JSONObject
 
 /**
@@ -52,6 +54,8 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
         detail: String,
         iconRes: Int,
         accent: Int,
+        lightAccent: Int,
+        appleStyle: Boolean,
         startedAt: Long,
         animate: Boolean,
         openIntent: PendingIntent?
@@ -66,8 +70,8 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
         if (!allowed || resources.configuration.fontScale > 1.15f) return
 
         val picKey = "miui.focus.pic_ticker"
-        val light = view(title, detail, iconRes, accent, startedAt, animate, false, openIntent)
-        val dark = view(title, detail, iconRes, accent, startedAt, animate, true, openIntent)
+        val light = view(title, detail, iconRes, lightAccent, appleStyle, startedAt, animate, false, openIntent)
+        val dark = view(title, detail, iconRes, accent, appleStyle, startedAt, animate, true, openIntent)
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
         val params = JSONObject()
@@ -92,13 +96,14 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
     }
 
     private fun view(
-        title: String, detail: String, iconRes: Int, accent: Int, startedAt: Long,
+        title: String, detail: String, iconRes: Int, accent: Int, appleStyle: Boolean, startedAt: Long,
         animate: Boolean, dark: Boolean, openIntent: PendingIntent?
     ): RemoteViews {
         val unit = cardWidthDp / 654f
         val moving = animate && ValueAnimator.areAnimatorsEnabled()
-        val foreground = if (dark) Color.WHITE else 0xFF202124.toInt()
-        val secondary = if (dark) 0xFFD0D0D0.toInt() else 0xFF45464A.toInt()
+        val apple = AppleChatPalette.colors(dark).takeIf { appleStyle }
+        val foreground = apple?.activity?.toInt() ?: if (dark) Color.WHITE else 0xFF202124.toInt()
+        val secondary = apple?.secondary?.toInt() ?: if (dark) 0xFFD0D0D0.toInt() else 0xFF45464A.toInt()
         val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
         return RemoteViews(context.packageName, R.layout.agent_live_update_ratio).apply {
             setViewLayoutHeight(R.id.live_ratio_root, 164 * unit, TypedValue.COMPLEX_UNIT_DIP)
@@ -114,7 +119,13 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
             setTextColor(R.id.live_ratio_title, foreground)
             setTextColor(R.id.live_ratio_model, secondary)
             setTextColor(R.id.live_ratio_clock, foreground)
-            setImageViewBitmap(R.id.live_ratio_icon, badge(iconRes, accent))
+            setImageViewBitmap(R.id.live_ratio_icon, badge(iconRes,
+                apple?.badgeBackground?.toInt() ?: accent,
+                if (appleStyle) accent else 0xFF20232B.toInt()))
+            if (appleStyle) {
+                setColorStateList(R.id.live_ratio_wave, "setIndeterminateTintList", ColorStateList.valueOf(secondary))
+                setInt(R.id.live_ratio_wave_static, "setColorFilter", secondary)
+            }
             setViewVisibility(R.id.live_ratio_wave, if (moving) View.VISIBLE else View.GONE)
             setViewVisibility(R.id.live_ratio_wave_static, if (moving) View.GONE else View.VISIBLE)
             setChronometer(R.id.live_ratio_clock, SystemClock.elapsedRealtime() - elapsed, null, true)
@@ -122,13 +133,13 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
         }
     }
 
-    private fun badge(iconRes: Int, accent: Int): Bitmap {
+    private fun badge(iconRes: Int, background: Int, glyph: Int): Bitmap {
         val size = 128
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawCircle(64f, 64f, 64f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent })
+        canvas.drawCircle(64f, 64f, 64f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = background })
         context.getDrawable(iconRes)?.mutate()?.apply {
-            setTint(0xFF20232B.toInt())
+            setTint(glyph)
             setBounds(16, 16, 112, 112)
             draw(canvas)
         }

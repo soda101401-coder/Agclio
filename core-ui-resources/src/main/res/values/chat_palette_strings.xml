@@ -3,7 +3,7 @@
     <string name="chat_palette_title">Chat content colors</string>
     <string name="chat_palette_focused">Focused</string>
     <string name="chat_palette_classic">Classic</string>
-    <string name="chat_palette_spectrum">Spectrum</string>
+    <string name="chat_palette_spectrum">Apple colors</string>
     <string name="chat_palette_vivid">Vivid</string>
     <string name="chat_palette_custom">Custom</string>
     <string name="chat_palette_light">Light preview</string>

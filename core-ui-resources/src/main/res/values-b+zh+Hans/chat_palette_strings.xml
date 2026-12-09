@@ -3,7 +3,7 @@
     <string name="chat_palette_title">聊天内容配色</string>
     <string name="chat_palette_focused">专注</string>
     <string name="chat_palette_classic">经典</string>
-    <string name="chat_palette_spectrum">光谱</string>
+    <string name="chat_palette_spectrum">苹果色系</string>
     <string name="chat_palette_vivid">跃色</string>
     <string name="chat_palette_custom">自定义</string>
     <string name="chat_palette_light">浅色预览</string>

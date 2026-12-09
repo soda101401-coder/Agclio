@@ -14,6 +14,7 @@ import android.text.Spanned
 import android.text.format.DateUtils
 import android.util.Log
 import ai.antigem.core.resources.R
+import ai.antigem.core.resources.AppleChatPalette
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
@@ -41,7 +42,8 @@ internal object AgentLiveUpdateNotification {
         val active: Int,
         val caution: Int,
         val safe: Int,
-        val danger: Int
+        val danger: Int,
+        val apple: Boolean = false
     )
 
     // Vivid high-contrast dark-glass island accents harmonized with each ChatPalettePreset.
@@ -57,12 +59,10 @@ internal object AgentLiveUpdateNotification {
         safe = 0xFF34D399.toInt(),
         danger = 0xFFFF5C6C.toInt()
     )
-    private val PALETTE_SPECTRUM = IslandAccentPalette(
-        active = 0xFF6C8CFF.toInt(),
-        caution = 0xFFFFB020.toInt(),
-        safe = 0xFF34D37D.toInt(),
-        danger = 0xFFFF4D6D.toInt()
-    )
+    private fun appleIslandPalette(dark: Boolean) = AppleChatPalette.colors(dark).let {
+        IslandAccentPalette(it.activity.toInt(), it.warning.toInt(), it.success.toInt(),
+            it.error.toInt(), apple = true)
+    }
     private val PALETTE_VIVID = IslandAccentPalette(
         active = 0xFF00C8FF.toInt(),
         caution = 0xFFFFD60A.toInt(),
@@ -102,7 +102,9 @@ internal object AgentLiveUpdateNotification {
         val count = active.size
         val primary = active.firstOrNull()
         val singlePhase = active.singleOrNull()?.phase
-        val badgeColor = badgeColorOf(app, singlePhase)
+        val darkPalette = resolveIslandPalette(app)
+        val badgeColor = badgeColorOf(darkPalette, singlePhase)
+        val lightBadgeColor = if (darkPalette.apple) badgeColorOf(resolveIslandPalette(app, dark = false), singlePhase) else badgeColor
         val conversation = active.singleOrNull()?.let { snap -> conversations.firstOrNull { it.id == snap.conversationId } }
         val layout = AgentLiveUpdateLayout(app)
         val rawTitle = buildContentTitle(app, active)
@@ -114,8 +116,8 @@ internal object AgentLiveUpdateNotification {
         val subText = buildSubText(active)
         val summaryKey = when (count) {
             0 -> ""
-            1 -> "${primary!!.conversationId}|${primary.phase}|${primary.completedSteps}/${primary.totalSteps}|$badgeColor|$rawTitle|$rawContent|$titleText|$contentText|$chipText"
-            else -> "multi|$count|$badgeColor|$titleText|$contentText|$subText"
+            1 -> "${primary!!.conversationId}|${primary.phase}|${primary.completedSteps}/${primary.totalSteps}|$badgeColor|$lightBadgeColor|${darkPalette.apple}|$rawTitle|$rawContent|$titleText|$contentText|$chipText"
+            else -> "multi|$count|$badgeColor|$lightBadgeColor|${darkPalette.apple}|$titleText|$contentText|$subText"
         }
         if (count == lastCount && summaryKey == lastSummaryKey) return
         val wasIdle = lastCount <= 0
@@ -182,7 +184,7 @@ internal object AgentLiveUpdateNotification {
             if (primary != null && fixedCard) {
                 runCatching {
                     layout.addFocusExtras(notification, rawTitle, rawContent, actionIconOf(singlePhase),
-                        badgeColor, startedAt, !primary.phase.needsAttention, openPendingIntent)
+                        badgeColor, lightBadgeColor, darkPalette.apple, startedAt, !primary.phase.needsAttention, openPendingIntent)
                 }.onFailure { Log.d(TAG, "Optional focus layout unavailable", it) }
             }
             manager.notify(NOTIFICATION_ID, notification)
@@ -227,7 +229,7 @@ internal object AgentLiveUpdateNotification {
             }
             val builder = Notification.Builder(app, CHANNEL_ID)
                 .setSmallIcon(actionIconOf(phase))
-                .setColor(badgeColorOf(app, phase))
+                .setColor(badgeColorOf(resolveIslandPalette(app), phase))
                 .setSubText(listOfNotNull(agentShortLabel(agent), elapsed).joinToString(" · "))
                 .setContentTitle(buildSemanticContent(phase, phaseLabel))
                 .setContentText(finishedText)
@@ -245,22 +247,24 @@ internal object AgentLiveUpdateNotification {
         }.onFailure { Log.w(TAG, "Could not show finished agent notification", it) }
     }
 
-    private fun resolveIslandPalette(context: Context): IslandAccentPalette {
+    private fun resolveIslandPalette(context: Context, dark: Boolean = true): IslandAccentPalette {
         val prefs = runCatching {
             context.applicationContext.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
         }.getOrNull() ?: return PALETTE_FOCUSED
         val base = when (prefs.getString("chat_palette_preset", null)) {
             "CLASSIC" -> PALETTE_CLASSIC
-            "SPECTRUM" -> PALETTE_SPECTRUM
+            AppleChatPalette.STORED_PRESET -> appleIslandPalette(dark)
             "VIVID" -> PALETTE_VIVID
             else -> PALETTE_FOCUSED
         }
         if (!prefs.getBoolean("chat_palette_custom", false)) return base
-        return IslandAccentPalette(
-            active = parseHex(prefs.getString("chat_palette_dark_LINK", null)) ?: base.active,
-            caution = parseHex(prefs.getString("chat_palette_dark_WARNING", null)) ?: base.caution,
-            safe = parseHex(prefs.getString("chat_palette_dark_SUCCESS", null)) ?: base.safe,
-            danger = parseHex(prefs.getString("chat_palette_dark_ERROR", null)) ?: base.danger
+        val mode = if (dark) "dark" else "light"
+        val activityRole = if (base.apple) "ACTIVITY" else "LINK"
+        return base.copy(
+            active = parseHex(prefs.getString("chat_palette_${mode}_$activityRole", null)) ?: base.active,
+            caution = parseHex(prefs.getString("chat_palette_${mode}_WARNING", null)) ?: base.caution,
+            safe = parseHex(prefs.getString("chat_palette_${mode}_SUCCESS", null)) ?: base.safe,
+            danger = parseHex(prefs.getString("chat_palette_${mode}_ERROR", null)) ?: base.danger
         )
     }
 
@@ -418,8 +422,7 @@ internal object AgentLiveUpdateNotification {
         else -> R.drawable.ic_live_update_working
     }
 
-    private fun badgeColorOf(context: Context, phase: AgentRunPhase?): Int {
-        val palette = resolveIslandPalette(context)
+    private fun badgeColorOf(palette: IslandAccentPalette, phase: AgentRunPhase?): Int {
         return when (phase) {
             AgentRunPhase.WAITING_APPROVAL,
             AgentRunPhase.WAITING_INPUT,
