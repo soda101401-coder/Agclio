@@ -204,7 +204,7 @@ fun ChatInputBar(
             val glowConfig by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()
             val showActiveGlow = (isStreaming || isBackgroundActive) && glowConfig.isEnabled
             val composerRadius = AntiGemDesign.radii.composer
-            val composerShape = remember(composerRadius) { RoundedCornerShape(composerRadius) }
+            val composerShape = RoundedCornerShape(composerRadius)
             val composerBase = MaterialTheme.colorScheme.surface
             val hasGlassBackdrop = ai.antigem.ui.designsystem.dsMaterialHasBackdrop()
             Surface(
@@ -245,44 +245,32 @@ fun ChatInputBar(
                     ) {
                         // 1. Text Field Area on Top (Foundation BasicTextField avoids M3's forced 56dp minHeight
                         //    while preserving TextFieldState, IME composition, cursor & natural multi-line growth)
-                        val modelPrefix = remember(selectedModel.displayName) {
-                            selectedModel.displayName.substringBefore(' ').ifBlank { "Gemini" }
-                        }
-                        val placeholderText = stringResource(R.string.chat_input_bar_reply_to, modelPrefix)
+                        val placeholderText = stringResource(
+                            R.string.chat_input_bar_reply_to,
+                            (selectedModel.displayName.split(" ").firstOrNull() ?: "Gemini").toString()
+                        )
                         val inputLineHeight = 22.sp
                         val inputLineHeightDp = with(androidx.compose.ui.platform.LocalDensity.current) { inputLineHeight.toDp() }
-                        val localTextStyle = LocalTextStyle.current
-                        val inputTextColor = MaterialTheme.colorScheme.onSurface
-                        val placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                         @Suppress("DEPRECATION")
-                        val baseInputTextStyle = remember(localTextStyle) {
-                            localTextStyle.copy(
-                                fontSize = 15.5.sp,
-                                lineHeight = inputLineHeight,
-                                lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
-                                    alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
-                                    trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.None
-                                ),
-                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
-                            )
-                        }
-                        val inputTextStyle = remember(baseInputTextStyle, inputTextColor) {
-                            baseInputTextStyle.copy(color = inputTextColor)
-                        }
-                        val placeholderStyle = remember(baseInputTextStyle, placeholderColor) {
-                            baseInputTextStyle.copy(color = placeholderColor)
-                        }
-                        val cursorBrush = remember(composerInk) {
-                            androidx.compose.ui.graphics.SolidColor(composerInk)
-                        }
+                        val baseInputTextStyle = LocalTextStyle.current.copy(
+                            fontSize = 15.5.sp,
+                            lineHeight = inputLineHeight,
+                            lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                                alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                                trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.None
+                            ),
+                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
+                        )
                         androidx.compose.foundation.text.BasicTextField(
                             state = textFieldState,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester)
                                 .padding(horizontal = 6.dp, vertical = 8.dp),
-                            textStyle = inputTextStyle,
-                            cursorBrush = cursorBrush,
+                            textStyle = baseInputTextStyle.copy(
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(composerInk),
                             lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                             decorator = { innerTextField ->
@@ -295,7 +283,9 @@ fun ChatInputBar(
                                     if (textFieldState.text.isEmpty()) {
                                         Text(
                                             text = placeholderText,
-                                            style = placeholderStyle,
+                                            style = baseInputTextStyle.copy(
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                            ),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )

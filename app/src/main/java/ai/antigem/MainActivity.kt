@@ -316,6 +316,7 @@ class MainActivity : ComponentActivity() {
                                             keepMeasured = backDestination == AppViewMode.CHAT,
                                             backProgress = backProgress
                                         )
+                                        .dsMaterialSource(currentViewMode == AppViewMode.CHAT)
                                 ) {
                                     ChatScreen(
                                         viewModel = chatViewModel,

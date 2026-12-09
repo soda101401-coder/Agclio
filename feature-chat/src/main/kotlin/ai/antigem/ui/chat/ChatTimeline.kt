@@ -225,12 +225,7 @@ internal fun ChatTimeline(
                                     .fillMaxWidth()
                                     .verticalScroll(emptyScrollState)
                                     .heightIn(min = minHeight)
-                                    .padding(
-                                        start = 24.dp,
-                                        end = 24.dp,
-                                        top = 24.dp + topOverlayPadding,
-                                        bottom = 24.dp + bottomOverlayPadding
-                                    ),
+                                    .padding(horizontal = 24.dp, vertical = 24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
