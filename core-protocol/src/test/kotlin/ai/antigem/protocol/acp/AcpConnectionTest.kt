@@ -615,5 +615,30 @@ class AcpConnectionTest {
             onElicitation = onElicitation, urlElicitation = urlElicitation)
     }
 
+    @Test
+    fun initializeAdvertisesTerminalAuthOnlyWhenEnabled() = runBlocking {
+        val process = shell("""
+            while IFS= read -r line; do
+                case "${'$'}line" in
+                    *'"method":"initialize"'*)
+                        if printf '%s' "${'$'}line" | grep -q '"auth":{"terminal":true}'; then
+                            printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[{"id":"term","name":"Terminal","type":"terminal","args":["--login"]}]}}\n'
+                        else
+                            printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[]}}\n'
+                        fi
+                        ;;
+                esac
+            done
+        """)
+        val connection = connectionFor(process)
+        try {
+            val client = AcpClient.initialize(connection, supportsTerminalAuth = true)
+            val methods = client.initialization["authMethods"] as? JsonArray
+            assertEquals(1, methods?.size)
+        } finally {
+            connection.close()
+        }
+    }
+
     private fun shell(script: String): Process = ProcessBuilder("sh", "-c", script.trimIndent()).start()
 }

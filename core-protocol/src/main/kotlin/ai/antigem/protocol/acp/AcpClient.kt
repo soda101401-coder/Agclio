@@ -201,7 +201,11 @@ class AcpClient private constructor(
     override fun close() = connection.close()
 
     companion object {
-        suspend fun initialize(connection: AcpConnection, supportsSubagents: Boolean = false): AcpClient {
+        suspend fun initialize(
+            connection: AcpConnection,
+            supportsSubagents: Boolean = false,
+            supportsTerminalAuth: Boolean = false,
+        ): AcpClient {
             try {
                 val result = connection.request("initialize", buildJsonObject {
                     put("protocolVersion", 1)
@@ -216,6 +220,9 @@ class AcpClient private constructor(
                             put("configOptions", buildJsonObject {
                                 put("boolean", buildJsonObject {})
                             })
+                        })
+                        if (supportsTerminalAuth) put("auth", buildJsonObject {
+                            put("terminal", true)
                         })
                         if (supportsSubagents) put("subagents", buildJsonObject {})
                         if (connection.supportsFormElicitation || connection.supportsUrlElicitation) put("elicitation", buildJsonObject {

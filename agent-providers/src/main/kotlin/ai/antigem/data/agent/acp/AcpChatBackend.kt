@@ -475,7 +475,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 )
             }
             currentCoroutineContext().ensureActive()
-            val client = AcpClient.initialize(checkNotNull(connection), supportsSubagents = true)
+            val client = AcpClient.initialize(checkNotNull(connection), supportsSubagents = true, supportsTerminalAuth = runtime.capabilities.supportsPty)
             check(agyTransports[key] === transport && client.isOpen && !agyAuthBusy(runtime.id) &&
                 !AuthPreferences.currentRemoteMode) { "AGY ACP 连接已失效" }
             transport.client = client
@@ -1221,7 +1221,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val connection = AcpConnection(transport, onNotification = {}, onPermission = { permissionResult(null) },
             onDiagnostic = onDiagnostic)
         try {
-            val client = AcpClient.initialize(connection)
+            val client = AcpClient.initialize(
+                connection,
+                supportsTerminalAuth = runtime.isInstalled && runtime.capabilities.supportsPty && runtime.supportsStdio,
+            )
             when (action) {
                 "login" -> client.authenticate(authMethod)
                 "logout" -> client.logout()
@@ -1294,6 +1297,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val name: String,
         val description: String = "",
         val type: String = "agent",
+        val args: List<String> = emptyList(),
+        val env: Map<String, String> = emptyMap(),
     )
 
     data class Probe(
@@ -1306,6 +1311,33 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val accountLabel: String? = null,
     )
 
+    private val mutableProviderProbes = MutableStateFlow<Map<String, Probe>>(emptyMap())
+    val providerProbes: StateFlow<Map<String, Probe>> = mutableProviderProbes.asStateFlow()
+
+    private fun probeCacheKey(runtimeId: String, providerId: String) = "$runtimeId:$providerId"
+
+    fun cachedProbe(runtimeId: String, providerId: String): Probe? =
+        mutableProviderProbes.value[probeCacheKey(runtimeId, providerId)]
+
+    private fun cacheProbe(runtimeId: String, providerId: String, probe: Probe): Probe {
+        mutableProviderProbes.value = mutableProviderProbes.value + (probeCacheKey(runtimeId, providerId) to probe)
+        return probe
+    }
+
+    private fun parseAuthMethodEnv(element: JsonElement?): Map<String, String> = when (element) {
+        is JsonObject -> element.entries.mapNotNull { (k, v) ->
+            val value = (v as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            if (k.isBlank()) null else k to value
+        }.toMap()
+        is JsonArray -> element.mapNotNull { entry ->
+            val obj = entry as? JsonObject ?: return@mapNotNull null
+            val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val value = obj.str("value") ?: return@mapNotNull null
+            name to value
+        }.toMap()
+        else -> emptyMap()
+    }
+
     private fun parseProbeResult(result: JsonObject): Probe {
         val init = checkNotNull(result.obj("initialization")) { "ACP 未返回原生初始化结果" }
         val auth = result.obj("authentication")
@@ -1315,7 +1347,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: id
             val desc = obj.str("description").orEmpty()
             val type = obj.str("type")?.takeIf { it.isNotBlank() } ?: "agent"
-            AuthMethod(id = id, name = name, description = desc, type = type)
+            val args = (obj["args"] as? JsonArray).orEmpty().mapNotNull { item ->
+                (item as? JsonPrimitive)?.takeIf { it.isString }?.content
+            }
+            val env = parseAuthMethodEnv(obj["env"])
+            AuthMethod(id = id, name = name, description = desc, type = type, args = args, env = env)
         }
         val canLogout = init.obj("agentCapabilities")?.obj("auth")?.obj("logout") != null
         return Probe(
@@ -1341,7 +1377,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val runtime = RuntimeEnvironments.current(app)
         executionUnavailable(runtime)?.let { error(it) }
         val result = nativeAccountOperation(runtime, provider, provider.directory, "probe")
-        parseProbeResult(result)
+        cacheProbe(runtime.id, provider.id, parseProbeResult(result))
     }
 
     suspend fun signInProvider(
@@ -1367,7 +1403,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
             }
         }
-        parseProbeResult(result)
+        cacheProbe(runtime.id, provider.id, parseProbeResult(result))
     }
 
     suspend fun signOutProvider(provider: AcpProvider): Probe = withContext(Dispatchers.IO) {
@@ -1380,9 +1416,44 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             action = "logout",
             applyPermissionMode = false,
         )
-        parseProbeResult(result)
+        cacheProbe(runtime.id, provider.id, parseProbeResult(result))
     }
 
+    /**
+     * Build the shell command for ACP v1 `auth.terminal` login (or manual interactive login fallback).
+     * Per ACP v1 spec, terminal auth runs the configured agent invocation with `method.args` appended
+     * and `method.env` overriding same-named base environment variables.
+     */
+    suspend fun buildTerminalLoginCommand(
+        runtime: RuntimeEnvironment,
+        provider: AcpProvider,
+        method: AuthMethod? = null,
+    ): String = withContext(Dispatchers.IO) {
+        fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+        val envNameRegex = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
+        val mergedEnv = buildMap {
+            provider.environment.forEach { (k, v) -> if (envNameRegex.matches(k)) put(k, v) }
+            method?.env?.forEach { (k, v) -> if (envNameRegex.matches(k)) put(k, v) }
+        }
+        val exports = mergedEnv.entries.joinToString("; ") { (k, v) -> "export $k=${shellQuote(v)}" }
+        val workdir = provider.directory.takeIf { it.startsWith("/") } ?: runtime.homePath
+        if (method != null && provider.command.isNotEmpty()) {
+            val rawBin = provider.command.first()
+            val resolvedBin = runCatching { runtime.resolveExecutable(rawBin, workdir) }.getOrDefault(rawBin)
+            val fullArgs = provider.command.drop(1) + method.args
+            val execCmd = RuntimeEnvironments.nativeCliPtyCommand(runtime, resolvedBin, fullArgs)
+            if (exports.isNotBlank()) "$exports; $execCmd" else execCmd
+        } else {
+            val cliHint = provider.command.firstOrNull()?.substringAfterLast('/').orEmpty()
+            val message = if (cliHint.isNotBlank()) {
+                "\n[Agclio] 已进入 ${provider.name} 登录终端（命令：$cliHint）。完成登录后点击下方按钮返回验证。\n\n"
+            } else {
+                "\n[Agclio] 已进入 ${provider.name} 登录终端。完成登录后点击下方按钮返回验证。\n\n"
+            }
+            val banner = "printf '%s' ${shellQuote(message)}"
+            listOf(exports, banner, "exec \"\${SHELL:-sh}\" -i").filter { it.isNotBlank() }.joinToString("; ")
+        }
+    }
     fun create(agent: AgentKind, provider: AcpProvider, workspace: String): Conversation {
         require(provider.id == "agy" || (agent != AgentKind.AGY && !provider.usesManagedAgyAccount)) {
             "AGY 请使用官方 ACP 或 Hub。"

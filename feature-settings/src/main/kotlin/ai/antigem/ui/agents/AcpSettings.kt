@@ -9,8 +9,12 @@ import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpProvider
 import ai.antigem.data.local.LocalCliJobs
+import ai.antigem.data.local.LocalPtySession
+import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RuntimeLibc
 import ai.antigem.data.local.SharedTool
 import ai.antigem.data.local.SharedTools
@@ -18,8 +22,11 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
+import ai.antigem.ui.cloud.OnAppResume
 import ai.antigem.ui.components.AcpAgentIcon
 import ai.antigem.ui.components.AgentBrandLogo
+import ai.antigem.ui.components.LocalTerminalContent
+import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsActionItem
@@ -46,6 +53,7 @@ import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsTextFieldColors
+import ai.antigem.ui.settings.AutoOpenAgentSignIn
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSwitch
 import androidx.compose.foundation.background
@@ -54,6 +62,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -66,6 +75,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -83,8 +93,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -218,6 +230,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val sharedToolStates by SharedTools.states.collectAsState()
     val currentRuntime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = RuntimeEnvironments.current(context))
+    val providerProbes by backend.providerProbes.collectAsState()
     val nodeToolState = sharedToolStates[SharedTool.NODE]
     val uvToolState = sharedToolStates[SharedTool.UV]
     val envCheckRevision = (nodeToolState?.inventoryRevision ?: 0) + (uvToolState?.inventoryRevision ?: 0)
@@ -601,10 +614,18 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                                val cachedProbe = providerProbes["${currentRuntime.id}:${provider.id}"]
+                                val authTag = when {
+                                    cachedProbe?.authState.equals("authenticated", ignoreCase = true) ->
+                                        cachedProbe?.accountLabel?.let { "已登录 ($it)" } ?: "已登录"
+                                    cachedProbe?.authState.equals("unauthenticated", ignoreCase = true) -> "未登录"
+                                    else -> null
+                                }
                                 val subtitle = buildList {
                                     if (busy) {
                                         add(installState?.phase?.ifBlank { "处理中…" } ?: "处理中…")
                                     } else {
+                                        if (authTag != null) add(authTag)
                                         when {
                                             hasUpdate && catalogEntry != null -> add("v${provider.version} → v${catalogEntry.version}")
                                             !provider.version.isNullOrBlank() -> add("v${provider.version}")
@@ -1184,37 +1205,92 @@ private fun AcpAccountDialog(
     onDismiss: () -> Unit,
     onConfigureEnv: () -> Unit,
 ) {
-    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var probe by remember(provider.id) { mutableStateOf<AcpChatBackend.Probe?>(null) }
+    val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = RuntimeEnvironments.current(context))
+    var probe by remember(provider.id, runtime.id) { mutableStateOf(backend.cachedProbe(runtime.id, provider.id)) }
+    var operation by remember(provider.id) { mutableStateOf<Job?>(null) }
     var busy by remember(provider.id) { mutableStateOf(true) }
+    var signingIn by remember(provider.id) { mutableStateOf(false) }
+    var loginAttempt by remember(provider.id) { mutableStateOf<String?>(null) }
     var busyLabel by remember(provider.id) { mutableStateOf("正在检测 ACP 握手与登录状态…") }
     var error by remember(provider.id) { mutableStateOf<String?>(null) }
     var loginUrl by remember(provider.id) { mutableStateOf<String?>(null) }
+    var terminal by remember(provider.id) { mutableStateOf<LocalPtySession?>(null) }
 
-    fun refreshProbe() {
+    val canTerminal = runtime.isInstalled && runtime.capabilities.supportsPty && runtime.supportsStdio &&
+        !AuthPreferences.currentRemoteMode &&
+        runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX)
+
+    AutoOpenAgentSignIn(loginAttempt, loginUrl, enabled = signingIn)
+
+    fun launchAction(
+        label: String,
+        isSignIn: Boolean = false,
+        block: suspend () -> Unit,
+    ) {
+        operation?.cancel()
         busy = true
-        busyLabel = "正在检测 ACP 握手与登录状态…"
+        signingIn = isSignIn
+        loginAttempt = if (isSignIn) UUID.randomUUID().toString() else null
+        busyLabel = label
         error = null
-        scope.launch {
+        if (isSignIn) loginUrl = null
+        operation = scope.launch {
             try {
-                probe = backend.probe(provider)
+                block()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 error = failure.message ?: "无法连接到 ${provider.name}"
             } finally {
                 busy = false
+                signingIn = false
+                loginAttempt = null
             }
         }
     }
 
-    LaunchedEffect(provider.id) {
+    fun refreshProbe() = launchAction("正在检测 ACP 握手与登录状态…") {
+        probe = backend.probe(provider)
+    }
+
+    fun openTerminalLogin(method: AcpChatBackend.AuthMethod?) = launchAction("正在启动登录终端…") {
+        val selected = RuntimeEnvironments.current(context)
+        val cmd = backend.buildTerminalLoginCommand(selected, provider, method)
+        val sessionId = "acp-login-${provider.id}-${UUID.randomUUID()}"
+        val workdir = provider.directory.takeIf { it.startsWith("/") } ?: selected.homePath
+        terminal = LocalTerminalManager.openDedicatedSession(
+            context = context.applicationContext,
+            id = sessionId,
+            title = "${provider.name} 登录",
+            tmuxSessionName = sessionId,
+            workingDirectory = workdir,
+            command = cmd,
+            localRuntime = selected,
+        )
+    }
+
+    LaunchedEffect(provider.id, runtime.id) {
         refreshProbe()
+    }
+    OnAppResume {
+        if (!busy && terminal == null) refreshProbe()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            operation?.cancel()
+            terminal?.close()
+        }
     }
 
     DsContentDialog(
-        onDismiss = onDismiss,
+        onDismiss = {
+            operation?.cancel()
+            terminal?.close()
+            onDismiss()
+        },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
@@ -1256,6 +1332,22 @@ private fun AcpAccountDialog(
 
             if (busy) {
                 DsLoadingRow(busyLabel)
+                if (signingIn && loginUrl != null) {
+                    DsButton(
+                        text = "打开浏览器授权页面",
+                        kind = DsButtonKind.SECONDARY,
+                        minHeight = 34.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { loginUrl?.let { openAgentSignInBrowser(context, it) } }
+                    )
+                }
+                DsButton(
+                    text = "取消",
+                    kind = DsButtonKind.TEXT,
+                    minHeight = 34.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { operation?.cancel() }
+                )
             } else {
                 probe?.let { info ->
                     val isAuthed = info.authState.equals("authenticated", ignoreCase = true)
@@ -1284,38 +1376,45 @@ private fun AcpAccountDialog(
                         )
                     }
 
-                    val interactiveMethods = info.authMethods.filter { it.type == "agent" }
-                    if (interactiveMethods.isNotEmpty()) {
+                    val browserMethods = info.authMethods.filter { it.type == "agent" }
+                    val terminalMethods = if (canTerminal) info.authMethods.filter { it.type == "terminal" } else emptyList()
+                    if (browserMethods.isNotEmpty() || terminalMethods.isNotEmpty()) {
                         DsHairlineDivider()
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            interactiveMethods.forEach { method ->
+                            browserMethods.forEach { method ->
                                 DsButton(
-                                    text = "登录：${method.name}",
+                                    text = "浏览器登录：${method.name}",
                                     kind = DsButtonKind.PRIMARY,
                                     minHeight = 36.dp,
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = {
-                                        busy = true
-                                        busyLabel = "正在启动 ${method.name}，请在浏览器中完成登录…"
-                                        error = null
-                                        loginUrl = null
-                                        scope.launch {
-                                            try {
-                                                probe = backend.signInProvider(provider, method.id) { url ->
-                                                    scope.launch {
-                                                        loginUrl = url
-                                                        runCatching { uriHandler.openUri(url) }
-                                                    }
+                                        launchAction(
+                                            label = "正在启动 ${method.name}，请在浏览器中完成登录…",
+                                            isSignIn = true,
+                                        ) {
+                                            probe = backend.signInProvider(provider, method.id) { url ->
+                                                scope.launch {
+                                                    loginUrl = url
                                                 }
-                                            } catch (cancelled: CancellationException) {
-                                                throw cancelled
-                                            } catch (failure: Exception) {
-                                                error = failure.message ?: "登录失败"
-                                            } finally {
-                                                busy = false
                                             }
                                         }
                                     }
+                                )
+                                if (method.description.isNotBlank()) {
+                                    Text(
+                                        text = method.description,
+                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            terminalMethods.forEach { method ->
+                                DsButton(
+                                    text = "终端登录：${method.name}",
+                                    kind = if (browserMethods.isEmpty()) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
+                                    minHeight = 36.dp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { openTerminalLogin(method) }
                                 )
                                 if (method.description.isNotBlank()) {
                                     Text(
@@ -1335,19 +1434,8 @@ private fun AcpAccountDialog(
                             minHeight = 36.dp,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
-                                busy = true
-                                busyLabel = "正在退出登录…"
-                                error = null
-                                scope.launch {
-                                    try {
-                                        probe = backend.signOutProvider(provider)
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (failure: Exception) {
-                                        error = failure.message ?: "退出登录失败"
-                                    } finally {
-                                        busy = false
-                                    }
+                                launchAction("正在退出登录…") {
+                                    probe = backend.signOutProvider(provider)
                                 }
                             }
                         )
@@ -1355,13 +1443,23 @@ private fun AcpAccountDialog(
                 }
             }
 
-            loginUrl?.let { url ->
+            if (!busy && loginUrl != null) {
                 DsButton(
                     text = "重新在浏览器打开登录链接",
                     kind = DsButtonKind.SECONDARY,
                     minHeight = 34.dp,
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = { runCatching { uriHandler.openUri(url) } }
+                    onClick = { loginUrl?.let { openAgentSignInBrowser(context, it) } }
+                )
+            }
+
+            if (!busy && canTerminal) {
+                DsButton(
+                    text = "在终端中手动登录",
+                    kind = DsButtonKind.SECONDARY,
+                    minHeight = 34.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { openTerminalLogin(null) }
                 )
             }
 
@@ -1385,14 +1483,48 @@ private fun AcpAccountDialog(
                     text = "刷新状态",
                     kind = DsButtonKind.TEXT,
                     minHeight = 34.dp,
-                    enabled = !busy,
+                    enabled = !busy && terminal == null,
                     onClick = { refreshProbe() },
                 )
                 DsButton(
                     text = "关闭",
                     kind = DsButtonKind.TEXT,
                     minHeight = 34.dp,
-                    onClick = onDismiss,
+                    onClick = {
+                        operation?.cancel()
+                        terminal?.close()
+                        onDismiss()
+                    },
+                )
+            }
+        }
+    }
+
+    terminal?.let { session ->
+        fun closeTerminal() {
+            session.close()
+            terminal = null
+            refreshProbe()
+        }
+        DsContentDialog(
+            onDismiss = ::closeTerminal,
+            modifier = Modifier.fillMaxSize(),
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LocalTerminalContent(
+                        onClose = ::closeTerminal,
+                        customSession = session,
+                        showFloatingPill = false,
+                        focusScreenMode = null,
+                    )
+                }
+                DsButton(
+                    text = "返回并验证登录",
+                    onClick = ::closeTerminal,
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    kind = DsButtonKind.PRIMARY,
                 )
             }
         }
