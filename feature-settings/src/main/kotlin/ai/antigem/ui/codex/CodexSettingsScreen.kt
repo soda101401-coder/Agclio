@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsMetricBar
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -174,7 +175,12 @@ fun CodexSettingsScreen(
     if (page == CodexSettingsPage.MEMORY) {
         val target = codexSettingsTarget(backend)
         val conversation by backend.currentConversation.collectAsState()
-        androidx.compose.runtime.key(target, conversation?.id) { CodexNativeMemoryPage(backend) }
+        val account by backend.account.collectAsState()
+        val focusedAccount by backend.focusedNativeAccount.collectAsState()
+        val threadAccount = focusedAccount?.takeIf { it.first == conversation?.id }?.second?.account
+        androidx.compose.runtime.key(backend, target, conversation?.id, account, threadAccount) {
+            CodexNativeMemoryPage(backend)
+        }
         return
     }
     if (page == CodexSettingsPage.FEATURES) {
@@ -610,14 +616,14 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
 private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(false) }
-    var settings by remember { mutableStateOf<CodexNativeMemorySettings?>(null) }
+    var settings by remember { mutableStateOf<CodexChatBackend.NativeMemorySettings?>(null) }
     var settingsNotice by remember { mutableStateOf<String?>(null) }
-    var status by remember { mutableStateOf<CodexNativeMemoryStatus?>(null) }
+    var status by remember { mutableStateOf<CodexChatBackend.NativeMemoryStatus?>(null) }
     var statusError by remember { mutableStateOf<String?>(null) }
-    var summary by remember { mutableStateOf<CodexNativeMemorySummary?>(null) }
+    var summary by remember { mutableStateOf<CodexChatBackend.NativeMemorySummary?>(null) }
     var summaryError by remember { mutableStateOf<String?>(null) }
     var pendingSetting by remember { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
-    var shareSource by remember { mutableStateOf<CodexNativeMemorySummary?>(null) }
+    var shareSource by remember { mutableStateOf<CodexChatBackend.NativeMemorySummary?>(null) }
     var excerpt by remember { mutableStateOf("") }
     var shareNotice by remember { mutableStateOf<String?>(null) }
 

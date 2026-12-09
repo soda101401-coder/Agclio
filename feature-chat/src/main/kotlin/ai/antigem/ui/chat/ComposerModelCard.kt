@@ -95,7 +95,7 @@ internal data class ComposerOptionGroup(
     val category: AgentControlCategory,
     val title: String,
     val options: List<ComposerControlOption>,
-    val advanced: Boolean = category !in CORE_COMPOSER_CATEGORIES,
+    val advanced: Boolean,
     val id: String = title,
     val type: AgentControlType = AgentControlType.SELECT,
 )

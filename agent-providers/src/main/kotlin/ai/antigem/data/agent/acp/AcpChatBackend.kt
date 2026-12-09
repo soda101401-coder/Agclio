@@ -715,7 +715,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun effectiveMcpServers(provider: AcpProvider, client: AcpClient): JsonArray {
         if (provider.id == "agy") return JsonArray(emptyList())
         val base = provider.mcpServers
-        if (!preferences.memoryMcpAutoInject || AuthPreferences.isRemoteEndpoint() || !client.supportsHttpMcp) {
+        if (!AcpPreferences.get(app).memoryMcpAutoInject || AuthPreferences.isRemoteEndpoint() || !client.supportsHttpMcp) {
             return base
         }
         val alreadyPresent = base.any { (it as? JsonObject)?.str("name") == "agclio-memory" }
