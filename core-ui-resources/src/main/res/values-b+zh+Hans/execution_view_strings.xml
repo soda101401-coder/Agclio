@@ -28,4 +28,27 @@
     <string name="agclio_execution_state_terminated">已终止</string>
     <string name="agclio_execution_state_canceled">已取消</string>
     <string name="agclio_execution_state_unknown">未知</string>
+    <string name="agclio_execution_plan_agent_status">Agent 状态</string>
+    <string name="agclio_execution_plan_main_agent">%1$s · 主 Agent</string>
+    <string name="agclio_execution_plan_subagent">子 Agent</string>
+    <string name="agclio_execution_plan_status_unreported">状态未报告</string>
+    <string name="agclio_execution_phase_idle">空闲</string>
+    <string name="agclio_execution_phase_waiting_model">等待模型响应</string>
+    <string name="agclio_execution_phase_generating">生成回复</string>
+    <string name="agclio_execution_phase_reading">读取文件</string>
+    <string name="agclio_execution_phase_searching">搜索代码</string>
+    <string name="agclio_execution_phase_editing">编辑文件</string>
+    <string name="agclio_execution_phase_calling_mcp">调用 MCP 工具</string>
+    <string name="agclio_execution_phase_testing_building">测试 / 构建</string>
+    <string name="agclio_execution_phase_delegating">子智能体执行中</string>
+    <string name="agclio_execution_phase_waiting_input">等待你的回复</string>
+    <string name="agclio_execution_phase_compacting">正在压缩上下文</string>
+    <string name="agclio_execution_phase_retrying">正在重试</string>
+    <string name="agclio_execution_phase_rate_limited">触发限流，等待重试</string>
+    <string name="agclio_execution_phase_reconnecting">正在重连</string>
+    <string name="agclio_execution_phase_interrupted">已中断</string>
+    <string name="agclio_execution_phase_failed">执行失败</string>
+    <plurals name="agclio_execution_plan_active_agents">
+        <item quantity="other">%1$d 个子 Agent 运行中</item>
+    </plurals>
 </resources>

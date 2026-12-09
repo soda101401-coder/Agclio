@@ -6,6 +6,8 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.components.planRunStatusLabel
+import androidx.compose.ui.res.pluralStringResource
 import ai.antigem.ui.components.displayExecutionPlanTitle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -1071,23 +1073,23 @@ private fun ExecutionPlanAgentStatus(
     }
     Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Agent 状态", style = AntiGemDesign.typography.sectionTitle,
+            Text(stringResource(R.string.agclio_execution_plan_agent_status), style = AntiGemDesign.typography.sectionTitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             snapshot?.takeIf { it.activeSubagentCountKnown == true && it.activeSubagentCount > 0 }?.activeSubagentCount?.let {
-                Text("$it 个子 Agent 运行中", style = MaterialTheme.typography.labelSmall,
+                Text(pluralStringResource(R.plurals.agclio_execution_plan_active_agents, it, it), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         ai.antigem.ui.components.PlanAgentStatusRow(
-            title = "$agentName · 主 Agent",
+            title = stringResource(R.string.agclio_execution_plan_main_agent, agentName),
             detail = snapshot?.targetObject.orEmpty(),
             status = mainState,
-            statusLabel = snapshot?.effectiveLabel ?: "状态未报告",
+            statusLabel = planRunStatusLabel(snapshot),
             mainAgent = true
         )
         children.forEach { child ->
             ai.antigem.ui.components.PlanAgentStatusRow(
-                title = child.role.ifBlank { child.agentType }.ifBlank { "子 Agent" },
+                title = child.role.ifBlank { child.agentType }.ifBlank { stringResource(R.string.agclio_execution_plan_subagent) },
                 detail = child.taskPrompt.ifBlank { child.resultSummary },
                 status = child.status
             )

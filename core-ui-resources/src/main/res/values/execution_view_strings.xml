@@ -28,4 +28,28 @@
     <string name="agclio_execution_state_terminated">Terminated</string>
     <string name="agclio_execution_state_canceled">Canceled</string>
     <string name="agclio_execution_state_unknown">Unknown</string>
+    <string name="agclio_execution_plan_agent_status">Agent status</string>
+    <string name="agclio_execution_plan_main_agent">%1$s · Main agent</string>
+    <string name="agclio_execution_plan_subagent">Subagent</string>
+    <string name="agclio_execution_plan_status_unreported">Status not reported</string>
+    <string name="agclio_execution_phase_idle">Idle</string>
+    <string name="agclio_execution_phase_waiting_model">Waiting for the model</string>
+    <string name="agclio_execution_phase_generating">Generating reply</string>
+    <string name="agclio_execution_phase_reading">Reading files</string>
+    <string name="agclio_execution_phase_searching">Searching code</string>
+    <string name="agclio_execution_phase_editing">Editing files</string>
+    <string name="agclio_execution_phase_calling_mcp">Calling MCP tool</string>
+    <string name="agclio_execution_phase_testing_building">Testing / building</string>
+    <string name="agclio_execution_phase_delegating">Subagents working</string>
+    <string name="agclio_execution_phase_waiting_input">Waiting for your reply</string>
+    <string name="agclio_execution_phase_compacting">Compacting context</string>
+    <string name="agclio_execution_phase_retrying">Retrying</string>
+    <string name="agclio_execution_phase_rate_limited">Rate limited, waiting to retry</string>
+    <string name="agclio_execution_phase_reconnecting">Reconnecting</string>
+    <string name="agclio_execution_phase_interrupted">Interrupted</string>
+    <string name="agclio_execution_phase_failed">Run failed</string>
+    <plurals name="agclio_execution_plan_active_agents">
+        <item quantity="one">%1$d subagent running</item>
+        <item quantity="other">%1$d subagents running</item>
+    </plurals>
 </resources>
