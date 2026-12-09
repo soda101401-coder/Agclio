@@ -713,14 +713,20 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private data class LaunchConfig(val command: List<String>, val environment: Map<String, String>)
 
 
-    private fun effectiveMcpServers(provider: AcpProvider, client: AcpClient): JsonArray {
+    private suspend fun effectiveMcpServers(provider: AcpProvider, client: AcpClient, runtimeId: String): JsonArray {
         if (provider.id == "agy") return JsonArray(emptyList())
-        val base = provider.mcpServers
+        val withShared = if (AuthPreferences.isRemoteEndpoint()) provider.mcpServers
+        else ai.antigem.data.agent.extensions.SharedMcpManager.loadGenericAcpServers(
+            context = app,
+            runtimeId = runtimeId,
+            supportsHttp = client.supportsHttpMcp,
+            existingServers = provider.mcpServers
+        )
         if (!AcpPreferences.get(app).memoryMcpAutoInject || AuthPreferences.isRemoteEndpoint() || !client.supportsHttpMcp) {
-            return base
+            return withShared
         }
-        val alreadyPresent = base.any { (it as? JsonObject)?.str("name") == "agclio-memory" }
-        if (alreadyPresent) return base
+        val alreadyPresent = withShared.any { (it as? JsonObject)?.str("name") == "agclio-memory" }
+        if (alreadyPresent) return withShared
         val url = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/mcp/memory"
         val entry = buildJsonObject {
             put("type", "http")
@@ -728,7 +734,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             put("url", url)
             put("headers", JsonArray(emptyList()))
         }
-        return JsonArray(base + entry)
+        return JsonArray(withShared + entry)
     }
 
     private fun launchConfig(
@@ -1525,8 +1531,47 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return expansion.expand(text, nativeCommands(), plugins)
     }
 
-    fun send(id: String, text: String, attachments: List<ChatAttachment>, onNotSent: (String) -> Unit = {}) =
-        run(id, generating = true, onNotSent = onNotSent) { executor, client, retained ->
+    fun send(id: String, text: String, attachments: List<ChatAttachment>, onNotSent: (String) -> Unit = {}): Boolean {
+        val optimisticUser = ChatMessage(
+            conversationId = id,
+            role = MessageRole.USER,
+            content = text,
+            attachments = attachments.map { if (it.path.isBlank()) it else it.copy(base64 = null) }
+        )
+        val optimisticAssistant = ChatMessage(
+            conversationId = id,
+            role = MessageRole.ASSISTANT,
+            content = "",
+            isStreaming = true
+        )
+        val optimisticIds = setOf(optimisticUser.id, optimisticAssistant.id)
+        return run(
+            id = id,
+            generating = true,
+            onNotSent = onNotSent,
+            onStarted = {
+                change(id, persist = false) {
+                    it.copy(
+                        busy = true,
+                        generating = true,
+                        error = null,
+                        turnPhase = AgentRunPhase.WAITING_MODEL,
+                        transcript = it.transcript.copy(
+                            messages = it.transcript.messages + listOf(optimisticUser, optimisticAssistant)
+                        )
+                    )
+                }
+            },
+            onRollback = {
+                change(id, persist = false) {
+                    it.copy(
+                        transcript = it.transcript.copy(
+                            messages = it.transcript.messages.filterNot { msg -> msg.id in optimisticIds }
+                        )
+                    )
+                }
+            }
+        ) { executor, client, retained ->
         val current = state(id).transcript
         val wireText = if (current.provider.id == "agy") agyWirePrompt(id, text) else text
         val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
@@ -1562,7 +1607,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val context = if (wireText.isNotBlank() && !wireText.trimStart().startsWith("/")) {
             ai.antigem.data.context.GlobalContext.prepare(
                 contextKey,
-                !current.continuationPending && current.messages.any { it.role == MessageRole.USER },
+                !current.continuationPending && current.messages.any { it.role == MessageRole.USER && it.id !in optimisticIds },
                 wireText,
                 includeBuiltIn = localFacts, facts = facts,
                 agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
@@ -1619,8 +1664,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         require(blocks.isNotEmpty()) { "请输入消息或选择受支持的附件" }
         checkAccount(id)
         executionUnavailable(id)?.let { error(it) }
-        val user = ChatMessage(conversationId = id, role = MessageRole.USER, content = text,
-            attachments = prepared.map { if (it.path.isBlank()) it else it.copy(base64 = null) })
+        val user = optimisticUser.copy(
+            attachments = prepared.map { if (it.path.isBlank()) it else it.copy(base64 = null) }
+        )
         val checkpointStorage = ProjectCheckpoints.storageScope(runtimeForSession(id)?.id ?: "unavailable")
         val checkpointEligible = !AuthPreferences.isRemoteEndpoint() &&
             ProjectCheckpoints.mayCheckpoint(current.conversation.workspaceUri, checkpointStorage)
@@ -1634,12 +1680,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         executionUnavailable(id)?.let { error(it) }
         change(id, persist = true) {
             val conversation = it.transcript.conversation
+            val withoutOptimistic = it.transcript.messages.filterNot { message -> message.id in optimisticIds }
             // A native wake may have emitted narration while attachments were prepared.
             // Close that presentation segment without terminating its native tools.
-            val history = if (current.provider.id == "agy") it.transcript.messages.map { message ->
+            val history = if (current.provider.id == "agy") withoutOptimistic.map { message ->
                 if (message.id == executor.backgroundMessageId) finishAcpMessage(message, terminateUnfinishedWork = false)
                 else message
-            } else it.transcript.messages
+            } else withoutOptimistic
             it.copy(transcript = it.transcript.copy(
                 conversation = conversation.copy(
                     title = if (conversation.title == "New Chat") text.take(60).ifBlank { "ACP" } else conversation.title,
@@ -1647,7 +1694,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 ),
                 messages = history + listOf(
                     checkpointUser,
-                    ChatMessage(conversationId = id, role = MessageRole.ASSISTANT, content = "", isStreaming = true),
+                    optimisticAssistant,
                 ),
             ))
         }
@@ -1764,6 +1811,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             },
         ) }
         executor.cancel?.cancel()
+        }
     }
 
     fun steer(id: String, text: String, onNotSent: (String) -> Unit = {}): Boolean {
@@ -2197,14 +2245,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         editConversation(id) { conversation ->
             conversation.copy(
                 workspaceUri = path,
-                workingDirectory = selectedDirectory(conversation),
+                workingDirectory = path,
             )
         }
         return stateOrNull(id)?.transcript?.conversation?.workspaceUri == path
     }
 
     private fun selectedDirectory(conversation: Conversation): String =
-        conversation.workingDirectory ?: conversation.workspaceUri.removePrefix("file://")
+        conversation.workingDirectory?.takeIf { it.isNotBlank() } ?: conversation.workspaceUri.removePrefix("file://")
 
     private fun resolveDirectory(selection: String, runtime: RuntimeEnvironment = RuntimeEnvironments.current(app)): String {
         val path = selection.ifEmpty { runtime.homePath }
@@ -2429,6 +2477,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         connecting: Boolean = false,
         generating: Boolean = false,
         onNotSent: ((String) -> Unit)? = null,
+        onStarted: (() -> Unit)? = null,
+        onRollback: (() -> Unit)? = null,
         block: suspend (Executor, AcpClient, () -> Unit) -> Unit,
     ): Boolean {
         executionUnavailable(id)?.let { message ->
@@ -2495,6 +2545,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     ) }
                 }
             } finally {
+                if (!retained) onRollback?.invoke()
                 if (executors[id] === executor) {
                     val connected = executor.client?.isOpen == true
                     val current = state(id)
@@ -2509,7 +2560,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
         }
         executor.turn = job
-        if (!job.start()) return false
+        onStarted?.invoke()
+        if (!job.start()) {
+            onRollback?.invoke()
+            return false
+        }
         if (onNotSent != null) job.invokeOnCompletion { if (!retained) onNotSent(id) }
         return true
     }
@@ -2663,7 +2718,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             executor.replayedPlanRemovals.clear()
             // AGY owns its tools, MCP configuration and permissions. Do not send
             // third-party filter metadata or inject client tools, even on restore.
-            val mcpServers = effectiveMcpServers(record.provider, client)
+            val mcpServers = effectiveMcpServers(record.provider, client, runtime.id)
             // RESUME does not replay history. Keep its early events for the live reducer.
             // LOAD replays until its successful response, which is observed on the
             // transport reader before any following notification.

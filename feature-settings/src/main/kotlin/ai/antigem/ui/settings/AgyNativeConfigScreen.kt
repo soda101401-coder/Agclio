@@ -58,6 +58,7 @@ internal fun AgyNativeConfigScreen(
         var showEditor by remember { mutableStateOf(kind.markdown) }
         var selectedField by remember(snapshot) { mutableStateOf<ai.antigem.data.agent.agy.AgyNativeField?>(null) }
         var selectedServer by remember(snapshot) { mutableStateOf<String?>(null) }
+        var addMcpDraft by remember(snapshot) { mutableStateOf<McpDraft?>(null) }
 
         fun perform(save: Boolean) {
             val before = snapshot
@@ -108,6 +109,18 @@ internal fun AgyNativeConfigScreen(
                 reloadNotice?.let { DsHintBanner(text = it) }
             }
             snapshot?.let { state ->
+                if (kind == AgyNativeConfigKind.MCP && !historical) {
+                    DsSettingsGroup(1) {
+                        DsSettingsRow(
+                            title = "添加自定义 MCP 服务器",
+                            subtitle = if (target.workspace == null) "写入全局 mcp_config.json" else "写入当前工作区 .agents/mcp_config.json",
+                            icon = DsRoundedIcons.Add,
+                            enabled = !busy && draft == state.text,
+                            showChevron = true,
+                            onClick = { addMcpDraft = McpDraft() }
+                        )
+                    }
+                }
                 if (kind == AgyNativeConfigKind.MCP && target.workspace == null && !historical) {
                     AgyNativeMcpCliPanel(state, enabled = !busy && draft == state.text, onChanged = { perform(false) })
                 }
@@ -273,8 +286,79 @@ internal fun AgyNativeConfigScreen(
             message = "直接修改当前运行环境的官方配置文件。请确认工具来源、权限和额度设置符合预期。",
             confirmLabel = "保存", dismissLabel = "取消", confirmEnabled = !busy, onDismiss = { confirmSave = false },
             onConfirm = { confirmSave = false; perform(true) })
+        addMcpDraft?.let { initialDraft ->
+            val currentSnap = snapshot
+            AgentMcpServerEditor(
+                initial = initialDraft,
+                serverHint = if (target.workspace == null) "写入 AGY 全局 ~/.gemini/config/mcp_config.json"
+                    else "写入工作区 .agents/mcp_config.json",
+                onDismiss = { addMcpDraft = null }
+            ) { savedDraft, done ->
+                if (currentSnap == null) {
+                    done()
+                    addMcpDraft = null
+                    return@AgentMcpServerEditor
+                }
+                pageOperation.launch(scope, onStart = { error = null; saved = false }) {
+                    try {
+                        val updatedJson = mergeNativeAgyMcpServer(currentSnap.text, savedDraft)
+                        val result = manager.save(currentSnap, updatedJson, targetRuntimeId)
+                        snapshot = result
+                        draft = result.text
+                        saved = true
+                        addMcpDraft = null
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        error = failure.message ?: "无法保存自定义 MCP 服务器。"
+                    } finally {
+                        done()
+                    }
+                }
+            }
+        }
         if (confirmReload) DsConfirmDialog(title = "放弃未保存修改？",
             message = "重新读取 CLI 原始配置，不保存当前编辑。", confirmLabel = "重新读取", dismissLabel = "取消", confirmEnabled = !busy,
             onDismiss = { confirmReload = false }, onConfirm = { confirmReload = false; perform(false) })
     }
+}
+
+
+private fun mergeNativeAgyMcpServer(existingText: String, draft: McpDraft): String {
+    val root = if (existingText.isBlank()) org.json.JSONObject() else org.json.JSONObject(existingText)
+    val servers = root.optJSONObject("mcpServers") ?: org.json.JSONObject().also { root.put("mcpServers", it) }
+    val name = draft.name.trim()
+    val entry = org.json.JSONObject()
+    if (draft.remote) {
+        entry.put("serverUrl", draft.url.trim())
+        val headers = draft.headers.lineSequence().filter { it.isNotBlank() }.map { line ->
+            val idx = line.indexOf(':')
+            require(idx > 0) { "请求头格式无效，请使用 Name: value" }
+            line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+        }.toMap()
+        if (headers.isNotEmpty()) {
+            val hObj = org.json.JSONObject()
+            headers.forEach { (k, v) -> hObj.put(k, v) }
+            entry.put("headers", hObj)
+        }
+    } else {
+        val parts = splitMcpCommand(draft.command)
+        require(parts.isNotEmpty()) { "请输入有效的启动命令。" }
+        entry.put("command", parts.first())
+        val args = org.json.JSONArray()
+        parts.drop(1).forEach { args.put(it) }
+        entry.put("args", args)
+        val env = draft.env.lineSequence().filter { it.isNotBlank() }.map { line ->
+            val idx = line.indexOf('=')
+            require(idx > 0) { "环境变量格式无效，请使用 KEY=value" }
+            line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+        }.toMap()
+        if (env.isNotEmpty()) {
+            val envObj = org.json.JSONObject()
+            env.forEach { (k, v) -> envObj.put(k, v) }
+            entry.put("env", envObj)
+        }
+    }
+    servers.put(name, entry)
+    return root.toString(2)
 }

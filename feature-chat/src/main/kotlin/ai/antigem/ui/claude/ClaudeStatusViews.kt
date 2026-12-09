@@ -33,6 +33,7 @@ fun ClaudeStatusBanner(
         ClaudeStatus.SIGNING_IN -> "正在完成 Claude 登录…" to ("打开" to onSignIn)
         ClaudeStatus.NOT_INSTALLED -> "这台设备上没有 Claude Code" to ("安装" to onSetup)
         ClaudeStatus.BRIDGE_OUTDATED -> "重启本地服务以使用 Claude Code" to ("重启" to onRestartServer)
+        ClaudeStatus.BRIDGE_OFFLINE -> "本地服务已离线，暂无法连接 Claude Code" to ("重试" to onRetry)
         else -> return
     }
     val tone = when (state) {

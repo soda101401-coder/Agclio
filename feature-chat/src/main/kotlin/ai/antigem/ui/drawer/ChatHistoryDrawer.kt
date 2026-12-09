@@ -91,6 +91,8 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -386,8 +388,8 @@ fun ChatHistoryDrawer(
         DsConfirmDialog(
             title = name,
             message = description,
-            confirmLabel = if (canOpenInstructions) projectInstructionsLabel else stringResource(android.R.string.copy),
-            dismissLabel = if (canOpenInstructions) copyPathLabel else stringResource(android.R.string.cancel),
+            confirmLabel = if (canOpenInstructions) projectInstructionsLabel else copyPathLabel,
+            dismissLabel = stringResource(android.R.string.cancel),
             onConfirm = {
                 workspaceDetails = null
                 if (canOpenInstructions) {
@@ -396,12 +398,21 @@ fun ChatHistoryDrawer(
                     workspaceClipboard.setText(AnnotatedString(description))
                 }
             },
-            onDismiss = {
-                if (canOpenInstructions) {
-                    workspaceClipboard.setText(AnnotatedString(description))
+            onDismiss = { workspaceDetails = null },
+            content = if (canOpenInstructions) {
+                {
+                    DsButton(
+                        text = copyPathLabel,
+                        kind = DsButtonKind.SECONDARY,
+                        leadingIcon = DsRoundedIcons.Copy,
+                        onClick = {
+                            workspaceClipboard.setText(AnnotatedString(description))
+                            workspaceDetails = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-                workspaceDetails = null
-            }
+            } else null
         )
     }
     val searching = searchQuery.isNotBlank()

@@ -72,7 +72,15 @@ class AgyNativePluginManager(context: Context) {
         val result = runtime.executeArgv(listOf(binary) + args,
             timeoutSeconds = timeoutSeconds, workingDir = runtime.homePath)
         verify()
-        check(result.exitCode == 0) { "AGY 原生命令失败（退出码 ${result.exitCode}）。请在官方终端检查。" }
+        check(result.exitCode == 0) {
+            val detail = stripAnsi(result.output).lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .lastOrNull()
+                ?.take(180)
+            if (detail.isNullOrBlank()) "AGY 原生命令失败（退出码 ${result.exitCode}）。请在官方终端检查。"
+            else "AGY 原生命令失败（退出码 ${result.exitCode}）：$detail"
+        }
         return runtime.id to result.output
     }
     private suspend fun list(expectedRuntime: String? = null, sessionRuntime: RuntimeEnvironment? = null): AgyNativePluginSnapshot {
@@ -165,11 +173,17 @@ class AgyNativePluginManager(context: Context) {
 
     suspend fun fetchMarketplaceCatalog(marketplace: AgyPluginMarketplace): List<AgyMarketplacePlugin> =
         withContext(Dispatchers.IO) {
-            val body = ai.antigem.data.local.GitHubNetworkHelper.fetchTextWithFailover(
-                directUrl = marketplace.catalogUrl,
-                userAgent = "Agclio-Android",
-                acceptHeader = "application/json"
-            ).getOrElse { err ->
+            val req = okhttp3.Request.Builder()
+                .url(marketplace.catalogUrl)
+                .header("User-Agent", "Agclio-Android")
+                .header("Accept", "application/json")
+                .build()
+            val body = runCatching {
+                ai.antigem.data.local.GitHubNetworkHelper.apiClient.newCall(req).execute().use { resp ->
+                    check(resp.isSuccessful) { "HTTP ${resp.code}" }
+                    resp.body?.string() ?: error("返回内容为空")
+                }
+            }.getOrElse { err ->
                 error("拉取官方插件目录失败（${err.message ?: err.javaClass.simpleName}）。")
             }
             parseMarketplaceCatalog(body, marketplace)
@@ -177,11 +191,15 @@ class AgyNativePluginManager(context: Context) {
 
     suspend fun installOfficial(snapshot: AgyNativePluginSnapshot, name: String,
         marketplace: AgyPluginMarketplace = AgyPluginMarketplace.GOOGLE): AgyNativePluginSnapshot =
+        installOfficial(snapshot.runtimeId, name, marketplace)
+
+    suspend fun installOfficial(runtimeId: String, name: String,
+        marketplace: AgyPluginMarketplace = AgyPluginMarketplace.GOOGLE): AgyNativePluginSnapshot =
         withContext(Dispatchers.IO) {
             gate.withLock {
                 require(validName(name))
-                run(listOf("plugin", "install", "$name@${marketplace.source}"), snapshot.runtimeId)
-                list(snapshot.runtimeId)
+                run(listOf("plugin", "install", "$name@${marketplace.source}"), runtimeId)
+                list(runtimeId)
             }
         }
 
@@ -215,8 +233,28 @@ class AgyNativePluginManager(context: Context) {
     }
 }
 
+private val ANSI_ESCAPE_REGEX = Regex("\u001B\[[0-?]*[ -/]*[@-~]")
+
+private fun stripAnsi(text: String): String = ANSI_ESCAPE_REGEX.replace(text, "")
+
+private fun extractJsonArrayElement(output: String): JsonArray? {
+    val cleaned = stripAnsi(output).trim()
+    if (cleaned.isEmpty()) return null
+    runCatching { Json.parseToJsonElement(cleaned) as? JsonArray }.getOrNull()?.let { return it }
+    val end = cleaned.lastIndexOf(']')
+    if (end < 0) return null
+    var start = cleaned.indexOf('[')
+    while (start in 0 until end) {
+        val candidate = cleaned.substring(start, end + 1)
+        val parsed = runCatching { Json.parseToJsonElement(candidate) as? JsonArray }.getOrNull()
+        if (parsed != null) return parsed
+        start = cleaned.indexOf('[', start + 1)
+    }
+    return null
+}
+
 internal fun parseNativePlugins(output: String): List<AgyNativePlugin> {
-    val array = Json.parseToJsonElement(output.trim()) as? JsonArray ?: error("AGY 未返回官方插件 JSON 列表。")
+    val array = extractJsonArrayElement(output) ?: error("AGY 未返回官方插件 JSON 列表。")
     fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
     return array.map { raw ->
         val item = raw as? JsonObject ?: error("无效的 AGY 插件记录。")

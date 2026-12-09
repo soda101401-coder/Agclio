@@ -269,7 +269,7 @@ internal fun ExtensionsMenuScreen(
     }
 }
 
-/** Settings → 数据与安全：备份恢复、项目检查点、旧记忆与历史档案及数据保护。 */
+/** Settings → 数据与安全：备份恢复、项目检查点、旧版聊天副本及数据保护。 */
 @Composable
 internal fun DataAndSecurityMenuScreen(
     isLocalToolsInstalled: Boolean,
@@ -311,10 +311,10 @@ internal fun DataAndSecurityMenuScreen(
             ),
             listOf(
                 SettingsRowItem(
-                    DsRoundedIcons.Memory,
+                    DsRoundedIcons.History,
                     c.accentAlt,
-                    stringResource(SettingsSection.AGENT_MEMORY.titleRes)
-                ) { onNavigate(SettingsSection.AGENT_MEMORY) }
+                    stringResource(SettingsSection.AGENT_HISTORY.titleRes)
+                ) { onNavigate(SettingsSection.AGENT_HISTORY) }
             ),
             listOf(
                 SettingsRowItem(

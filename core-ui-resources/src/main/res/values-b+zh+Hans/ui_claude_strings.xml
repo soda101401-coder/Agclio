@@ -72,7 +72,7 @@
     <string name="claude_providers_page_edit">"编辑 %1$s"</string>
     <string name="claude_providers_page_saving">"正在保存…"</string>
     <string name="claude_providers_page_save">"保存"</string>
-    <string name="claude_providers_page_base_url">"底座 URL"</string>
+    <string name="claude_providers_page_base_url">"接口地址（Base URL）"</string>
     <string name="claude_providers_page_claude_code_calls_base_url_v1_messages">"Claude Code 调用 &lt;base URL &gt;/v1/messages"</string>
     <string name="claude_providers_page_api_key">"API 钥匙"</string>
     <string name="claude_providers_page_unchanged">"不变（%1$s）"</string>
@@ -141,7 +141,7 @@
     <string name="claude_providers_page_choose">"选择"</string>
     <string name="claude_providers_page_field_mapping_pagination_2">"字段映射和分页"</string>
     <string name="claude_providers_page_fetch_once_to_get_suggestions_from_the">"获取一次即可从提供商的答案中获取建议，或手动键入路径。将字段留空以检测它。"</string>
-    <string name="claude_providers_page_suggestions_come_from_the_last_answer_leave">"建议来自最后一个答案。将字段留空以检测它。路径使用点，例如 top_provider。context_length。"</string>
+    <string name="claude_providers_page_suggestions_come_from_the_last_answer_leave">"提示项来自最近一次响应，留空可自动检测。字段路径使用英文点号分隔，例如 top_provider.context_length。"</string>
     <string name="claude_providers_page_where_the_models_are">"模型在哪里"</string>
     <string name="claude_providers_page_fields_of_one_model">"一个模型的字段"</string>
     <string name="claude_providers_page_remove_from_the_start_of_every_id">"移除每个 ID 开头的这段内容"</string>
@@ -150,7 +150,7 @@
     <string name="claude_providers_page_only_the_first_page_is_read">"仅读取第一页。"</string>
     <string name="claude_providers_page_while_the_flag_is_true_the_next">"当该标志为 true 时，下一个请求将发送游标（默认值：has_more / last_id → after_id）。"</string>
     <string name="claude_providers_page_the_next_request_sends_the_token_from">"下一个请求发送答案中的令牌（默认：next_page_token / nextPageToken → page_token / pageToken）。"</string>
-    <string name="claude_providers_page_the_next_request_goes_to_the_url">"下一个请求将转到应答携带的 URL （默认字段：下一个）。"</string>
+    <string name="claude_providers_page_the_next_request_goes_to_the_url">"下一页请求会访问响应中返回的 URL（默认字段名：next）。"</string>
     <string name="claude_providers_page_query_parameter_to_send_it_in">"发送查询参数"</string>
     <string name="claude_providers_page_page_size_optional">"页面尺寸（可选）"</string>
     <string name="claude_providers_page_provider_s_default">"提供商的默认值"</string>

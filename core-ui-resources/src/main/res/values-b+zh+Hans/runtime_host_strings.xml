@@ -1,6 +1,6 @@
 <resources>
     <string name="runtime_host_boundary">独立服务管理后台命令与持久终端。退出界面不会停止这些任务；Agent 任务保留原有监管方式。</string>
-    <string name="runtime_host_status">服务 PID %1$d · 活跃 %2$d · 前台 %3$s · WakeLock %4$s</string>
+    <string name="runtime_host_status">后台服务运行中 · 活跃任务 %2$d 个 · %3$s · %4$s</string>
     <string name="runtime_host_disconnected">服务未连接，当前执行状态未知</string>
     <string name="runtime_host_refresh">刷新服务连接及状态</string>
     <string name="runtime_host_stop_all">停止可中断服务任务</string>

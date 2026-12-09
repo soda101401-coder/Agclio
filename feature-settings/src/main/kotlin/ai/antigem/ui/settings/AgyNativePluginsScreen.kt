@@ -1,6 +1,5 @@
 package ai.antigem.ui.settings
 
-import androidx.compose.ui.text.font.FontWeight
 import ai.antigem.data.agent.agy.AgyMarketplacePlugin
 import ai.antigem.data.agent.agy.AgyNativePluginManager
 import ai.antigem.data.agent.agy.AgyNativePluginSnapshot
@@ -42,6 +41,7 @@ internal fun AgyNativePluginsScreen() {
     val busy by pageOperation.busy
     var error by remember(runtime.id) { mutableStateOf<String?>(null) }
     var install by remember(runtime.id) { mutableStateOf(false) }
+    var installFromGitHub by remember(runtime.id) { mutableStateOf(false) }
     var installFeedback by remember(runtime.id) { mutableStateOf(false) }
     var name by remember(runtime.id) { mutableStateOf("") }
     var marketplace by remember(runtime.id) { mutableStateOf(AgyPluginMarketplace.GOOGLE) }
@@ -94,6 +94,8 @@ internal fun AgyNativePluginsScreen() {
         }
     }
 
+    val canRunLocalCli = !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
+        runtime.isInstalled && runtime.supportsStdio
     val installedByName = remember(snapshot) {
         snapshot?.plugins.orEmpty().associateBy { it.name }
     }
@@ -131,7 +133,14 @@ internal fun AgyNativePluginsScreen() {
         if (busy) DsLoadingRow(
             label = installingPluginName?.let { "正在安装 $it…" } ?: "正在同步 AGY CLI…"
         )
-        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        error?.let {
+            DsHintBanner(
+                text = it,
+                tone = DsStatusTone.DANGER,
+                actionLabel = "重试",
+                onAction = { if (!busy) perform { manager.inspect() } }
+            )
+        }
 
         if (selectedTab == 0) {
             DsSlidingSelector(
@@ -167,7 +176,12 @@ internal fun AgyNativePluginsScreen() {
                 DsLoadingRow(label = "正在拉取 Google 官方插件市场…")
             }
             catalogError?.let { msg ->
-                DsHintBanner(text = msg, tone = DsStatusTone.WARNING)
+                DsHintBanner(
+                    text = msg,
+                    tone = DsStatusTone.WARNING,
+                    actionLabel = "重试",
+                    onAction = { if (!catalogLoading) catalogRefresh++ }
+                )
             }
 
             if (!catalogLoading && catalogError == null && filtered.isEmpty()) {
@@ -191,7 +205,7 @@ internal fun AgyNativePluginsScreen() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            AgyPluginIcon(
+                            AgyPluginLogo(
                                 displayName = item.displayName,
                                 logoUrl = item.logoUrl
                             )
@@ -227,7 +241,7 @@ internal fun AgyNativePluginsScreen() {
                                     text = if (isInstallingThis) "安装中" else "安装",
                                     kind = DsButtonKind.SECONDARY,
                                     size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                                    enabled = !busy && snapshot != null,
+                                    enabled = !busy && (snapshot != null || canRunLocalCli),
                                     onClick = { confirmMarketplacePlugin = item }
                                 )
                             }
@@ -245,7 +259,7 @@ internal fun AgyNativePluginsScreen() {
                 }
             }
 
-            DsSettingsGroup(3) { index ->
+            DsSettingsGroup(4) { index ->
                 when (index) {
                     0 -> DsSettingsRow(
                         title = "刷新市场目录",
@@ -255,9 +269,17 @@ internal fun AgyNativePluginsScreen() {
                         onClick = { catalogRefresh++ }
                     )
                     1 -> DsSettingsRow(
-                        title = "按名称手动安装",
+                        title = "从 GitHub / 仓库安装",
+                        subtitle = "自定义插件仓库链接或 owner/repo",
                         icon = DsRoundedIcons.Add,
-                        enabled = !busy && snapshot != null,
+                        enabled = !busy && (snapshot != null || canRunLocalCli),
+                        showChevron = true,
+                        onClick = { installFromGitHub = true }
+                    )
+                    2 -> DsSettingsRow(
+                        title = "按官方名称手动安装",
+                        icon = DsRoundedIcons.Add,
+                        enabled = !busy && (snapshot != null || canRunLocalCli),
                         showChevron = true,
                         onClick = { name = ""; marketplace = browseMarketplace; install = true }
                     )
@@ -341,13 +363,19 @@ internal fun AgyNativePluginsScreen() {
             confirmEnabled = !busy,
             onDismiss = { confirmMarketplacePlugin = null },
             onConfirm = {
-                val before = snapshot
+                val targetRuntimeId = snapshot?.runtimeId ?: runtime.id
                 confirmMarketplacePlugin = null
-                if (before != null) {
-                    installingPluginName = item.name
-                    perform { manager.installOfficial(before, item.name, item.marketplace) }
-                }
+                installingPluginName = item.name
+                perform { manager.installOfficial(targetRuntimeId, item.name, item.marketplace) }
             }
+        )
+    }
+
+    if (installFromGitHub) {
+        AgyGitHubPluginDialog(
+            accent = ai.antigem.theme.AppColors.primary,
+            onInstalled = { perform { manager.inspect() } },
+            onDismiss = { installFromGitHub = false }
         )
     }
 
@@ -373,14 +401,12 @@ internal fun AgyNativePluginsScreen() {
         confirmEnabled = !busy && AgyNativePluginManager.validName(name.trim()),
         onDismiss = { install = false },
         onConfirm = {
-            val before = snapshot
+            val targetRuntimeId = snapshot?.runtimeId ?: runtime.id
             val target = name.trim()
             val source = marketplace
             install = false
-            if (before != null) {
-                installingPluginName = target
-                perform { manager.installOfficial(before, target, source) }
-            }
+            installingPluginName = target
+            perform { manager.installOfficial(targetRuntimeId, target, source) }
         },
         content = {
             DsTextField(
@@ -419,50 +445,31 @@ internal fun AgyNativePluginsScreen() {
     }
 }
 
-private val AgyPluginAccentPalette = listOf(
-    androidx.compose.ui.graphics.Color(0xFF4285F4),
-    androidx.compose.ui.graphics.Color(0xFF34A853),
-    androidx.compose.ui.graphics.Color(0xFFFBBC05),
-    androidx.compose.ui.graphics.Color(0xFFEA4335),
-    androidx.compose.ui.graphics.Color(0xFF8B5CF6),
-    androidx.compose.ui.graphics.Color(0xFF0EA5E9),
-    androidx.compose.ui.graphics.Color(0xFF14B8A6),
-    androidx.compose.ui.graphics.Color(0xFFF97316)
-)
-
 @Composable
-private fun AgyPluginIcon(displayName: String, logoUrl: String?) {
+private fun AgyPluginLogo(displayName: String, logoUrl: String?) {
     val cleanUrl = logoUrl?.trim()?.takeIf { it.isNotEmpty() }
     var loadFailed by remember(cleanUrl) { mutableStateOf(false) }
-    val accent = remember(displayName) {
-        val idx = (displayName.hashCode() and 0x7FFFFFFF) % AgyPluginAccentPalette.size
-        AgyPluginAccentPalette[idx]
-    }
-    val showFallback = cleanUrl == null || loadFailed
     Box(
         modifier = Modifier
             .size(38.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (showFallback) accent.copy(alpha = 0.14f)
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-            ),
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
         contentAlignment = Alignment.Center
     ) {
-        if (!showFallback) {
+        if (cleanUrl != null && !loadFailed) {
             AsyncImage(
                 model = cleanUrl,
                 contentDescription = displayName,
                 contentScale = ContentScale.Fit,
                 onError = { loadFailed = true },
-                modifier = Modifier.size(26.dp).clip(RoundedCornerShape(6.dp))
+                modifier = Modifier.size(26.dp)
             )
         } else {
-            val initial = displayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "P"
-            Text(
-                text = initial,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = accent
+            Icon(
+                DsRoundedIcons.Skills,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
             )
         }
     }

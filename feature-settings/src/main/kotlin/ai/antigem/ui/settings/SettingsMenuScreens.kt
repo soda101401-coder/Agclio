@@ -290,6 +290,7 @@ private fun MainSettingsMenu(
                 SettingsRowItem(DsRoundedIcons.Hub, MaterialTheme.colorScheme.primary, "自定义 ACP",
                     acpProviders.size.takeIf { it > 0 }?.let { "$it 个提供商" }) { onNavigate(SettingsSection.AGENTS) },
                 row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt),
+                row(SettingsSection.AGENT_MEMORY, DsRoundedIcons.Memory, c.accentAlt),
                 row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt),
                 row(SettingsSection.SLASH_COMMANDS, DsRoundedIcons.Slash, c.accentAlt)
             ),
@@ -353,13 +354,13 @@ internal fun AntigravitySettingsMenu(
         else -> stringResource(R.string.open_code_providers_page_all_off) to c.warning
     }
     val (policyValue, policyColor) = when {
-        nativeSettings && fullAccess -> "ACP · 跳过工具审批" to c.warning
-        nativeSettings -> "ACP · 权限与配置" to null
-        hubSettings == null -> "Hub · 未读取" to null
+        nativeSettings && fullAccess -> "跳过工具审批" to c.warning
+        nativeSettings -> "默认策略" to null
+        hubSettings == null -> "未连接" to null
         commandAutoExecutionPolicy == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" -> stringResource(R.string.settings_auto_run) to QuotaGreen
         commandAutoExecutionPolicy == "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO" -> stringResource(R.string.settings_smart_safety) to c.accentTeal
         commandAutoExecutionPolicy == "CASCADE_COMMANDS_AUTO_EXECUTION_OFF" -> stringResource(R.string.settings_ask_first) to c.warning
-        else -> "Hub · 未知策略" to null
+        else -> "未知策略" to null
     }
     // the CLI row shows the installed version (like Claude Code's Account & CLI row)
     val cli by ai.antigem.data.remote.BridgeInfo.agyCli.collectAsState()

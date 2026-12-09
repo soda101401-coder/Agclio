@@ -135,6 +135,7 @@ internal fun McpSettingsScreen(
     val mcpStatusMessage by mcpManager.mcpStatusMessage.collectAsState()
     val availableCascadePlugins by mcpManager.availableCascadePlugins.collectAsState()
     val isCascadePluginsLoading by mcpManager.isCascadePluginsLoading.collectAsState()
+    val cascadePluginsError by mcpManager.cascadePluginsError.collectAsState()
     val installingCascadePluginId by mcpManager.installingCascadePluginId.collectAsState()
 
     if (accountBusy) {
@@ -159,6 +160,7 @@ internal fun McpSettingsScreen(
             onDeleteServer = { name -> mcpManager.deleteMcpServer(name) },
             availableCascadePlugins = availableCascadePlugins,
             isCascadePluginsLoading = isCascadePluginsLoading,
+            cascadePluginsError = cascadePluginsError,
             installingCascadePluginId = installingCascadePluginId,
             onSearchCascadePlugins = { q -> mcpManager.loadAvailableCascadePlugins(q) },
             onInstallCascadePlugin = { p -> mcpManager.installCascadeMcpPlugin(p) }
@@ -305,6 +307,7 @@ private fun McpSubScreen(
     onDeleteServer: (String) -> Unit,
     availableCascadePlugins: List<ai.antigem.data.remote.dto.AvailableCascadePluginDto> = emptyList(),
     isCascadePluginsLoading: Boolean = false,
+    cascadePluginsError: String? = null,
     installingCascadePluginId: String? = null,
     onSearchCascadePlugins: (String) -> Unit = {},
     onInstallCascadePlugin: (ai.antigem.data.remote.dto.AvailableCascadePluginDto) -> Unit = {}
@@ -369,7 +372,9 @@ private fun McpSubScreen(
                             DsHintBanner(
                                 text = "${stringResource(R.string.settings_dialog_unable_to_load_mcp_servers)}\n$errorMessage",
                                 icon = DsRoundedIcons.Disconnected,
-                                tone = DsStatusTone.DANGER
+                                tone = DsStatusTone.DANGER,
+                                actionLabel = stringResource(R.string.settings_dialog_retry_connection),
+                                onAction = onRefreshAll
                             )
                         }
                     }
@@ -652,6 +657,7 @@ private fun McpSubScreen(
         CascadeMcpCatalogDialog(
             availablePlugins = availableCascadePlugins,
             isLoading = isCascadePluginsLoading,
+            errorMessage = cascadePluginsError,
             installingPluginId = installingCascadePluginId,
             existingServers = mcpServers,
             onSearch = onSearchCascadePlugins,

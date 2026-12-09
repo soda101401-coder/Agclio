@@ -270,6 +270,15 @@ internal fun SharedMcpContent(
                             onClick = { perform { manager.assign(def.id, agent, !checked, agyWorkspace) } }
                         )
                     }
+                    if (snapshot?.acpAvailable == true) {
+                        val acpChecked = def.id in snapshot?.acpAssigned.orEmpty()
+                        DsPresetChip(
+                            label = "通用 ACP",
+                            selected = acpChecked,
+                            enabled = !busy,
+                            onClick = { perform { manager.assignGenericAcp(def.id, !acpChecked) } }
+                        )
+                    }
                 }
             }
         }

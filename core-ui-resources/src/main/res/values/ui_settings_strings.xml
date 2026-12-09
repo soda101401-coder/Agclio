@@ -51,7 +51,7 @@
     <string name="agent_memory_screen_mcp_copied">Copied</string>
     <string name="agent_memory_screen_saved_chats">"Saved chats"</string>
     <string name="agent_memory_screen_memories">"Memories"</string>
-    <string name="agent_memory_screen_search_memories_and_past_chats">"Search memories and past chats"</string>
+    <string name="agent_memory_screen_search_memories_and_past_chats">"Search memories"</string>
     <string name="agent_memory_screen_nothing_found">"Nothing found."</string>
     <string name="agent_memory_screen_new_memory">"New memory"</string>
     <string name="agent_memory_screen_edit_memory">"Edit memory"</string>

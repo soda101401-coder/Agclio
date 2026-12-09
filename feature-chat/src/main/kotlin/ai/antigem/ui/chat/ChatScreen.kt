@@ -363,8 +363,10 @@ private fun rememberChatTailWorkingRow(
         ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
     ) || pendingNativeInteraction ||
         lastToolCalls.any { it.status == "PENDING_APPROVAL" || it.status == "AWAITING_CHOICE" }
-    return (isRunningOrStreaming || holdingTail) && !waitingForUser && !footerShown &&
+    val showActive = isRunningOrStreaming
+    val showFinishing = holdingTail && !footerShown &&
         (!activeRunState.phase.isTerminal || activeRunState.phase == ai.antigem.domain.model.AgentRunPhase.COMPLETED)
+    return (showActive || showFinishing) && !waitingForUser
 }
 
 /** Single-source route payload for opening SettingsDialog from ChatScreen. */
@@ -2574,6 +2576,8 @@ fun ChatScreen(
                                         fileLinkHandler = linkHandlers.fileLinkHandler,
                                         state = composerUiState,
                                         callbacks = composerCallbacks,
+                                        timelineState = timelineUiState,
+                                        timelineCallbacks = timelineCallbacks,
                                         composerWidthPx = composerWidthPx,
                                         onComposerWidthChanged = { composerWidthPx = it },
                                         onAttachmentAnchorChanged = { attachmentAnchor = it },

@@ -11,7 +11,7 @@
     <string name="settings_section_extensions_title">"共享扩展"</string>
     <string name="settings_section_extensions_subtitle">跨 Agent 复用的共享 MCP 与技能（各 Agent 专属配置独立管理）</string>
     <string name="settings_section_data_security_title">"数据与安全"</string>
-    <string name="settings_section_data_security_subtitle">备份恢复、项目检查点、旧记忆与历史档案及数据保护</string>
+    <string name="settings_section_data_security_subtitle">备份恢复、项目检查点、旧版聊天副本及数据保护</string>
     <string name="settings_section_stem_rendering_title">"内容渲染"</string>
     <string name="settings_section_stem_rendering_subtitle">聊天内公式、图表、电路与离线 Mermaid 渲染引擎</string>
     <string name="settings_section_servers_title">"运行环境"</string>
@@ -53,8 +53,8 @@
     <string name="settings_section_agents_subtitle">开关已启用的 Agent 并切换各 Agent 的 ACP / 原生模式</string>
     <string name="settings_section_global_context_title">"全局上下文"</string>
     <string name="settings_section_global_context_subtitle">应用消息前缀与用户级 CLI 全局指令（不含项目级指令）</string>
-    <string name="settings_section_agent_memory_title">旧记忆与历史档案</string>
-    <string name="settings_section_agent_memory_subtitle">旧版记忆与聊天副本的查看、导出与迁移（已停用自动同步）</string>
+    <string name="settings_section_agent_memory_title">记忆管理</string>
+    <string name="settings_section_agent_memory_subtitle">内置记忆 MCP、各 Agent 原生记忆、知识分发与公共记忆</string>
     <string name="settings_section_agent_history_title">旧版聊天副本</string>
     <string name="settings_section_agent_history_subtitle">查看、编辑或清理旧版保存的聊天副本（不影响原生会话）</string>
     <string name="settings_section_github_title">"GitHub"</string>

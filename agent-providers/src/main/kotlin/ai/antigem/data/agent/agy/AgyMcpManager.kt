@@ -72,6 +72,9 @@ class AgyMcpManager(
     private val _isCascadePluginsLoading = MutableStateFlow(false)
     val isCascadePluginsLoading: StateFlow<Boolean> = _isCascadePluginsLoading.asStateFlow()
 
+    private val _cascadePluginsError = MutableStateFlow<String?>(null)
+    val cascadePluginsError: StateFlow<String?> = _cascadePluginsError.asStateFlow()
+
     private val _installingCascadePluginId = MutableStateFlow<String?>(null)
     val installingCascadePluginId: StateFlow<String?> = _installingCascadePluginId.asStateFlow()
 
@@ -411,14 +414,18 @@ class AgyMcpManager(
     fun loadAvailableCascadePlugins(query: String = "") {
         backendScope.launch {
             _isCascadePluginsLoading.value = true
+            _cascadePluginsError.value = null
             try {
                 val res = agyHubClient.getAvailableCascadePlugins(os = "linux", searchQuery = query)
                 if (res.isSuccess) {
                     _availableCascadePlugins.value = res.getOrDefault(emptyList())
                 } else {
-                    Log.w("ChatViewModel", "loadAvailableCascadePlugins error: ${res.exceptionOrNull()?.message}")
+                    val err = res.exceptionOrNull()?.message ?: "无法读取官方 MCP 目录，请确认 Antigravity Hub 已连接。"
+                    _cascadePluginsError.value = err
+                    Log.w("ChatViewModel", "loadAvailableCascadePlugins error: $err")
                 }
             } catch (e: Exception) {
+                _cascadePluginsError.value = e.message ?: "加载官方 MCP 目录失败。"
                 Log.e("ChatViewModel", "loadAvailableCascadePlugins failed: ${e.message}", e)
             } finally {
                 _isCascadePluginsLoading.value = false

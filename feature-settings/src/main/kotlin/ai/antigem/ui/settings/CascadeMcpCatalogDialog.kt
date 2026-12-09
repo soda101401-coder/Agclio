@@ -35,6 +35,7 @@ import java.net.URL
 fun CascadeMcpCatalogDialog(
     availablePlugins: List<AvailableCascadePluginDto>,
     isLoading: Boolean,
+    errorMessage: String? = null,
     installingPluginId: String?,
     existingServers: List<McpServerState>,
     onSearch: (String) -> Unit,
@@ -56,6 +57,13 @@ fun CascadeMcpCatalogDialog(
         SettingsSearch(query = searchQuery, onQueryChange = { searchQuery = it; onSearch(it) }, hint = stringResource(R.string.agclio_mcp_catalog_search))
         when {
             isLoading && availablePlugins.isEmpty() -> DsLoadingRow(label = stringResource(R.string.cascade_mcp_catalog_dialog_loading_available_mcp_catalog))
+            !errorMessage.isNullOrBlank() && availablePlugins.isEmpty() -> DsHintBanner(
+                text = errorMessage,
+                icon = DsRoundedIcons.Warning,
+                tone = DsStatusTone.WARNING,
+                actionLabel = "重试",
+                onAction = { onSearch(searchQuery) }
+            )
             availablePlugins.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.Mcp, title = stringResource(R.string.agclio_mcp_catalog_empty))
             else -> LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),

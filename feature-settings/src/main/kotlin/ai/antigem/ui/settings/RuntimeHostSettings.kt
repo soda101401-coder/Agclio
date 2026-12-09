@@ -97,8 +97,10 @@ internal fun RuntimeHostSettings(cardBg: Color) {
 
     val status = snapshot
     if (status != null && connected) {
+        val foregroundText = if (status.foreground) "前台保活中" else "普通后台"
+        val wakeText = if (status.wakeHeld) "防休眠已开启" else "防休眠未开启"
         Text(stringResource(R.string.runtime_host_status, status.servicePid, status.activeCount,
-            status.foreground.toString(), status.wakeHeld.toString()), style = AntiGemDesign.typography.rowSubtitle)
+            foregroundText, wakeText), style = AntiGemDesign.typography.rowSubtitle)
     }
     if (!connected) Text(stringResource(R.string.runtime_host_disconnected))
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }

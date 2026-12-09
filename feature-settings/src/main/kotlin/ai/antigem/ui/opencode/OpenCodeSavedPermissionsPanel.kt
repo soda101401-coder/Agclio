@@ -100,7 +100,13 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
             if (index > 0) DsHairlineDivider()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    Text(rule.action, style = AntiGemDesign.typography.rowTitle)
+                    val actionLabel = when (rule.action.trim().lowercase()) {
+                        "allow" -> "允许"
+                        "ask" -> "每次询问"
+                        "deny" -> "拒绝"
+                        else -> rule.action
+                    }
+                    Text(actionLabel, style = AntiGemDesign.typography.rowTitle)
                     Text(
                         rule.resource.ifBlank { "全部资源" },
                         style = AntiGemDesign.typography.rowSubtitle
@@ -159,16 +165,33 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                 }
             },
             content = {
+                val standardActions = listOf(
+                    DsSegmentOption("allow", "允许"),
+                    DsSegmentOption("ask", "每次询问"),
+                    DsSegmentOption("deny", "拒绝")
+                )
+                val normalizedAction = editAction.trim().lowercase()
+                val isStandardAction = normalizedAction.isBlank() || standardActions.any { it.value == normalizedAction }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DsTextField(
-                        value = editAction,
-                        onValueChange = { editAction = it },
-                        label = "操作",
-                        singleLine = true,
-                        enabled = !busy,
-                        placeholder = "例如 allow / ask / deny",
-                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
-                    )
+                    if (isStandardAction) {
+                        DsSlidingSelector(
+                            options = standardActions,
+                            selected = normalizedAction.ifBlank { "allow" },
+                            onSelect = { selectedAction -> editAction = selectedAction },
+                            enabled = !busy,
+                            equalWidth = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        DsTextField(
+                            value = editAction,
+                            onValueChange = { editAction = it },
+                            label = "处理方式",
+                            singleLine = true,
+                            enabled = !busy,
+                            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                        )
+                    }
                     DsTextField(
                         value = editResource,
                         onValueChange = { editResource = it },
@@ -187,7 +210,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
     removing?.let { rule ->
         DsConfirmDialog(
             title = "撤销始终允许规则",
-            message = "将撤销对“${rule.action} · ${rule.resource.ifBlank { "全部资源" }}”的项目级授权。之后 OpenCode 会按当前权限模式重新处理相关操作。",
+            message = "将撤销对“${when (rule.action.trim().lowercase()) { "allow" -> "允许"; "ask" -> "每次询问"; "deny" -> "拒绝"; else -> rule.action }} · ${rule.resource.ifBlank { "全部资源" }}”的项目级授权。之后 OpenCode 会按当前权限模式重新处理相关操作。",
             confirmLabel = "撤销规则",
             dismissLabel = "保留",
             destructive = true,

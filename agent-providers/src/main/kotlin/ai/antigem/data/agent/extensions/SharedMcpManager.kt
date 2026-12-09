@@ -63,6 +63,8 @@ data class SharedMcpSnapshot(
     val nativeAgyEnabled: Map<String, Boolean?> = emptyMap(),
     val editable: Set<String> = emptySet(),
     val nativeAgyScope: Boolean = false,
+    val acpAssigned: Set<String> = emptySet(),
+    val acpAvailable: Boolean = false,
 )
 
 /** App-private catalog; native configuration is a projection, not the source of definitions.
@@ -254,7 +256,9 @@ class SharedMcpManager(
                 def.id to enabled
             }, editable = defs.filter { it.assignments.isEmpty() ||
                 (scope != null && agyAcpSelected() && nativeOnlyInScope(it, scope)) }.map { it.id }.toSet(),
-                nativeAgyScope = native != null)
+                nativeAgyScope = native != null,
+                acpAssigned = if (scope == null) emptySet() else defs.filter { genericAcpAssignment(scope) in it.assignments }.map { it.id }.toSet(),
+                acpAvailable = scope != null)
         }
     }
 
@@ -316,6 +320,18 @@ class SharedMcpManager(
                 }
                 throw failure
             }
+        }
+    }
+
+    /** Toggle forwarding a shared MCP server to generic ACP sessions over session/new mcpServers. */
+    suspend fun assignGenericAcp(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val scope = scopeId()
+            val key = genericAcpAssignment(scope)
+            val list = load()
+            val def = list.single { it.id == id }
+            val updated = if (enabled) def.assignments + key else def.assignments - key
+            save(list.map { if (it.id == id) it.copy(assignments = updated) else it })
         }
     }
 
@@ -455,6 +471,17 @@ class SharedMcpManager(
             mutex.withLock { decodeCatalog(SharedMcpCatalogStore.read(context.applicationContext).content) }
         }
 
+        /** Forward shared MCP servers assigned to generic ACP over standard ACP session/new mcpServers. */
+        suspend fun loadGenericAcpServers(
+            context: Context,
+            runtimeId: String,
+            supportsHttp: Boolean,
+            existingServers: JsonArray
+        ): JsonArray = runCatching {
+            val defs = directCatalog(context)
+            mergeGenericAcpServers(defs, runtimeId, supportsHttp, existingServers)
+        }.getOrDefault(existingServers)
+
         private fun decodeCatalog(content: String): List<SharedMcpDefinition> {
             val json = Json { ignoreUnknownKeys = false; encodeDefaults = true }
             return json.decodeFromString<List<SharedMcpDefinition>>(content).also { list ->
@@ -504,6 +531,46 @@ internal fun matchesMcpConfig(expected: JsonObject, actual: JsonObject): Boolean
 
 /** Separate from the legacy AGY file projection: no Hub or config-file write. */
 internal fun agyAcpAssignment(runtimeId: String): String = "$runtimeId|AGY|acp"
+
+internal fun genericAcpAssignment(runtimeId: String): String = "$runtimeId|ACP"
+
+internal fun mergeGenericAcpServers(
+    definitions: List<SharedMcpDefinition>,
+    runtimeId: String,
+    supportsHttp: Boolean,
+    existingServers: JsonArray
+): JsonArray {
+    val key = genericAcpAssignment(runtimeId)
+    val assigned = definitions.filter { key in it.assignments }
+    if (assigned.isEmpty()) return existingServers
+    val existingNames = existingServers.mapNotNull {
+        ((it as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull
+    }.toMutableSet()
+    val additions = assigned.mapNotNull { def ->
+        if (def.remote && !supportsHttp) return@mapNotNull null
+        if (!existingNames.add(def.name)) return@mapNotNull null
+        if (def.remote) {
+            buildJsonObject {
+                put("type", "http")
+                put("name", def.name)
+                put("url", def.url)
+                put("headers", JsonArray(def.headers.toSortedMap().map { (k, v) ->
+                    buildJsonObject { put("name", k); put("value", v) }
+                }))
+            }
+        } else {
+            buildJsonObject {
+                put("name", def.name)
+                put("command", def.command.first())
+                put("args", JsonArray(def.command.drop(1).map { JsonPrimitive(it) }))
+                put("env", JsonArray(def.env.toSortedMap().map { (k, v) ->
+                    buildJsonObject { put("name", k); put("value", v) }
+                }))
+            }
+        }
+    }
+    return if (additions.isEmpty()) existingServers else JsonArray(existingServers + additions)
+}
 
 internal fun mergeAgyAcpServers(
     definitions: List<SharedMcpDefinition>, runtimeId: String, privateServers: JsonArray

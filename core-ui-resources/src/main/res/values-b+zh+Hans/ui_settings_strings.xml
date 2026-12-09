@@ -51,7 +51,7 @@
     <string name="agent_memory_screen_mcp_copied">已复制</string>
     <string name="agent_memory_screen_saved_chats">"保存的聊天记录"</string>
     <string name="agent_memory_screen_memories">"回忆"</string>
-    <string name="agent_memory_screen_search_memories_and_past_chats">"搜索记忆和过去的聊天记录"</string>
+    <string name="agent_memory_screen_search_memories_and_past_chats">"搜索记忆"</string>
     <string name="agent_memory_screen_nothing_found">"什么也没找到。"</string>
     <string name="agent_memory_screen_new_memory">"新记忆"</string>
     <string name="agent_memory_screen_edit_memory">"编辑记忆"</string>
@@ -277,7 +277,7 @@
     <string name="settings_dialog_working_directory_optional">"工作目录（可选）"</string>
     <string name="settings_dialog_e_g_projects_my_app">"例如 ~/projects/my-app"</string>
     <string name="settings_dialog_environment_variables_key_value_per_line">"环境变量（每行 KEY=VALUE）"</string>
-    <string name="settings_dialog_api_key_xyz_debug_true">"API_KEY =xyz\n调试=真"</string>
+    <string name="settings_dialog_api_key_xyz_debug_true">"API_KEY=xyz\nDEBUG=true"</string>
     <string name="settings_dialog_sse_endpoint_url">"SSE 端点 URL *"</string>
     <string name="settings_dialog_e_g_https_stitch_googleapis_com_mcp">"例如 https://stitch.googleapis.com/mcp 或 http://127.0.0.1:8000/sse"</string>
     <string name="settings_dialog_http_headers_header_value_per_line">"HTTP 标头（标头：每行值）"</string>
@@ -402,9 +402,9 @@
     <string name="skills_and_plugins_sub_screen_no_workspace_scoped_skills_agents_skills_found">未找到活动项目的工作区级技能（.agents/skills/）。</string>
     <string name="skills_and_plugins_sub_screen_no_skills_discovered">"没有发现技能。"</string>
     <string name="skills_and_plugins_sub_screen_installed_bundles_extensions">"安装的捆绑包和扩展"</string>
-    <string name="skills_and_plugins_sub_screen_no_plugin_bundles_installed_in_gemini_config">"~/.gemini/config/plugins/. 中没有安装插件包"</string>
+    <string name="skills_and_plugins_sub_screen_no_plugin_bundles_installed_in_gemini_config">"插件目录中尚未安装插件包"</string>
     <string name="skills_and_plugins_sub_screen_delete_plugin">"删除插件？"</string>
-    <string name="skills_and_plugins_sub_screen_are_you_sure_you_want_to_delete">"你确定要删除“%1$s”（%2$s）吗？这将从 ~/.gemini/config/plugins/. 中删除其捆绑技能"</string>
+    <string name="skills_and_plugins_sub_screen_are_you_sure_you_want_to_delete">"确定删除“%1$s”（%2$s）吗？这会同时移除它自带的技能文件。"</string>
     <string name="skills_and_plugins_sub_screen_global">"全球"</string>
     <string name="skills_and_plugins_sub_screen_delete_plugin_2">"删除插件"</string>
     <string name="skills_and_plugins_sub_screen_bundled_skills">"捆绑技能（%1$s）："</string>

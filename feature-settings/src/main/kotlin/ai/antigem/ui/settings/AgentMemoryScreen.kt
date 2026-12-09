@@ -274,8 +274,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
         if (query.isNotBlank()) {
             searchError?.let { ErrorText(it) }
             results?.let { r ->
-                val chats = r.history
-                if (r.memories.isEmpty() && chats.isEmpty() && !searching) {
+                if (r.memories.isEmpty() && !searching) {
                     Text(stringResource(R.string.agent_memory_screen_nothing_found), style = AntiGemDesign.typography.rowSubtitle, color = muted, modifier = Modifier.padding(vertical = 8.dp))
                 }
                 if (r.memories.isNotEmpty()) {
@@ -283,13 +282,6 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                     DsSettingsGroup(r.memories.size) { index ->
                         val m = r.memories[index]
                         MemoryCard(m, onClick = { editing = m })
-                    }
-                }
-                if (chats.isNotEmpty()) {
-                    GroupHeader("过往聊天", "打开「已保存聊天」即可编辑或移除")
-                    chats.forEach { h ->
-                        HistoryCard(h)
-                        Spacer(Modifier.height(8.dp))
                     }
                 }
             }

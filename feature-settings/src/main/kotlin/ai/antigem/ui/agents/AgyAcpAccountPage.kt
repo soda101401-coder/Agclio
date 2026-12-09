@@ -166,15 +166,23 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         }
         if (managedInstall && !installing) {
             val selected = releases?.active ?: ai.antigem.ui.settings.managedCliVersion("agy", runtime.id, installJob?.inventoryRevision ?: 0L)
+            val hubPhaseText = when (hub.phase.name.uppercase()) {
+                "RUNNING", "READY", "CONNECTED", "LIVE" -> "运行中"
+                "STARTING", "CONNECTING", "BOOTING" -> "启动中"
+                "STOPPING" -> "停止中"
+                "STOPPED", "IDLE", "OFFLINE" -> "未启动"
+                "FAILED", "ERROR" -> "启动异常"
+                else -> "未确认"
+            }
             DsSettingsGroup(2) { index ->
                 if (index == 0) DsSettingsRow(title = "已选 CLI 版本", trailingText = selected ?: "未安装")
-                else DsSettingsRow(title = "Hub 绑定版本", trailingText = hub.componentVersion ?: "未确认",
-                    subtitle = hub.lsVersion?.let { "语言服务 $it" } ?: "运行状态：${hub.phase.name}")
+                else DsSettingsRow(title = "当前运行版本", trailingText = hub.componentVersion ?: "未确认",
+                    subtitle = hub.lsVersion?.let { "核心服务 $it" } ?: "服务状态：$hubPhaseText")
             }
             if (installJob?.activationPending == true || (hub.selected && selected != null && hub.componentVersion != selected)) {
-                DsHintBanner(text = "已选版本与运行绑定尚未确认一致。结束 AGY 任务后应用已选版本。", tone = DsStatusTone.WARNING)
+                DsHintBanner(text = "已选版本尚未生效，重启 AGY 服务即可切换到新版本。", tone = DsStatusTone.WARNING)
                 DsSettingsGroup(1) {
-                    DsSettingsRow(title = "应用已选版本", subtitle = "结束 AGY 任务后重新绑定 Hub / ACP",
+                    DsSettingsRow(title = "应用已选版本", subtitle = "结束当前 AGY 任务并重启服务以生效",
                         enabled = !busy && terminal == null,
                         onClick = { run {
                             backend.applySelectedAgyRelease(runtime.identity,
@@ -231,7 +239,9 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         }
         installJob?.let { job ->
             if (!job.running && job.exitCode != 0 && job.exitCode != 130) {
-                DsHintBanner(text = job.log.takeLast(512).ifBlank { "AGY 安装失败，请重试。" }, tone = DsStatusTone.DANGER)
+                val summary = job.log.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.lastOrNull()
+                    ?.take(160) ?: "AGY 安装失败，请检查网络后重试。"
+                DsHintBanner(text = "安装失败：$summary", tone = DsStatusTone.DANGER)
             }
         }
         if (busy) {

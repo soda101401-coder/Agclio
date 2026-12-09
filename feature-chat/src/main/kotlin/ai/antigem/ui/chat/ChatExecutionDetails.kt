@@ -6,6 +6,7 @@ import ai.antigem.ui.components.*
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -144,17 +145,24 @@ internal fun ExecutionRecordDetails(
     records: List<ChatFeedItem>,
     renderRecord: @Composable (ChatFeedItem, ExecutionDetailTab) -> Unit,
     modifier: Modifier = Modifier,
-    bounded: Boolean = false
+    bounded: Boolean = false,
+    planContent: (@Composable () -> Unit)? = null
 ) {
-    val available = remember(records) {
+    val hasPlan = planContent != null
+    val available = remember(records, hasPlan) {
         buildList {
-            if (records.isEmpty() || records.any { !it.isTechnicalLogOnly() }) add(ExecutionDetailTab.STEPS)
-            for (tab in listOf(ExecutionDetailTab.DIFF, ExecutionDetailTab.LOGS, ExecutionDetailTab.AGENTS)) {
-                if (records.any { tab in it.executionDetailTabs() }) add(tab)
+            if (hasPlan) add(ExecutionDetailTab.PLAN)
+            if (records.isNotEmpty() || !hasPlan) {
+                if (records.isEmpty() || records.any { !it.isTechnicalLogOnly() }) add(ExecutionDetailTab.STEPS)
+                for (tab in listOf(ExecutionDetailTab.DIFF, ExecutionDetailTab.LOGS, ExecutionDetailTab.AGENTS)) {
+                    if (records.any { tab in it.executionDetailTabs() }) add(tab)
+                }
             }
         }
     }
-    var selected by remember { mutableStateOf(ExecutionDetailTab.STEPS) }
+    var selected by remember(hasPlan) {
+        mutableStateOf(if (hasPlan) ExecutionDetailTab.PLAN else ExecutionDetailTab.STEPS)
+    }
     val tab = selected.takeIf { it in available } ?: available.first()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
         if (available.size > 1) {
@@ -170,6 +178,7 @@ internal fun ExecutionRecordDetails(
                     available.forEach { item ->
                         val isSelected = item == tab
                         val label = stringResource(when (item) {
+                            ExecutionDetailTab.PLAN -> R.string.agclio_execution_plan
                             ExecutionDetailTab.STEPS -> R.string.agclio_execution_steps
                             ExecutionDetailTab.DIFF -> R.string.agclio_execution_changes
                             ExecutionDetailTab.LOGS -> R.string.agclio_execution_logs
@@ -210,25 +219,34 @@ internal fun ExecutionRecordDetails(
             }
         }
         Box(if (bounded) Modifier.weight(1f, fill = false) else Modifier) {
-            val rawVisible = if (tab == ExecutionDetailTab.STEPS) records.filterNot { it.isTechnicalLogOnly() }
-                else records.filter { tab in it.executionDetailTabs() }
-            val visible = remember(tab, rawVisible) {
-                if (tab == ExecutionDetailTab.DIFF) mergeTurnFileDiffs(rawVisible) else rawVisible
-            }
-            if (visible.isEmpty()) {
-                Text(stringResource(R.string.agclio_execution_no_records),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else if (bounded) {
-                key(tab) {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-                        items(visible, key = { it.key }, contentType = { it.contentType }) { record ->
-                            renderRecord(record, tab)
-                        }
-                    }
+            if (tab == ExecutionDetailTab.PLAN) {
+                Column(
+                    modifier = if (bounded) Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                        else Modifier.fillMaxWidth()
+                ) {
+                    planContent?.invoke()
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-                    visible.forEach { record -> key(tab, record.key) { renderRecord(record, tab) } }
+                val rawVisible = if (tab == ExecutionDetailTab.STEPS) records.filterNot { it.isTechnicalLogOnly() }
+                    else records.filter { tab in it.executionDetailTabs() }
+                val visible = remember(tab, rawVisible) {
+                    if (tab == ExecutionDetailTab.DIFF) mergeTurnFileDiffs(rawVisible) else rawVisible
+                }
+                if (visible.isEmpty()) {
+                    Text(stringResource(R.string.agclio_execution_no_records),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else if (bounded) {
+                    key(tab) {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                            items(visible, key = { it.key }, contentType = { it.contentType }) { record ->
+                                renderRecord(record, tab)
+                            }
+                        }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                        visible.forEach { record -> key(tab, record.key) { renderRecord(record, tab) } }
+                    }
                 }
             }
         }

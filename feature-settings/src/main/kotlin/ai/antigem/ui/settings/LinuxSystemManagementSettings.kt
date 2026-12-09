@@ -176,17 +176,17 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         SystemSection.OVERVIEW -> {
             action(stringResource(R.string.runtime_host_refresh)) { perform { overview = LinuxSystemManagement.overview(context, distro, policy) } }
             overview?.let { info ->
-                Text("Image: " + (info.image ?: "unknown") + "\nSource: " + (info.source ?: "unknown"),
+                Text("系统镜像：" + (info.image ?: "未知") + "\n来源：" + (info.source ?: "未知"),
                     style = AntiGemDesign.typography.rowSubtitle)
-                Text("Executor: " + (info.executor ?: "unknown") + " · " + (info.mode ?: "unknown") +
+                Text("运行引擎：" + (info.executor ?: "未知") + " · " + (info.mode ?: "未知") +
                     "\n" + info.executorDetail, style = AntiGemDesign.typography.rowSubtitle)
-                Text("Executor version: " + (info.executorVersion ?: "unknown"), style = AntiGemDesign.typography.rowSubtitle)
+                Text("引擎版本：" + (info.executorVersion ?: "未知"), style = AntiGemDesign.typography.rowSubtitle)
                 if (info.artifacts.isNotEmpty()) LogBox(info.artifacts)
-                Text(stringResource(R.string.linux_system_host_info, info.hostKernel ?: "unknown",
-                    info.hostPageSize?.toString() ?: "unknown", info.hostAbi ?: "unknown"), style = AntiGemDesign.typography.rowSubtitle)
-                Text(stringResource(R.string.linux_system_host_sdk, info.hostApi?.toString() ?: "unknown",
-                    info.targetSdk?.toString() ?: "unknown"), style = AntiGemDesign.typography.rowSubtitle)
-                LogBox(info.guest.output.ifBlank { "exit=" + info.guest.exitCode }.lines())
+                Text(stringResource(R.string.linux_system_host_info, info.hostKernel ?: "未知",
+                    info.hostPageSize?.toString() ?: "未知", info.hostAbi ?: "未知"), style = AntiGemDesign.typography.rowSubtitle)
+                Text(stringResource(R.string.linux_system_host_sdk, info.hostApi?.toString() ?: "未知",
+                    info.targetSdk?.toString() ?: "未知"), style = AntiGemDesign.typography.rowSubtitle)
+                LogBox(info.guest.output.ifBlank { "退出码：" + info.guest.exitCode }.lines())
             }
         }
         SystemSection.PACKAGES -> {
@@ -220,7 +220,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                     Column(Modifier.fillMaxWidth()) {
                         DsSettingsRow(
                             title = listOfNotNull(task.packageAction, task.packageName?.takeIf { it.isNotBlank() }).joinToString(" "),
-                            subtitle = (if (!connected && task.phase.active) "UNKNOWN" else task.phase.name) +
+                            subtitle = (if (!connected && task.phase.active) "状态未知" else linuxPhaseLabel(task.phase.name)) +
                                 " · " + DateFormat.getDateTimeInstance().format(Date(task.startedAt)),
                             icon = DsRoundedIcons.History, expanded = isExpanded,
                             onClick = { selectedPackageJob = if (isExpanded) null else task.requestId }
@@ -230,8 +230,8 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                                 Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
                                 verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
                             ) {
-                                Text(task.requestId + " · " + task.phase.name +
-                                    (task.exitCode?.let { " · exit=" + it } ?: ""), style = AntiGemDesign.typography.rowSubtitle)
+                                Text(linuxPhaseLabel(task.phase.name) +
+                                    (task.exitCode?.let { " · 退出码 " + it } ?: ""), style = AntiGemDesign.typography.rowSubtitle)
                                 task.detail?.let { Hint(it) }
                                 if (task.outputTail.isNotBlank()) LogBox(task.outputTail.lines())
                             }
@@ -249,27 +249,36 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 if (!report.complete) DsHintBanner(text = "端口信息不完整或暂不可用", tone = DsStatusTone.WARNING)
                 if (report.sockets.isEmpty()) Text("未检测到可见端口（受环境权限限制）", style = AntiGemDesign.typography.rowSubtitle)
                 report.sockets.take(150).forEach { socket ->
-                    Text(socket.protocol + " · " + (socket.family ?: "unknown") + " · " + socket.address + ":" + socket.port,
+                    Text(socket.protocol.uppercase() + " · " + (socket.family ?: "未知") + " · " + socket.address + ":" + socket.port,
                         style = AntiGemDesign.typography.rowTitle)
-                    Text(socket.binding.name + " · " + (socket.ownerObservation ?: "归属未知"), style = AntiGemDesign.typography.rowSubtitle)
+                    Text(linuxBindingLabel(socket.binding.name) + " · " + (socket.ownerObservation ?: "归属未知"), style = AntiGemDesign.typography.rowSubtitle)
                 }
                 if (report.sockets.size > 150) Text("仅显示前 150 条（共 ${report.sockets.size} 条）", style = AntiGemDesign.typography.rowSubtitle)
                 if (report.diagnostics.isNotBlank()) Text(report.diagnostics, style = AntiGemDesign.typography.rowSubtitle)
             }
             Text(stringResource(R.string.runtime_local_executions_title), style = AntiGemDesign.typography.rowTitle)
             local.take(24).forEach { entry ->
-                Text(entry.owner.role.name + " · " + entry.owner.agent?.name.orEmpty() + " · " + entry.phase.name +
-                    "\n" + entry.id + (entry.exitCode?.let { " · exit=" + it } ?: ""), style = AntiGemDesign.typography.rowSubtitle)
+                val parts = listOfNotNull(
+                    linuxRoleLabel(entry.owner.role.name),
+                    entry.owner.agent?.name,
+                    linuxPhaseLabel(entry.phase.name),
+                    entry.exitCode?.let { "退出码 $it" }
+                )
+                Text(parts.joinToString(" · "), style = AntiGemDesign.typography.rowSubtitle)
             }
             snapshot?.sessions.orEmpty().filter { it.environment == distro.container }.take(24).forEach { entry ->
-                Text(entry.kind.name + " · " + entry.executor + " · " +
-                    (if (!connected && entry.phase.active) "UNKNOWN" else entry.phase.name) + "\n" +
-                    entry.requestId + " · " + DateFormat.getDateTimeInstance().format(Date(entry.startedAt)),
+                val kindLabel = when (entry.kind.name.uppercase()) {
+                    "COMMAND" -> "后台命令"
+                    "PTY" -> "持久终端"
+                    else -> entry.kind.name
+                }
+                val phaseText = if (!connected && entry.phase.active) "状态未知" else linuxPhaseLabel(entry.phase.name)
+                Text("$kindLabel · $phaseText · ${DateFormat.getDateTimeInstance().format(Date(entry.startedAt))}",
                     style = AntiGemDesign.typography.rowSubtitle)
             }
             tabs.filter { tab -> tab.runtime?.let { RuntimeEnvironments.independentDistro(it) } == distro && !tab.serviceOwned }.forEach { tab ->
                 val exited by tab.isExited.collectAsState()
-                Text("PTY · " + tab.id + " · " + if (exited) "已退出" else "活动终端", style = AntiGemDesign.typography.rowSubtitle)
+                Text("终端会话 · " + if (exited) "已退出" else "运行中", style = AntiGemDesign.typography.rowSubtitle)
             }
         }
         SystemSection.STORAGE -> {
@@ -428,3 +437,31 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
     LinuxSystemStorage.Category.SHARED_COMPONENTS -> R.string.linux_system_shared_components
     LinuxSystemStorage.Category.SHARED_PROJECTS -> R.string.linux_system_shared_projects
 })
+
+private fun linuxPhaseLabel(name: String): String = when (name.uppercase()) {
+    "STARTING" -> "启动中"
+    "RUNNING", "ACTIVE", "LIVE" -> "运行中"
+    "STOPPING" -> "停止中"
+    "EXITED", "COMPLETED", "SUCCEEDED" -> "正常退出"
+    "NONZERO", "FAILED", "ERROR" -> "异常退出"
+    "CANCELLED", "CANCELED" -> "已取消"
+    "UNKNOWN" -> "状态未知"
+    else -> name
+}
+
+private fun linuxBindingLabel(name: String): String = when (name.uppercase()) {
+    "LOOPBACK", "LOCAL" -> "仅本机监听"
+    "ANY", "ALL", "WILDCARD", "PUBLIC" -> "全部网卡监听"
+    "LINK_LOCAL" -> "局域网监听"
+    else -> name
+}
+
+private fun linuxRoleLabel(name: String): String = when (name.uppercase()) {
+    "ACP_SESSION" -> "ACP 会话"
+    "ACP_PROBE" -> "ACP 探测"
+    "ACP_TERMINAL" -> "ACP 终端"
+    "OPENCODE" -> "OpenCode 服务"
+    "BRIDGE" -> "本地桥接服务"
+    "UNSPECIFIED" -> "后台进程"
+    else -> name
+}

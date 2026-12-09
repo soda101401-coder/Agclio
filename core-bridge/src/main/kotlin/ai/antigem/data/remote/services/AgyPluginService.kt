@@ -166,6 +166,14 @@ class AgyPluginService(
             }
 
             verify()
+            if (!currentJsonStr.trim().startsWith("{")) {
+                if (useIde) {
+                    currentJsonStr = "{}"
+                } else if (candidateUris.isNotEmpty()) {
+                    currentJsonStr = "{}"
+                    targetWriteUri = candidateUris.first()
+                }
+            }
             check(currentJsonStr.trim().startsWith("{")) { "无法确认原生 MCP 配置，请使用原生配置管理或 CLI。" }
             val rootObj = JSONObject(currentJsonStr)
             val mcpServersObj = rootObj.optJSONObject("mcpServers") ?: JSONObject().also { rootObj.put("mcpServers", it) }

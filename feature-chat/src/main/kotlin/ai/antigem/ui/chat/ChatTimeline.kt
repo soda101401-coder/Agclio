@@ -341,7 +341,7 @@ internal fun ChatTimeline(
                                                 message = feedItem.message,
                                                 isLastUserMessage = true,
                                                 isDevModeEnabled = isDevModeEnabled,
-                                                canEdit = !feedItem.message.isSupplement && !isReadOnlyChat && submission == null,
+                                                canEdit = !feedItem.message.isSupplement && !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null && !it.paseo } != false) && submission == null,
                                                 onEdit = { targetMsg ->
                                                     if (willDeleteOutput) {
                                                         callbacks.onPendingMessageAction(PendingMessageAction(MessageActionType.EDIT, targetMsg))
@@ -476,7 +476,7 @@ internal fun ChatTimeline(
                                                 message = feedItem.message,
                                                 // fades in where the working row fades out (no pop-in at the end of a turn)
                                                 modifier = dsObjectItemMotion(appearanceOnly = true),
-                                                canRetry = !isReadOnlyChat,
+                                                canRetry = !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null && !it.paseo } != false),
                                                 diagnosticText = feedItem.diagnosticText.takeIf { feedItem.message.id in diagnosticFooterIds },
                                                 onRetry = { targetMsg ->
                                                     viewModel.retryMessage(targetMsg)

@@ -83,7 +83,7 @@ enum class SettingsSection(
     UBUNTU_CHROOT("Ubuntu chroot", "Status, mounts, shared folders, storage, packages and settings of the rooted Ubuntu", R.string.settings_section_ubuntu_chroot_title, R.string.settings_section_ubuntu_chroot_subtitle),
     /** Not a page: shown in place of a Termux-only page while the Ubuntu chroot is the phone's runtime. */
     TERMUX_ONLY("Termux only", "Works with the Termux environment", R.string.settings_section_termux_only_title, R.string.settings_section_termux_only_subtitle),
-    DATA_SECURITY("Data & Security", "Backups, project checkpoints, legacy memory archive & data protection", R.string.settings_section_data_security_title, R.string.settings_section_data_security_subtitle),
+    DATA_SECURITY("Data & Security", "Backups, project checkpoints, legacy chat archive & data protection", R.string.settings_section_data_security_title, R.string.settings_section_data_security_subtitle),
     BACKUPS("Backups & Restore", "Backup rootfs environment and AGY chat histories", R.string.settings_section_backups_title, R.string.settings_section_backups_subtitle),
     DATA_PROTECTION("Data Loss Protection", "Uninstall shield & App Info clear data protection", R.string.settings_section_data_protection_title, R.string.settings_section_data_protection_subtitle),
     PROJECT_CHECKPOINTS("Project checkpoints", "Go back to before any chat message: files restored with a preview", R.string.settings_section_project_checkpoints_title, R.string.settings_section_project_checkpoints_subtitle),
@@ -103,7 +103,7 @@ enum class SettingsSection(
     PASEO("Paseo", "Daemon connection, workspaces, providers, models and execution", R.string.settings_section_paseo_title, R.string.settings_section_paseo_subtitle),
     AGENTS("Agents & ACP", "Enable or disable agents and configure ACP runtime modes", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
     GLOBAL_CONTEXT("Global context", "App message prefixes and user-level CLI global instructions (excludes project files)", R.string.settings_section_global_context_title, R.string.settings_section_global_context_subtitle),
-    AGENT_MEMORY("Legacy memory & history", "View, export or migrate preserved legacy memories and chats (auto-sync paused)", R.string.settings_section_agent_memory_title, R.string.settings_section_agent_memory_subtitle),
+    AGENT_MEMORY("Agent memory", "Built-in Memory MCP, native agent memory, knowledge distribution & shared memories", R.string.settings_section_agent_memory_title, R.string.settings_section_agent_memory_subtitle),
     AGENT_HISTORY("Preserved legacy chats", "View, edit or remove preserved legacy chat copies (separate from native sessions)", R.string.settings_section_agent_history_title, R.string.settings_section_agent_history_subtitle),
     SHARED_TOOLS("Components & tools", "Manage versioned dev toolchains mounted into compatible independent Linux sessions", R.string.shared_tools_title, R.string.shared_tools_description),
     GITHUB("GitHub", "Sign in with the GitHub CLI, your repositories and git credentials", R.string.settings_section_github_title, R.string.settings_section_github_subtitle),
@@ -115,14 +115,13 @@ enum class SettingsSection(
     /** Where Back goes from this section. */
     val parent: SettingsSection get() = when (this) {
         STEM_RENDERING -> CHAT
-        AGENT_HISTORY -> AGENT_MEMORY
         AGY_CLI, AGY_CLOUD, COMMANDS -> ANTIGRAVITY
         MCP, SKILLS_PLUGINS -> ANTIGRAVITY
         CLAUDE_PAGE -> CLAUDE
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX
         UBUNTU_CHROOT -> SERVERS
-        BACKUPS, PROJECT_CHECKPOINTS, DATA_PROTECTION, AGENT_MEMORY -> DATA_SECURITY
+        BACKUPS, PROJECT_CHECKPOINTS, DATA_PROTECTION, AGENT_HISTORY -> DATA_SECURITY
         else -> MAIN
     }
 }
@@ -460,7 +459,7 @@ fun SettingsDialog(
 
                         SettingsSection.GLOBAL_CONTEXT -> GlobalContextScreen(codex)
                         SettingsSection.AGENT_MEMORY -> AgentMemoryScreen(
-                            onOpenHistory = { currentSection = SettingsSection.AGENT_HISTORY },
+                            onOpenHistory = null,
                             onOpenClaudeMemory = if (claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) ({
                                 claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
                                 currentSection = SettingsSection.CLAUDE_PAGE

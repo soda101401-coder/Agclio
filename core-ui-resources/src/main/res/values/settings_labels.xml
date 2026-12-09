@@ -11,7 +11,7 @@
     <string name="settings_section_extensions_title">"Shared extensions"</string>
     <string name="settings_section_extensions_subtitle">Shared MCP servers &amp; skills assigned across agents (per-agent configs stay separate)</string>
     <string name="settings_section_data_security_title">"Data &amp; Security"</string>
-    <string name="settings_section_data_security_subtitle">Backups, project checkpoints, legacy memory archive &amp; data protection</string>
+    <string name="settings_section_data_security_subtitle">Backups, project checkpoints, legacy chat archive &amp; data protection</string>
     <string name="settings_section_stem_rendering_title">"Content rendering"</string>
     <string name="settings_section_stem_rendering_subtitle">In-chat math, plots, circuits &amp; offline Mermaid renderer</string>
     <string name="settings_section_servers_title">"Runtime environment"</string>
@@ -53,8 +53,8 @@
     <string name="settings_section_agents_subtitle">Enable or disable agents and configure ACP runtime modes</string>
     <string name="settings_section_global_context_title">"Global context"</string>
     <string name="settings_section_global_context_subtitle">App message prefixes and user-level CLI global instructions (excludes project files)</string>
-    <string name="settings_section_agent_memory_title">Legacy memory &amp; history</string>
-    <string name="settings_section_agent_memory_subtitle">View, export or migrate preserved legacy memories and chats (auto-sync paused)</string>
+    <string name="settings_section_agent_memory_title">Agent memory</string>
+    <string name="settings_section_agent_memory_subtitle">Built-in Memory MCP, native agent memory, knowledge distribution &amp; shared memories</string>
     <string name="settings_section_agent_history_title">Preserved legacy chats</string>
     <string name="settings_section_agent_history_subtitle">View, edit or remove preserved legacy chat copies (separate from native sessions)</string>
     <string name="settings_section_github_title">"GitHub"</string>

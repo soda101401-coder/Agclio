@@ -272,7 +272,7 @@ internal fun hasLiveExecutionDisclosure(items: List<ChatFeedItem>): Boolean =
         .takeWhile { it !is ChatFeedItem.User || it.message.isSupplement }
         .any { it is ChatFeedItem.CompletedTools && it.isRunning || it.isLiveProcess() }
 
-private fun ChatFeedItem.isLiveProcess(): Boolean = when (this) {
+internal fun ChatFeedItem.isLiveProcess(): Boolean = when (this) {
     is ChatFeedItem.AssistantThinking -> isStreaming
     is ChatFeedItem.AssistantBlock -> when (val b = block) {
         is MarkdownBlock.AgentThought -> b.isStreaming
@@ -290,7 +290,7 @@ private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
     else -> false
 }
 
-private fun ChatFeedItem.isFailedExecutionRecord(): Boolean = when (this) {
+internal fun ChatFeedItem.isFailedExecutionRecord(): Boolean = when (this) {
     is ChatFeedItem.AssistantBlock -> (block as? MarkdownBlock.AgentTool)?.toolCall?.isFailedOperation() == true
     is ChatFeedItem.Structured -> block.status == ExecutionState.FAILED
     else -> false
@@ -397,7 +397,7 @@ internal fun currentExecutionRecords(items: List<ChatFeedItem>): List<ChatFeedIt
 internal fun ChatFeedItem.isTechnicalLogOnly(): Boolean =
     this is ChatFeedItem.Structured && block is StructuredBlock.RawEventFallback
 
-internal enum class ExecutionDetailTab { STEPS, DIFF, LOGS, AGENTS }
+internal enum class ExecutionDetailTab { STEPS, DIFF, LOGS, AGENTS, PLAN }
 
 internal fun ChatFeedItem.executionDetailTabs(): Set<ExecutionDetailTab> = when (this) {
     is ChatFeedItem.Structured -> when (block) {

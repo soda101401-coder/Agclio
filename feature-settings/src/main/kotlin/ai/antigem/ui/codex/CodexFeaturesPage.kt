@@ -98,8 +98,8 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                             Text(value, style = AntiGemDesign.typography.rowSubtitle)
                         }
                         snapshot.profiles?.forEach { profile ->
-                            Text(profile.id + if (profile.allowed) " · 可用" else " · 受限制", style = AntiGemDesign.typography.rowTitle)
-                            profile.description?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+                            Text(codexNativeProfileLabel(profile.id) + if (profile.allowed) " · 可用" else " · 受限制", style = AntiGemDesign.typography.rowTitle)
+                            Text(codexNativeProfileDescription(profile.id, profile.description), style = AntiGemDesign.typography.rowSubtitle)
                         }
                         snapshot.diagnostics.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
                         if (snapshot.restrictions.isEmpty() && snapshot.profiles?.isEmpty() == true && snapshot.diagnostics.isEmpty())

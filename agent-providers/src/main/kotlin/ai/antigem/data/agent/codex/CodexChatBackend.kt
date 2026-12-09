@@ -1224,7 +1224,7 @@ class CodexChatBackend(
             isRunning = t.o("status").str("type") == "active",
             workspaceUri = directoryPreferences.getString("workspace:$id", null)
                 ?: if (cwd.isBlank()) "" else "file://$cwd",
-            workingDirectory = directoryPreferences.getString("cwd:$id", null),
+            workingDirectory = directoryPreferences.getString("cwd:$id", null)?.takeIf { it.isNotBlank() },
             parentConversationId = parent,
             subagentRole = if (parent == null) null else (t.str("agentNickname") ?: spawn.str("agent_nickname") ?: t.str("agentRole") ?: spawn.str("agent_role")),
             subagentTypeName = if (parent == null) null else (t.str("agentRole") ?: spawn.str("agent_role")),
@@ -1281,12 +1281,22 @@ class CodexChatBackend(
 
     fun updateWorkspace(path: String) {
         val conversation = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
+        val normalized = path.removePrefix("file://").trimEnd('/')
         val updated = conversation.copy(
-            workspaceUri = path,
-            workingDirectory = conversation.workingDirectory ?: workspacePath(conversation).orEmpty(),
+            workspaceUri = if (normalized.isBlank()) "" else ai.antigem.data.agent.workspaceUri(normalized),
+            workingDirectory = normalized.takeIf { it.isNotBlank() },
         )
+        if (updated.workingDirectory != null && validateExecutionDirectory(updated) != null) return
         store.currentConversation.value = updated
-        saveWorkingDirectory(updated)
+        restorePermissionChoice(updated)
+        if (updated.workingDirectory != null) {
+            saveWorkingDirectory(updated)
+        } else if (updated.id in created) {
+            directoryPreferences.edit()
+                .remove("cwd:${updated.id}")
+                .remove("workspace:${updated.id}")
+                .apply()
+        }
     }
 
     fun changeWorkingDirectory(id: String, directory: String): String? {
@@ -1316,13 +1326,13 @@ class CodexChatBackend(
         val project = workspacePath(conversation)
         val runtimeId = client.runtimeIdForThread(conversation.id)
         val runtime = pinnedRuntime ?: RustCodexRuntime.runtimeForPaths(application, runtimeId)
+        val requested = conversation.workingDirectory?.takeIf { it.isNotBlank() } ?: project
         if (runtime != null) {
-            return RustCodexRuntime.workingDirectory(application, runtime,
-                conversation.workingDirectory ?: project)
+            return RustCodexRuntime.workingDirectory(application, runtime, requested)
         }
         check(runtimeId == null) { "此会话所属的 Codex 环境不可用：$runtimeId" }
         if (!canChangeWorkingDirectory()) return project
-        return (conversation.workingDirectory ?: project).orEmpty()
+        return requested.orEmpty()
             .ifEmpty { LocalEnvironmentManager.getHomeDir(application).absolutePath }
     }
 
@@ -1516,6 +1526,7 @@ class CodexChatBackend(
         val updated = conv.copy(title = title, updatedAt = System.currentTimeMillis(), modelId = selectedModel)
         store.currentConversation.value = updated
         _conversationError.value = null
+        _isStreaming.value = true
         val clientId = "agm_" + UUID.randomUUID()
         backendScope.launch(worker) {
             fun restoreBeforeSend(message: String) {
@@ -1523,6 +1534,7 @@ class CodexChatBackend(
                 _toasts.tryEmit(message)
                 if (store.currentConversation.value?.id == conv.id) {
                     if (replayInput == null && store.attachments.value.isEmpty()) store.attachments.value = atts
+                    if (!transcript.isTurnActive) _isStreaming.value = false
                     _conversationError.value = message
                 }
             }

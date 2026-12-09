@@ -48,6 +48,8 @@
     <string name="agclio_execution_phase_reconnecting">正在重连</string>
     <string name="agclio_execution_phase_interrupted">已中断</string>
     <string name="agclio_execution_phase_failed">执行失败</string>
+    <string name="agclio_execution_capsule_steps">%1$d 步</string>
+    <string name="agclio_execution_capsule_changes">%1$d 个变更</string>
     <plurals name="agclio_execution_plan_active_agents">
         <item quantity="other">%1$d 个子 Agent 运行中</item>
     </plurals>

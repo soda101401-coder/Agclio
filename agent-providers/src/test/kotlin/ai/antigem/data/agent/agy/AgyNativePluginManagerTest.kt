@@ -21,6 +21,16 @@ class AgyNativePluginManagerTest {
     }
 
     @Test
+    fun nativeInventoryToleratesLeadingStderrWarningsAndAnsiCodes() {
+        val noisy = "proot warning: can't sanitize binding\n\u001B[33mnotice\u001B[0m\n" +
+            "[{\"name\":\"gdocs\",\"enabled\":true,\"version\":\"1.0.0\"}]\n"
+        val plugins = parseNativePlugins(noisy)
+        assertEquals(1, plugins.size)
+        assertEquals("gdocs", plugins.single().name)
+        assertEquals(true, plugins.single().enabled)
+    }
+
+    @Test
     fun absentStateIsNotInventedAndBadInventoryFails() {
         assertNull(parseNativePlugins("""[{"name":"sample"}]""").single().enabled)
         assertTrue(parseNativePlugins("[]").isEmpty())
