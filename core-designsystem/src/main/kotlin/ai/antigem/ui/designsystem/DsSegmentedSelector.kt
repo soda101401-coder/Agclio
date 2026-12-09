@@ -60,16 +60,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -106,7 +102,7 @@ enum class DsSlidingSelectorSize(val indicatorMinHeight: Dp, val inset: Dp, val 
 }
 
 enum class DsSlidingSelectorStyle {
-    /** Standard subtle track with elevated card indicator pill. */
+    /** Standard subtle track with a solid tonal indicator pill. */
     Surface,
     /** High-contrast track with solid monochrome indicator pill. */
     HighContrast,
@@ -136,7 +132,7 @@ fun <T> DsSlidingSelector(
                 alpha = if (isAppInDarkTheme()) 0.075f else 0.065f
             )
             CapsuleSelectorStyle.SOFT_MIST -> if (isAppInDarkTheme()) {
-                Color.Black.copy(alpha = 0.36f)
+                Color.Black.copy(alpha = 0.24f)
             } else {
                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.065f)
             }
@@ -147,10 +143,12 @@ fun <T> DsSlidingSelector(
         DsSlidingSelectorStyle.Surface,
         DsSlidingSelectorStyle.HighContrast -> when (ThemeManager.capsuleSelectorStyle) {
             CapsuleSelectorStyle.MONOCHROME -> if (isAppInDarkTheme()) Color(0xFFF3F4F6) else Color(0xFF14161A)
-            CapsuleSelectorStyle.SOFT_MIST -> if (isAppInDarkTheme()) {
-                Color.White.copy(alpha = 0.18f)
-            } else {
-                Color.White
+            CapsuleSelectorStyle.SOFT_MIST -> with(MaterialTheme.colorScheme) {
+                if (isAppInDarkTheme()) {
+                    lerp(surfaceContainerHigh, onSurface, 0.11f)
+                } else {
+                    lerp(surfaceContainerLow, surfaceContainerLowest, 0.50f)
+                }
             }
         }
         DsSlidingSelectorStyle.Soft -> dsSoftSelectedFill()
@@ -160,28 +158,16 @@ fun <T> DsSlidingSelector(
         DsSlidingSelectorStyle.Surface,
         DsSlidingSelectorStyle.HighContrast -> when (ThemeManager.capsuleSelectorStyle) {
             CapsuleSelectorStyle.MONOCHROME -> if (isAppInDarkTheme()) Color(0xFF111827) else Color.White
-            CapsuleSelectorStyle.SOFT_MIST -> if (isAppInDarkTheme()) Color.White else MaterialTheme.colorScheme.onSurface
+            CapsuleSelectorStyle.SOFT_MIST -> MaterialTheme.colorScheme.onSurface
         }
         DsSlidingSelectorStyle.Soft -> MaterialTheme.colorScheme.onSurface
     },
-    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface.copy(
+    unselectedContentColor: Color = if (
+        style != DsSlidingSelectorStyle.Soft && ThemeManager.capsuleSelectorStyle == CapsuleSelectorStyle.SOFT_MIST
+    ) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface.copy(
         alpha = if (isAppInDarkTheme()) 0.78f else 0.72f
     ),
-    border: BorderStroke? = when (style) {
-        DsSlidingSelectorStyle.Surface,
-        DsSlidingSelectorStyle.HighContrast -> when (ThemeManager.capsuleSelectorStyle) {
-            CapsuleSelectorStyle.MONOCHROME -> null
-            CapsuleSelectorStyle.SOFT_MIST -> if (isAppInDarkTheme()) {
-                BorderStroke(
-                    width = AntiGemDesign.borders.hairline,
-                    color = Color.White.copy(alpha = 0.06f)
-                )
-            } else {
-                null
-            }
-        }
-        DsSlidingSelectorStyle.Soft -> null
-    },
+    border: BorderStroke? = null,
     size: DsSlidingSelectorSize = DsSlidingSelectorSize.Standard,
     contentPadding: PaddingValues = PaddingValues(size.inset),
     itemSpacing: Dp = AntiGemDesign.spacing.xxs,
@@ -301,13 +287,6 @@ fun <T> DsSlidingSelector(
     val topInset = contentPadding.calculateTopPadding()
     val bottomInset = contentPadding.calculateBottomPadding()
     val hairlineWidth = AntiGemDesign.borders.hairline
-    val isDark = isAppInDarkTheme()
-    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-    val isSoftMistGlass = (style == DsSlidingSelectorStyle.Surface || style == DsSlidingSelectorStyle.HighContrast) &&
-        ThemeManager.capsuleSelectorStyle == CapsuleSelectorStyle.SOFT_MIST &&
-        indicatorColor == (if (isDark) Color.White.copy(alpha = 0.18f) else Color.White)
-    val shadowPaint = remember { Paint().apply { isAntiAlias = true } }
-
     // Selection is a control, not a glass card: always draw its indicator.
     Row(
         modifier = modifier
@@ -482,45 +461,12 @@ fun <T> DsSlidingSelector(
                     val radiusPx = indicatorCornerRadius.toPx().coerceAtMost(drawHeight / 2f)
                     val corner = CornerRadius(radiusPx, radiusPx)
 
-                    if (isSoftMistGlass) {
-                        val shadowColor = if (isDark) {
-                            Color.Black.copy(alpha = 0.42f).toArgb()
-                        } else {
-                            Color.Black.copy(alpha = 0.12f).toArgb()
-                        }
-                        val fillArgb = if (isDark) {
-                            Color(0xFF36363D).toArgb()
-                        } else {
-                            Color.White.toArgb()
-                        }
-                        drawIntoCanvas { canvas ->
-                            val fw = shadowPaint.asFrameworkPaint()
-                            fw.color = fillArgb
-                            fw.setShadowLayer(
-                                (if (isDark) 5.dp else 4.dp).toPx(),
-                                0f,
-                                (if (isDark) 2.dp else 1.5.dp).toPx(),
-                                shadowColor
-                            )
-                            canvas.nativeCanvas.drawRoundRect(
-                                rawLeft,
-                                drawTop,
-                                rawLeft + drawWidth,
-                                drawTop + drawHeight,
-                                radiusPx,
-                                radiusPx,
-                                fw
-                            )
-                            fw.clearShadowLayer()
-                        }
-                    } else {
-                        drawRoundRect(
-                            color = indicatorColor,
-                            topLeft = Offset(rawLeft, drawTop),
-                            size = Size(drawWidth, drawHeight),
-                            cornerRadius = corner
-                        )
-                    }
+                    drawRoundRect(
+                        color = indicatorColor,
+                        topLeft = Offset(rawLeft, drawTop),
+                        size = Size(drawWidth, drawHeight),
+                        cornerRadius = corner
+                    )
                     if (indicatorBorderColor.alpha > 0f) {
                         drawRoundRect(
                             color = indicatorBorderColor,
@@ -529,31 +475,6 @@ fun <T> DsSlidingSelector(
                             cornerRadius = corner,
                             style = Stroke(width = hairlineWidth.toPx())
                         )
-                    } else if (isSoftMistGlass) {
-                        if (isDark) {
-                            val pillRimBrush = Brush.verticalGradient(
-                                0f to Color.White.copy(alpha = 0.20f),
-                                0.5f to Color.White.copy(alpha = 0.06f),
-                                1f to Color.Transparent,
-                                startY = drawTop,
-                                endY = drawTop + drawHeight
-                            )
-                            drawRoundRect(
-                                brush = pillRimBrush,
-                                topLeft = Offset(rawLeft, drawTop),
-                                size = Size(drawWidth, drawHeight),
-                                cornerRadius = corner,
-                                style = Stroke(width = hairlineWidth.toPx())
-                            )
-                        } else {
-                            drawRoundRect(
-                                color = onSurfaceColor.copy(alpha = 0.05f),
-                                topLeft = Offset(rawLeft, drawTop),
-                                size = Size(drawWidth, drawHeight),
-                                cornerRadius = corner,
-                                style = Stroke(width = hairlineWidth.toPx())
-                            )
-                        }
                     }
                 }
             }

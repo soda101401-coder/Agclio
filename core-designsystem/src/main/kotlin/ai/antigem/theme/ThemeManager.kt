@@ -34,7 +34,7 @@ enum class GlassMaterialStyle {
 enum class CapsuleSelectorStyle {
     /** High-contrast solid monochrome indicator pill (ink black in light mode, crisp light in dark mode). */
     MONOCHROME,
-    /** Bordered transparent track with soft neutral mist fill on the selected pill. */
+    /** Subtle tonal track with a solid theme-matched selected pill, without internal elevation. */
     SOFT_MIST
 }
 
