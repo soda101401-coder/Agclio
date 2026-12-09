@@ -1,0 +1,232 @@
+package ai.antigem.data.agent.dsh
+
+import ai.antigem.protocol.dsh.DshCookie
+import ai.antigem.protocol.dsh.DshProtocol
+import ai.antigem.protocol.dsh.DshProtocolException
+import ai.antigem.protocol.dsh.DshRpcOutcome
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import java.io.IOException
+import java.net.URI
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
+
+/**
+ * Physical HTTP + WebSocket carrier for one `dsh web` host.
+ *
+ * Enforces the DSH host security fence:
+ * - Always sends the exact `Host` header bound to the cookie authority.
+ * - Never sends an `Origin` header (host rejects cross-origin requests).
+ * - Exchanges the one-time launch token via `GET /?token=...` for the 30-day
+ *   signed session cookie (`dsh-auth-<base64url(sha256(authority))>`).
+ */
+class DshConnection(
+    baseUrl: String,
+    val hostHeader: String? = null,
+    initialCookie: DshCookie? = null,
+    private val httpClient: OkHttpClient = defaultHttpClient()
+) {
+    val baseUrl: String = baseUrl.trimEnd('/')
+    val authority: String = hostHeader?.takeIf { it.isNotBlank() } ?: extractAuthority(this.baseUrl)
+    val callbackOrigin: String? = DshProtocol.loopbackCallbackOrigin(this.baseUrl)
+
+    @Volatile
+    var cookie: DshCookie? = initialCookie
+        private set
+
+    enum class Health { OK, UNAUTHORIZED, UNREACHABLE }
+
+    class HttpStatusException(val statusCode: Int, message: String) : IOException("HTTP $statusCode: $message")
+
+    /**
+     * Exchanges the one-time launch token printed by `dsh web` for a signed
+     * authority-bound session cookie (`GET /?token=<token>` without redirects).
+     */
+    suspend fun loginWithLaunchToken(launchToken: String): DshCookie = withContext(Dispatchers.IO) {
+        val encoded = URLEncoder.encode(launchToken, "UTF-8")
+        val noRedirectClient = httpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+        val req = baseRequestBuilder("$baseUrl/?token=$encoded")
+            .get()
+            .build()
+
+        noRedirectClient.newCall(req).execute().use { resp ->
+            val setCookies = resp.headers("Set-Cookie")
+            val parsed = parseAuthCookie(setCookies, authority)
+                ?: throw DshProtocolException(
+                    "dsh web 未返回有效会话 Cookie (status=${resp.code}, headers=${setCookies.size})"
+                )
+            cookie = parsed
+            parsed
+        }
+    }
+
+    /** Checks reachability and cookie validity (`GET /`). */
+    suspend fun checkHealth(): Health = withContext(Dispatchers.IO) {
+        val req = baseRequestBuilder("$baseUrl/").get().build()
+        try {
+            httpClient.newCall(req).execute().use { resp ->
+                when (resp.code) {
+                    in 200..299 -> Health.OK
+                    401, 403 -> Health.UNAUTHORIZED
+                    else -> Health.UNREACHABLE
+                }
+            }
+        } catch (_: IOException) {
+            Health.UNREACHABLE
+        }
+    }
+
+    /** Sends a unary Typert Remote RPC call (`POST /api/<endpoint>`). */
+    suspend fun callRpc(endpoint: String, args: JsonObject): DshRpcOutcome = withContext(Dispatchers.IO) {
+        DshProtocol.validateEndpoint(endpoint)
+        val bodyJson = DshProtocol.encodeRpcRequest(endpoint, args)
+        val req = baseRequestBuilder("$baseUrl/api/$endpoint")
+            .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
+            .header("Accept", "application/json")
+            .build()
+
+        httpClient.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (resp.code == 401 || resp.code == 403) {
+                throw HttpStatusException(resp.code, "DSH 会话未鉴权或已过期")
+            }
+            if (resp.code !in 200..299) {
+                throw HttpStatusException(resp.code, text.take(240).ifBlank { resp.message })
+            }
+            DshProtocol.decodeRpcResponse(text)
+        }
+    }
+
+    /** Uploads raw bytes via the host's streamed binary route (`POST /api/session/uploadFileBinary`). */
+    suspend fun uploadFileBinary(
+        sessionId: String,
+        bytes: ByteArray,
+        fileName: String? = null
+    ): JsonElement = withContext(Dispatchers.IO) {
+        val qSession = URLEncoder.encode(sessionId, "UTF-8")
+        val qName = fileName?.let { "&name=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
+        val req = baseRequestBuilder("$baseUrl${DshProtocol.FILE_UPLOAD_BINARY_PATH}?sessionId=$qSession$qName")
+            .post(bytes.toRequestBody(OCTET_MEDIA_TYPE))
+            .header("Accept", "application/json")
+            .build()
+
+        httpClient.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (resp.code !in 200..299) {
+                throw HttpStatusException(resp.code, text.take(240).ifBlank { resp.message })
+            }
+            DshProtocol.json.parseToJsonElement(text)
+        }
+    }
+
+    /** Opens an authenticated WebSocket to `/api/remote.mux`. */
+    fun openMuxWebSocket(listener: WebSocketListener): WebSocket {
+        val wsUrl = when {
+            baseUrl.startsWith("https://") -> "wss://${baseUrl.removePrefix("https://")}${DshProtocol.REMOTE_MUX_PATH}"
+            baseUrl.startsWith("http://") -> "ws://${baseUrl.removePrefix("http://")}${DshProtocol.REMOTE_MUX_PATH}"
+            else -> throw IllegalArgumentException("Unsupported DSH baseUrl: $baseUrl")
+        }
+        val req = baseRequestBuilder(wsUrl).build()
+        return httpClient.newWebSocket(req, listener)
+    }
+
+    fun updateCookie(newCookie: DshCookie?) {
+        cookie = newCookie
+    }
+
+    private fun baseRequestBuilder(url: String): Request.Builder {
+        val builder = Request.Builder()
+            .url(url)
+            .header("Host", authority)
+            .removeHeader("Origin")
+        cookie?.let { builder.header("Cookie", it.header) }
+        return builder
+    }
+
+    private fun parseAuthCookie(setCookieHeaders: List<String>, authority: String): DshCookie? {
+        val expectedName = DshProtocol.expectedCookieName(authority)
+        var fallback: DshCookie? = null
+        for (raw in setCookieHeaders) {
+            val parts = raw.split(';').map { it.trim() }
+            val first = parts.firstOrNull() ?: continue
+            val eq = first.indexOf('=')
+            if (eq <= 0) continue
+            val name = first.substring(0, eq).trim()
+            val value = first.substring(eq + 1).trim()
+            if (!name.startsWith("dsh-auth-") || value.isEmpty()) continue
+            val expiresAtMs = parseCookieExpiry(parts.drop(1))
+            val parsed = DshCookie(name = name, value = value, authority = authority, expiresAtMs = expiresAtMs)
+            if (name == expectedName) return parsed
+            if (fallback == null) fallback = parsed
+        }
+        return fallback
+    }
+
+    private fun parseCookieExpiry(attrs: List<String>): Long? {
+        var maxAgeSec: Long? = null
+        var expiresMs: Long? = null
+        for (attr in attrs) {
+            val eq = attr.indexOf('=')
+            if (eq <= 0) continue
+            val key = attr.substring(0, eq).trim().lowercase(Locale.ROOT)
+            val value = attr.substring(eq + 1).trim()
+            when (key) {
+                "max-age" -> maxAgeSec = value.toLongOrNull()
+                "expires" -> expiresMs = parseHttpDate(value)
+            }
+        }
+        return when {
+            maxAgeSec != null -> System.currentTimeMillis() + maxAgeSec * 1000L
+            else -> expiresMs
+        }
+    }
+
+    private fun parseHttpDate(value: String): Long? {
+        val patterns = arrayOf(
+            "EEE, dd MMM yyyy HH:mm:ss zzz",
+            "EEE, dd-MMM-yy HH:mm:ss zzz"
+        )
+        for (pattern in patterns) {
+            val sdf = SimpleDateFormat(pattern, Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("GMT")
+            }
+            val parsed = runCatching { sdf.parse(value)?.time }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return null
+    }
+
+    companion object {
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val OCTET_MEDIA_TYPE = "application/octet-stream".toMediaType()
+
+        fun extractAuthority(baseUrl: String): String {
+            val uri = URI(baseUrl)
+            val host = uri.host ?: throw IllegalArgumentException("Invalid baseUrl: $baseUrl")
+            return if (uri.port > 0) "$host:$portOrDefault(uri)" else host
+        }
+
+        private fun portOrDefault(uri: URI): Int = uri.port
+
+        fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .pingInterval(15, TimeUnit.SECONDS)
+            .build()
+    }
+}

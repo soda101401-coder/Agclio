@@ -118,6 +118,7 @@ class SharedMcpManager(
         AgentKind.CLAUDE -> claude != null
         AgentKind.CODEX -> codex != null
         AgentKind.OPENCODE -> openCode != null
+        AgentKind.DSH -> false
     }
 
     private suspend fun nativeAgySnapshot(workspace: String?): AgyNativeConfigSnapshot =
@@ -197,6 +198,7 @@ class SharedMcpManager(
             AgentKind.OPENCODE -> checkNotNull(openCode).client.mcpList().getOrThrow().associate {
                 it.name to Native(it.config, it.saved)
             }
+            AgentKind.DSH -> emptyMap()
         }
     }
 
@@ -460,6 +462,7 @@ class SharedMcpManager(
                 check(IdeApiClient.saveMcpConfig(next.toString())) { "AGY MCP configuration write failed" }
                 agy.refreshMcpServers()
             }
+            AgentKind.DSH -> error("DeepSeek Harness 暂不支持共享 MCP 自动同步")
         }
     }
 

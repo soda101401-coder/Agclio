@@ -60,6 +60,7 @@ private fun agentName(agent: AgentKind) = when (agent) {
     AgentKind.CODEX -> "Codex"
     AgentKind.AGY -> "Antigravity (agy)"
     AgentKind.OPENCODE -> "OpenCode"
+    AgentKind.DSH -> "DeepSeek Harness (dsh)"
 }
 
 /** owner/repo, owner/repo@branch or a GitHub link → a link any agent can open. */
@@ -90,6 +91,7 @@ fun repoSetupPrompt(source: String, agent: AgentKind, kind: RepoSetupKind): Stri
         AgentKind.CODEX -> "copy each skill folder (the folder holding SKILL.md, with all its files) to ~/.codex/skills/<skill-name>/"
         AgentKind.AGY -> "copy each skill folder (the folder holding SKILL.md, with all its files) to ~/.gemini/antigravity/skills/<skill-name>/"
         AgentKind.OPENCODE -> "copy each skill folder (the folder holding SKILL.md, with all its files) to ~/.config/opencode/skills/<skill-name>/"
+        AgentKind.DSH -> "copy each skill folder (the folder holding SKILL.md, with all its files) to ~/.dsh/skills/<skill-name>/"
     }
     val plugins = when (agent) {
         AgentKind.CLAUDE -> listOf(
@@ -110,12 +112,16 @@ fun repoSetupPrompt(source: String, agent: AgentKind, kind: RepoSetupKind): Stri
             "OpenCode plugins are JavaScript packages: `opencode plugin add <npm package or git link>`.",
             "OpenCode can't load Claude Code, Codex or Antigravity plugin bundles: install their skills (their skills/ folders) and MCP servers separately instead."
         )
+        AgentKind.DSH -> listOf(
+            "Install Cordis / DSH plugins via `dsh` plugin configuration or copy skills into ~/.dsh/skills/."
+        )
     }
     val mcp = when (agent) {
         AgentKind.CLAUDE -> "`claude mcp add --scope user <name> -- <command> [args]`, or `claude mcp add --scope user --transport http <name> <url>`; check with `claude mcp list`"
         AgentKind.CODEX -> "`codex mcp add <name> -- <command> [args]`, or `codex mcp add <name> --url <url>`; check with `codex mcp list`"
         AgentKind.AGY -> "`agy mcp add <name> <command> [args]` (flags go before the name), or `agy mcp add <name> <url>`; check with `agy mcp list`"
         AgentKind.OPENCODE -> "`opencode mcp add --global <name> -- <command> [args]`, or `opencode mcp add --global <name> --url <url>`; check with `opencode mcp list`"
+        AgentKind.DSH -> "Configure MCP servers in ~/.dsh/ config via `@deepseek-ai/dsh-mcp-client`"
     }
     return buildString {
         appendLine("Set up this GitHub repository for $name: $url")

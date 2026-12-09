@@ -109,6 +109,7 @@ object BrandMarks {
         AgentKind.CLAUDE -> CLAUDE
         AgentKind.CODEX -> CODEX
         AgentKind.OPENCODE -> OPENCODE
+        AgentKind.DSH -> DEEPSEEK
     }
 
     /**

@@ -44,6 +44,7 @@ private fun agentName(agent: AgentKind) = when (agent) {
     AgentKind.CLAUDE -> "Claude Code"
     AgentKind.CODEX -> "Codex"
     AgentKind.OPENCODE -> "OpenCode"
+    AgentKind.DSH -> "DeepSeek DSH"
 }
 
 private fun pairs(text: String, delimiter: Char): Map<String, String> =

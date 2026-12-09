@@ -14,10 +14,12 @@ class ChatNativeAgentTest {
                     val claude = !acp && !paseo && agent == AgentKind.CLAUDE
                     val opencode = !acp && !paseo && agent == AgentKind.OPENCODE
                     val codex = !acp && !paseo && agent == AgentKind.CODEX
-                    val agy = !acp && !paseo && !claude && !opencode && !codex
+                    val dsh = !acp && !paseo && agent == AgentKind.DSH
+                    val agy = !acp && !paseo && !claude && !opencode && !codex && !dsh
                     assertEquals(claude, selected == AgentKind.CLAUDE)
                     assertEquals(opencode, selected == AgentKind.OPENCODE)
                     assertEquals(codex, selected == AgentKind.CODEX)
+                    assertEquals(dsh, selected == AgentKind.DSH)
                     assertEquals(agy, selected == AgentKind.AGY)
                 }
             }

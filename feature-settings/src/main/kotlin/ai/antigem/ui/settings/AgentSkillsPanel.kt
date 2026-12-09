@@ -99,7 +99,7 @@ private fun pluginHint(agent: AgentKind?, kinds: List<String>): String? {
         AgentKind.CLAUDE -> if ("claude-marketplace" in kinds) "此仓库是 Claude Code 插件市场：请在「插件 → 市场」中添加。" else null
         AgentKind.CODEX -> if ("codex-plugin" in kinds || "claude-marketplace" in kinds) "此仓库是插件市场：请在「插件 → 市场」中添加。" else null
         AgentKind.AGY -> if ("agy-plugin" in kinds || "claude-plugin" in kinds || "claude-marketplace" in kinds) "此仓库是一个插件：请在「插件」标签页中（从 GitHub）安装。" else null
-        AgentKind.OPENCODE, null -> null
+        AgentKind.OPENCODE, AgentKind.DSH, null -> null
     }
 }
 
@@ -437,6 +437,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                                 AgentKind.CODEX -> "Codex"
                                 AgentKind.AGY -> "Antigravity"
                                 AgentKind.OPENCODE -> "OpenCode"
+                                AgentKind.DSH -> "DeepSeek DSH"
                             }
                             DsPresetChip(
                                 label = label,

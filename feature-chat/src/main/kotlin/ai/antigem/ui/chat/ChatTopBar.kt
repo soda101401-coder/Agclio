@@ -218,6 +218,7 @@ internal fun ChatTopBar(
                         ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
                         ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
                         ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
+                        ai.antigem.domain.model.AgentKind.DSH -> "DSH"
                     }
                 }
                 var showAgentDropdown by remember { mutableStateOf(false) }
@@ -266,6 +267,7 @@ internal fun ChatTopBar(
                                 ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
                                 ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
                                 ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
+                                ai.antigem.domain.model.AgentKind.DSH -> "DSH"
                             }
                             DsSegmentOption(value = agent.name, label = label, contentDescription = if (agent == ai.antigem.domain.model.AgentKind.CLAUDE) "Claude Code" else if (agent == ai.antigem.domain.model.AgentKind.AGY) "Antigravity" else label)
                         }
@@ -1050,6 +1052,7 @@ private fun TopBarAgentDropdownPopover(
                 ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
                 ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
                 ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
+                ai.antigem.domain.model.AgentKind.DSH -> "DSH"
             }
             DsActionItem(
                 text = { Text(label) },
@@ -1118,4 +1121,5 @@ internal fun agentAmbientGlowColor(agent: ai.antigem.domain.model.AgentKind): Co
     ai.antigem.domain.model.AgentKind.CODEX -> Color(0xFF6366F1)
     ai.antigem.domain.model.AgentKind.CLAUDE -> Color(0xFFF59E0B)
     ai.antigem.domain.model.AgentKind.OPENCODE -> Color(0xFFA855F7)
+    ai.antigem.domain.model.AgentKind.DSH -> Color(0xFF4D6BFE)
 }

@@ -89,6 +89,7 @@ class ChatRunNotification(private val app: Application) {
             AgentKind.CLAUDE -> "Claude Code"
             AgentKind.OPENCODE -> "OpenCode"
             AgentKind.CODEX -> "Codex"
+            AgentKind.DSH -> "DeepSeek DSH"
         }
         return NotificationContent(
             agent = agent,

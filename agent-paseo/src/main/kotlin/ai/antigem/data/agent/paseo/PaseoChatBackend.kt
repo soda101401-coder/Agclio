@@ -2326,7 +2326,7 @@ fun teamProviderId(agent: AgentKind): String? = when (agent) {
     AgentKind.CLAUDE -> "claude"
     AgentKind.CODEX -> "codex"
     AgentKind.OPENCODE -> "opencode"
-    AgentKind.AGY -> null
+    AgentKind.AGY, AgentKind.DSH -> null
 }
 
 fun paseoAgentKind(provider: String?): AgentKind? = when (provider) {

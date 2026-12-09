@@ -1163,6 +1163,7 @@ private fun ExecutionPlanAgentStatus(
             AgentKind.CODEX -> "Codex"
             AgentKind.OPENCODE -> "OpenCode"
             AgentKind.CLAUDE -> "Claude Code"
+            AgentKind.DSH -> "DSH"
         }
     val phase = snapshot?.phase
     val mainState = when (phase) {

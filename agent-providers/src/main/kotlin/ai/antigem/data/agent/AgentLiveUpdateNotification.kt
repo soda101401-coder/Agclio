@@ -434,6 +434,7 @@ internal object AgentLiveUpdateNotification {
         AgentKind.CLAUDE -> "Claude"
         AgentKind.OPENCODE -> "OpenCode"
         AgentKind.CODEX -> "Codex"
+        AgentKind.DSH -> "DSH"
     }
 
     @Synchronized

@@ -822,6 +822,7 @@ private fun rememberChatAgentStatuses(
             AgentKind.CODEX -> "Codex"
             AgentKind.OPENCODE -> "OpenCode"
             AgentKind.AGY -> "AGY"
+            AgentKind.DSH -> "DSH"
         }
         val installing = activeLinuxInstall != null
         val percent = activeLinuxInstall?.percent?.takeIf { it > 0 }

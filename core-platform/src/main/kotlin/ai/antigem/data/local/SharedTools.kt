@@ -694,6 +694,7 @@ object SharedTools {
         CliToolDescriptor("codex", "Codex CLI", "openai/codex"),
         CliToolDescriptor("opencode", "OpenCode CLI", "opencode.ai"),
         CliToolDescriptor("claude", "Claude Code CLI", "Anthropic"),
+        CliToolDescriptor("dsh", "DeepSeek Harness (dsh)", "deepseek-ai/deepseek-harness"),
     )
 
     internal val cliToolIds: Set<String> = cliTools.map { it.id }.toSet()
@@ -914,7 +915,7 @@ object SharedTools {
     }
 
     internal fun parseCliVersionOutput(output: String): String? {
-        val pattern = Regex("""^\s*(?:(?:agy|antigravity|codex(?:-cli)?|opencode|claude(?: code)?)\s+(?:version\s+)?)?v?(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)(?:\s+\(Claude Code\))?\s*$""", RegexOption.IGNORE_CASE)
+        val pattern = Regex("""^\s*(?:(?:agy|antigravity|codex(?:-cli)?|opencode|claude(?: code)?|dsh)\s+(?:version\s+)?)?v?(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)(?:\s+\(Claude Code\))?\s*$""", RegexOption.IGNORE_CASE)
         return output.lineSequence().mapNotNull { pattern.matchEntire(it)?.groupValues?.get(1) }.firstOrNull()
     }
 

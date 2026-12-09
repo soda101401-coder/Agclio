@@ -108,6 +108,7 @@ object AgentSkillsClient {
         AgentKind.CODEX -> "codex"
         AgentKind.AGY -> "agy"
         AgentKind.OPENCODE -> "opencode"
+        AgentKind.DSH -> "dsh"
     }
 
     private fun url(path: String, target: Target? = null): String {

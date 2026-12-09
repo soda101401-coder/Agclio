@@ -1,0 +1,88 @@
+package ai.antigem.protocol.dsh
+
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DshProtocolTest {
+    @Test
+    fun parseLaunchUrlExtractsBaseAuthorityAndToken() {
+        val parsed = DshProtocol.parseLaunchUrl("dsh web: http://127.0.0.1:3080/?token=abc123_XYZ")
+        assertNotNull(parsed)
+        assertEquals("http://127.0.0.1:3080", parsed!!.baseUrl)
+        assertEquals("127.0.0.1:3080", parsed.authority)
+        assertEquals("abc123_XYZ", parsed.token)
+    }
+
+    @Test
+    fun loopbackCallbackOriginAcceptsLoopbackWithPortOnly() {
+        assertEquals("http://127.0.0.1:3080", DshProtocol.loopbackCallbackOrigin("http://127.0.0.1:3080/foo"))
+        assertEquals("http://localhost:4123", DshProtocol.loopbackCallbackOrigin("http://localhost:4123"))
+        assertNull(DshProtocol.loopbackCallbackOrigin("https://127.0.0.1:3080"))
+        assertNull(DshProtocol.loopbackCallbackOrigin("http://192.168.1.10:3080"))
+        assertNull(DshProtocol.loopbackCallbackOrigin("http://127.0.0.1"))
+    }
+
+    @Test
+    fun encodeAndDecodeRpcEnvelope() {
+        val req = DshProtocol.encodeRpcRequest(
+            endpoint = "account/startSignIn",
+            args = buildJsonObject {
+                put("callbackOrigin", JsonPrimitive("http://127.0.0.1:3080"))
+                put("loginSource", JsonPrimitive("web"))
+            },
+            rpcId = "rpc-1"
+        )
+        assertTrue(req.contains("\"type\":\"client-request\""))
+        assertTrue(req.contains("\"method\":\"account/startSignIn\""))
+
+        val ok = DshProtocol.decodeRpcResponse(
+            """{"type":"server-response","rpcId":"rpc-1","result":{"ok":true,"value":{"status":"signed-out"}}}"""
+        )
+        assertTrue(ok is DshRpcOutcome.Ok)
+        val view = DshProtocol.decodeAccountView((ok as DshRpcOutcome.Ok).value)
+        assertEquals(DshAccountStatus.SIGNED_OUT, view.status)
+
+        val err = DshProtocol.decodeRpcResponse(
+            """{"type":"server-response","rpcId":"rpc-1","result":{"ok":false,"error":{"code":"gateway/bad-request","message":"bad"}}}"""
+        )
+        assertTrue(err is DshRpcOutcome.Error)
+        assertEquals("gateway/bad-request", (err as DshRpcOutcome.Error).error.code)
+    }
+
+    @Test
+    fun decodeAccountViewWithActiveBrowserAttempt() {
+        val raw = DshProtocol.json.parseToJsonElement(
+            """{
+              "status": "signed-out",
+              "links": {"usageUrl": "https://platform.deepseek.com/usage", "topUpUrl": "https://platform.deepseek.com/top_up"},
+              "attempt": {
+                "id": "att-1",
+                "phase": "waiting-browser",
+                "authorizeUrl": "https://platform.deepseek.com/oauth/authorize?code_challenge=xyz",
+                "expiresAt": 1765300000000
+              }
+            }"""
+        )
+        val view = DshProtocol.decodeAccountView(raw)
+        assertEquals(DshAccountStatus.SIGNED_OUT, view.status)
+        assertEquals("att-1", view.attempt?.id)
+        assertEquals(DshSignInPhase.WAITING_BROWSER, view.attempt?.phase)
+        assertTrue(view.attempt?.phase?.isActive == true)
+        assertEquals("https://platform.deepseek.com/oauth/authorize?code_challenge=xyz", view.attempt?.authorizeUrl)
+    }
+
+    @Test
+    fun decodeMuxReadyAndWaterfallHostEvents() {
+        val readyFrame = DshProtocol.decodeMuxFrame(
+            """{"type":"item","streamId":"s-1","value":{"type":"ready","clientId":"c-42","host":{"home":"/root"}}}"""
+        ) as DshMuxFrame.Item
+        val ready = DshProtocol.decodeHostEvent(readyFrame.value) as DshHostEvent.Ready
+        assertEquals("c-42", ready.clientId)
+        assertEquals("/root", ready.hostHome)
+    }
+}

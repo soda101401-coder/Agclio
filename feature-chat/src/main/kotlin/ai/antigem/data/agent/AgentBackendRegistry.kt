@@ -16,9 +16,10 @@ class AgentBackendRegistry(
     private val openCode: AgentChatBackend,
     private val codex: AgentChatBackend,
     private val paseo: PaseoChatBackend,
-    val acp: AcpChatBackend
+    val acp: AcpChatBackend,
+    private val dsh: AgentChatBackend? = null
 ) {
-    private val legacyBackends: List<AgentChatBackend> = listOf(agy, claude, openCode, codex)
+    private val legacyBackends: List<AgentChatBackend> = listOfNotNull(agy, claude, openCode, codex, dsh)
 
     enum class Owner { NATIVE, PASEO, ACP }
 
@@ -77,6 +78,7 @@ class AgentBackendRegistry(
         AgentKind.CLAUDE -> claude
         AgentKind.OPENCODE -> openCode
         AgentKind.CODEX -> codex
+        AgentKind.DSH -> dsh ?: agy
         else -> agy
     }
 
