@@ -1,6 +1,8 @@
 package ai.antigem.data.agent.acp
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AcpRegistryTest {
@@ -15,5 +17,70 @@ class AcpRegistryTest {
         """.trimIndent())
         assertEquals(listOf("sample"), entries.map { it.registryId })
         assertEquals(listOf("sample", "acp"), entries.single().command)
+    }
+
+    @Test
+    fun parseCatalogPreservesBinaryArchiveNpxUvxIconsAndUnsupportedArch() {
+        val catalog = AcpRegistry.parseCatalog("""
+            {"agents":[
+              {
+                "id":"amp-acp",
+                "name":"Amp",
+                "version":"0.13.0",
+                "description":"Amp ACP",
+                "icon":"https://cdn.agentclientprotocol.com/registry/v1/latest/amp-acp.svg",
+                "website":"https://ampcode.com",
+                "distribution":{
+                  "binary":{
+                    "linux-aarch64":{
+                      "archive":"https://example.com/amp.tar.gz",
+                      "cmd":"./amp-acp",
+                      "args":["--acp"],
+                      "sha256":"ad7e1c23ec29bf47f757d656fc4c9a957dd60533da034213a6bc7d33d1813d32"
+                    }
+                  }
+                }
+              },
+              {
+                "id":"auggie",
+                "name":"Auggie CLI",
+                "version":"0.37.0",
+                "distribution":{
+                  "npx":{
+                    "package":"@augmentcode/auggie@0.37.0",
+                    "args":["--acp"],
+                    "env":{"AUGMENT_DISABLE_AUTO_UPDATE":"1"}
+                  }
+                }
+              },
+              {
+                "id":"x64-only",
+                "name":"X64 Only",
+                "version":"1.0.0",
+                "distribution":{
+                  "binary":{
+                    "linux-x86_64":{"archive":"https://example.com/x64.tar.gz","cmd":"./x64"}
+                  }
+                }
+              }
+            ]}
+        """.trimIndent())
+
+        assertEquals(3, catalog.size)
+        val amp = catalog[0]
+        assertTrue(amp.supportedOnArm64)
+        assertTrue(amp.hasDownloadableBinary)
+        assertEquals("0.13.0", amp.version)
+        assertEquals("https://cdn.agentclientprotocol.com/registry/v1/latest/amp-acp.svg", amp.iconUrl)
+        assertEquals("https://example.com/amp.tar.gz", amp.binaries.single().archiveUrl)
+
+        val auggie = catalog[1]
+        assertTrue(auggie.supportedOnArm64)
+        assertEquals("@augmentcode/auggie@0.37.0", auggie.npx?.packageSpec)
+        assertEquals(mapOf("AUGMENT_DISABLE_AUTO_UPDATE" to "1"), auggie.npx?.env)
+
+        val x64 = catalog[2]
+        assertFalse(x64.supportedOnArm64)
+        assertEquals("仅 x86_64", x64.primaryDistributionLabel)
     }
 }

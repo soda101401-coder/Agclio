@@ -1289,19 +1289,98 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     fun prepareAgyTerminalLogin(): String = beginAgyAuthentication()
 
-    data class Probe(val protocol: String, val version: String?, val authState: String?, val offersLogin: Boolean)
+    data class AuthMethod(
+        val id: String,
+        val name: String,
+        val description: String = "",
+        val type: String = "agent",
+    )
+
+    data class Probe(
+        val protocol: String,
+        val version: String?,
+        val authState: String?,
+        val offersLogin: Boolean,
+        val authMethods: List<AuthMethod> = emptyList(),
+        val canLogout: Boolean = false,
+        val accountLabel: String? = null,
+    )
+
+    private fun parseProbeResult(result: JsonObject): Probe {
+        val init = checkNotNull(result.obj("initialization")) { "ACP 未返回原生初始化结果" }
+        val auth = result.obj("authentication")
+        val methods = (init["authMethods"] as? JsonArray).orEmpty().mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: id
+            val desc = obj.str("description").orEmpty()
+            val type = obj.str("type")?.takeIf { it.isNotBlank() } ?: "agent"
+            AuthMethod(id = id, name = name, description = desc, type = type)
+        }
+        val canLogout = init.obj("agentCapabilities")?.obj("auth")?.obj("logout") != null
+        return Probe(
+            protocol = init["protocolVersion"].toString(),
+            version = init.obj("agentInfo")?.str("version"),
+            authState = auth?.str("state"),
+            offersLogin = methods.isNotEmpty(),
+            authMethods = methods,
+            canLogout = canLogout,
+            accountLabel = auth?.let { accountIdentity(it, legacyEmail = true) },
+        )
+    }
+
+    private fun extractSignInUrl(line: String): String? {
+        val pattern = Regex("""https://[^\s"'<>\u001b\])}]+""")
+        return pattern.findAll(line).map { it.value.trimEnd('.', ',', ';') }.firstOrNull { url ->
+            val uri = runCatching { java.net.URI(url) }.getOrNull()
+            uri?.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null
+        }
+    }
 
     suspend fun probe(provider: AcpProvider): Probe = withContext(Dispatchers.IO) {
         val runtime = RuntimeEnvironments.current(app)
         executionUnavailable(runtime)?.let { error(it) }
         val result = nativeAccountOperation(runtime, provider, provider.directory, "probe")
-        val init = checkNotNull(result.obj("initialization")) { "ACP 未返回原生初始化结果" }
-        Probe(
-            init["protocolVersion"].toString(),
-            init.obj("agentInfo")?.str("version"),
-            result.obj("authentication")?.str("state"),
-            (init["authMethods"] as? JsonArray)?.isNotEmpty() == true,
+        parseProbeResult(result)
+    }
+
+    suspend fun signInProvider(
+        provider: AcpProvider,
+        methodId: String,
+        onAuthUrl: (String) -> Unit = {},
+    ): Probe = withContext(Dispatchers.IO) {
+        val runtime = RuntimeEnvironments.current(app)
+        executionUnavailable(runtime)?.let { error(it) }
+        var lastUrl: String? = null
+        val result = nativeAccountOperation(
+            runtime = runtime,
+            provider = provider,
+            selection = provider.directory,
+            action = "login",
+            applyPermissionMode = false,
+            authMethod = methodId,
+        ) { line ->
+            extractSignInUrl(line)?.let { url ->
+                if (url != lastUrl) {
+                    lastUrl = url
+                    onAuthUrl(url)
+                }
+            }
+        }
+        parseProbeResult(result)
+    }
+
+    suspend fun signOutProvider(provider: AcpProvider): Probe = withContext(Dispatchers.IO) {
+        val runtime = RuntimeEnvironments.current(app)
+        executionUnavailable(runtime)?.let { error(it) }
+        val result = nativeAccountOperation(
+            runtime = runtime,
+            provider = provider,
+            selection = provider.directory,
+            action = "logout",
+            applyPermissionMode = false,
         )
+        parseProbeResult(result)
     }
 
     fun create(agent: AgentKind, provider: AcpProvider, workspace: String): Conversation {

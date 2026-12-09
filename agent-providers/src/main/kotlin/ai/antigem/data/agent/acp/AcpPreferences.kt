@@ -20,6 +20,9 @@ data class AcpProvider(
     val enabled: Boolean = true,
     val registryId: String? = null,
     val usesAgyAccount: Boolean = false,
+    val iconUrl: String? = null,
+    val version: String? = null,
+    val managedInstallDir: String? = null,
 ) {
     internal val usesManagedAgyAccount: Boolean get() = id == "agy" || usesAgyAccount
 }

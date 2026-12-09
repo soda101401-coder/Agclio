@@ -158,6 +158,7 @@ internal class ChatComposerCallbacks(
     val onOpenCloudRunCommand: () -> Unit,
     val onOpenModelSelector: () -> Unit,
     val onSetModelPopoverOpen: (Boolean) -> Unit = {},
+    val onOpenAcpSettings: () -> Unit = {},
     val onOpenAttachmentSelector: () -> Unit,
     val onOpenStopConfirm: () -> Unit,
     val onSetPaseoDelegateParent: (String?) -> Unit,
@@ -345,11 +346,16 @@ internal fun ChatComposerArea(
                 if (hasBackendControls && !isReadOnlyChat) {
                     val acpError = acpComposer?.third?.second
                     activeControls?.takeIf { it.connection != ai.antigem.data.agent.AgentConnection.READY }?.let { controls ->
+                        val isCustomAcp = currentConv?.acpProvider?.let {
+                            it.isNotBlank() && it !in setOf("agy", "codex", "claude", "opencode")
+                        } == true
                         AgentConnectionStrip(
                             agent = currentConv?.agent ?: state.draftAgent,
                             connection = controls.connection,
                             connectionError = acpError,
                             onConnect = viewModel::reconnectChatControls,
+                            acpProviderName = currentConv?.acpProviderName?.takeIf { isCustomAcp },
+                            onOpenAcpSettings = if (currentConv?.acpProvider != null) callbacks.onOpenAcpSettings else null,
                         )
                     }
                 }

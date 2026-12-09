@@ -2362,6 +2362,7 @@ fun ChatScreen(
         onOpenCloudRunCommand = { showCloudRunCommand = true },
         onOpenModelSelector = { showModelSelector = true },
         onSetModelPopoverOpen = { showModelPopover = it },
+        onOpenAcpSettings = { settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
         onOpenAttachmentSelector = {
             showModelPopover = false
             showAttachmentSelector = !showAttachmentSelector
@@ -2594,6 +2595,7 @@ fun ChatScreen(
                                     enabledAgents = statuses.enabledAgents,
                                     newChatAgent = newChatAgent,
                                     onPickAgent = viewModel::setNewChatAgent,
+                                    onOpenAcpSettings = { settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
                                     onCapsuleDragOffsetChange = { topCapsuleDragPx = it }
                                 )
                             }

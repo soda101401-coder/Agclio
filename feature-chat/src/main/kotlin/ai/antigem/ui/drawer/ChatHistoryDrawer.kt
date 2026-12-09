@@ -11,6 +11,7 @@ import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.label
+import ai.antigem.ui.components.AcpAgentIcon
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogoTone
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -1437,8 +1438,33 @@ private fun ChatHistoryItemRow(
                 Icon(DsRoundedIcons.Cloud, stringResource(R.string.chat_history_drawer_cloud_chat),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
             } else {
-                Box(Modifier.semantics { contentDescription = conv.agent.label() }) {
-                    AgentBrandLogo(conv.agent, size = ai.antigem.ui.components.BrandLogoSizes.Capsule, tone = BrandLogoTone.BrandColor)
+                val customAcpId = conv.acpProvider?.takeIf {
+                    it.isNotBlank() && it !in setOf("agy", "codex", "claude", "opencode")
+                }
+                if (customAcpId != null) {
+                    val acpContext = LocalContext.current
+                    val acpProviders by remember(acpContext) {
+                        ai.antigem.data.agent.acp.AcpPreferences.get(acpContext).providers
+                    }.collectAsState()
+                    val matchedAcp = remember(acpProviders, customAcpId) {
+                        acpProviders.firstOrNull { it.id == customAcpId }
+                    }
+                    val acpLabel = conv.acpProviderName?.takeIf { it.isNotBlank() }
+                        ?: matchedAcp?.name
+                        ?: "ACP"
+                    Box(Modifier.semantics { contentDescription = acpLabel }) {
+                        AcpAgentIcon(
+                            registryId = matchedAcp?.registryId ?: customAcpId,
+                            name = acpLabel,
+                            iconUrl = matchedAcp?.iconUrl,
+                            containerSize = ai.antigem.ui.components.BrandLogoSizes.Capsule,
+                            iconSize = 13.dp,
+                        )
+                    }
+                } else {
+                    Box(Modifier.semantics { contentDescription = conv.agent.label() }) {
+                        AgentBrandLogo(conv.agent, size = ai.antigem.ui.components.BrandLogoSizes.Capsule, tone = BrandLogoTone.BrandColor)
+                    }
                 }
             }
             Spacer(Modifier.width(6.dp))

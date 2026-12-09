@@ -509,6 +509,18 @@ object RuntimeEnvironments {
     fun independentDistro(runtime: RuntimeEnvironment): LinuxTerminalRuntime? =
         (runtime as? RuntimeEnvironment.IndependentLinux)?.distro
 
+    fun guestHostFile(context: Context, runtime: RuntimeEnvironment, guestPath: String): File? {
+        if (guestPath.isBlank()) return null
+        return when (runtime) {
+            is RuntimeEnvironment.IndependentLinux -> {
+                val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
+                val target = File(root, guestPath.removePrefix("/")).canonicalFile
+                if (target.path == root.path || target.path.startsWith(root.path + File.separator)) target else null
+            }
+            else -> runtime.hostFile(guestPath)
+        }
+    }
+
     fun byId(context: Context, id: String): RuntimeEnvironment? {
         val current = current(context)
         if (current.id == id) return current

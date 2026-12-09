@@ -1,16 +1,56 @@
 package ai.antigem.ui.agents
 
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
 import android.app.Application
+import android.text.format.Formatter
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.acp.AcpAgentInstaller
+import ai.antigem.data.agent.acp.AcpCatalogEntry
+import ai.antigem.data.agent.acp.AcpChatBackend
+import ai.antigem.data.agent.acp.AcpPreferences
+import ai.antigem.data.agent.acp.AcpProvider
+import ai.antigem.data.local.LocalCliJobs
+import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RuntimeLibc
+import ai.antigem.data.local.SharedTool
+import ai.antigem.data.local.SharedTools
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.theme.QuotaGreen
+import ai.antigem.ui.components.AcpAgentIcon
+import ai.antigem.ui.components.AgentBrandLogo
+import ai.antigem.ui.components.BrandLogoTone
+import ai.antigem.ui.components.label
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIndeterminateProgress
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsPrimaryPillButton
+import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsTextFieldColors
+import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSwitch
-import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,8 +60,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,51 +77,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ai.antigem.data.agent.acp.AcpCatalogEntry
-import ai.antigem.data.agent.acp.AcpChatBackend
-import ai.antigem.data.agent.acp.AcpPreferences
-import ai.antigem.data.agent.acp.AcpProvider
-import ai.antigem.data.local.LocalCliJobs
-import ai.antigem.data.local.RuntimeEnvironments
-import ai.antigem.data.local.RuntimeLibc
-import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.AppColors
-import ai.antigem.ui.components.AgentBrandLogo
-import ai.antigem.ui.components.BrandLogoTone
-import ai.antigem.ui.components.label
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsAnchoredPopup
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsSwitch
-import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.Icon
-import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsPrimaryPillButton
-import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsSlidingSelector
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
-import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.dsHighContrastFill
-import ai.antigem.ui.designsystem.dsOnHighContrastFill
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -193,6 +199,13 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
     }
 }
 
+private enum class AcpCatalogFilter(val label: String) {
+    ALL("全部"),
+    INSTALLED("已安装"),
+    BINARY("二进制"),
+    PACKAGE("npx / uvx"),
+}
+
 @Composable
 internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = true) {
     val context = LocalContext.current
@@ -201,16 +214,50 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val backend = remember(context) { AcpChatBackend.get(context.applicationContext as Application) }
     val providers by preferences.providers.collectAsState()
     val sessions by backend.sessions.collectAsState()
+    val installStates by AcpAgentInstaller.states.collectAsState()
+    val sharedToolStates by SharedTools.states.collectAsState()
+    val currentRuntime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = RuntimeEnvironments.current(context))
+    val nodeToolState = sharedToolStates[SharedTool.NODE]
+    val uvToolState = sharedToolStates[SharedTool.UV]
+    val envCheckRevision = (nodeToolState?.inventoryRevision ?: 0) + (uvToolState?.inventoryRevision ?: 0)
+    val envInfo by produceState(
+        initialValue = Triple(false, false, false),
+        currentRuntime.id,
+        envCheckRevision,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            val ready = currentRuntime.isInstalled && currentRuntime.supportsStdio
+            if (!ready) return@withContext Triple(false, false, false)
+            val hasNpm = runCatching { currentRuntime.resolveExecutable("npm", currentRuntime.homePath) }.isSuccess &&
+                runCatching { currentRuntime.resolveExecutable("npx", currentRuntime.homePath) }.isSuccess
+            val hasUv = runCatching { currentRuntime.resolveExecutable("uv", currentRuntime.homePath) }.isSuccess ||
+                runCatching { currentRuntime.resolveExecutable("uvx", currentRuntime.homePath) }.isSuccess
+            Triple(true, hasNpm, hasUv)
+        }
+    }
+    val runtimeReady = envInfo.first
+    val hasNode = envInfo.second
+    val hasUv = envInfo.third
+    val isMusl = currentRuntime.capabilities.libc == RuntimeLibc.MUSL
+    val runtimeLabel = (currentRuntime as? RuntimeEnvironment.IndependentLinux)?.distro?.title
+        ?: currentRuntime.id.substringAfterLast(':')
     val scope = rememberCoroutineScope()
+
     var editing by remember { mutableStateOf<AcpProvider?>(null) }
+    var editingExpandAdvanced by remember { mutableStateOf(false) }
+    var accountTarget by remember { mutableStateOf<AcpProvider?>(null) }
     var deleting by remember { mutableStateOf<AcpProvider?>(null) }
     var discovered by remember { mutableStateOf<List<AcpProvider>>(emptyList()) }
     var catalog by remember { mutableStateOf<List<AcpCatalogEntry>>(emptyList()) }
-    var showCatalog by remember { mutableStateOf(false) }
+    var registryLoaded by remember { mutableStateOf(false) }
+    var registryAvailable by remember { mutableStateOf(true) }
     var status by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf(AcpCatalogFilter.ALL) }
 
-    fun check(action: suspend () -> String) {
+    fun runAction(action: suspend () -> String) {
         checking = true
         status = null
         scope.launch {
@@ -227,11 +274,21 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     }
 
     LaunchedEffect(Unit) {
-        if (!checking && discovered.isEmpty()) {
-            runCatching {
+        if (!registryLoaded) {
+            checking = true
+            try {
                 val result = backend.discover()
                 discovered = result.providers
                 catalog = result.catalog
+                registryAvailable = result.registryAvailable
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                registryAvailable = false
+                status = failure.message
+            } finally {
+                registryLoaded = true
+                checking = false
             }
         }
     }
@@ -239,28 +296,22 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val enabledList = if (showBuiltInModes) AgentKind.entries.filter { it in enabled } else emptyList()
     if (showBuiltInModes && enabledList.isEmpty() && providers.isEmpty()) return
 
-    if (showBuiltInModes) Spacer(Modifier.height(16.dp))
-    DsGroupedCard {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (showBuiltInModes) "传输模式（ACP）" else "自定义 ACP 提供商",
-                        style = AntiGemDesign.typography.rowTitle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                DsPrimaryPillButton(
-                    text = "添加 ACP",
-                    onClick = { editing = AcpProvider(AcpPreferences.newId(), "", emptyList()) },
-                )
-            }
+    val catalogById = remember(catalog) { catalog.associateBy { it.id } }
+    val providersByRegistryId = remember(providers) {
+        providers.mapNotNull { p -> p.registryId?.let { it to p } }.toMap()
+    }
 
-            if (enabledList.isNotEmpty()) {
+    if (showBuiltInModes) Spacer(Modifier.height(16.dp))
+
+    // Built-in per-agent protocol switches (only when showBuiltInModes = true)
+    if (enabledList.isNotEmpty()) {
+        DsGroupedCard {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "传输模式（ACP）",
+                    style = AntiGemDesign.typography.rowTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 Spacer(Modifier.height(12.dp))
                 DsHairlineDivider()
 
@@ -350,106 +401,40 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     }
                 }
             }
+        }
+    }
 
-            if (providers.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                DsHairlineDivider()
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "已注册 ACP Provider",
-                    style = AntiGemDesign.typography.sectionTitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(4.dp))
-                providers.forEach { provider ->
-                    val running = sessions.values.count {
-                        it.transcript.provider.id == provider.id && (it.busy || it.connected)
-                    }
-                    var providerMenuOpen by remember(provider.id) { mutableStateOf(false) }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = provider.name,
-                                style = AntiGemDesign.typography.rowTitle,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (running > 0) {
-                                Text(
-                                    text = "$running 个运行会话",
-                                    style = AntiGemDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        DsSwitch(
-                            checked = provider.enabled,
-                            onCheckedChange = { preferences.save(provider.copy(enabled = it)) }
-                        )
-                        Box {
-                            DsIconButton(
-                                icon = DsRoundedIcons.More,
-                                label = provider.name,
-                                onClick = { providerMenuOpen = true },
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            DsAnchoredPopup(
-                                expanded = providerMenuOpen,
-                                onDismissRequest = { providerMenuOpen = false },
-                                fitContent = true
-                            ) {
-                                DsActionItem(
-                                    text = { Text("验证连接") },
-                                    leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
-                                    enabled = !checking,
-                                    onClick = {
-                                        providerMenuOpen = false
-                                        check {
-                                            val result = backend.probe(provider)
-                                            val auth = result.authState ?: if (result.offersLogin) "提供登录方式，当前账号未知" else "未报告登录状态"
-                                            listOfNotNull(provider.name, result.version, "ACP v${result.protocol}", auth).joinToString(" · ")
-                                        }
-                                    }
-                                )
-                                DsActionItem(
-                                    text = { Text("编辑") },
-                                    leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
-                                    onClick = { providerMenuOpen = false; editing = provider }
-                                )
-                                if (running > 0) {
-                                    DsActionItem(
-                                        text = { Text("断开会话") },
-                                        leadingIcon = { Icon(DsRoundedIcons.Stop, null) },
-                                        onClick = { providerMenuOpen = false; backend.disconnectProvider(provider.id) }
-                                    )
-                                }
-                                DsHairlineDivider()
-                                DsActionItem(
-                                    text = { Text("移除", color = AppColors.danger) },
-                                    leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
-                                    onClick = { providerMenuOpen = false; deleting = provider }
-                                )
-                            }
-                        }
-                    }
+    // Top overview & quick actions (aligned with SharedToolsScreen style)
+    SettingsContentCard {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "ACP 智能体扩展",
+                        style = AntiGemDesign.typography.rowTitle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "已安装 ${providers.size} 个 · 官方目录 ${catalog.size} 个",
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
+                DsPrimaryPillButton(
+                    text = "自定义",
+                    onClick = { editing = AcpProvider(AcpPreferences.newId(), "", emptyList()) },
+                )
             }
-
-            Spacer(Modifier.height(10.dp))
-            DsHairlineDivider()
-            Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
                 DsButton(
-                    text = if (checking) "扫描中…" else "重新扫描本机",
+                    text = if (checking) "同步中…" else "刷新目录与本机",
                     kind = DsButtonKind.SECONDARY,
                     minHeight = 36.dp,
                     modifier = Modifier.weight(1f),
@@ -457,110 +442,344 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     loading = checking,
                     onClick = {
                         if (!checking) {
-                            check {
+                            runAction {
                                 val result = backend.discover()
                                 discovered = result.providers
                                 catalog = result.catalog
-                                val source = if (result.registryAvailable) "" else "（离线预设）"
-                                "检测到 ${discovered.size} 个本机 ACP CLI$source"
+                                registryAvailable = result.registryAvailable
+                                val source = if (result.registryAvailable) "官方目录 ${catalog.size} 个" else "离线预设"
+                                "已刷新：本机 ${discovered.size} 个 · $source"
                             }
                         }
                     }
                 )
-                DsButton(
-                    text = if (showCatalog) "收起官方目录" else "官方目录 (${catalog.size})",
-                    kind = DsButtonKind.SECONDARY,
-                    minHeight = 36.dp,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        if (catalog.isEmpty() && !checking) {
-                            check {
-                                val result = backend.discover()
-                                discovered = result.providers
-                                catalog = result.catalog
-                                showCatalog = true
-                                if (result.registryAvailable) "已加载官方目录（${catalog.size} 个）" else "官方目录暂不可用"
-                            }
-                        } else {
-                            showCatalog = !showCatalog
-                        }
+            }
+            DsHairlineDivider()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val libcLabel = if (isMusl) "musl" else "glibc"
+                val envSummary = if (!runtimeReady) {
+                    "本地 Linux 环境未就绪，请先在「系统与环境」中安装"
+                } else {
+                    buildList {
+                        add("$runtimeLabel · $libcLabel")
+                        add(if (hasNode) "Node.js 已就绪" else "缺 Node.js")
+                        add(if (hasUv) "uv 已就绪" else "缺 uv")
+                    }.joinToString(" · ")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (runtimeReady && hasNode) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(QuotaGreen)
+                        )
                     }
-                )
-            }
-
-            status?.let { msg ->
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = msg,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            val newCandidates = discovered.filterNot { found ->
-                found.id == "agy" || found.usesAgyAccount || providers.any { it.command == found.command }
-            }
-            if (newCandidates.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                DsHairlineDivider()
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "已检测到本机 CLI（一键添加）",
-                    style = AntiGemDesign.typography.sectionTitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(4.dp))
-                newCandidates.forEachIndexed { idx, candidate ->
-                    if (idx > 0) DsHairlineDivider()
-                    ai.antigem.ui.designsystem.DsSettingsRow(
-                        title = candidate.name,
-                        subtitle = candidate.command.joinToString(" "),
-                        trailingText = "一键添加",
-                        showChevron = false,
-                        onClick = {
-                            val saved = candidate.copy(id = AcpPreferences.newId(), enabled = true)
-                            preferences.save(saved)
-                            check {
-                                val result = backend.probe(saved)
-                                val auth = result.authState ?: if (result.offersLogin) "需登录" else "已就绪"
-                                listOfNotNull("已添加 ${saved.name}", result.version, "ACP v${result.protocol}", auth).joinToString(" · ")
-                            }
-                        }
-                    )
-                }
-            }
-
-            if (showCatalog && catalog.isNotEmpty()) {
-                val catalogCandidates = catalog.filterNot { entry ->
-                    entry.id == "agy" || providers.any { it.registryId == entry.id }
-                }
-                if (catalogCandidates.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    DsHairlineDivider()
-                    Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "ACP 官方目录（支持 npx / uvx 按需启动）",
-                        style = AntiGemDesign.typography.sectionTitle,
+                        text = envSummary,
+                        style = AntiGemDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(4.dp))
-                    catalogCandidates.forEachIndexed { idx, entry ->
-                        val cmd = entry.localCommands.firstOrNull() ?: entry.packageCommand ?: return@forEachIndexed
-                        if (idx > 0) DsHairlineDivider()
-                        ai.antigem.ui.designsystem.DsSettingsRow(
-                            title = entry.name,
-                            subtitle = cmd.joinToString(" "),
-                            trailingText = "添加",
-                            showChevron = false,
+                }
+                if (runtimeReady && (!hasNode || !hasUv) && SharedTools.supported(context)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!hasNode) {
+                            val nodeBusy = nodeToolState?.running == true
+                            DsButton(
+                                text = if (nodeBusy) "取消 Node.js" else "一键安装 Node.js",
+                                kind = if (nodeBusy) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
+                                minHeight = 34.dp,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    if (nodeBusy) SharedTools.cancel(SharedTool.NODE)
+                                    else SharedTools.install(context, SharedTool.NODE)
+                                }
+                            )
+                        }
+                        if (!hasUv) {
+                            val uvBusy = uvToolState?.running == true
+                            DsButton(
+                                text = if (uvBusy) "取消 uv" else "一键安装 uv",
+                                kind = DsButtonKind.SECONDARY,
+                                minHeight = 34.dp,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    if (uvBusy) SharedTools.cancel(SharedTool.UV)
+                                    else SharedTools.install(context, SharedTool.UV)
+                                }
+                            )
+                        }
+                    }
+                }
+                if (nodeToolState?.running == true) {
+                    val frac = if (nodeToolState.downloadedBytes != null && nodeToolState.totalBytes != null && nodeToolState.totalBytes!! > 0L && !nodeToolState.extracting) {
+                        (nodeToolState.downloadedBytes!!.toFloat() / nodeToolState.totalBytes!!.toFloat()).coerceIn(0f, 1f)
+                    } else null
+                    if (frac != null) DsProgress(progress = frac, label = "正在安装 Node.js (${(frac * 100).toInt()}%)", modifier = Modifier.fillMaxWidth())
+                    else DsIndeterminateProgress(label = if (nodeToolState.extracting) "正在解压 Node.js…" else "正在安装 Node.js…", modifier = Modifier.fillMaxWidth())
+                }
+                if (uvToolState?.running == true) {
+                    val frac = if (uvToolState.downloadedBytes != null && uvToolState.totalBytes != null && uvToolState.totalBytes!! > 0L && !uvToolState.extracting) {
+                        (uvToolState.downloadedBytes!!.toFloat() / uvToolState.totalBytes!!.toFloat()).coerceIn(0f, 1f)
+                    } else null
+                    if (frac != null) DsProgress(progress = frac, label = "正在安装 uv (${(frac * 100).toInt()}%)", modifier = Modifier.fillMaxWidth())
+                    else DsIndeterminateProgress(label = if (uvToolState.extracting) "正在解压 uv…" else "正在安装 uv…", modifier = Modifier.fillMaxWidth())
+                }
+                if (runtimeReady && isMusl) {
+                    DsHintBanner(
+                        text = "当前为 Alpine (musl) 环境，仅支持 glibc 的二进制智能体将自动标灰；切换到 Ubuntu / Debian 可解锁全部 45 个 ARM64 智能体。",
+                        tone = DsStatusTone.NEUTRAL,
+                    )
+                }
+            }
+            status?.let { msg ->
+                DsHintBanner(text = msg, tone = DsStatusTone.NEUTRAL)
+            }
+        }
+    }
+
+    // Section 1: Installed / Registered ACP Providers
+    if (providers.isNotEmpty()) {
+        DsSectionHeader("已安装与已添加 (${providers.size})")
+        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            providers.forEach { provider ->
+                val catalogEntry = provider.registryId?.let { catalogById[it] }
+                val running = sessions.values.count {
+                    it.transcript.provider.id == provider.id && (it.busy || it.connected)
+                }
+                val hasUpdate = catalogEntry != null &&
+                    catalogEntry.version.isNotBlank() &&
+                    !provider.version.isNullOrBlank() &&
+                    catalogEntry.version != provider.version
+                val installKey = provider.registryId ?: provider.id
+                val installState = installStates[installKey]
+                val busy = installState?.running == true
+                var providerMenuOpen by remember(provider.id) { mutableStateOf(false) }
+
+                SettingsContentCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            AcpAgentIcon(
+                                registryId = provider.registryId,
+                                name = provider.name,
+                                iconUrl = provider.iconUrl ?: catalogEntry?.iconUrl,
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (provider.enabled) {
+                                        Box(
+                                            Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(QuotaGreen)
+                                        )
+                                    }
+                                    Text(
+                                        text = provider.name,
+                                        style = AntiGemDesign.typography.rowTitle,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                val subtitle = buildList {
+                                    if (busy) {
+                                        add(installState?.phase?.ifBlank { "处理中…" } ?: "处理中…")
+                                    } else {
+                                        when {
+                                            hasUpdate && catalogEntry != null -> add("v${provider.version} → v${catalogEntry.version}")
+                                            !provider.version.isNullOrBlank() -> add("v${provider.version}")
+                                        }
+                                        if (running > 0) add("$running 个运行会话")
+                                        else if (provider.managedInstallDir != null) add("一键托管")
+                                        else add(provider.command.firstOrNull()?.substringAfterLast('/').orEmpty())
+                                    }
+                                }.filter { it.isNotBlank() }.joinToString(" · ")
+                                Text(
+                                    text = subtitle,
+                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (hasUpdate && catalogEntry != null && !busy) {
+                                DsButton(
+                                    text = "更新",
+                                    kind = DsButtonKind.PRIMARY,
+                                    minHeight = 32.dp,
+                                    onClick = { AcpAgentInstaller.install(context, catalogEntry) },
+                                )
+                            } else {
+                                DsSwitch(
+                                    checked = provider.enabled,
+                                    onCheckedChange = { preferences.save(provider.copy(enabled = it)) }
+                                )
+                            }
+                            Box {
+                                DsIconButton(
+                                    icon = DsRoundedIcons.More,
+                                    label = "${provider.name} 更多操作",
+                                    onClick = { providerMenuOpen = true },
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                DsAnchoredPopup(
+                                    expanded = providerMenuOpen,
+                                    onDismissRequest = { providerMenuOpen = false },
+                                    fitContent = true
+                                ) {
+                                    DsActionItem(
+                                        text = { Text("账号与登录") },
+                                        leadingIcon = { Icon(DsRoundedIcons.External, null) },
+                                        enabled = !busy,
+                                        onClick = {
+                                            providerMenuOpen = false
+                                            accountTarget = provider
+                                        }
+                                    )
+                                    DsActionItem(
+                                        text = { Text("验证连接") },
+                                        leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
+                                        enabled = !checking && !busy,
+                                        onClick = {
+                                            providerMenuOpen = false
+                                            runAction {
+                                                val result = backend.probe(provider)
+                                                val auth = result.authState ?: if (result.offersLogin) "提供登录方式，当前账号未知" else "未报告登录状态"
+                                                listOfNotNull(provider.name, result.version, "ACP v${result.protocol}", auth).joinToString(" · ")
+                                            }
+                                        }
+                                    )
+                                    if (catalogEntry != null && catalogEntry.supportedOnArm64) {
+                                        DsActionItem(
+                                            text = { Text(if (hasUpdate) "更新至 v${catalogEntry.version}" else "重新下载安装") },
+                                            leadingIcon = { Icon(DsRoundedIcons.Download, null) },
+                                            enabled = !busy,
+                                            onClick = {
+                                                providerMenuOpen = false
+                                                AcpAgentInstaller.install(context, catalogEntry)
+                                            }
+                                        )
+                                    }
+                                    DsActionItem(
+                                        text = { Text("编辑配置") },
+                                        leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
+                                        onClick = { providerMenuOpen = false; editing = provider }
+                                    )
+                                    catalogEntry?.website?.let { url ->
+                                        DsActionItem(
+                                            text = { Text("打开主页") },
+                                            leadingIcon = { Icon(DsRoundedIcons.External, null) },
+                                            onClick = {
+                                                providerMenuOpen = false
+                                                runCatching { uriHandler.openUri(url) }
+                                            }
+                                        )
+                                    }
+                                    if (running > 0) {
+                                        DsActionItem(
+                                            text = { Text("断开会话") },
+                                            leadingIcon = { Icon(DsRoundedIcons.Stop, null) },
+                                            onClick = { providerMenuOpen = false; backend.disconnectProvider(provider.id) }
+                                        )
+                                    }
+                                    DsHairlineDivider()
+                                    DsActionItem(
+                                        text = { Text(if (provider.managedInstallDir != null) "卸载并移除" else "移除", color = AppColors.danger) },
+                                        leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
+                                        onClick = { providerMenuOpen = false; deleting = provider }
+                                    )
+                                }
+                            }
+                        }
+                        if (busy) {
+                            AcpInstallProgressBar(installState)
+                        }
+                        installState?.error?.let { err ->
+                            DsHintBanner(text = err, tone = DsStatusTone.DANGER)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Section 2: Locally detected CLIs on PATH
+    val newCandidates = discovered.filterNot { found ->
+        found.id == "agy" || found.usesAgyAccount || providers.any {
+            it.command == found.command || (found.registryId != null && it.registryId == found.registryId)
+        }
+    }
+    if (newCandidates.isNotEmpty()) {
+        DsSectionHeader("本机已检测到 (${newCandidates.size})")
+        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            newCandidates.forEach { candidate ->
+                val catalogEntry = candidate.registryId?.let { catalogById[it] }
+                SettingsContentCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        AcpAgentIcon(
+                            registryId = candidate.registryId,
+                            name = candidate.name,
+                            iconUrl = candidate.iconUrl ?: catalogEntry?.iconUrl,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = candidate.name,
+                                style = AntiGemDesign.typography.rowTitle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = candidate.command.joinToString(" "),
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        DsButton(
+                            text = "一键添加",
+                            kind = DsButtonKind.PRIMARY,
+                            minHeight = 34.dp,
                             onClick = {
-                                val saved = AcpProvider(
+                                val saved = candidate.copy(
                                     id = AcpPreferences.newId(),
-                                    name = entry.name,
-                                    command = cmd,
-                                    registryId = entry.id,
+                                    enabled = true,
+                                    iconUrl = candidate.iconUrl ?: catalogEntry?.iconUrl,
                                 )
                                 preferences.save(saved)
-                                status = "已添加 ${entry.name}，点击“验证连接”可立即测试握手"
+                                runAction {
+                                    val result = backend.probe(saved)
+                                    val auth = result.authState ?: if (result.offersLogin) "需登录" else "已就绪"
+                                    listOfNotNull("已添加 ${saved.name}", result.version, "ACP v${result.protocol}", auth).joinToString(" · ")
+                                }
                             }
                         )
                     }
@@ -569,14 +788,300 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         }
     }
 
+    // Section 3: Full Official ACP Registry (all supported agents, one-click download/install)
+    DsSectionHeader("ACP 官方目录 (${catalog.size})")
+    if (!registryLoaded && checking) {
+        DsLoadingRow("正在加载官方 ACP 目录…")
+    } else if (!registryAvailable && catalog.isEmpty()) {
+        DsHintBanner(
+            text = "无法连接到 ACP 官方目录，请检查网络后点击上方「刷新目录与本机」。",
+            tone = DsStatusTone.WARNING,
+        )
+    } else if (catalog.isNotEmpty()) {
+        val visibleCatalog = remember(catalog, providersByRegistryId, searchQuery, filter) {
+            val q = searchQuery.trim().lowercase()
+            catalog
+                .filter { entry ->
+                    if (entry.id == "agy" || entry.id == "antigravity-acp") return@filter false
+                    val matchesFilter = when (filter) {
+                        AcpCatalogFilter.ALL -> true
+                        AcpCatalogFilter.INSTALLED -> entry.id in providersByRegistryId
+                        AcpCatalogFilter.BINARY -> entry.hasDownloadableBinary
+                        AcpCatalogFilter.PACKAGE -> entry.npx != null || entry.uvx != null
+                    }
+                    if (!matchesFilter) return@filter false
+                    if (q.isEmpty()) true
+                    else entry.name.lowercase().contains(q) ||
+                        entry.id.lowercase().contains(q) ||
+                        entry.description.lowercase().contains(q)
+                }
+                .sortedWith(
+                    compareByDescending<AcpCatalogEntry> { it.id in providersByRegistryId }
+                        .thenByDescending { it.supportedOnArm64 }
+                        .thenBy { it.name.lowercase() }
+                )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            DsTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = "搜索 ${catalog.size} 个 ACP 智能体（如 Cursor、Cline、Gemini…）",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = dsTextFieldColors(dsGroupedCardColor()),
+            )
+            DsSlidingSelector(
+                options = AcpCatalogFilter.entries.map { DsSegmentOption(it.name, it.label) },
+                selected = filter.name,
+                onSelect = { name ->
+                    AcpCatalogFilter.entries.firstOrNull { it.name == name }?.let { filter = it }
+                },
+                style = DsSlidingSelectorStyle.HighContrast,
+                modifier = Modifier.fillMaxWidth(),
+                equalWidth = true,
+            )
+
+            if (visibleCatalog.isEmpty()) {
+                SettingsContentCard {
+                    Text(
+                        text = "未找到匹配的 ACP 智能体",
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                visibleCatalog.forEach { entry ->
+                    val installedProvider = providersByRegistryId[entry.id]
+                    val installState = installStates[entry.id]
+                    val busy = installState?.running == true
+                    val retry = installState?.retryInstall == true
+                    val hasUpdate = installedProvider != null &&
+                        entry.version.isNotBlank() &&
+                        !installedProvider.version.isNullOrBlank() &&
+                        installedProvider.version != entry.version
+                    var menuOpen by remember(entry.id) { mutableStateOf(false) }
+
+                    val downloadedBytes = installState?.downloadedBytes
+                    val totalBytes = installState?.totalBytes
+                    val extracting = installState?.extracting == true
+                    val downloadFraction = if (downloadedBytes != null && totalBytes != null && totalBytes > 0L && !extracting) {
+                        (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                    } else null
+
+                    val needsGlibcOnly = isMusl &&
+                        entry.hasDownloadableBinary &&
+                        entry.binaries.none { it.platform == "linux-aarch64-musl" && !it.archiveUrl.isNullOrBlank() } &&
+                        entry.npx == null &&
+                        entry.uvx == null
+
+                    val metaLine = when {
+                        busy && extracting -> "解压中…"
+                        busy && downloadFraction != null -> "下载中 ${(downloadFraction * 100).toInt()}%"
+                        busy && downloadedBytes != null -> "已下载 ${Formatter.formatFileSize(context, downloadedBytes)}"
+                        busy -> installState?.phase?.ifBlank { "安装中…" } ?: "安装中…"
+                        installedProvider != null && hasUpdate -> "v${installedProvider.version} → v${entry.version} · ${entry.primaryDistributionLabel}"
+                        installedProvider != null -> buildList {
+                            if (entry.version.isNotBlank()) add("v${entry.version}")
+                            add(entry.primaryDistributionLabel)
+                            add("已安装")
+                        }.joinToString(" · ")
+                        !entry.supportedOnArm64 -> buildList {
+                            if (entry.version.isNotBlank()) add("v${entry.version}")
+                            add("暂仅支持 x86_64")
+                        }.joinToString(" · ")
+                        needsGlibcOnly -> buildList {
+                            if (entry.version.isNotBlank()) add("v${entry.version}")
+                            add("需 glibc（如 Ubuntu / Debian）")
+                        }.joinToString(" · ")
+                        else -> buildList {
+                            if (entry.version.isNotBlank()) add("v${entry.version}")
+                            add(entry.primaryDistributionLabel)
+                            if (!entry.hasDownloadableBinary && entry.npx != null && !hasNode) add("需 Node.js")
+                            else if (!entry.hasDownloadableBinary && entry.uvx != null && !hasUv) add("需 uv")
+                        }.joinToString(" · ")
+                    }
+
+                    SettingsContentCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                AcpAgentIcon(
+                                    registryId = entry.id,
+                                    name = entry.name,
+                                    iconUrl = entry.iconUrl,
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        if (installedProvider != null) {
+                                            Box(
+                                                Modifier
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(QuotaGreen)
+                                            )
+                                        }
+                                        Text(
+                                            text = entry.name,
+                                            style = AntiGemDesign.typography.rowTitle,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Text(
+                                        text = metaLine,
+                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (entry.description.isNotBlank()) {
+                                        Text(
+                                            text = entry.description,
+                                            style = AntiGemDesign.typography.rowSubtitle,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+
+                                when {
+                                    busy -> DsButton(
+                                        text = stringResource(R.string.shared_tools_cancel),
+                                        kind = DsButtonKind.SECONDARY,
+                                        minHeight = 34.dp,
+                                        onClick = { AcpAgentInstaller.cancel(entry.id) }
+                                    )
+                                    !entry.supportedOnArm64 || needsGlibcOnly -> DsButton(
+                                        text = if (needsGlibcOnly) "需 glibc" else "暂不支持",
+                                        kind = DsButtonKind.TEXT,
+                                        minHeight = 34.dp,
+                                        enabled = false,
+                                        onClick = {}
+                                    )
+                                    retry -> DsButton(
+                                        text = stringResource(R.string.shared_tools_retry),
+                                        kind = DsButtonKind.PRIMARY,
+                                        minHeight = 34.dp,
+                                        onClick = { AcpAgentInstaller.install(context, entry) }
+                                    )
+                                    installedProvider == null -> DsButton(
+                                        text = stringResource(R.string.shared_tools_install),
+                                        kind = DsButtonKind.PRIMARY,
+                                        minHeight = 34.dp,
+                                        onClick = { AcpAgentInstaller.install(context, entry) }
+                                    )
+                                    hasUpdate -> DsButton(
+                                        text = "更新",
+                                        kind = DsButtonKind.PRIMARY,
+                                        minHeight = 34.dp,
+                                        onClick = { AcpAgentInstaller.install(context, entry) }
+                                    )
+                                    else -> DsButton(
+                                        text = "账号",
+                                        kind = DsButtonKind.TEXT,
+                                        minHeight = 34.dp,
+                                        onClick = { accountTarget = installedProvider }
+                                    )
+                                }
+
+                                if (!busy && (installedProvider != null || entry.website != null)) {
+                                    Box {
+                                        DsIconButton(
+                                            icon = DsRoundedIcons.More,
+                                            label = "${entry.name} 更多操作",
+                                            onClick = { menuOpen = true },
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        DsAnchoredPopup(
+                                            expanded = menuOpen,
+                                            onDismissRequest = { menuOpen = false },
+                                            fitContent = true,
+                                        ) {
+                                            entry.website?.let { url ->
+                                                DsActionItem(
+                                                    text = { Text("打开项目主页") },
+                                                    leadingIcon = { Icon(DsRoundedIcons.External, null) },
+                                                    onClick = {
+                                                        menuOpen = false
+                                                        runCatching { uriHandler.openUri(url) }
+                                                    }
+                                                )
+                                            }
+                                            if (installedProvider != null && entry.supportedOnArm64) {
+                                                DsActionItem(
+                                                    text = { Text("重新安装") },
+                                                    leadingIcon = { Icon(DsRoundedIcons.Download, null) },
+                                                    onClick = {
+                                                        menuOpen = false
+                                                        AcpAgentInstaller.install(context, entry)
+                                                    }
+                                                )
+                                                DsHairlineDivider()
+                                                DsActionItem(
+                                                    text = { Text("卸载并移除", color = AppColors.danger) },
+                                                    leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
+                                                    onClick = {
+                                                        menuOpen = false
+                                                        deleting = installedProvider
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (busy) {
+                                AcpInstallProgressBar(installState)
+                            }
+                            installState?.error?.let { err ->
+                                DsHintBanner(text = err, tone = DsStatusTone.DANGER)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    accountTarget?.let { target ->
+        AcpAccountDialog(
+            provider = target,
+            backend = backend,
+            onDismiss = { accountTarget = null },
+            onConfigureEnv = {
+                accountTarget = null
+                editingExpandAdvanced = true
+                editing = target
+            },
+        )
+    }
+
     deleting?.let { provider ->
+        val isManaged = !provider.managedInstallDir.isNullOrBlank()
         DsConfirmDialog(
-            title = "移除 ${provider.name}？",
-            message = "历史会话保留注册时的 Provider 配置。",
-            confirmLabel = "移除",
+            title = if (isManaged) "卸载并移除 ${provider.name}？" else "移除 ${provider.name}？",
+            message = if (isManaged) "将删除该 ACP 智能体的本地安装文件并移除配置，之后可随时重新一键安装。"
+            else "历史会话保留注册时的 Provider 配置。",
+            confirmLabel = if (isManaged) "卸载并移除" else "移除",
             dismissLabel = "取消",
             destructive = true,
-            onConfirm = { preferences.remove(provider.id); deleting = null },
+            onConfirm = {
+                AcpAgentInstaller.uninstall(context, provider)
+                deleting = null
+            },
             onDismiss = { deleting = null }
         )
     }
@@ -587,8 +1092,8 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         var directory by remember(custom.id) { mutableStateOf(custom.directory) }
         var environment by remember(custom.id) { mutableStateOf(custom.environment.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
         var mcp by remember(custom.id) { mutableStateOf(custom.mcpServers.takeIf { it.isNotEmpty() }?.toString().orEmpty()) }
-        var showAdvanced by remember(custom.id) {
-            mutableStateOf(custom.directory.isNotBlank() || custom.environment.isNotEmpty() || custom.mcpServers.isNotEmpty())
+        var showAdvanced by remember(custom.id, editingExpandAdvanced) {
+            mutableStateOf(editingExpandAdvanced || custom.directory.isNotBlank() || custom.environment.isNotEmpty() || custom.mcpServers.isNotEmpty())
         }
         val parsedCommand = remember(commandLine) { parseAcpCommandLine(commandLine) }
         val servers = if (mcp.isBlank()) JsonArray(emptyList()) else runCatching { Json.parseToJsonElement(mcp) as? JsonArray }.getOrNull()
@@ -601,7 +1106,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             confirmLabel = "保存",
             dismissLabel = "取消",
             confirmEnabled = valid,
-            onDismiss = { editing = null },
+            onDismiss = { editing = null; editingExpandAdvanced = false },
             onConfirm = {
                 val command = parsedCommand ?: return@DsConfirmDialog
                 val overrides = lines.associate { it.substringBefore('=') to it.substringAfter('=') }
@@ -616,6 +1121,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     )
                 )
                 editing = null
+                editingExpandAdvanced = false
             }
         ) {
             Column(
@@ -628,7 +1134,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     label = "名称",
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = "例如 Gemini CLI",
-                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                    colors = dsTextFieldColors(dsGroupedCardColor())
                 )
                 DsTextField(
                     value = commandLine,
@@ -639,7 +1145,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     singleLine = false,
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = "例如 gemini --acp 或 npx -y @kilocode/cli acp",
-                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                    colors = dsTextFieldColors(dsGroupedCardColor())
                 )
                 DsButton(
                     text = if (showAdvanced) "收起高级选项" else "高级选项（工作目录 / 环境变量 / MCP）",
@@ -647,10 +1153,247 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     onClick = { showAdvanced = !showAdvanced }
                 )
                 if (showAdvanced) {
-                    DsTextField(value = directory, onValueChange = { directory = it }, label = "工作目录（可选）", modifier = Modifier.fillMaxWidth(), placeholder = "例如 /sdcard/Projects", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-                    DsTextField(value = environment, onValueChange = { environment = it }, label = "环境变量，每行 NAME=value", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "NAME=value", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-                    DsTextField(value = mcp, onValueChange = { mcp = it }, label = "MCP servers（ACP JSON 数组，可选）", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "例如 [{\"name\":\"fs\",\"command\":\"...\"}]", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+                    DsTextField(value = directory, onValueChange = { directory = it }, label = "工作目录（可选）", modifier = Modifier.fillMaxWidth(), placeholder = "例如 /sdcard/Projects", colors = dsTextFieldColors(dsGroupedCardColor()))
+                    DsTextField(value = environment, onValueChange = { environment = it }, label = "环境变量，每行 NAME=value", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "NAME=value", colors = dsTextFieldColors(dsGroupedCardColor()))
+                    DsTextField(value = mcp, onValueChange = { mcp = it }, label = "MCP servers（ACP JSON 数组，可选）", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "例如 [{\"name\":\"fs\",\"command\":\"...\"}]", colors = dsTextFieldColors(dsGroupedCardColor()))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AcpInstallProgressBar(state: ai.antigem.data.agent.acp.AcpInstallState?) {
+    val downloaded = state?.downloadedBytes
+    val total = state?.totalBytes
+    val extracting = state?.extracting == true
+    val fraction = if (downloaded != null && total != null && total > 0L && !extracting) {
+        (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+    } else null
+    if (fraction != null) {
+        DsProgress(progress = fraction, modifier = Modifier.fillMaxWidth())
+    } else {
+        DsIndeterminateProgress(label = state?.phase?.ifBlank { "正在安装…" } ?: "正在安装…", modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun AcpAccountDialog(
+    provider: AcpProvider,
+    backend: AcpChatBackend,
+    onDismiss: () -> Unit,
+    onConfigureEnv: () -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    var probe by remember(provider.id) { mutableStateOf<AcpChatBackend.Probe?>(null) }
+    var busy by remember(provider.id) { mutableStateOf(true) }
+    var busyLabel by remember(provider.id) { mutableStateOf("正在检测 ACP 握手与登录状态…") }
+    var error by remember(provider.id) { mutableStateOf<String?>(null) }
+    var loginUrl by remember(provider.id) { mutableStateOf<String?>(null) }
+
+    fun refreshProbe() {
+        busy = true
+        busyLabel = "正在检测 ACP 握手与登录状态…"
+        error = null
+        scope.launch {
+            try {
+                probe = backend.probe(provider)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "无法连接到 ${provider.name}"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    LaunchedEffect(provider.id) {
+        refreshProbe()
+    }
+
+    DsContentDialog(
+        onDismiss = onDismiss,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                AcpAgentIcon(
+                    registryId = provider.registryId,
+                    name = provider.name,
+                    iconUrl = provider.iconUrl,
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "${provider.name} · 账号与登录",
+                        style = AntiGemDesign.typography.rowTitle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val verLine = probe?.let { p ->
+                        listOfNotNull(p.version?.let { "v$it" }, "ACP v${p.protocol}").joinToString(" · ")
+                    } ?: "ACP 认证管理"
+                    Text(
+                        text = verLine,
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            if (busy) {
+                DsLoadingRow(busyLabel)
+            } else {
+                probe?.let { info ->
+                    val isAuthed = info.authState.equals("authenticated", ignoreCase = true)
+                    val stateText = when {
+                        isAuthed -> listOfNotNull("已登录", info.accountLabel).joinToString(" · ")
+                        info.authState.equals("unauthenticated", ignoreCase = true) -> "未登录"
+                        info.offersLogin -> "支持账号登录（状态待确认）"
+                        else -> "已就绪（或通过 API Key 环境变量认证）"
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        if (isAuthed) {
+                            Box(
+                                Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(QuotaGreen)
+                            )
+                        }
+                        Text(
+                            text = stateText,
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = if (isAuthed) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    val interactiveMethods = info.authMethods.filter { it.type == "agent" }
+                    if (interactiveMethods.isNotEmpty()) {
+                        DsHairlineDivider()
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            interactiveMethods.forEach { method ->
+                                DsButton(
+                                    text = "登录：${method.name}",
+                                    kind = DsButtonKind.PRIMARY,
+                                    minHeight = 36.dp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        busy = true
+                                        busyLabel = "正在启动 ${method.name}，请在浏览器中完成登录…"
+                                        error = null
+                                        loginUrl = null
+                                        scope.launch {
+                                            try {
+                                                probe = backend.signInProvider(provider, method.id) { url ->
+                                                    scope.launch {
+                                                        loginUrl = url
+                                                        runCatching { uriHandler.openUri(url) }
+                                                    }
+                                                }
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (failure: Exception) {
+                                                error = failure.message ?: "登录失败"
+                                            } finally {
+                                                busy = false
+                                            }
+                                        }
+                                    }
+                                )
+                                if (method.description.isNotBlank()) {
+                                    Text(
+                                        text = method.description,
+                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (info.canLogout && isAuthed) {
+                        DsButton(
+                            text = "退出当前账号",
+                            kind = DsButtonKind.SECONDARY,
+                            minHeight = 36.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                busy = true
+                                busyLabel = "正在退出登录…"
+                                error = null
+                                scope.launch {
+                                    try {
+                                        probe = backend.signOutProvider(provider)
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (failure: Exception) {
+                                        error = failure.message ?: "退出登录失败"
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            loginUrl?.let { url ->
+                DsButton(
+                    text = "重新在浏览器打开登录链接",
+                    kind = DsButtonKind.SECONDARY,
+                    minHeight = 34.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { runCatching { uriHandler.openUri(url) } }
+                )
+            }
+
+            error?.let { err ->
+                DsHintBanner(text = err, tone = DsStatusTone.DANGER)
+            }
+
+            DsHairlineDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DsButton(
+                    text = "API Key / 环境变量",
+                    kind = DsButtonKind.SECONDARY,
+                    minHeight = 34.dp,
+                    modifier = Modifier.weight(1f),
+                    onClick = onConfigureEnv,
+                )
+                DsButton(
+                    text = "刷新状态",
+                    kind = DsButtonKind.TEXT,
+                    minHeight = 34.dp,
+                    enabled = !busy,
+                    onClick = { refreshProbe() },
+                )
+                DsButton(
+                    text = "关闭",
+                    kind = DsButtonKind.TEXT,
+                    minHeight = 34.dp,
+                    onClick = onDismiss,
+                )
             }
         }
     }
@@ -688,7 +1431,7 @@ fun AgyAcpPermissionControl() {
         if (!canChange) Text("任务运行中：权限模式暂不可切换。", style = AntiGemDesign.typography.rowSubtitle)
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
     }
-    if (confirmEnable) ai.antigem.ui.designsystem.DsConfirmDialog(
+    if (confirmEnable) DsConfirmDialog(
         title = "启用 AGY 跳过工具审批？",
         message = "官方 --dangerously-skip-permissions 会自动批准工具权限请求。所有本地 AGY ACP 会话将以此参数重新连接；这不是沙箱隔离。仅在信任代码与工具时启用。",
         confirmLabel = "启用", dismissLabel = "取消", confirmEnabled = canChange,

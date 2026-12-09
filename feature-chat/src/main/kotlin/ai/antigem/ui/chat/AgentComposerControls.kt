@@ -33,25 +33,55 @@ internal fun AgentConnectionStrip(
     connection: AgentConnection,
     connectionError: String? = null,
     onConnect: () -> Unit,
+    acpProviderName: String? = null,
+    onOpenAcpSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val uriHandler = LocalUriHandler.current
     var showInstallSheet by remember { mutableStateOf(false) }
     val missingExecutable = remember(connectionError) { extractMissingExecutable(connectionError) }
-    val installGuide = remember(agent, missingExecutable) { acpInstallGuide(agent, missingExecutable) }
+    val installGuide = remember(agent, missingExecutable, acpProviderName) {
+        if (!acpProviderName.isNullOrBlank()) {
+            AcpInstallGuide(
+                binary = missingExecutable ?: acpProviderName,
+                title = "查看 ACP 官方目录与说明",
+                description = "打开 Agent Client Protocol 官网查阅 $acpProviderName 文档（https://agentclientprotocol.com）",
+                url = "https://agentclientprotocol.com",
+            )
+        } else {
+            acpInstallGuide(agent, missingExecutable)
+        }
+    }
+    val looksLikeAuthError = remember(connectionError) {
+        val lower = connectionError?.lowercase().orEmpty()
+        listOf("auth", "login", "token", "api key", "apikey", "401", "unauthorized", "登录", "认证")
+            .any { it in lower }
+    }
     if (connection == AgentConnection.READY) return
     if (connection == AgentConnection.DISCONNECTED && connectionError.isNullOrBlank()) return
     val noticeModifier = modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp)
+    val customName = acpProviderName?.takeIf { it.isNotBlank() }
     when (connection) {
         AgentConnection.DISCONNECTED -> ai.antigem.ui.designsystem.DsConnectionNotice(
-            title = if (missingExecutable != null)
-                androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_missing_service, missingExecutable)
-            else androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_disconnected),
-            actionLabel = if (missingExecutable != null)
-                androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_install_guide)
-            else androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_retry),
-            onAction = if (missingExecutable != null) { { showInstallSheet = true } } else onConnect,
+            title = when {
+                missingExecutable != null ->
+                    androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_missing_service, missingExecutable)
+                customName != null && looksLikeAuthError -> "$customName 需要登录或配置密钥"
+                customName != null -> "$customName 连接失败"
+                else -> androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_disconnected)
+            },
+            actionLabel = when {
+                missingExecutable != null ->
+                    androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_install_guide)
+                customName != null && looksLikeAuthError && onOpenAcpSettings != null -> "登录 / 设置"
+                else -> androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_retry)
+            },
+            onAction = when {
+                missingExecutable != null -> ({ showInstallSheet = true })
+                customName != null && looksLikeAuthError && onOpenAcpSettings != null -> onOpenAcpSettings
+                else -> onConnect
+            },
             modifier = noticeModifier,
             detail = if (missingExecutable != null) null else connectionError?.takeIf { it.isNotBlank() }
         )
@@ -63,11 +93,24 @@ internal fun AgentConnectionStrip(
 
     if (showInstallSheet) {
         ClaudePickerSheet(
-            title = "未找到 ACP 服务",
-            detail = "本机 Termux 环境未检测到 ${missingExecutable ?: installGuide.binary}，需先单独安装后再连接",
+            title = if (customName != null) "未找到 $customName" else "未找到 ACP 服务",
+            detail = "当前 Linux 环境未检测到 ${missingExecutable ?: installGuide.binary}，可在「自定义 ACP」一键安装或检查运行环境后再连接",
             onDismiss = { showInstallSheet = false },
             agent = agent,
         ) {
+            if (onOpenAcpSettings != null) {
+                PickerOption(
+                    title = "打开 ACP 管理与一键安装",
+                    description = "前往「自定义 ACP」检测 Node.js / uv、重新安装或配置账号与环境变量。",
+                    color = accent,
+                    selected = false,
+                    icon = DsRoundedIcons.Settings,
+                    onClick = {
+                        showInstallSheet = false
+                        onOpenAcpSettings()
+                    },
+                )
+            }
             PickerOption(
                 title = installGuide.title,
                 description = installGuide.description,

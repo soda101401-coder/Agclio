@@ -43,6 +43,8 @@ import ai.antigem.ui.components.ChatTelemetryContent
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsActionItem
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -123,6 +125,7 @@ internal fun ChatTopBar(
     enabledAgents: Set<ai.antigem.domain.model.AgentKind> = emptySet(),
     newChatAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
     onPickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = {},
+    onOpenAcpSettings: (() -> Unit)? = null,
     onCapsuleDragOffsetChange: (Float) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -345,6 +348,7 @@ internal fun ChatTopBar(
                                 customAcpProviders = enabledCustomAcp,
                                 selectedCustomAcpId = activeCustomAcp?.id,
                                 onSelectCustomAcp = handlePickCustomAcp,
+                                onOpenAcpSettings = onOpenAcpSettings,
                                 onDismiss = { showAgentDropdown = false }
                             )
                         }
@@ -431,7 +435,15 @@ internal fun ChatTopBar(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                                     ) {
-                                        if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
+                                        if (activeCustomAcp != null) {
+                                            ai.antigem.ui.components.AcpAgentIcon(
+                                                registryId = activeCustomAcp.registryId,
+                                                name = activeCustomAcp.name,
+                                                iconUrl = activeCustomAcp.iconUrl,
+                                                containerSize = ai.antigem.ui.components.BrandLogoSizes.Capsule,
+                                                iconSize = 13.dp
+                                            )
+                                        } else if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
                                             ai.antigem.ui.components.AgentBrandLogo(
                                                 agent = activeAgent,
                                                 size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
@@ -690,7 +702,16 @@ internal fun ChatTopBar(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                                         ) {
-                                            if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
+                                            val customForLabel = activeCustomAcp?.takeIf { it.name == label }
+                                            if (customForLabel != null) {
+                                                ai.antigem.ui.components.AcpAgentIcon(
+                                                    registryId = customForLabel.registryId,
+                                                    name = customForLabel.name,
+                                                    iconUrl = customForLabel.iconUrl,
+                                                    containerSize = ai.antigem.ui.components.BrandLogoSizes.Capsule,
+                                                    iconSize = 13.dp
+                                                )
+                                            } else if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
                                                 ai.antigem.ui.components.AgentBrandLogo(
                                                     agent = agent,
                                                     size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
@@ -717,6 +738,7 @@ internal fun ChatTopBar(
                             customAcpProviders = enabledCustomAcp,
                             selectedCustomAcpId = activeCustomAcp?.id,
                             onSelectCustomAcp = handlePickCustomAcp,
+                            onOpenAcpSettings = onOpenAcpSettings,
                             onDismiss = { showAgentDropdown = false }
                         )
                     }
@@ -752,7 +774,16 @@ internal fun ChatTopBar(
                                     .padding(horizontal = 8.dp, vertical = 1.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
+                                if (activeCustomAcp != null) {
+                                    ai.antigem.ui.components.AcpAgentIcon(
+                                        registryId = activeCustomAcp.registryId,
+                                        name = activeCustomAcp.name,
+                                        iconUrl = activeCustomAcp.iconUrl,
+                                        containerSize = ai.antigem.ui.components.BrandLogoSizes.Title,
+                                        iconSize = 15.dp
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                } else if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
                                     ai.antigem.ui.components.AgentBrandLogo(
                                         agent = activeAgent,
                                         size = ai.antigem.ui.components.BrandLogoSizes.Title,
@@ -850,6 +881,7 @@ internal fun ChatTopBar(
                             customAcpProviders = enabledCustomAcp,
                             selectedCustomAcpId = activeCustomAcp?.id,
                             onSelectCustomAcp = handlePickCustomAcp,
+                            onOpenAcpSettings = onOpenAcpSettings,
                             onDismiss = { showAgentDropdown = false }
                         )
                     }
@@ -1042,8 +1074,12 @@ private fun TopBarAgentDropdownPopover(
     customAcpProviders: List<ai.antigem.data.agent.acp.AcpProvider> = emptyList(),
     selectedCustomAcpId: String? = null,
     onSelectCustomAcp: (ai.antigem.data.agent.acp.AcpProvider) -> Unit = {},
+    onOpenAcpSettings: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
+    var acpExpanded by remember(expanded, customAcpProviders.size) {
+        mutableStateOf(customAcpProviders.size <= 4)
+    }
     TopBarDropdownPopup(expanded, onDismiss) { interactive, closeWithAction ->
         agents.forEach { agent ->
             val isSelected = selectedCustomAcpId == null && agent == selectedAgent
@@ -1070,15 +1106,86 @@ private fun TopBarAgentDropdownPopover(
             ai.antigem.ui.designsystem.DsHairlineDivider(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
             )
-            customAcpProviders.forEach { provider ->
-                val isSelected = provider.id == selectedCustomAcpId
+            if (customAcpProviders.size > 4) {
                 DsActionItem(
-                    text = { Text(provider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    onClick = { closeWithAction { onSelectCustomAcp(provider) } },
+                    text = {
+                        Text(
+                            "ACP 智能体 (${customAcpProviders.size})",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    onClick = { acpExpanded = !acpExpanded },
                     enabled = interactive,
-                    selected = isSelected,
                     leadingIcon = {
                         Icon(DsRoundedIcons.Hub, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
+                    },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = if (acpExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                )
+            }
+            if (acpExpanded) {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    customAcpProviders.forEach { provider ->
+                        val isSelected = provider.id == selectedCustomAcpId
+                        DsActionItem(
+                            text = { Text(provider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            onClick = { closeWithAction { onSelectCustomAcp(provider) } },
+                            enabled = interactive,
+                            selected = isSelected,
+                            leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                            leadingIcon = {
+                                ai.antigem.ui.components.AcpAgentIcon(
+                                    registryId = provider.registryId,
+                                    name = provider.name,
+                                    iconUrl = provider.iconUrl,
+                                    containerSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                                    iconSize = 13.dp,
+                                )
+                            }
+                        )
+                    }
+                }
+            } else {
+                val activeProvider = customAcpProviders.firstOrNull { it.id == selectedCustomAcpId }
+                if (activeProvider != null) {
+                    DsActionItem(
+                        text = { Text(activeProvider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        onClick = { closeWithAction { onSelectCustomAcp(activeProvider) } },
+                        enabled = interactive,
+                        selected = true,
+                        leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                        leadingIcon = {
+                            ai.antigem.ui.components.AcpAgentIcon(
+                                registryId = activeProvider.registryId,
+                                name = activeProvider.name,
+                                iconUrl = activeProvider.iconUrl,
+                                containerSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                                iconSize = 13.dp,
+                            )
+                        }
+                    )
+                }
+            }
+            if (onOpenAcpSettings != null) {
+                ai.antigem.ui.designsystem.DsHairlineDivider(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+                DsActionItem(
+                    text = { Text("管理 ACP") },
+                    enabled = interactive,
+                    onClick = { closeWithAction(onOpenAcpSettings) },
+                    leadingIcon = {
+                        Icon(DsRoundedIcons.Settings, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
                     }
                 )
             }
