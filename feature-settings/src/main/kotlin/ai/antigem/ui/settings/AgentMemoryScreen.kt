@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.label
@@ -140,37 +141,55 @@ private fun AgentMemoryScopedScreen(storageScope: String,
     val acpPreferences = remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context) }
     val autoInjectMemoryMcp by acpPreferences.memoryMcpAutoInjectState.collectAsState()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    val mcpEndpoint = remember {
-        ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/mcp/memory"
-    }
-    var mcpCopied by remember { mutableStateOf(false) }
+    val auth = remember(context) { AuthPreferences.getInstance(context) }
+    val remoteMode by remember(auth) { auth.observeRemoteMode() }
+        .collectAsState(initial = AuthPreferences.currentRemoteMode)
+    val bridgeUrl by auth.agyBridgeHttpUrl.collectAsState(initial = AuthPreferences.currentBridgeHttpUrl)
+    val hubUrl by auth.agyHubUrl.collectAsState(initial = AuthPreferences.currentHubUrl)
+    val remoteEndpoint = AuthPreferences.isRemoteEndpoint(remoteMode, bridgeUrl, hubUrl)
+    val mcpEndpoint = bridgeUrl.trimEnd('/') + "/api/mcp/memory"
+    var mcpCopied by remember(mcpEndpoint, remoteEndpoint) { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal)) {
-        DsSettingsGroup(2) {
-            DsSettingsRow(
-                title = "自动注入共享记忆 MCP",
-                subtitle = "支持 HTTP MCP 的 ACP 会话自动获得按需检索与写入能力",
-                icon = DsRoundedIcons.Hub,
-                showChevron = false,
-                trailing = {
-                    DsSwitch(
-                        checked = autoInjectMemoryMcp,
-                        onCheckedChange = { acpPreferences.memoryMcpAutoInject = it }
-                    )
-                },
-                onClick = { acpPreferences.memoryMcpAutoInject = !autoInjectMemoryMcp }
-            )
-            DsSettingsRow(
-                title = "本地 Memory MCP 地址",
-                subtitle = if (mcpCopied) "已复制：$mcpEndpoint" else "$mcpEndpoint · memory_search / read / save / delete",
-                icon = DsRoundedIcons.Copy,
-                trailingText = if (mcpCopied) "已复制" else "复制",
-                showChevron = false,
-                onClick = {
-                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(mcpEndpoint))
-                    mcpCopied = true
+        DsSettingsGroup(if (remoteEndpoint) 1 else 2) { index ->
+            if (index == 0) {
+                val toggle: ((Boolean) -> Unit)? = if (remoteEndpoint) null else { checked ->
+                    if (!AuthPreferences.isRemoteEndpoint()) acpPreferences.memoryMcpAutoInject = checked
                 }
-            )
+                DsSettingsRow(
+                    title = stringResource(R.string.agent_memory_screen_mcp_auto_attach),
+                    subtitle = stringResource(
+                        if (remoteEndpoint) R.string.agent_memory_screen_mcp_remote_unavailable
+                        else R.string.agent_memory_screen_mcp_local_description
+                    ),
+                    icon = DsRoundedIcons.Hub,
+                    showChevron = false,
+                    trailing = {
+                        DsSwitch(
+                            checked = !remoteEndpoint && autoInjectMemoryMcp,
+                            onCheckedChange = toggle,
+                            enabled = !remoteEndpoint
+                        )
+                    },
+                    onClick = toggle?.let { set -> { set(!autoInjectMemoryMcp) } }
+                )
+            } else {
+                DsSettingsRow(
+                    title = stringResource(R.string.agent_memory_screen_mcp_address),
+                    subtitle = mcpEndpoint,
+                    icon = DsRoundedIcons.Copy,
+                    trailingText = stringResource(
+                        if (mcpCopied) R.string.agent_memory_screen_mcp_copied else R.string.agent_memory_screen_mcp_copy
+                    ),
+                    showChevron = false,
+                    onClick = {
+                        if (!AuthPreferences.isRemoteEndpoint() && AuthPreferences.currentBridgeHttpUrl == bridgeUrl) {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(mcpEndpoint))
+                            mcpCopied = true
+                        }
+                    }
+                )
+            }
         }
         Spacer(Modifier.height(AntiGemDesign.spacing.md))
         if (onOpenHistory != null) {

@@ -25,6 +25,17 @@ class AuthPreferencesUrlTest {
     }
 
     @Test
+    fun memoryEndpointEligibilityMatchesRemoteModeAndBothHosts() {
+        val bridge = "http://127.0.0.1:1240"
+        val hub = "http://[::1]:1241"
+        assertFalse(AuthPreferences.isRemoteEndpoint(false, bridge, hub))
+        assertTrue(AuthPreferences.isRemoteEndpoint(true, bridge, hub))
+        assertTrue(AuthPreferences.isRemoteEndpoint(false, "https://bridge.example", hub))
+        assertTrue(AuthPreferences.isRemoteEndpoint(false, bridge, "https://hub.example"))
+        assertTrue(AuthPreferences.isRemoteEndpoint(false, "", hub))
+    }
+
+    @Test
     fun securityToken_andEdgeHeaderValidation() {
         val token = AuthPreferences.generateRandomToken()
         assertEquals(AuthPreferences.TOKEN_LENGTH, token.length)

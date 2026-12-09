@@ -43,6 +43,12 @@
     <string name="agent_history_screen_too_large_to_edit_here">"Too large to edit here."</string>
     <string name="agent_history_screen_remove_this_saved_chat">"Remove this saved chat?"</string>
     <string name="agent_history_screen_the_agents_can_no_longer_look_it">"The agents can no longer look it up, and this chat is not saved again. The chat itself stays."</string>
+    <string name="agent_memory_screen_mcp_auto_attach">Auto-attach shared memory MCP</string>
+    <string name="agent_memory_screen_mcp_remote_unavailable">Unavailable with a remote connection. Your local preference is kept.</string>
+    <string name="agent_memory_screen_mcp_local_description">Only for local ACP sessions that support HTTP MCP.</string>
+    <string name="agent_memory_screen_mcp_address">Local Memory MCP address</string>
+    <string name="agent_memory_screen_mcp_copy">Copy</string>
+    <string name="agent_memory_screen_mcp_copied">Copied</string>
     <string name="agent_memory_screen_saved_chats">"Saved chats"</string>
     <string name="agent_memory_screen_memories">"Memories"</string>
     <string name="agent_memory_screen_search_memories_and_past_chats">"Search memories and past chats"</string>

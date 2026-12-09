@@ -43,6 +43,12 @@
     <string name="agent_history_screen_too_large_to_edit_here">"太大，无法在此处编辑。"</string>
     <string name="agent_history_screen_remove_this_saved_chat">"删除此已保存的聊天记录吗？"</string>
     <string name="agent_history_screen_the_agents_can_no_longer_look_it">"智能体无法再查找，并且该聊天记录不会再次保存。聊天本身会保留。"</string>
+    <string name="agent_memory_screen_mcp_auto_attach">自动接入共享记忆 MCP</string>
+    <string name="agent_memory_screen_mcp_remote_unavailable">远程连接不支持自动接入，本机设置仍保留。</string>
+    <string name="agent_memory_screen_mcp_local_description">仅适用于支持 HTTP MCP 的本机 ACP 会话。</string>
+    <string name="agent_memory_screen_mcp_address">本机 Memory MCP 地址</string>
+    <string name="agent_memory_screen_mcp_copy">复制</string>
+    <string name="agent_memory_screen_mcp_copied">已复制</string>
     <string name="agent_memory_screen_saved_chats">"保存的聊天记录"</string>
     <string name="agent_memory_screen_memories">"回忆"</string>
     <string name="agent_memory_screen_search_memories_and_past_chats">"搜索记忆和过去的聊天记录"</string>

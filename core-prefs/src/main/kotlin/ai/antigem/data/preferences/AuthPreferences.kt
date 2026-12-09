@@ -313,8 +313,10 @@ class AuthPreferences(context: Context) {
         }
 
         /** The bridge is on another machine (Remote mode, or any non-loopback address): use network-grade timeouts. */
-        fun isRemoteEndpoint(): Boolean =
-            currentRemoteMode || !isLoopbackHost(hostOf(currentBridgeHttpUrl)) || !isLoopbackHost(hostOf(currentHubUrl))
+        fun isRemoteEndpoint(): Boolean = isRemoteEndpoint(currentRemoteMode, currentBridgeHttpUrl, currentHubUrl)
+
+        fun isRemoteEndpoint(remoteMode: Boolean, bridgeUrl: String, hubUrl: String): Boolean =
+            remoteMode || !isLoopbackHost(hostOf(bridgeUrl)) || !isLoopbackHost(hostOf(hubUrl))
 
         fun isLoopbackHost(host: String): Boolean {
             val h = host.lowercase()
