@@ -496,11 +496,11 @@ fun ChatInputBar(
                         val quickEnabled = onQuickModelDragStart != null
                         val modelPillModifier = Modifier
                             .dsReportButtonAnchor(onModelAnchorChanged)
-                            .onGloballyPositioned { pillCoords = it }
                             .graphicsLayer {
                                 scaleX = pressScale
                                 scaleY = pressScale
                             }
+                            .onGloballyPositioned { pillCoords = it }
                             .then(
                                 if (!quickEnabled) Modifier
                                 else Modifier
@@ -517,38 +517,40 @@ fun ChatInputBar(
                                             isPressingModel = true
                                             var longPressTriggered = false
                                             try {
-                                                val upBeforeTimeout = withTimeoutOrNull(260L) {
-                                                    waitForUpOrCancellation()
+                                                // Distinguish a cancelled tap from an actual long-press timeout.
+                                                val tap = withTimeoutOrNull(260L) {
+                                                    waitForUpOrCancellation() != null
                                                 }
-                                                if (upBeforeTimeout != null) {
-                                                    // Normal short tap -> open Level-1 control card
+                                                if (tap == true) {
                                                     currentOpenModel()
-                                                } else if (currentEvent.changes.any { it.id == down.id && it.pressed }) {
-                                                    // Held past threshold -> Telegram-style quick model drag
+                                                } else if (tap == null && currentEvent.changes.any {
+                                                        it.id == down.id && it.pressed
+                                                    }) {
                                                     longPressTriggered = true
                                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                     currentDragStart?.invoke()
                                                     while (true) {
-                                                        val event = awaitPointerEvent(PointerEventPass.Main)
+                                                        // Keep the original pointer, even outside the trigger.
+                                                        val event = awaitPointerEvent(PointerEventPass.Initial)
                                                         val change = event.changes.firstOrNull { it.id == down.id }
-                                                        if (change == null) {
-                                                            currentDragEnd?.invoke(false)
-                                                            break
-                                                        }
-                                                        pillCoords?.takeIf { it.isAttached }?.let { coords ->
-                                                            currentDragMove?.invoke(coords.localToWindow(change.position))
-                                                        }
+                                                            ?: break
+                                                        if (change.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
+                                                        val coords = pillCoords?.takeIf { it.isAttached } ?: break
+                                                        // The popup has a separate window; both sides use screen pixels.
+                                                        val position = coords.localToScreen(change.position)
+                                                        if (!position.x.isFinite() || !position.y.isFinite()) break
+                                                        currentDragMove?.invoke(position)
                                                         change.consume()
                                                         if (!change.pressed) {
+                                                            longPressTriggered = false
                                                             currentDragEnd?.invoke(true)
                                                             break
                                                         }
                                                     }
                                                 }
-                                            } catch (_: Throwable) {
-                                                if (longPressTriggered) currentDragEnd?.invoke(false)
                                             } finally {
                                                 isPressingModel = false
+                                                if (longPressTriggered) currentDragEnd?.invoke(false)
                                             }
                                         }
                                     }

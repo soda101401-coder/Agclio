@@ -195,8 +195,7 @@ internal fun ChatComposerArea(
     var workspaceAnchor by remember { mutableStateOf<IntRect?>(null) }
     var modelAnchor by remember { mutableStateOf<IntRect?>(null) }
     var quickModelOpen by remember { mutableStateOf(false) }
-    var quickDragWindowPos by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
-    var quickHoveredEntry by remember { mutableStateOf<QuickModelEntry?>(null) }
+    val quickDrag = remember { QuickModelDragState() }
     val workspaceTransition = remember { androidx.compose.animation.core.MutableTransitionState(false) }
     workspaceTransition.targetState = workspaceExpanded
     LaunchedEffect(state.activeConversationKey, state.isModelPopoverOpen, state.isAttachmentMenuOpen, state.isReadOnlyChat, state.isActivelyRunning) {
@@ -204,8 +203,7 @@ internal fun ChatComposerArea(
     }
     LaunchedEffect(state.activeConversationKey) {
         quickModelOpen = false
-        quickDragWindowPos = null
-        quickHoveredEntry = null
+        quickDrag.clear()
     }
     BackHandler(enabled = workspaceExpanded) { workspaceExpanded = false }
     val claudeBackend = viewModel.claudeBackend
@@ -437,17 +435,15 @@ internal fun ChatComposerArea(
                         {
                             callbacks.onSetModelPopoverOpen(false)
                             workspaceExpanded = false
-                            quickHoveredEntry = null
-                            quickDragWindowPos = null
+                            quickDrag.clear()
                             quickModelOpen = true
                         }
                     } else null,
-                    onQuickModelDragMove = { pos -> quickDragWindowPos = pos },
+                    onQuickModelDragMove = { pos -> if (quickModelOpen) quickDrag.move(pos) },
                     onQuickModelDragEnd = { committed ->
-                        val picked = quickHoveredEntry
+                        val picked = if (quickModelOpen && committed) quickDrag.pick() else null
                         quickModelOpen = false
-                        quickDragWindowPos = null
-                        quickHoveredEntry = null
+                        quickDrag.clear()
                         if (committed && picked != null) {
                             if (picked.isMore) {
                                 callbacks.onOpenModelSelector()
@@ -857,12 +853,10 @@ internal fun ChatComposerArea(
             currentModelId = activeQuickModelId,
             composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },
             anchor = quickAnchor,
-            dragWindowPos = quickDragWindowPos,
-            onHoveredEntryChanged = { quickHoveredEntry = it },
+            drag = quickDrag,
             onDismiss = {
                 quickModelOpen = false
-                quickDragWindowPos = null
-                quickHoveredEntry = null
+                quickDrag.clear()
             }
         )
     }

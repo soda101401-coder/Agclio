@@ -1,0 +1,56 @@
+package ai.antigem.ui.chat
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class QuickModelDragTest {
+    private val more = QuickModelEntry("__more__", "All models", isMore = true)
+    private val first = QuickModelEntry("first", "First")
+    private val second = QuickModelEntry("second", "Second")
+
+    @Test
+    fun slideBetweenRowsInScreenCoordinatesAndRelease() {
+        val drag = QuickModelDragState()
+        drag.register(more) { Rect(24f, 500f, 320f, 548f) }
+        drag.register(first) { Rect(24f, 550f, 320f, 598f) }
+        drag.register(second) { Rect(24f, 600f, 320f, 648f) }
+
+        drag.move(Offset(150f, 620f))
+        assertEquals(second, drag.hovered)
+        drag.move(Offset(150f, 560f))
+        assertEquals(first, drag.hovered)
+        drag.move(Offset(150f, 520f))
+        assertEquals(more, drag.pick())
+        drag.move(Offset(150f, 620f))
+        assertEquals(second, drag.pick())
+    }
+
+    @Test
+    fun releaseInGapOrOutsideCancelsRatherThanSelectingLastHoveredRow() {
+        val drag = QuickModelDragState()
+        drag.register(first) { Rect(24f, 500f, 320f, 548f) }
+        drag.move(Offset(150f, 520f))
+        assertEquals(first, drag.hovered)
+        drag.move(Offset(150f, 549f))
+        assertNull(drag.pick())
+        drag.move(Offset(330f, 520f))
+        assertNull(drag.pick())
+        drag.clear()
+        assertNull(drag.hovered)
+        assertNull(drag.pick())
+    }
+
+    @Test
+    fun releaseRechecksLivePopupGeometryInsteadOfUsingAnOldHighlight() {
+        val drag = QuickModelDragState()
+        var bounds = Rect(24f, 500f, 320f, 548f)
+        drag.register(first) { bounds }
+        drag.move(Offset(150f, 520f))
+        assertEquals(first, drag.hovered)
+        bounds = Rect(24f, 600f, 320f, 648f)
+        assertNull(drag.pick())
+    }
+}

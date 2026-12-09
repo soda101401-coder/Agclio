@@ -97,7 +97,7 @@ internal fun RecentConversationPopup(
     val highlightRadius = AntiGemDesign.radii.md
 
     fun indexAt(point: Offset?): Int? {
-        val bounds = viewportCoordinates?.recentScreenBounds() ?: return null
+        val bounds = viewportCoordinates?.gestureScreenBounds() ?: return null
         return recentRowAt(point, bounds, scroll.value, latestRowPx, displayed.size)
     }
 
@@ -124,7 +124,7 @@ internal fun RecentConversationPopup(
         val edge = with(density) { 32.dp.toPx() }
         while (sliding) {
             val point = finger
-            val bounds = viewportCoordinates?.recentScreenBounds()
+            val bounds = viewportCoordinates?.gestureScreenBounds()
             if (point != null && bounds != null && bounds.contains(point)) {
                 val inset = minOf(edge, bounds.height / 3f)
                 val speed = when {
@@ -264,7 +264,7 @@ internal fun RecentConversationPopup(
     }
 }
 
-private fun LayoutCoordinates.recentScreenBounds(): Rect? {
+internal fun LayoutCoordinates.gestureScreenBounds(): Rect? {
     if (!isAttached) return null
     val topLeft = localToScreen(Offset.Zero)
     val bottomRight = localToScreen(Offset(size.width.toFloat(), size.height.toFloat()))
