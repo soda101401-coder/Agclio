@@ -13,4 +13,19 @@
     <string name="agclio_execution_no_records">No execution records yet</string>
     <string name="agclio_execution_details">Run details</string>
     <string name="agclio_execution_plan">Plan</string>
+    <string name="agclio_execution_plan_title">Task plan</string>
+    <string name="agclio_execution_plan_progress">Tasks %1$d/%2$d</string>
+    <string name="agclio_execution_plan_status_count">%1$d %2$s</string>
+    <string name="agclio_execution_plan_pending">Pending</string>
+    <string name="agclio_execution_plan_in_progress">In progress</string>
+    <string name="agclio_execution_state_queued">Queued</string>
+    <string name="agclio_execution_state_running">Running</string>
+    <string name="agclio_execution_state_waiting_approval">Awaiting approval</string>
+    <string name="agclio_execution_state_waiting_input">Awaiting reply</string>
+    <string name="agclio_execution_state_success">Completed</string>
+    <string name="agclio_execution_state_failed">Failed</string>
+    <string name="agclio_execution_state_rejected">Rejected</string>
+    <string name="agclio_execution_state_terminated">Terminated</string>
+    <string name="agclio_execution_state_canceled">Canceled</string>
+    <string name="agclio_execution_state_unknown">Unknown</string>
 </resources>

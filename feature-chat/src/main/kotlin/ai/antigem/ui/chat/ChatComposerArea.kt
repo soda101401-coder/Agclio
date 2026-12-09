@@ -6,6 +6,7 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.components.displayExecutionPlanTitle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import ai.antigem.data.agent.AgentControlCategory
@@ -1124,12 +1125,10 @@ private fun ExecutionPlanCapsule(
         else ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
     val pulseAlpha = ai.antigem.theme.AppMotion.statusPulseAlpha(active = active)
     val activeStepText = runningStep?.text?.trim().orEmpty()
-    val summary = remember(plan.title, completed, total, activeStepText) {
-        when {
-            total > 0 && activeStepText.isNotEmpty() -> "$completed/$total · $activeStepText"
-            total > 0 -> "任务 $completed/$total"
-            else -> plan.title.ifBlank { "任务清单" }
-        }
+    val summary = when {
+        total > 0 && activeStepText.isNotEmpty() -> "$completed/$total · $activeStepText"
+        total > 0 -> stringResource(R.string.agclio_execution_plan_progress, completed, total)
+        else -> displayExecutionPlanTitle(plan.title)
     }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()

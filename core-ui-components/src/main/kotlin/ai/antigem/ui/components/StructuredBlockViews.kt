@@ -104,6 +104,12 @@ private fun ExecutionStateGlyph(state: ExecutionState, animate: Boolean = true) 
     }
 }
 
+/** Translate the app's generic title; leave titles supplied by providers unchanged. */
+@Composable
+fun displayExecutionPlanTitle(title: String): String =
+    title.takeUnless { it.isBlank() || it == "任务计划" }
+        ?: stringResource(R.string.agclio_execution_plan_title)
+
 /** Task plan: a compact disclosure with real progress; full checklist only on expansion. */
 @Composable
 fun PlanProgressCard(
@@ -126,9 +132,9 @@ fun PlanProgressCard(
     }?.executionState
     val summary = listOfNotNull(
         if (total > 0) "$done/$total" else null,
-        attention?.let(::executionStateLabel)
+        attention?.let { executionStateLabel(it) }
     ).joinToString(" · ").ifBlank { null }
-    val title = shortDiagnosticTitle(block.title) ?: "任务计划"
+    val title = displayExecutionPlanTitle(shortDiagnosticTitle(block.title).orEmpty())
     AgentExecutionGroup(
         title = title,
         expanded = expanded, onToggle = { expanded = !expanded },
@@ -151,11 +157,12 @@ fun PlanProgressCard(
                     ExecutionState.WAITING_APPROVAL, ExecutionState.WAITING_INPUT, ExecutionState.FAILED,
                     ExecutionState.REJECTED, ExecutionState.TERMINATED, ExecutionState.CANCELED, ExecutionState.UNKNOWN)
                     .mapNotNull { state -> counts[state]?.takeIf { it > 0 }?.let { count ->
-                        "$count ${when (state) {
-                            ExecutionState.QUEUED -> "待执行"
-                            ExecutionState.RUNNING -> "进行中"
+                        val label = when (state) {
+                            ExecutionState.QUEUED -> stringResource(R.string.agclio_execution_plan_pending)
+                            ExecutionState.RUNNING -> stringResource(R.string.agclio_execution_plan_in_progress)
                             else -> executionStateLabel(state)
-                        }}"
+                        }
+                        stringResource(R.string.agclio_execution_plan_status_count, count, label)
                     } }.joinToString(" · ")
                 Text(statusText, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)

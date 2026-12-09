@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
 import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.ChatContentColors
 import ai.antigem.domain.model.AgentRunPhase
@@ -51,18 +53,19 @@ internal fun ChatContentColors.executionActionColor(state: ExecutionState, behav
 internal fun ChatContentColors.executionResultColor(state: ExecutionState, behavior: Color, neutral: Color): Color =
     if (state == ExecutionState.SUCCESS) success else executionActionColor(state, behavior, neutral)
 
-internal fun executionStateLabel(state: ExecutionState): String = when (state) {
-    ExecutionState.QUEUED -> "排队中"
-    ExecutionState.RUNNING -> "运行中"
-    ExecutionState.WAITING_APPROVAL -> "待审批"
-    ExecutionState.WAITING_INPUT -> "待回复"
-    ExecutionState.SUCCESS -> "已完成"
-    ExecutionState.FAILED -> "失败"
-    ExecutionState.REJECTED -> "已拒绝"
-    ExecutionState.TERMINATED -> "已终止"
-    ExecutionState.CANCELED -> "已取消"
-    ExecutionState.UNKNOWN -> "未知"
-}
+@Composable
+internal fun executionStateLabel(state: ExecutionState): String = stringResource(when (state) {
+    ExecutionState.QUEUED -> R.string.agclio_execution_state_queued
+    ExecutionState.RUNNING -> R.string.agclio_execution_state_running
+    ExecutionState.WAITING_APPROVAL -> R.string.agclio_execution_state_waiting_approval
+    ExecutionState.WAITING_INPUT -> R.string.agclio_execution_state_waiting_input
+    ExecutionState.SUCCESS -> R.string.agclio_execution_state_success
+    ExecutionState.FAILED -> R.string.agclio_execution_state_failed
+    ExecutionState.REJECTED -> R.string.agclio_execution_state_rejected
+    ExecutionState.TERMINATED -> R.string.agclio_execution_state_terminated
+    ExecutionState.CANCELED -> R.string.agclio_execution_state_canceled
+    ExecutionState.UNKNOWN -> R.string.agclio_execution_state_unknown
+})
 
 internal fun executionStateIcon(state: ExecutionState): androidx.compose.ui.graphics.vector.ImageVector? = when (state) {
     ExecutionState.SUCCESS -> DsRoundedIcons.Check

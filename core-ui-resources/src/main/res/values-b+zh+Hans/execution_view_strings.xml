@@ -13,4 +13,19 @@
     <string name="agclio_execution_no_records">暂无执行记录</string>
     <string name="agclio_execution_details">运行详情</string>
     <string name="agclio_execution_plan">计划</string>
+    <string name="agclio_execution_plan_title">任务计划</string>
+    <string name="agclio_execution_plan_progress">任务 %1$d/%2$d</string>
+    <string name="agclio_execution_plan_status_count">%1$d %2$s</string>
+    <string name="agclio_execution_plan_pending">待执行</string>
+    <string name="agclio_execution_plan_in_progress">进行中</string>
+    <string name="agclio_execution_state_queued">排队中</string>
+    <string name="agclio_execution_state_running">运行中</string>
+    <string name="agclio_execution_state_waiting_approval">待审批</string>
+    <string name="agclio_execution_state_waiting_input">待回复</string>
+    <string name="agclio_execution_state_success">已完成</string>
+    <string name="agclio_execution_state_failed">失败</string>
+    <string name="agclio_execution_state_rejected">已拒绝</string>
+    <string name="agclio_execution_state_terminated">已终止</string>
+    <string name="agclio_execution_state_canceled">已取消</string>
+    <string name="agclio_execution_state_unknown">未知</string>
 </resources>
