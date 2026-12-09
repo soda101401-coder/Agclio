@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_palette_title">聊天内容配色</string>
+    <string name="chat_palette_focused">专注</string>
     <string name="chat_palette_classic">经典</string>
     <string name="chat_palette_spectrum">光谱</string>
     <string name="chat_palette_vivid">跃色</string>

@@ -12,6 +12,7 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.compose.animation.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -480,7 +481,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         )
     }
 
-    // Right-side Artifacts Drawer Modal Overlay (Opened via topbar/message button, 0 gesture conflicts, standard LTR)
+    // Centered Floating Artifacts Card Modal (V1 sheet-radius card, hugs content height)
     AnimatedVisibility(
         visible = showArtifactsDrawer,
         enter = AppMotion.Transitions.sidePanelScrimEnter(LocalReducedMotion.current),
@@ -492,29 +493,39 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.55f))
+                .background(Color.Black.copy(alpha = 0.48f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { onDismissArtifactsDrawer() }
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = AntiGemDesign.spacing.xxl),
+            contentAlignment = Alignment.Center
         ) {
             AnimatedVisibility(
                 visible = showArtifactsDrawer,
-                enter = AppMotion.Transitions.sidePanelEnter(LocalReducedMotion.current, fade = false),
-                exit = AppMotion.Transitions.sidePanelExit(LocalReducedMotion.current, fade = false),
+                enter = AppMotion.Transitions.modalEnter(LocalReducedMotion.current),
+                exit = AppMotion.Transitions.modalExit(LocalReducedMotion.current),
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.85f)
+                    .fillMaxWidth()
+                    .widthIn(max = 460.dp)
+                    .heightIn(max = 580.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) { /* Absorb clicks */ }
             ) {
                 Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 16.dp
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+                    color = ai.antigem.ui.designsystem.dsGroupedCanvasColor(),
+                    border = BorderStroke(
+                        AntiGemDesign.borders.hairline,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    ),
+                    shadowElevation = AntiGemDesign.elevation.modal,
+                    tonalElevation = AntiGemDesign.elevation.flat
                 ) {
                     ArtifactsDrawerContent(
                         artifacts = artifacts,

@@ -24,7 +24,7 @@ import java.util.UUID
  * Android 17 (API 37) Live Update for active agent turns (Dynamic Island / status bar chip / AOD).
  *
  * Uses native API 37 promoted templates without custom RemoteViews:
- * - Action-driven 24dp monochrome icons with the shared DsRoundedIcons geometry and semantic badge color.
+ * - Action-driven 24dp monochrome icons with the shared DsRoundedIcons geometry and theme-matched vivid badge color.
  * - A round trailing navigation glyph (system large icon) and a single content intent.
  * - Native progress only for an explicit plan; ordinary phases use a text summary.
  * - System dismissal remains available without a redundant action row.
@@ -34,11 +34,40 @@ internal object AgentLiveUpdateNotification {
     private const val CHANNEL_ID = "agent_live_updates"
     private const val NOTIFICATION_ID = 1341
     private const val EXTRA_GENERATION = "agent_live_update_generation"
+    private const val THEME_PREFS_NAME = "app_themes"
 
-    private const val COLOR_BADGE_NEUTRAL = 0xFF535353.toInt()
-    private const val COLOR_BADGE_CAUTION = 0xFFECC078.toInt()
-    private const val COLOR_BADGE_SAFE = 0xFF9BD4AE.toInt()
-    private const val COLOR_BADGE_DANGER = 0xFFE9939C.toInt()
+    private data class IslandAccentPalette(
+        val active: Int,
+        val caution: Int,
+        val safe: Int,
+        val danger: Int
+    )
+
+    // Vivid high-contrast dark-glass island accents harmonized with each ChatPalettePreset.
+    private val PALETTE_FOCUSED = IslandAccentPalette(
+        active = 0xFF38BDF8.toInt(),
+        caution = 0xFFFBBF24.toInt(),
+        safe = 0xFF4ADE80.toInt(),
+        danger = 0xFFF87171.toInt()
+    )
+    private val PALETTE_CLASSIC = IslandAccentPalette(
+        active = 0xFF4F8BFF.toInt(),
+        caution = 0xFFF5B73B.toInt(),
+        safe = 0xFF34D399.toInt(),
+        danger = 0xFFFF5C6C.toInt()
+    )
+    private val PALETTE_SPECTRUM = IslandAccentPalette(
+        active = 0xFF6C8CFF.toInt(),
+        caution = 0xFFFFB020.toInt(),
+        safe = 0xFF34D37D.toInt(),
+        danger = 0xFFFF4D6D.toInt()
+    )
+    private val PALETTE_VIVID = IslandAccentPalette(
+        active = 0xFF00C8FF.toInt(),
+        caution = 0xFFFFD60A.toInt(),
+        safe = 0xFF8CE02C.toInt(),
+        danger = 0xFFFF3B5C.toInt()
+    )
 
     private var lastCount = -1
     private var lastSummaryKey = ""
@@ -70,14 +99,16 @@ internal object AgentLiveUpdateNotification {
         val active = activeSnapshots.filter { it.isActive }
         val count = active.size
         val primary = active.firstOrNull()
+        val singlePhase = active.singleOrNull()?.phase
+        val badgeColor = badgeColorOf(app, singlePhase)
         val titleText = buildContentTitle(app, active)
         val contentText = buildContentText(active)
         val chipText = buildShortChipText(app, active)
         val subText = buildSubText(active)
         val summaryKey = when (count) {
             0 -> ""
-            1 -> "${primary!!.conversationId}|${primary.phase}|${primary.completedSteps}/${primary.totalSteps}|$titleText|$contentText|$chipText"
-            else -> "multi|$count|$titleText|$contentText|$subText"
+            1 -> "${primary!!.conversationId}|${primary.phase}|${primary.completedSteps}/${primary.totalSteps}|$badgeColor|$titleText|$contentText|$chipText"
+            else -> "multi|$count|$badgeColor|$titleText|$contentText|$subText"
         }
         if (count == lastCount && summaryKey == lastSummaryKey) return
         val wasIdle = lastCount <= 0
@@ -110,7 +141,6 @@ internal object AgentLiveUpdateNotification {
                 app, 0, dismissIntent, PendingIntent.FLAG_IMMUTABLE
             )
 
-            val singlePhase = active.singleOrNull()?.phase
             val styledTitle = if (count == 1 && primary != null) {
                 buildSemanticContent(primary.phase, titleText)
             } else {
@@ -121,8 +151,8 @@ internal object AgentLiveUpdateNotification {
             // ui-native: promoted notifications must use system templates; the OEM owns expansion and size.
             val builder = Notification.Builder(app, CHANNEL_ID)
                 .setSmallIcon(actionIconOf(singlePhase))
-                .setColor(badgeColorOf(singlePhase))
-                .setSubText(subText)
+                .setColor(badgeColor)
+                .apply { if (subText.isNotBlank()) setSubText(subText) }
                 .setContentTitle(styledTitle)
                 .setContentText(contentText)
                 .setShortCriticalText(chipText)
@@ -185,7 +215,7 @@ internal object AgentLiveUpdateNotification {
             }
             val builder = Notification.Builder(app, CHANNEL_ID)
                 .setSmallIcon(actionIconOf(phase))
-                .setColor(badgeColorOf(phase))
+                .setColor(badgeColorOf(app, phase))
                 .setSubText(listOfNotNull(agentShortLabel(agent), elapsed).joinToString(" · "))
                 .setContentTitle(buildSemanticContent(phase, phaseLabel))
                 .setContentText(finishedText)
@@ -204,6 +234,31 @@ internal object AgentLiveUpdateNotification {
                 }
             manager.notify(NOTIFICATION_ID, builder.build())
         }.onFailure { Log.w(TAG, "Could not show finished agent notification", it) }
+    }
+
+    private fun resolveIslandPalette(context: Context): IslandAccentPalette {
+        val prefs = runCatching {
+            context.applicationContext.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
+        }.getOrNull() ?: return PALETTE_FOCUSED
+        val base = when (prefs.getString("chat_palette_preset", null)) {
+            "CLASSIC" -> PALETTE_CLASSIC
+            "SPECTRUM" -> PALETTE_SPECTRUM
+            "VIVID" -> PALETTE_VIVID
+            else -> PALETTE_FOCUSED
+        }
+        if (!prefs.getBoolean("chat_palette_custom", false)) return base
+        return IslandAccentPalette(
+            active = parseHex(prefs.getString("chat_palette_dark_LINK", null)) ?: base.active,
+            caution = parseHex(prefs.getString("chat_palette_dark_WARNING", null)) ?: base.caution,
+            safe = parseHex(prefs.getString("chat_palette_dark_SUCCESS", null)) ?: base.safe,
+            danger = parseHex(prefs.getString("chat_palette_dark_ERROR", null)) ?: base.danger
+        )
+    }
+
+    private fun parseHex(text: String?): Int? {
+        val digits = text?.trim()?.removePrefix("#") ?: return null
+        if (digits.length != 6 || !digits.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) return null
+        return digits.toInt(16) or (0xFF shl 24)
     }
 
     private fun buildOpenConversationIntent(app: Application, conversationId: String?): PendingIntent? {
@@ -269,8 +324,8 @@ internal object AgentLiveUpdateNotification {
         )
 
     private fun buildSubText(active: List<AgentRunSnapshot>): String {
-        val snap = active.singleOrNull() ?: return "${active.size} 个任务"
-        return agentShortLabel(snap.agent)
+        if (active.size <= 1) return ""
+        return "${active.size} 个任务"
     }
 
     private fun buildContentTitle(
@@ -285,9 +340,12 @@ internal object AgentLiveUpdateNotification {
     }
 
     private fun buildContentText(active: List<AgentRunSnapshot>): String {
-        // The single-task title already describes the current phase.
-        // Keep tool targets, commands and operation statistics in the conversation.
-        if (active.size <= 1) return ""
+        val snap = active.singleOrNull()
+        if (snap != null) {
+            val agent = agentShortLabel(snap.agent)
+            val ops = snap.compactOperationsText()
+            return if (ops.isNotBlank()) "$agent · $ops" else agent
+        }
         return active.take(2).joinToString(" · ") {
             "${agentShortLabel(it.agent)}: ${it.phase.compactLabel()}"
         }
@@ -337,17 +395,20 @@ internal object AgentLiveUpdateNotification {
         else -> R.drawable.ic_live_update_working
     }
 
-    private fun badgeColorOf(phase: AgentRunPhase?): Int = when (phase) {
-        AgentRunPhase.WAITING_APPROVAL,
-        AgentRunPhase.WAITING_INPUT,
-        AgentRunPhase.RATE_LIMITED,
-        AgentRunPhase.RETRYING,
-        AgentRunPhase.RECONNECTING -> COLOR_BADGE_CAUTION
-        AgentRunPhase.COMPLETED -> COLOR_BADGE_SAFE
-        AgentRunPhase.FAILED,
-        AgentRunPhase.CANCELED,
-        AgentRunPhase.INTERRUPTED -> COLOR_BADGE_DANGER
-        else -> COLOR_BADGE_NEUTRAL
+    private fun badgeColorOf(context: Context, phase: AgentRunPhase?): Int {
+        val palette = resolveIslandPalette(context)
+        return when (phase) {
+            AgentRunPhase.WAITING_APPROVAL,
+            AgentRunPhase.WAITING_INPUT,
+            AgentRunPhase.RATE_LIMITED,
+            AgentRunPhase.RETRYING,
+            AgentRunPhase.RECONNECTING -> palette.caution
+            AgentRunPhase.COMPLETED -> palette.safe
+            AgentRunPhase.FAILED,
+            AgentRunPhase.CANCELED,
+            AgentRunPhase.INTERRUPTED -> palette.danger
+            else -> palette.active
+        }
     }
 
     private fun semanticStyleOf(phase: AgentRunPhase): Int = when (phase) {

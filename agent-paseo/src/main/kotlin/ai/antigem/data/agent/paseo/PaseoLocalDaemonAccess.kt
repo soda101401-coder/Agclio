@@ -1,6 +1,8 @@
 package ai.antigem.data.agent.paseo
 
 import android.content.Context
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import ai.antigem.data.local.AppRuntimeProcesses
 import ai.antigem.data.local.RuntimeEnvironments
@@ -188,8 +190,78 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
 
     private suspend fun startGuestInstallation(guest: PaseoGuestService.Location): RunningDaemon {
         if (wasExplicitlyStopped(guest.home)) error("Paseo Daemon 已由用户停止；请在原 Linux 环境手动重新启动。")
+        cleanupOrphanedGuestDaemon(guest)
         return guestService.start(guest) {
             checkNotNull(discoverGuestDaemon(guest)) { "Linux Paseo Daemon 未通过本机实例验证。" }
+        }
+    }
+
+    /**
+     * When local-bridge restarts or an earlier guest container exits uncleanly,
+     * a previous Paseo process (or stale paseo.pid) can remain in the same PASEO_HOME.
+     * Because discoverGuestDaemon requires current bridge ownership, spawning a new
+     * `paseo daemon run` without clearing that orphan causes Paseo to hit the existing
+     * lock/port and immediately exit with status 0.
+     */
+    private suspend fun cleanupOrphanedGuestDaemon(guest: PaseoGuestService.Location) {
+        val home = guest.home
+        if (home.canonicalFile != home.absoluteFile || !home.isDirectory) return
+        val lockFile = File(home, "paseo.pid")
+        val lockJson = runCatching {
+            if (lockFile.isFile && lockFile.canonicalFile == lockFile.absoluteFile) {
+                JSONObject(lockFile.readText())
+            } else null
+        }.getOrNull()
+        val lockPid = lockJson?.optInt("pid", -1) ?: -1
+        val lockUid = lockJson?.optInt("uid", -1) ?: -1
+
+        val orphanPids = linkedSetOf<Int>()
+        fun isGuestPaseoProcess(entry: AppRuntimeProcesses.Entry): Boolean {
+            if (entry.environment("PASEO_HOME") != guest.guestHome) return false
+            val title = entry.title().orEmpty()
+            return title == "Paseo Supervisor" ||
+                title.contains("paseo", ignoreCase = true) ||
+                title.contains("node", ignoreCase = true)
+        }
+
+        if (lockPid > 1) {
+            val lockedProc = AppRuntimeProcesses.find(lockPid)
+            if (lockedProc != null && isGuestPaseoProcess(lockedProc) &&
+                !guestService.ownsDaemon(guest, lockUid, lockedProc)
+            ) {
+                orphanPids += lockedProc.pid
+            }
+        }
+        for (proc in AppRuntimeProcesses.list()) {
+            if (proc.pid in orphanPids) continue
+            if (!isGuestPaseoProcess(proc)) continue
+            if (lockUid >= 0 && guestService.ownsDaemon(guest, lockUid, proc)) continue
+            orphanPids += proc.pid
+        }
+
+        if (orphanPids.isNotEmpty()) {
+            Log.w(TAG, "Cleaning up ${orphanPids.size} orphaned guest Paseo process(es) for ${guest.distro.container}: $orphanPids")
+            orphanPids.forEach { pid -> runCatching { Os.kill(pid, OsConstants.SIGTERM) } }
+            val termDeadline = System.currentTimeMillis() + 2_500L
+            while (System.currentTimeMillis() < termDeadline && orphanPids.any { AppRuntimeProcesses.find(it) != null }) {
+                delay(100L)
+            }
+            val survivors = orphanPids.filter { AppRuntimeProcesses.find(it) != null }
+            if (survivors.isNotEmpty()) {
+                survivors.forEach { pid -> runCatching { Os.kill(pid, OsConstants.SIGKILL) } }
+                val killDeadline = System.currentTimeMillis() + 600L
+                while (System.currentTimeMillis() < killDeadline && survivors.any { AppRuntimeProcesses.find(it) != null }) {
+                    delay(80L)
+                }
+            }
+        }
+
+        if (lockFile.isFile && lockFile.canonicalFile == lockFile.absoluteFile) {
+            val remainingPid = runCatching { JSONObject(lockFile.readText()).optInt("pid", -1) }.getOrDefault(-1)
+            val stillAlive = remainingPid > 1 && AppRuntimeProcesses.find(remainingPid) != null
+            if (!stillAlive) {
+                runCatching { lockFile.delete() }
+            }
         }
     }
 
@@ -374,6 +446,13 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         val cli = findPaseoCli()
             ?: error("未找到 Paseo CLI，请在 Paseo 设置中下载本机服务。")
         require(isInsideAndroidHome(paseoHome)) { "Paseo HOME 不在受管理的应用目录内" }
+        val staleLock = File(paseoHome, "paseo.pid")
+        if (staleLock.isFile && staleLock.canonicalFile == staleLock.absoluteFile) {
+            val pid = runCatching { JSONObject(staleLock.readText()).optInt("pid", -1) }.getOrDefault(-1)
+            if (pid <= 1 || AppRuntimeProcesses.find(pid) == null) {
+                runCatching { staleLock.delete() }
+            }
+        }
         return RustPaseoRuntime.start(context, runtime,
             paseoDaemonArgv(cli.absolutePath, paseoHome.absolutePath),
             paseoHome.canonicalFile, paseoHome.absolutePath, paseoStartupLog(context, "host")) {

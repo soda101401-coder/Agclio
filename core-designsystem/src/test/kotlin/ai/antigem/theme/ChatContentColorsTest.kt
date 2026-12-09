@@ -18,6 +18,10 @@ class ChatContentColorsTest {
             assertEquals(p.editing, p.technical(false))
             assertEquals(p.execution, p.technical(true))
         }
+        val focused = ChatContentColors.forTheme(true, ChatPalettePreset.FOCUSED)
+        assertEquals(focused.reading, focused.searching)
+        assertEquals(focused.execution, focused.editing)
+        assertNotEquals(focused.reading, focused.editing)
         val classic = ChatContentColors.forTheme(false, ChatPalettePreset.CLASSIC)
         val spectrum = ChatContentColors.forTheme(false, ChatPalettePreset.SPECTRUM)
         assertEquals(classic.reading, classic.searching)

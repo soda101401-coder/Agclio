@@ -1,8 +1,6 @@
 package ai.antigem.ui.settings
 
 import androidx.compose.foundation.layout.navigationBarsPadding
-import ai.antigem.ui.designsystem.DsEmptyState
-
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 
@@ -77,6 +75,7 @@ import androidx.compose.ui.window.DialogProperties
 @Composable
 internal fun SharedToolsScreen(cardBg: Color) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val states by SharedTools.states.collectAsState()
     val runtimeFlow = remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
     val runtime by runtimeFlow.collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
@@ -109,7 +108,6 @@ internal fun SharedToolsScreen(cardBg: Color) {
     }
     var menuTool by remember { mutableStateOf<SharedTool?>(null) }
     var licenseTool by remember { mutableStateOf<SharedTool?>(null) }
-    var versionTool by remember { mutableStateOf<SharedTool?>(null) }
     var advancedTool by remember { mutableStateOf<SharedTool?>(null) }
     var confirmRemoveTool by remember { mutableStateOf<SharedTool?>(null) }
     confirmRemoveTool?.let { tool ->
@@ -210,64 +208,6 @@ internal fun SharedToolsScreen(cardBg: Color) {
                         enabled = !busy,
                         onClick = { advancedTool = null; SharedTools.installNative(context, tool, cachedOnly = true) },
                     )
-                }
-            }
-        }
-    }
-    versionTool?.let { tool ->
-        var attempts by remember(tool) { mutableStateOf(0) }
-        val choices by produceState<Result<List<String>>?>(null, tool, attempts) {
-            value = null
-            try {
-                value = Result.success(SharedTools.onlineVersions(context, tool))
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                value = Result.failure(failure)
-            }
-        }
-        val installed = inventory?.get(tool)
-        DsContentDialog(
-            onDismiss = { versionTool = null },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp)
-            ) {
-                DsSectionHeader(
-                    stringResource(R.string.shared_tools_online_versions, tool.title),
-                    modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter)
-                )
-                val result = choices
-                when {
-                    result == null -> DsLoadingRow(stringResource(R.string.shared_tools_loading), modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
-                    result.isFailure -> {
-                        DsHintBanner(
-                            text = result.exceptionOrNull()?.message.orEmpty(),
-                            tone = DsStatusTone.DANGER,
-                            modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter)
-                        )
-                        DsActionItem(text = { Text(stringResource(R.string.shared_tools_retry)) },
-                            onClick = { attempts++ })
-                    }
-                    result.getOrNull().isNullOrEmpty() -> DsEmptyState(icon = DsRoundedIcons.Download, title = stringResource(R.string.shared_tools_no_online_versions))
-                    else -> result.getOrThrow().forEach { release ->
-                        val local = installed?.releases?.any { it.version == release } == true
-                        DsActionItem(text = {
-                            Column {
-                                Text(release)
-                                if (local) Text(stringResource(R.string.shared_tools_online_installed),
-                                    style = AntiGemDesign.typography.rowSubtitle)
-                            }
-                        }, selected = installed?.active == release,
-                            enabled = states[tool]?.running != true && installed?.active != release,
-                            onClick = {
-                                versionTool = null
-                                if (local) SharedTools.select(context, tool, release)
-                                else SharedTools.install(context, tool, requestedVersion = release)
-                            })
-                    }
                 }
             }
         }
@@ -386,12 +326,40 @@ internal fun SharedToolsScreen(cardBg: Color) {
                     val envTool = currentEnvDevTools[tool]
                     val readyInEnv = envTool?.installed == true && envTool.compatible
                     val installedAny = version != null || readyInEnv || hasReleases
+                    val activeInstalled = version != null || readyInEnv
+                    val installedVersion = if (readyInEnv) envTool?.version ?: version else version
+                    val check = rememberComponentUpdateCheck(
+                        runtime.identity to tool.id,
+                        installedVersion,
+                        Triple(state?.inventoryRevision, inventoryRetry, version),
+                        busy
+                    )
+                    val checkResult = check.result
+                    val latest = checkResult?.getOrNull()
+                    val comparison = latest?.let { latestVer ->
+                        installedVersion?.let { current ->
+                            if (latestVer == current) 0 else SharedTools.compareCliVersions(latestVer, current)
+                        }
+                    }
+                    val hasUpdate = latest != null && (comparison == null || comparison > 0)
+                    val isChecking = check.checking
+                    val baseVersionLabel = when {
+                        readyInEnv -> envTool?.version ?: version ?: "已安装"
+                        version != null -> version
+                        else -> "已安装"
+                    }
                     val status = when {
                         busy && extracting -> "解压中"
                         busy && downloadFraction != null -> "${(downloadFraction * 100).toInt()}%"
                         busy && downloadedBytes != null -> stringResource(R.string.shared_tools_downloaded,
                             Formatter.formatFileSize(context, downloadedBytes))
                         busy -> stringResource(R.string.shared_tools_working)
+                        activeInstalled && isChecking -> "$baseVersionLabel · 检查中…"
+                        activeInstalled && checkResult?.isFailure == true -> "$baseVersionLabel · 检查失败"
+                        activeInstalled && hasUpdate ->
+                            if (installedVersion != null) "$installedVersion → $latest" else "可更新至 $latest"
+                        activeInstalled && comparison == 0 -> "$baseVersionLabel · 已是最新版"
+                        activeInstalled && comparison != null && comparison < 0 -> "$baseVersionLabel · 当前版本较新"
                         readyInEnv -> envTool?.version ?: version ?: "已安装"
                         version != null -> version
                         hasReleases -> "已暂停挂载"
@@ -400,9 +368,10 @@ internal fun SharedToolsScreen(cardBg: Color) {
                         else -> tool.source
                     }
                     val sizeLabel = info?.takeIf { it.bytes > 0L }?.let { Formatter.formatFileSize(context, it.bytes) }
+                    val showSize = sizeLabel != null && installedAny && !busy && !isChecking && !hasUpdate && checkResult?.isFailure != true
                     val metaLine = buildList {
                         add(status)
-                        if (sizeLabel != null && installedAny) add(sizeLabel)
+                        if (showSize) add(sizeLabel!!)
                     }.joinToString(" · ")
                     val alreadyInStore = envTool?.version != null &&
                         info?.releases?.any { it.version == envTool.version } == true
@@ -410,7 +379,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                         (envTool?.path?.startsWith("/opt/agclio/kernel-tools/") == true && !alreadyInStore) ||
                         SharedTools.canInstallNative(context, tool)
                     val cacheBytes = info?.cacheBytes ?: 0L
-                    val hasMenuItems = installedAny || tool.onlineVersions || hasAdvancedActions || cacheBytes > 0L
+                    val hasMenuItems = installedAny || hasAdvancedActions || cacheBytes > 0L
 
                     SettingsContentCard {
                         Row(
@@ -464,8 +433,9 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                     minHeight = 34.dp,
                                     enabled = SharedTools.supported(context),
                                     onClick = {
+                                        check.clear()
                                         if (tool.sdkData) licenseTool = tool
-                                        else SharedTools.install(context, tool, requestedVersion = state?.requestedVersion)
+                                        else SharedTools.install(context, tool)
                                     }
                                 )
                                 !installedAny -> DsButton(
@@ -488,6 +458,22 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                         }
                                     }
                                 )
+                                activeInstalled -> DsButton(
+                                    text = if (hasUpdate) "更新" else "检查更新",
+                                    kind = if (hasUpdate) DsButtonKind.PRIMARY else DsButtonKind.TEXT,
+                                    minHeight = 34.dp,
+                                    loading = isChecking,
+                                    enabled = SharedTools.supported(context) && !isChecking,
+                                    onClick = {
+                                        if (hasUpdate) {
+                                            check.clear()
+                                            if (tool.sdkData) licenseTool = tool
+                                            else SharedTools.install(context, tool)
+                                        } else {
+                                            check.start(scope) { SharedTools.latestComponentVersion(context, tool) }
+                                        }
+                                    }
+                                )
                             }
 
                             if (hasMenuItems && !busy) {
@@ -505,11 +491,12 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                     ) {
                                         if (installedAny) {
                                             DsActionItem(
-                                                text = { Text("更新到最新版") },
+                                                text = { Text("重新安装最新版") },
                                                 leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
                                                 enabled = SharedTools.supported(context),
                                                 onClick = {
                                                     menuTool = null
+                                                    check.clear()
                                                     if (tool.sdkData) licenseTool = tool
                                                     else SharedTools.install(context, tool)
                                                 }
@@ -532,14 +519,6 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                                     }
                                                 )
                                             }
-                                        }
-                                        if (tool.onlineVersions) {
-                                            DsActionItem(
-                                                text = { Text(if (installedAny) "安装其他版本…" else "选择版本安装…") },
-                                                leadingIcon = { Icon(DsRoundedIcons.Download, null) },
-                                                enabled = SharedTools.supported(context),
-                                                onClick = { menuTool = null; versionTool = tool }
-                                            )
                                         }
                                         if (version != null) {
                                             DsActionItem(
@@ -589,6 +568,15 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                     )
                                 else -> DsIndeterminateProgress(status, modifier = barModifier)
                             }
+                        }
+
+                        val checkError = checkResult?.exceptionOrNull()?.message
+                        if (!busy && !checkError.isNullOrBlank()) {
+                            DsHintBanner(
+                                text = "检查更新失败：$checkError",
+                                tone = DsStatusTone.DANGER,
+                                modifier = Modifier.padding(top = AntiGemDesign.spacing.sm)
+                            )
                         }
 
                         if (!state?.message.isNullOrBlank()) {

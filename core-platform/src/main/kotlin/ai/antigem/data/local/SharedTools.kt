@@ -217,16 +217,20 @@ object SharedTools {
 
     /** Compare release numbers, ignoring build metadata. Null means not comparable. */
     fun compareCliVersions(latest: String, installed: String): Int? {
-        val pattern = Regex("""^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$""")
+        val pattern = Regex("""^v?(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$""")
         fun normalized(raw: String): String {
-            val tag = raw.trim().removePrefix("rust-v")
+            val trimmed = raw.trim()
+            val tag = listOf("rust-v", "bun-v", "jdk-", "jq-", "go")
+                .firstOrNull { trimmed.startsWith(it) }
+                ?.let { trimmed.removePrefix(it) }
+                ?: trimmed
             return parseCliVersionOutput(tag) ?: tag
         }
         val a = pattern.matchEntire(normalized(latest)) ?: return null
         val b = pattern.matchEntire(normalized(installed)) ?: return null
         for (i in 1..3) {
-            val x = a.groupValues[i].toLongOrNull() ?: return null
-            val y = b.groupValues[i].toLongOrNull() ?: return null
+            val x = a.groupValues[i].ifEmpty { "0" }.toLongOrNull() ?: return null
+            val y = b.groupValues[i].ifEmpty { "0" }.toLongOrNull() ?: return null
             val cmp = x.compareTo(y)
             if (cmp != 0) return cmp
         }

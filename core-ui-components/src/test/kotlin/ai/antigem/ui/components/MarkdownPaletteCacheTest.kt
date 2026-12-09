@@ -15,12 +15,15 @@ class MarkdownPaletteCacheTest {
     @After
     fun tearDown() {
         ChatPaletteSettings.reset()
-        ChatPaletteSettings.select(ChatPalettePreset.SPECTRUM)
+        ChatPaletteSettings.select(ChatPalettePreset.FOCUSED)
     }
 
     @Test
     fun switchingPresetsUpdatesInlineCodeAndLinkColors() {
         val sample = "Run `echo hi`, check `build.gradle.kts` and [docs](https://example.com)"
+
+        ChatPaletteSettings.select(ChatPalettePreset.FOCUSED)
+        val focused = MarkdownTextCache.getOrCompute(sample, isDark = false)
 
         ChatPaletteSettings.select(ChatPalettePreset.CLASSIC)
         val classic = MarkdownTextCache.getOrCompute(sample, isDark = false)
@@ -45,9 +48,11 @@ class MarkdownPaletteCacheTest {
             assertEquals(palette.link, colorOf("build.gradle.kts"))
             assertEquals(palette.link, colorOf("docs"))
         }
+        checkRoles(focused, ChatPalettePreset.FOCUSED)
         checkRoles(classic, ChatPalettePreset.CLASSIC)
         checkRoles(spectrum, ChatPalettePreset.SPECTRUM)
         checkRoles(vivid, ChatPalettePreset.VIVID)
+        assertNotEquals(focused.annotatedString.spanStyles, classic.annotatedString.spanStyles)
         assertNotEquals(classic.annotatedString.spanStyles, spectrum.annotatedString.spanStyles)
         assertNotEquals(spectrum.annotatedString.spanStyles, vivid.annotatedString.spanStyles)
     }

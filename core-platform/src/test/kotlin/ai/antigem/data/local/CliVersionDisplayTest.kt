@@ -14,6 +14,11 @@ class CliVersionDisplayTest {
         assertEquals(0, SharedTools.compareCliVersions("rust-v0.176.0", "0.176.0"))
         assertTrue(SharedTools.compareCliVersions("rust-v0.176.0", "rust-v0.177.0")!! < 0)
         assertNull(SharedTools.compareCliVersions("1.5.18", "local-abcdef"))
+        assertTrue(SharedTools.compareCliVersions("go1.24.2", "go1.24.1")!! > 0)
+        assertEquals(0, SharedTools.compareCliVersions("go1.24.0", "go1.24"))
+        assertTrue(SharedTools.compareCliVersions("bun-v1.2.4", "bun-v1.2.3")!! > 0)
+        assertTrue(SharedTools.compareCliVersions("jdk-21.0.6+7", "jdk-21.0.5+11")!! > 0)
+        assertTrue(SharedTools.compareCliVersions("jq-1.8.0", "jq-1.7.1")!! > 0)
     }
 
     @Test fun readsNativeVersionOutput() {

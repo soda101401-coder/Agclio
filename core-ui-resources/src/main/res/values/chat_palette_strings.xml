@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_palette_title">Chat content colors</string>
+    <string name="chat_palette_focused">Focused</string>
     <string name="chat_palette_classic">Classic</string>
     <string name="chat_palette_spectrum">Spectrum</string>
     <string name="chat_palette_vivid">Vivid</string>

@@ -8,8 +8,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import java.io.IOException
+import java.io.RandomAccessFile
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -67,7 +69,8 @@ object RustPaseoRuntime {
                 runCatching { host.call("/api/local/paseo/stop", key, timeoutSeconds = 110) }
                     .onFailure(failure::addSuppressed)
             }
-            throw failure
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            throw enrichStartupFailure(failure, log)
         } finally {
             ticket.watchUntilReaped(host, "paseo-stdio-lease")
         }
@@ -80,4 +83,42 @@ object RustPaseoRuntime {
             timeoutSeconds = 10)
         return result.optBoolean("owned")
     }
+
+    private suspend fun enrichStartupFailure(failure: Throwable, log: File): Throwable {
+        val raw = failure.message.orEmpty()
+        if (raw.isBlank()) return failure
+        // Give the Rust log pipe a brief moment to flush if the process just exited.
+        if (!log.isFile || log.length() == 0L) {
+            runCatching { delay(120L) }
+        }
+        val base = raw.replace(Regex("""\.?\s*Startup log:\s*\S+"""), "").trim().trimEnd('.')
+        val excerpt = readStartupLogTail(log)
+        val enriched = when {
+            excerpt != null -> "$base\n$excerpt"
+            raw.contains("Startup log:") -> "$base（启动日志为空，可能是残留进程冲突或进程提前退出）"
+            else -> return failure
+        }
+        return IOException(enriched, failure)
+    }
+
+    private fun readStartupLogTail(log: File): String? = runCatching {
+        if (!log.isFile || log.length() <= 0L) return@runCatching null
+        val text = RandomAccessFile(log, "r").use { file ->
+            val maxRead = 8L * 1024L
+            val start = (file.length() - maxRead).coerceAtLeast(0L)
+            file.seek(start)
+            val bytes = ByteArray((file.length() - start).toInt())
+            file.readFully(bytes)
+            String(bytes, Charsets.UTF_8)
+        }
+        val redacted = text
+            .replace(Regex("""(?i)(Bearer\s+)[A-Za-z0-9._~+/-]+=*"""), "$1[REDACTED]")
+            .replace(Regex("""(?i)((?:token|secret|password|credential)\s*[:=]\s*)\S+"""), "$1[REDACTED]")
+        val lines = redacted.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toList()
+            .takeLast(6)
+        if (lines.isEmpty()) null else lines.joinToString("\n").takeLast(500)
+    }.getOrNull()
 }

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 private fun presetLabel(preset: ChatPalettePreset): String = stringResource(when (preset) {
+    ChatPalettePreset.FOCUSED -> R.string.chat_palette_focused
     ChatPalettePreset.CLASSIC -> R.string.chat_palette_classic
     ChatPalettePreset.SPECTRUM -> R.string.chat_palette_spectrum
     ChatPalettePreset.VIVID -> R.string.chat_palette_vivid
