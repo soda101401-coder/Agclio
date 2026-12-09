@@ -221,6 +221,19 @@ internal fun ChatComposerArea(
 
     val currentConv = state.currentConv
     val activeControls = state.routedControls?.takeIf { it.conversationId == currentConv?.id }
+    fun finishQuickModel(picked: QuickModelEntry?) {
+        if (!quickModelOpen) return
+        quickModelOpen = false
+        quickDrag.clear()
+        if (picked == null) return
+        if (picked.isMore) {
+            callbacks.onOpenModelSelector()
+        } else {
+            val currentId = activeControls?.modelId?.takeIf { currentConv?.acpProvider != null }
+                ?: state.selectedModelId
+            if (picked.id != currentId) viewModel.selectModelForConversation(currentConv?.id, picked.id)
+        }
+    }
     val acpComposer = if (currentConv?.acpProvider != null) key(currentConv.id) {
         val id = currentConv.id
         val focused = remember(viewModel, id) {
@@ -441,20 +454,7 @@ internal fun ChatComposerArea(
                     } else null,
                     onQuickModelDragMove = { pos -> if (quickModelOpen) quickDrag.move(pos) },
                     onQuickModelDragEnd = { committed ->
-                        val picked = if (quickModelOpen && committed) quickDrag.pick() else null
-                        quickModelOpen = false
-                        quickDrag.clear()
-                        if (committed && picked != null) {
-                            if (picked.isMore) {
-                                callbacks.onOpenModelSelector()
-                            } else {
-                                val currentId = activeControls?.modelId?.takeIf { currentConv?.acpProvider != null }
-                                    ?: state.selectedModelId
-                                if (picked.id != currentId) {
-                                    viewModel.selectModelForConversation(currentConv?.id, picked.id)
-                                }
-                            }
-                        }
+                        finishQuickModel(if (committed) quickDrag.pick() else null)
                     },
                     isAttachmentMenuOpen = state.isAttachmentMenuOpen,
                     contextState = if (state.showContextUsage) state.activeContextState else null,
@@ -801,7 +801,9 @@ internal fun ChatComposerArea(
         val claudeInfos = if (state.isClaudeChat) claudeBackend.modelInfos.collectAsStateWithLifecycle().value else emptyList()
         val activeQuickModelId = activeControls?.modelId?.takeIf { currentConv?.acpProvider != null }
             ?: state.selectedModelId
+        val allModelsLabel = stringResource(R.string.chat_quick_model_all_models)
         val quickEntries = remember(
+            allModelsLabel,
             currentConv?.acpProvider,
             activeControls?.models,
             state.isClaudeChat,
@@ -814,7 +816,6 @@ internal fun ChatComposerArea(
                     QuickModelEntry(
                         id = m.id,
                         name = m.displayName.ifBlank { m.id },
-                        subtitle = m.description.takeIf { it.isNotBlank() },
                         family = m.family
                     )
                 }
@@ -822,7 +823,6 @@ internal fun ChatComposerArea(
                     QuickModelEntry(
                         id = m.value,
                         name = m.displayName.ifBlank { m.value },
-                        subtitle = m.description.takeIf { it.isNotBlank() },
                         family = ai.antigem.domain.model.ModelFamily.CLAUDE
                     )
                 }
@@ -830,7 +830,6 @@ internal fun ChatComposerArea(
                     QuickModelEntry(
                         id = m.id,
                         name = m.displayName.ifBlank { m.id },
-                        subtitle = m.description.takeIf { it.isNotBlank() },
                         family = m.family
                     )
                 }
@@ -844,7 +843,7 @@ internal fun ChatComposerArea(
                 top
             }
             buildList {
-                add(QuickModelEntry(id = "__more__", name = "全部模型…", subtitle = "打开完整列表", isMore = true))
+                add(QuickModelEntry(id = "__more__", name = allModelsLabel, isMore = true))
                 addAll(capped)
             }
         }
@@ -854,10 +853,8 @@ internal fun ChatComposerArea(
             composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },
             anchor = quickAnchor,
             drag = quickDrag,
-            onDismiss = {
-                quickModelOpen = false
-                quickDrag.clear()
-            }
+            onSelect = { finishQuickModel(it) },
+            onDismiss = { finishQuickModel(null) }
         )
     }
 }

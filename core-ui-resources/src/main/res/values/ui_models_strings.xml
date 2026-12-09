@@ -12,4 +12,5 @@
     <string name="thinking_selector_bottom_sheet_e_g_2048">"e.g. 2048"</string>
     <string name="thinking_selector_bottom_sheet_allocates_characters_of_reasoning_capacity">"Allocates ~%1$s characters of reasoning capacity"</string>
     <string name="thinking_selector_bottom_sheet_apply_custom_budget">"Apply Custom Budget"</string>
+    <string name="chat_quick_model_all_models">All models</string>
 </resources>

@@ -44,6 +44,22 @@ class QuickModelDragTest {
     }
 
     @Test
+    fun rowsClippedByTheScrollViewportCannotBePicked() {
+        val drag = QuickModelDragState()
+        drag.registerViewport { Rect(24f, 500f, 320f, 580f) }
+        var secondBounds = Rect(24f, 570f, 320f, 618f)
+        drag.register(second) { secondBounds }
+
+        drag.move(Offset(150f, 600f))
+        assertNull(drag.pick())
+        drag.move(Offset(150f, 575f))
+        assertEquals(second, drag.pick())
+        secondBounds = Rect(24f, 510f, 320f, 558f)
+        drag.refreshHover()
+        assertNull(drag.hovered)
+    }
+
+    @Test
     fun releaseRechecksLivePopupGeometryInsteadOfUsingAnOldHighlight() {
         val drag = QuickModelDragState()
         var bounds = Rect(24f, 500f, 320f, 548f)

@@ -12,4 +12,5 @@
     <string name="thinking_selector_bottom_sheet_e_g_2048">"例如2048"</string>
     <string name="thinking_selector_bottom_sheet_allocates_characters_of_reasoning_capacity">"分配%1$s 字符的推理能力"</string>
     <string name="thinking_selector_bottom_sheet_apply_custom_budget">"应用自定义预算"</string>
+    <string name="chat_quick_model_all_models">全部模型</string>
 </resources>

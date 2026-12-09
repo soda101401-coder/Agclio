@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.drawBehind
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -93,8 +95,6 @@ internal fun RecentConversationPopup(
     val rowPx = with(density) { rowHeight.roundToPx().toFloat() }
     val latestRowPx by rememberUpdatedState(rowPx)
     val haptic = LocalHapticFeedback.current
-    val highlightColor = dsSoftSelectedFill()
-    val highlightRadius = AntiGemDesign.radii.md
 
     fun indexAt(point: Offset?): Int? {
         val bounds = viewportCoordinates?.gestureScreenBounds() ?: return null
@@ -119,24 +119,12 @@ internal fun RecentConversationPopup(
     LaunchedEffect(expanded) {
         if (expanded) scroll.scrollTo(0)
     }
-    LaunchedEffect(sliding) {
-        if (!sliding) return@LaunchedEffect
-        val edge = with(density) { 32.dp.toPx() }
-        while (sliding) {
-            val point = finger
-            val bounds = viewportCoordinates?.gestureScreenBounds()
-            if (point != null && bounds != null && bounds.contains(point)) {
-                val inset = minOf(edge, bounds.height / 3f)
-                val speed = when {
-                    point.y < bounds.top + inset -> -(bounds.top + inset - point.y) / inset
-                    point.y > bounds.bottom - inset -> (point.y - bounds.bottom + inset) / inset
-                    else -> 0f
-                }
-                if (speed != 0f) scroll.scrollBy(speed * edge / 3f)
-            }
-            delay(16)
-        }
-    }
+    GestureMenuAutoScroll(
+        active = sliding,
+        scroll = scroll,
+        finger = { finger },
+        viewport = { viewportCoordinates?.gestureScreenBounds() }
+    )
 
     Box(
         Modifier.onGloballyPositioned { triggerCoordinates = it }.pointerInput(Unit) {
@@ -201,25 +189,14 @@ internal fun RecentConversationPopup(
             } else {
                 val currentIndex = displayed.indexOfFirst { it.id == currentId }
                 val highlightIndex = if (sliding) hovered ?: -1 else currentIndex
-                val highlightY by animateDpAsState(
-                    targetValue = rowHeight * highlightIndex.coerceAtLeast(0),
-                    animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
-                    label = "recent_conversation_highlight"
-                )
                 Box(
                     Modifier.fillMaxWidth()
                         .heightIn(max = (configuration.screenHeightDp.dp * 0.60f - 40.dp).coerceAtLeast(rowHeight))
                         .onGloballyPositioned { viewportCoordinates = it }
                 ) {
                     Column(
-                        Modifier.fillMaxWidth().verticalScroll(scroll, enabled = !sliding).drawBehind {
-                            if (highlightIndex >= 0) drawRoundRect(
-                                color = highlightColor,
-                                topLeft = Offset(0f, highlightY.toPx()),
-                                size = Size(size.width, rowHeight.toPx()),
-                                cornerRadius = CornerRadius(highlightRadius.toPx())
-                            )
-                        }
+                        Modifier.fillMaxWidth().verticalScroll(scroll, enabled = !sliding)
+                            .gestureMenuHighlight(highlightIndex, rowHeight)
                     ) {
                         displayed.forEach { conversation ->
                             key(conversation.id) {
@@ -260,6 +237,59 @@ internal fun RecentConversationPopup(
                     }
                 }
             }
+        }
+    }
+}
+
+/** One sliding selection surface, shared by the history and model press-and-drag menus. */
+@Composable
+internal fun Modifier.gestureMenuHighlight(index: Int, rowHeight: Dp): Modifier {
+    if (index < 0) return this
+    val fill = dsSoftSelectedFill()
+    val radius = AntiGemDesign.radii.md
+    val highlightY by animateDpAsState(
+        targetValue = rowHeight * index,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+        label = "gesture_menu_highlight"
+    )
+    return drawBehind {
+        drawRoundRect(
+            color = fill,
+            topLeft = Offset(0f, highlightY.toPx()),
+            size = Size(size.width, rowHeight.toPx()),
+            cornerRadius = CornerRadius(radius.toPx())
+        )
+    }
+}
+
+@Composable
+internal fun GestureMenuAutoScroll(
+    active: Boolean,
+    scroll: ScrollState,
+    finger: () -> Offset?,
+    viewport: () -> Rect?,
+    onScrolled: () -> Unit = {}
+) {
+    val density = LocalDensity.current
+    val latestFinger by rememberUpdatedState(finger)
+    val latestViewport by rememberUpdatedState(viewport)
+    val latestOnScrolled by rememberUpdatedState(onScrolled)
+    LaunchedEffect(active, scroll, density) {
+        if (!active) return@LaunchedEffect
+        val edge = with(density) { 32.dp.toPx() }
+        while (true) {
+            val point = latestFinger()
+            val bounds = latestViewport()
+            if (point != null && bounds != null && bounds.contains(point)) {
+                val inset = minOf(edge, bounds.height / 3f)
+                val speed = when {
+                    point.y < bounds.top + inset -> -(bounds.top + inset - point.y) / inset
+                    point.y > bounds.bottom - inset -> (point.y - bounds.bottom + inset) / inset
+                    else -> 0f
+                }
+                if (speed != 0f && scroll.scrollBy(speed * edge / 3f) != 0f) latestOnScrolled()
+            }
+            delay(16)
         }
     }
 }
