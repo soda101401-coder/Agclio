@@ -8,6 +8,7 @@ import ai.antigem.protocol.dsh.DshMarketIndexSummary
 import ai.antigem.protocol.dsh.DshMarketPlugin
 import ai.antigem.protocol.dsh.DshMcpProbeResult
 import ai.antigem.protocol.dsh.DshPluginBundle
+import ai.antigem.protocol.dsh.DshPluginEntry
 import ai.antigem.protocol.dsh.DshPluginRegistries
 import android.content.Context
 import android.content.Intent
@@ -493,11 +494,14 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0: 已安装, 1: 插件市场
     var bundles by remember { mutableStateOf<List<DshPluginBundle>>(emptyList()) }
+    var pluginEntries by remember { mutableStateOf<List<DshPluginEntry>>(emptyList()) }
+    var busyEntryId by remember { mutableStateOf<String?>(null) }
     var registries by remember { mutableStateOf(DshPluginRegistries()) }
     var marketIndexes by remember { mutableStateOf<List<DshMarketIndexSummary>>(emptyList()) }
     var selectedMarketUrl by remember { mutableStateOf<String?>(null) }
     var marketQuery by remember { mutableStateOf("") }
     var marketPlugins by remember { mutableStateOf<List<DshMarketPlugin>>(emptyList()) }
+    var marketVersions by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var connectorAccounts by remember { mutableStateOf<Map<String, DshConnectorAccount>>(emptyMap()) }
     var followedOpIds by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var openedAuthUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -518,6 +522,9 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
             backend.listPluginBundles()
                 .onSuccess { bundles = it }
                 .onFailure { feedback = (it.message ?: "读取插件列表失败") to false }
+            backend.listPluginEntries()
+                .onSuccess { pluginEntries = it }
+                .onFailure { pluginEntries = emptyList() }
             backend.pluginRegistries().onSuccess { registries = it }
             loading = false
         }
@@ -533,10 +540,49 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
             selectedMarketUrl = target
             if (target != null) {
                 backend.searchMarket(target, text = query)
-                    .onSuccess { marketPlugins = it }
+                    .onSuccess {
+                        marketPlugins = it
+                        marketVersions = it.mapNotNull { plugin ->
+                            plugin.latestVersion?.takeIf { v -> v.isNotBlank() }?.let { v -> plugin.name to v }
+                        }.toMap()
+                    }
                     .onFailure { feedback = (it.message ?: "加载插件市场失败") to false }
             } else {
                 marketPlugins = emptyList()
+            }
+            marketLoading = false
+        }
+    }
+
+    fun checkUpdates() {
+        if (!backend.connected.value) return
+        scope.launch {
+            marketLoading = true
+            val indexes = backend.listMarketIndexes().getOrDefault(emptyList())
+            marketIndexes = indexes
+            val target = selectedMarketUrl?.takeIf { u -> indexes.any { it.url == u } } ?: indexes.firstOrNull()?.url
+            selectedMarketUrl = target
+            if (target == null) {
+                feedback = "未配置插件市场索引源，无法检查更新" to false
+            } else {
+                backend.searchMarket(target, text = "")
+                    .onSuccess { plugins ->
+                        marketPlugins = plugins
+                        val versions = plugins.mapNotNull { plugin ->
+                            plugin.latestVersion?.takeIf { v -> v.isNotBlank() }?.let { v -> plugin.name to v }
+                        }.toMap()
+                        marketVersions = versions
+                        val available = bundles.count { bundle ->
+                            val latest = versions[bundle.name]
+                            latest != null && latest != bundle.version
+                        }
+                        feedback = if (available > 0) {
+                            "发现 $available 个可更新插件" to true
+                        } else {
+                            "所有插件均为最新版本" to true
+                        }
+                    }
+                    .onFailure { feedback = (it.message ?: "检查更新失败") to false }
             }
             marketLoading = false
         }
@@ -702,6 +748,13 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                     enabled = !loading,
                     onClick = { reloadInstalled() }
                 )
+                DsButton(
+                    text = if (marketLoading) "检查中…" else "检查更新",
+                    leadingIcon = Icons.Outlined.Search,
+                    kind = DsButtonKind.SECONDARY,
+                    enabled = !loading && !marketLoading,
+                    onClick = { checkUpdates() }
+                )
             }
 
             if (loading && bundles.isEmpty()) {
@@ -743,7 +796,25 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                                     busyName = null
                                 }
                             },
-                            onRemove = if (bundle.removable) { { confirmRemove = bundle } } else null
+                            onRemove = if (bundle.removable) { { confirmRemove = bundle } } else null,
+                            latestVersion = marketVersions[bundle.name]?.takeIf { it.isNotBlank() && it != bundle.version },
+                            onUpdate = { version ->
+                                scope.launch {
+                                    busyName = bundle.name
+                                    backend.updatePluginBundle(bundle.name, version)
+                                        .onSuccess { res ->
+                                            val suffix = if (res.restartRequired) "（需重启引擎生效）" else ""
+                                            feedback = if (res.applied) {
+                                                "已更新 ${bundle.displayTitle} 到 v$version$suffix" to true
+                                            } else {
+                                                (res.errorMessage ?: "更新未生效") to false
+                                            }
+                                            reloadInstalled()
+                                        }
+                                        .onFailure { feedback = (it.message ?: "更新失败") to false }
+                                    busyName = null
+                                }
+                            }
                         )
                     }
                 }
@@ -775,8 +846,94 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                                     busyName = null
                                 }
                             },
-                            onRemove = null
+                            onRemove = null,
+                            latestVersion = marketVersions[bundle.name]?.takeIf { it.isNotBlank() && it != bundle.version },
+                            onUpdate = { version ->
+                                scope.launch {
+                                    busyName = bundle.name
+                                    backend.updatePluginBundle(bundle.name, version)
+                                        .onSuccess { res ->
+                                            val suffix = if (res.restartRequired) "（需重启引擎生效）" else ""
+                                            feedback = if (res.applied) {
+                                                "已更新 ${bundle.displayTitle} 到 v$version$suffix" to true
+                                            } else {
+                                                (res.errorMessage ?: "更新未生效") to false
+                                            }
+                                            reloadInstalled()
+                                        }
+                                        .onFailure { feedback = (it.message ?: "更新失败") to false }
+                                    busyName = null
+                                }
+                            }
                         )
+                    }
+                }
+
+                if (pluginEntries.isNotEmpty()) {
+                    Text("运行时插件条目", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SettingsContentCard {
+                        pluginEntries.forEachIndexed { index, entry ->
+                            if (index > 0) DsHairlineDivider()
+                            val entryBusy = busyEntryId == entry.entryId
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        entry.moduleName?.takeIf { it.isNotBlank() } ?: entry.entryId,
+                                        style = AntiGemDesign.typography.rowTitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    entry.rowId?.takeIf { it.isNotBlank() && it != entry.entryId }?.let { row ->
+                                        Text(
+                                            row,
+                                            style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    entry.phase?.takeIf { it.isNotBlank() }?.let { phase ->
+                                        Text(
+                                            phase,
+                                            style = AntiGemDesign.typography.rowSubtitle,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    entry.diagnostic?.takeIf { it.isNotBlank() }?.let { diagnostic ->
+                                        Text(
+                                            diagnostic,
+                                            style = AntiGemDesign.typography.rowSubtitle,
+                                            color = AppColors.error
+                                        )
+                                    }
+                                }
+                                DsSwitch(
+                                    checked = entry.enabled,
+                                    enabled = !entryBusy && busyName == null,
+                                    onCheckedChange = { next ->
+                                        scope.launch {
+                                            busyEntryId = entry.entryId
+                                            backend.setPluginEntryEnabled(entry.entryId, next)
+                                                .onSuccess { res ->
+                                                    val suffix = if (res.restartRequired) "（需重启引擎生效）" else ""
+                                                    feedback = if (res.applied) {
+                                                        "${if (next) "已启用" else "已停用"} ${entry.moduleName ?: entry.entryId}$suffix" to true
+                                                    } else {
+                                                        (res.errorMessage ?: "操作被拒绝") to false
+                                                    }
+                                                    reloadInstalled()
+                                                }
+                                                .onFailure { feedback = (it.message ?: "切换插件条目失败") to false }
+                                            busyEntryId = null
+                                        }
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -813,6 +970,9 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                 marketPlugins.forEach { plugin ->
                     val isBusy = busyName == plugin.name
                     val isInstalled = plugin.installationStatus == "installed" || plugin.installationStatus == "provided"
+                    val latestVersion = plugin.latestVersion?.takeIf { it.isNotBlank() }
+                    val installedVersion = plugin.installedVersion?.takeIf { it.isNotBlank() }
+                    val updateTarget = latestVersion?.takeIf { isInstalled && it != installedVersion }
                     SettingsContentCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -830,11 +990,15 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    plugin.latestVersion?.let { v ->
+                                    plugin.latestVersion?.takeIf { it.isNotBlank() }?.let { v ->
                                         DsStatusPill(label = "v$v", tone = DsStatusTone.NEUTRAL)
                                     }
                                     if (isInstalled) {
-                                        DsStatusPill(label = "已安装", tone = DsStatusTone.SUCCESS)
+                                        val installedLabel = installedVersion?.let { "已安装 v$it" } ?: "已安装"
+                                        DsStatusPill(label = installedLabel, tone = DsStatusTone.SUCCESS)
+                                    }
+                                    if (updateTarget != null) {
+                                        DsStatusPill(label = "可更新", tone = DsStatusTone.WARNING)
                                     }
                                 }
                                 Text(
@@ -869,6 +1033,30 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                                                 reloadInstalled()
                                                 reloadMarket()
                                             }.onFailure { feedback = (it.message ?: "安装失败") to false }
+                                            busyName = null
+                                        }
+                                    }
+                                )
+                            } else if (updateTarget != null) {
+                                DsButton(
+                                    text = if (isBusy) "更新中…" else "更新到 v$updateTarget",
+                                    leadingIcon = Icons.Outlined.Refresh,
+                                    enabled = !isBusy && plugin.compatible,
+                                    onClick = {
+                                        scope.launch {
+                                            busyName = plugin.name
+                                            backend.updatePluginBundle(plugin.name, updateTarget)
+                                                .onSuccess { res ->
+                                                    val suffix = if (res.restartRequired) "（需重启引擎生效）" else ""
+                                                    feedback = if (res.applied) {
+                                                        "已更新 ${plugin.displayTitle} 到 v$updateTarget$suffix" to true
+                                                    } else {
+                                                        (res.errorMessage ?: "更新未生效") to false
+                                                    }
+                                                    reloadInstalled()
+                                                    reloadMarket()
+                                                }
+                                                .onFailure { feedback = (it.message ?: "更新失败") to false }
                                             busyName = null
                                         }
                                     }
@@ -968,7 +1156,9 @@ private fun DshBundleCard(
     connectorBusy: Boolean = false,
     onConnectorButton: (DshConnectorAccount, DshConnectorButton) -> Unit = { _, _ -> },
     onToggle: (Boolean) -> Unit,
-    onRemove: (() -> Unit)?
+    onRemove: (() -> Unit)?,
+    latestVersion: String? = null,
+    onUpdate: ((String) -> Unit)? = null
 ) {
     SettingsContentCard {
         Row(
@@ -1087,6 +1277,28 @@ private fun DshBundleCard(
                         }
                     }
                 }
+            }
+        }
+        if (latestVersion != null && onUpdate != null) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "可更新到 v$latestVersion",
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.weight(1f))
+                DsButton(
+                    text = if (busy) "更新中…" else "更新",
+                    leadingIcon = Icons.Outlined.Refresh,
+                    kind = DsButtonKind.SECONDARY,
+                    enabled = !busy,
+                    onClick = { onUpdate.invoke(latestVersion) }
+                )
             }
         }
         if (onRemove != null) {

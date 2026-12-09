@@ -242,6 +242,7 @@ private fun rememberChatSlashCommands(
             mode.isClaude -> viewModel.claudeBackend.refreshInfoForChat()
             mode.isCodex -> viewModel.codexBackend.refreshSkills(force = false)
             mode.isOpenCode -> viewModel.openCodeBackend.refreshSlashCommands()
+            mode.isDsh -> viewModel.dshBackend.refreshSlashCommands()
         }
     }
 

@@ -31,6 +31,7 @@ import ai.antigem.protocol.dsh.DshMarketPlugin
 import ai.antigem.protocol.dsh.DshMcpProbeResult
 import ai.antigem.protocol.dsh.DshMcpServerView
 import ai.antigem.protocol.dsh.DshPluginBundle
+import ai.antigem.protocol.dsh.DshPluginEntry
 import ai.antigem.protocol.dsh.DshPluginOperationResult
 import ai.antigem.protocol.dsh.DshPluginRegistries
 import ai.antigem.protocol.dsh.DshConfigurableProvider
@@ -631,6 +632,14 @@ class DshBackendService(
     // ── Plugins, Market, MCP & Skills (Official DSH RPCs) ───────────────────
 
     suspend fun listPluginBundles(): Result<List<DshPluginBundle>> = withRpc { it.listPluginBundles() }
+
+    suspend fun listPluginEntries(): Result<List<DshPluginEntry>> = withRpc { it.listPluginEntries() }
+
+    suspend fun setPluginEntryEnabled(entryId: String, enabled: Boolean): Result<DshPluginOperationResult> = withRpc { client ->
+        val res = client.setPluginEntryEnabled(entryId, enabled)
+        refreshSlashCommandsAndSkills()
+        res
+    }
 
     suspend fun setPluginBundleEnabled(name: String, enabled: Boolean): Result<DshPluginOperationResult> = withRpc { client ->
         val res = client.setPluginBundleEnabled(name, enabled)

@@ -30,6 +30,7 @@ import ai.antigem.protocol.dsh.DshMarketPlugin
 import ai.antigem.protocol.dsh.DshMcpProbeResult
 import ai.antigem.protocol.dsh.DshMcpServerView
 import ai.antigem.protocol.dsh.DshPluginBundle
+import ai.antigem.protocol.dsh.DshPluginEntry
 import ai.antigem.protocol.dsh.DshPluginOperationResult
 import ai.antigem.protocol.dsh.DshPluginRegistries
 import ai.antigem.protocol.dsh.DshConfigurableProvider
@@ -207,6 +208,11 @@ class DshChatBackend(
     }
 
     suspend fun listPluginBundles(): Result<List<DshPluginBundle>> = service.listPluginBundles()
+
+    suspend fun listPluginEntries(): Result<List<DshPluginEntry>> = service.listPluginEntries()
+
+    suspend fun setPluginEntryEnabled(entryId: String, enabled: Boolean): Result<DshPluginOperationResult> =
+        service.setPluginEntryEnabled(entryId, enabled)
 
     suspend fun setPluginBundleEnabled(name: String, enabled: Boolean): Result<DshPluginOperationResult> =
         service.setPluginBundleEnabled(name, enabled)
