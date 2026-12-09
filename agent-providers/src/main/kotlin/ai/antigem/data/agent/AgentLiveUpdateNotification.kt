@@ -17,6 +17,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ToolSemanticCategory
 import java.util.UUID
 
@@ -94,20 +95,26 @@ internal object AgentLiveUpdateNotification {
     @Synchronized
     fun update(
         app: Application,
-        activeSnapshots: List<AgentRunSnapshot>
+        activeSnapshots: List<AgentRunSnapshot>,
+        conversations: List<Conversation> = emptyList()
     ) {
         val active = activeSnapshots.filter { it.isActive }
         val count = active.size
         val primary = active.firstOrNull()
         val singlePhase = active.singleOrNull()?.phase
         val badgeColor = badgeColorOf(app, singlePhase)
-        val titleText = buildContentTitle(app, active)
-        val contentText = buildContentText(app, active)
+        val conversation = active.singleOrNull()?.let { snap -> conversations.firstOrNull { it.id == snap.conversationId } }
+        val layout = AgentLiveUpdateLayout(app)
+        val rawTitle = buildContentTitle(app, active)
+        val rawContent = buildContentText(app, active, conversation)
+        val fixedCard = count == 1 && primary?.totalSteps?.let { it > 0 } != true
+        val titleText = if (fixedCard) layout.fitTitle(rawTitle) else rawTitle
+        val contentText = if (fixedCard) layout.fitText(rawContent) else rawContent
         val chipText = buildShortChipText(app, active)
         val subText = buildSubText(active)
         val summaryKey = when (count) {
             0 -> ""
-            1 -> "${primary!!.conversationId}|${primary.phase}|${primary.completedSteps}/${primary.totalSteps}|$badgeColor|$titleText|$contentText|$chipText"
+            1 -> "${primary!!.conversationId}|${primary.phase}|${primary.completedSteps}/${primary.totalSteps}|$badgeColor|$rawTitle|$rawContent|$titleText|$contentText|$chipText"
             else -> "multi|$count|$badgeColor|$titleText|$contentText|$subText"
         }
         if (count == lastCount && summaryKey == lastSummaryKey) return
@@ -170,6 +177,14 @@ internal object AgentLiveUpdateNotification {
                 }
 
             val notification = builder.build()
+            // ui-native: the proportional view is optional; keep Android 17 promotion intact.
+            // Explicit plan and multi-task templates retain their native progress/summary.
+            if (primary != null && fixedCard) {
+                runCatching {
+                    layout.addFocusExtras(notification, rawTitle, rawContent, actionIconOf(singlePhase),
+                        badgeColor, startedAt, !primary.phase.needsAttention, openPendingIntent)
+                }.onFailure { Log.d(TAG, "Optional focus layout unavailable", it) }
+            }
             manager.notify(NOTIFICATION_ID, notification)
             if (wasIdle) {
                 Log.d(
@@ -319,11 +334,13 @@ internal object AgentLiveUpdateNotification {
         return app.resources.getQuantityString(R.plurals.agent_live_update_count, active.size, active.size)
     }
 
-    private fun buildContentText(app: Application, active: List<AgentRunSnapshot>): String {
+    private fun buildContentText(app: Application, active: List<AgentRunSnapshot>, conversation: Conversation?): String {
         val snap = active.singleOrNull()
         if (snap != null) {
-            val agent = agentShortLabel(snap.agent)
-            val ops = buildCompactOperationsText(app, snap, maxItems = 3)
+            val agent = if (conversation?.paseo == true) "Paseo" else agentShortLabel(snap.agent)
+            val model = conversation?.modelId?.trim()?.takeIf { it.isNotEmpty() }
+            if (model != null) return "$agent · $model"
+            val ops = buildCompactOperationsText(app, snap, maxItems = 1)
             return if (ops.isNotBlank()) "$agent · $ops" else agent
         }
         return active.take(2).joinToString(" · ") {

@@ -152,7 +152,7 @@ object ChatCompletionMonitor {
                                     taskStartedAtMs = finishedSnapshot?.startedAtMs
                                 )
                             } else {
-                                AgentLiveUpdateNotification.update(app, remaining)
+                                AgentLiveUpdateNotification.update(app, remaining, source.allConversations.value)
                             }
                         }
                     }
@@ -174,7 +174,7 @@ object ChatCompletionMonitor {
             lastActiveSnapshot.keys.retainAll { it in seen || mergedStates[it]?.isActive == true }
             val activeNow = activeSnapshotsForLiveUpdate()
             if (activeNow.isNotEmpty()) {
-                AgentLiveUpdateNotification.update(app, activeNow)
+                AgentLiveUpdateNotification.update(app, activeNow, convs)
             }
         }
     }

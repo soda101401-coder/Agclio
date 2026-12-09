@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 654:164 reference; the parent SystemUI controls the outer surface and actual width. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/live_ratio_root" android:layout_width="match_parent"
+    android:layout_height="92dp" android:orientation="horizontal"
+    android:gravity="center_vertical" android:weightSum="654">
+    <LinearLayout android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="29" />
+    <ImageView android:id="@+id/live_ratio_icon" android:layout_width="0dp"
+        android:layout_height="match_parent" android:layout_weight="106"
+        android:scaleType="fitCenter" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="30" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="348" android:orientation="vertical">
+        <TextView android:id="@+id/live_ratio_title" android:layout_width="match_parent"
+            android:layout_height="20dp" android:gravity="center_vertical" android:includeFontPadding="false"
+            android:maxLines="1" android:singleLine="true" android:ellipsize="end"
+            android:textSize="17sp" android:fontFamily="sans-serif-medium" />
+        <LinearLayout android:id="@+id/live_ratio_text_gap" android:layout_width="match_parent"
+            android:layout_height="12dp" />
+        <TextView android:id="@+id/live_ratio_model" android:layout_width="match_parent"
+            android:layout_height="20dp" android:gravity="center_vertical" android:includeFontPadding="false"
+            android:maxLines="1" android:singleLine="true" android:ellipsize="end" android:textSize="17sp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="22" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="90" android:orientation="vertical" android:gravity="center_horizontal">
+        <FrameLayout android:id="@+id/live_ratio_wave_box" android:layout_width="match_parent" android:layout_height="24dp">
+            <ProgressBar android:id="@+id/live_ratio_wave" android:layout_width="match_parent"
+                android:layout_height="match_parent" android:indeterminate="true" android:indeterminateOnly="true"
+                android:indeterminateDrawable="@drawable/live_ratio_wave_motion" android:minWidth="0dp"
+                android:minHeight="0dp" android:importantForAccessibility="no" />
+            <ImageView android:id="@+id/live_ratio_wave_static" android:layout_width="match_parent"
+                android:layout_height="match_parent" android:scaleType="fitCenter"
+                android:src="@drawable/live_ratio_wave_0" android:visibility="gone"
+                android:importantForAccessibility="no" />
+        </FrameLayout>
+        <LinearLayout android:id="@+id/live_ratio_motion_gap" android:layout_width="match_parent"
+            android:layout_height="7dp" />
+        <Chronometer android:id="@+id/live_ratio_clock" android:layout_width="match_parent"
+            android:layout_height="20dp" android:gravity="center" android:includeFontPadding="false"
+            android:singleLine="true" android:maxLines="1" android:ellipsize="end" android:textSize="17sp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="29" />
+</LinearLayout>
