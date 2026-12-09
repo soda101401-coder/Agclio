@@ -338,7 +338,7 @@ private fun IndependentLinuxDetail(
                 })
         }
         if (savingExecutor) {
-            ai.antigem.ui.designsystem.DsIndeterminateProgress("正在切换执行器…")
+            ai.antigem.ui.designsystem.DsIndeterminateProgress(stringResource(R.string.linux_executor_switching))
         }
         executorError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         val actions = mutableListOf<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>()

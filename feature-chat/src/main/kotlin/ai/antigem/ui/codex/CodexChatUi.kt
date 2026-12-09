@@ -255,7 +255,7 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                     val colors = MaterialTheme.colorScheme
                     Column(
                         Modifier.fillMaxWidth()
-                            .clip(dsGroupedRowShape(shown.size, totalRows, ai.antigem.ui.theme.AntiGemDesign.radii.cardGroup, 0.dp))
+                            .clip(dsGroupedRowShape(shown.size, totalRows, ai.antigem.theme.AntiGemDesign.radii.cardGroup, 0.dp))
                             .background(colors.surface)
                             .padding(bottom = 12.dp)
                     ) {
