@@ -33,6 +33,8 @@ class DshChatBackend(
     @Volatile
     private var attached = false
 
+    val service = DshBackendService(context.applicationContext, scope)
+
     init {
         scope.launch {
             service.currentConversation.collect { conv ->
@@ -42,8 +44,6 @@ class DshChatBackend(
             }
         }
     }
-
-    val service = DshBackendService(context.applicationContext, scope)
     val accountManager: DshAccountManager get() = service.accountManager
     val runtimeStatus: StateFlow<DshLocalRuntime.Status> get() = service.runtimeStatus
     val accountState: StateFlow<DshAccountManager.State> get() = service.accountState

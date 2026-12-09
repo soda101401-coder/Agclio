@@ -3,44 +3,30 @@ package ai.antigem.data.local
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import java.io.BufferedReader
+import java.io.File
 import java.io.IOException
-import java.io.InputStreamReader
-import java.net.InetAddress
-import java.net.ServerSocket
 import java.util.ArrayDeque
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Manages the on-device official DeepSeek Harness (`@deepseek-ai/dsh`, `dsh web`)
- * daemon inside Agclio's active Linux/Termux runtime environment.
+ * Thin facade over [RustDshRuntime] managing the on-device DeepSeek Harness
+ * (`@deepseek-ai/dsh`, `dsh web`) lifecycle and reactive UI/service [status].
  *
- * Lifecycle:
- * 1. Resolves or installs `@deepseek-ai/dsh` inside the active guest environment.
- * 2. Picks an available loopback port (preferring 3080) and launches
- *    `dsh web --host 127.0.0.1 --port <port> --no-open` without leaking `DEEPSEEK_API_KEY`
- *    (so `credentials/set` and official `account/*` OAuth sign-in stay writable).
- * 3. Parses the one-time launch URL (`dsh web: http://127.0.0.1:<port>/?token=...`)
- *    from stdout and exposes [status] for [ai.antigem.data.agent.dsh.DshConnection]
- *    and [ai.antigem.data.agent.dsh.DshAccountManager].
+ * Process supervision, launch-plan adaptation, stdio leases, and teardown are
+ * owned by Agclio's unified Rust local bridge (`/api/local/dsh/{bind,status,stop}`).
  */
 object DshLocalRuntime {
     private const val TAG = "DshLocalRuntime"
-    private const val DEFAULT_PORT = 3080
-    private const val STARTUP_TIMEOUT_MS = 45_000L
+    private const val DEFAULT_PORT = RustDshRuntime.DEFAULT_PORT
     private const val MAX_LOG_LINES = 80
-    const val NPM_PACKAGE = "@deepseek-ai/dsh"
+    const val NPM_PACKAGE = RustDshRuntime.NPM_PACKAGE
 
     enum class Phase {
         STOPPED,
@@ -74,7 +60,18 @@ object DshLocalRuntime {
         val runtimeId: String
     )
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private class ActiveBinding(
+        val session: RunningSession,
+        val executionId: String,
+        val generation: String,
+        val host: RustLocalBridge.Session,
+        val exited: AtomicBoolean,
+        val logFile: File?,
+    ) {
+        val live: Boolean
+            get() = !exited.get() && host.isAlive && LocalServerManager.isCurrentRustHost(host)
+    }
+
     private val lifecycleMutex = Mutex()
     private val logLock = Any()
     private val logRing = ArrayDeque<String>(MAX_LOG_LINES)
@@ -83,31 +80,76 @@ object DshLocalRuntime {
     val status: StateFlow<Status> = _status.asStateFlow()
 
     @Volatile
-    private var activeHandle: RuntimeExecutionHandle? = null
-
-    @Volatile
-    private var activeSession: RunningSession? = null
+    private var activeBinding: ActiveBinding? = null
 
     fun currentSession(): RunningSession? {
-        val handle = activeHandle
-        val session = activeSession
-        if (handle == null || session == null) return null
-        return if (!handle.status().phase.terminal) session else null
+        val binding = activeBinding ?: return null
+        return if (binding.live) binding.session else null
     }
 
-    /** Probes whether `dsh` is installed in the currently selected local runtime. */
+    /** Probes whether `dsh` is installed and syncs running state from the Rust host. */
     suspend fun probe(context: Context): Status = withContext(Dispatchers.IO) {
-        val runtime = currentSupportedRuntime(context)
-        val binary = runtime?.let { resolveBinary(it) }
+        val runtime = RustDshRuntime.currentSupportedRuntime(context)
+        val binary = runtime?.let { RustDshRuntime.resolveBinary(it) }
+        val nativeStatus = runtime?.let {
+            runCatching { RustDshRuntime.status(context, it.id, ensureHost = false) }.getOrNull()
+        }
+        val nativeSession = nativeStatus?.takeIf { it.running }?.session
+        val nativeHost = nativeStatus?.host
+
         val current = _status.value
-        val updated = current.copy(
-            installed = binary != null,
-            binaryPath = binary,
-            runtimeId = runtime?.id
-        )
+        val updated = if (nativeSession != null && nativeHost != null) {
+            val running = nativeSession.toRunningSession()
+            val logFile = RustDshRuntime.startupLogFile(context, nativeSession.runtimeId)
+            val existing = activeBinding
+            if (existing == null || !existing.live || existing.executionId != nativeSession.executionId) {
+                activeBinding = ActiveBinding(
+                    session = running,
+                    executionId = nativeSession.executionId,
+                    generation = nativeSession.generation,
+                    host = nativeHost,
+                    exited = AtomicBoolean(false),
+                    logFile = logFile,
+                )
+            }
+            current.copy(
+                phase = Phase.RUNNING,
+                installed = binary != null || current.installed,
+                binaryPath = binary ?: current.binaryPath,
+                runtimeId = nativeSession.runtimeId,
+                baseUrl = running.baseUrl,
+                authority = running.authority,
+                callbackOrigin = running.callbackOrigin,
+                port = running.port,
+                error = null,
+                recentLogs = RustDshRuntime.readRecentLogs(logFile).ifEmpty { snapshotLogs() },
+            )
+        } else {
+            val stillRunning = currentSession() != null
+            if (!stillRunning) {
+                activeBinding = null
+            }
+            current.copy(
+                phase = when {
+                    stillRunning -> Phase.RUNNING
+                    current.phase == Phase.INSTALLING || current.phase == Phase.STARTING -> current.phase
+                    else -> Phase.STOPPED
+                },
+                installed = binary != null,
+                binaryPath = binary,
+                runtimeId = runtime?.id,
+                baseUrl = if (stillRunning) current.baseUrl else null,
+                authority = if (stillRunning) current.authority else null,
+                callbackOrigin = if (stillRunning) current.callbackOrigin else null,
+                port = if (stillRunning) current.port else null,
+            )
+        }
         _status.value = updated
         updated
     }
+
+    /** Alias for [probe] to keep callers using `refreshInstalled` compatible. */
+    suspend fun refreshInstalled(context: Context): Status = probe(context)
 
     /** Installs or updates `@deepseek-ai/dsh` inside the active Linux/Termux environment. */
     suspend fun install(
@@ -115,7 +157,7 @@ object DshLocalRuntime {
         onProgressLine: suspend (String) -> Unit = {}
     ): Result<String> = lifecycleMutex.withLock {
         withContext(Dispatchers.IO) {
-            val runtime = currentSupportedRuntime(context)
+            val runtime = RustDshRuntime.currentSupportedRuntime(context)
                 ?: return@withContext Result.failure(IOException("本地 Linux / Termux 运行环境未安装或不支持 stdio"))
 
             _status.value = _status.value.copy(
@@ -124,45 +166,33 @@ object DshLocalRuntime {
                 error = null
             )
             appendLog("Installing $NPM_PACKAGE in ${runtime.id}...")
-            try {
-                val npm = runCatching {
-                    runtime.resolveExecutable("npm", runtime.homePath, runtime.processEnvironmentDefaults())
-                }.getOrNull() ?: return@withContext failInstall("未在运行环境中找到 npm，请先安装 Node.js 20+")
-
-                val result = runtime.executeArgvLive(
-                    argv = listOf(npm, "install", "-g", NPM_PACKAGE),
-                    workingDir = runtime.homePath,
-                    environment = runtime.processEnvironmentDefaults()
-                ) { line ->
-                    val clean = redactSensitive(line)
-                    appendLog(clean)
-                    onProgressLine(clean)
-                }
-                if (result.exitCode != 0) {
-                    return@withContext failInstall("安装 $NPM_PACKAGE 失败 (exit=${result.exitCode}): ${result.output.takeLast(300)}")
-                }
-                val binary = resolveBinary(runtime)
-                    ?: return@withContext failInstall("安装完成但未找到 dsh 可执行文件，请检查 npm 全局 bin 路径")
-                _status.value = _status.value.copy(
-                    phase = if (currentSession() != null) Phase.RUNNING else Phase.STOPPED,
-                    installed = true,
-                    binaryPath = binary,
-                    runtimeId = runtime.id,
-                    error = null,
-                    recentLogs = snapshotLogs()
-                )
-                Result.success(binary)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                failInstall(e.message ?: "安装 $NPM_PACKAGE 异常")
+            val result = RustDshRuntime.installInRuntime(runtime) { line ->
+                appendLog(line)
+                onProgressLine(line)
             }
+            result.fold(
+                onSuccess = { binary ->
+                    _status.value = _status.value.copy(
+                        phase = if (currentSession() != null) Phase.RUNNING else Phase.STOPPED,
+                        installed = true,
+                        binaryPath = binary,
+                        runtimeId = runtime.id,
+                        error = null,
+                        recentLogs = snapshotLogs()
+                    )
+                    Result.success(binary)
+                },
+                onFailure = { failure ->
+                    if (failure is CancellationException) throw failure
+                    failInstall(failure.message ?: "安装 $NPM_PACKAGE 异常")
+                }
+            )
         }
     }
 
     /**
-     * Ensures `dsh web` is running on loopback and returns its active [RunningSession]
-     * (including the one-time launch token for initial cookie exchange).
+     * Ensures the Rust-hosted `dsh web` daemon is running on loopback and returns its active
+     * [RunningSession] (including the one-time launch token for initial cookie exchange).
      */
     suspend fun ensureStarted(
         context: Context,
@@ -172,13 +202,59 @@ object DshLocalRuntime {
         currentSession()?.let { return@withLock it }
 
         withContext(Dispatchers.IO) {
-            val runtime = currentSupportedRuntime(context)
+            val runtime = RustDshRuntime.currentSupportedRuntime(context)
                 ?: throw IOException("本地 Linux / Termux 运行环境未安装或不支持 stdio")
 
-            var binary = resolveBinary(runtime)
+            // Reuse an already-live Rust-hosted DSH daemon without re-spawning.
+            val existingStatus = runCatching {
+                RustDshRuntime.status(context, runtime.id, ensureHost = false)
+            }.getOrNull()
+            val existingNative = existingStatus?.takeIf { it.running }?.session
+            val existingHost = existingStatus?.host
+            if (existingNative != null && existingHost != null) {
+                val binary = RustDshRuntime.resolveBinary(runtime)
+                val running = existingNative.toRunningSession()
+                val logFile = RustDshRuntime.startupLogFile(context, existingNative.runtimeId)
+                activeBinding = ActiveBinding(
+                    session = running,
+                    executionId = existingNative.executionId,
+                    generation = existingNative.generation,
+                    host = existingHost,
+                    exited = AtomicBoolean(false),
+                    logFile = logFile,
+                )
+                _status.value = Status(
+                    phase = Phase.RUNNING,
+                    installed = binary != null,
+                    binaryPath = binary,
+                    runtimeId = existingNative.runtimeId,
+                    baseUrl = running.baseUrl,
+                    authority = running.authority,
+                    callbackOrigin = running.callbackOrigin,
+                    port = running.port,
+                    error = null,
+                    recentLogs = RustDshRuntime.readRecentLogs(logFile).ifEmpty { snapshotLogs() },
+                )
+                return@withContext running
+            }
+
+            var binary = RustDshRuntime.resolveBinary(runtime)
             if (binary == null && autoInstallIfMissing) {
-                val installed = installUnlocked(runtime)
-                binary = installed.getOrThrow()
+                _status.value = _status.value.copy(
+                    phase = Phase.INSTALLING,
+                    runtimeId = runtime.id,
+                    error = null,
+                )
+                appendLog("Installing $NPM_PACKAGE in ${runtime.id}...")
+                val installed = RustDshRuntime.installInRuntime(runtime) { line ->
+                    appendLog(line)
+                }
+                binary = installed.getOrElse { failure ->
+                    if (failure is CancellationException) throw failure
+                    val msg = failure.message ?: "安装 $NPM_PACKAGE 失败"
+                    failInstall(msg)
+                    throw IOException(msg, failure)
+                }
             }
             if (binary == null) {
                 val msg = "未安装 DeepSeek Harness (dsh)，请先安装 $NPM_PACKAGE"
@@ -186,138 +262,121 @@ object DshLocalRuntime {
                     phase = Phase.ERROR,
                     installed = false,
                     runtimeId = runtime.id,
-                    error = msg
+                    error = msg,
+                    recentLogs = snapshotLogs(),
                 )
                 throw IOException(msg)
             }
 
-            val port = selectLoopbackPort(preferredPort)
             clearLogs()
-            appendLog("Starting dsh web on 127.0.0.1:$port (${runtime.id})")
+            appendLog("Binding Rust-hosted dsh web (${runtime.id})")
             _status.value = Status(
                 phase = Phase.STARTING,
                 installed = true,
                 binaryPath = binary,
                 runtimeId = runtime.id,
-                port = port,
-                recentLogs = snapshotLogs()
+                port = preferredPort,
+                recentLogs = snapshotLogs(),
             )
 
-            // Do NOT inject DEEPSEEK_API_KEY so official DeepSeek Account OAuth and
-            // host credential store remain writable.
-            val env = runtime.processEnvironmentDefaults().toMutableMap().apply {
-                remove("DEEPSEEK_API_KEY")
-                putIfAbsent("DSH_HOME", "${runtime.homePath}/.dsh")
-            }
-
-            val handle = runtime.start(
-                RuntimeLaunchRequest(
-                    argv = listOf(binary, "web", "--host", "127.0.0.1", "--port", port.toString(), "--no-open"),
-                    workingDirectory = runtime.homePath,
-                    environment = env,
-                    redirectErrorStream = true,
-                    owner = RuntimeExecutionOwner(
-                        role = RuntimeExecutionRole.SHARED_BRIDGE,
-                        agent = RuntimeExecutionAgent.OTHER
-                    )
-                )
-            )
-            activeHandle = handle
-
-            val launchReady = CompletableDeferred<RunningSession>()
-            val readerJob = scope.launch {
-                try {
-                    BufferedReader(InputStreamReader(handle.process.inputStream, Charsets.UTF_8)).use { reader ->
-                        while (true) {
-                            val line = reader.readLine() ?: break
-                            val redacted = redactSensitive(line)
-                            appendLog(redacted)
-                            if (!launchReady.isCompleted) {
-                                parseLaunchLine(line, port, runtime.id)?.let { session ->
-                                    launchReady.complete(session)
-                                }
-                            }
-                            if (_status.value.phase == Phase.STARTING) {
-                                _status.value = _status.value.copy(recentLogs = snapshotLogs())
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    if (!launchReady.isCompleted) {
-                        launchReady.completeExceptionally(e)
-                    }
-                } finally {
-                    val code = runCatching { handle.process.waitFor() }.getOrNull()
-                    appendLog("dsh web exited (code=${code ?: "?"})")
-                    if (!launchReady.isCompleted) {
-                        val tail = snapshotLogs().takeLast(6).joinToString("\n")
-                        launchReady.completeExceptionally(
-                            IOException("dsh web 启动前提前退出 (code=${code ?: "?"})\n$tail")
-                        )
-                    }
-                    if (activeHandle === handle) {
-                        activeHandle = null
-                        activeSession = null
-                        _status.value = _status.value.copy(
-                            phase = if (_status.value.phase == Phase.STOPPED) Phase.STOPPED else Phase.ERROR,
-                            error = if (_status.value.phase == Phase.STOPPED) null else "dsh web 进程已退出 (code=${code ?: "?"})",
-                            recentLogs = snapshotLogs()
-                        )
-                    }
-                }
-            }
-
+            val exitedFlag = AtomicBoolean(false)
             try {
-                val session = withTimeout(STARTUP_TIMEOUT_MS) { launchReady.await() }
-                activeSession = session
+                val bound = RustDshRuntime.bind(
+                    context = context,
+                    runtime = runtime,
+                    binary = binary,
+                    preferredPort = preferredPort,
+                    onTerminal = {
+                        if (exitedFlag.compareAndSet(false, true)) {
+                            handleBindingExited(exitedFlag)
+                        }
+                    },
+                )
+                val running = bound.session.toRunningSession()
+                val binding = ActiveBinding(
+                    session = running,
+                    executionId = bound.session.executionId,
+                    generation = bound.session.generation,
+                    host = bound.host,
+                    exited = exitedFlag,
+                    logFile = bound.logFile,
+                )
+                activeBinding = binding
+                if (exitedFlag.get()) {
+                    handleBindingExited(exitedFlag)
+                    throw IOException("dsh web 进程启动后立即退出")
+                }
+
+                val recentLogs = RustDshRuntime.readRecentLogs(bound.logFile).ifEmpty { snapshotLogs() }
                 _status.value = Status(
                     phase = Phase.RUNNING,
                     installed = true,
                     binaryPath = binary,
-                    runtimeId = runtime.id,
-                    baseUrl = session.baseUrl,
-                    authority = session.authority,
-                    callbackOrigin = session.callbackOrigin,
-                    port = session.port,
+                    runtimeId = running.runtimeId,
+                    baseUrl = running.baseUrl,
+                    authority = running.authority,
+                    callbackOrigin = running.callbackOrigin,
+                    port = running.port,
                     error = null,
-                    recentLogs = snapshotLogs()
+                    recentLogs = recentLogs,
                 )
-                Log.i(TAG, "dsh web ready at ${session.baseUrl} (runtime=${runtime.id})")
-                session
+                Log.i(TAG, "dsh web ready at ${running.baseUrl} (runtime=${running.runtimeId}, reused=${bound.reused})")
+                running
+            } catch (failure: CancellationException) {
+                _status.value = _status.value.copy(
+                    phase = Phase.STOPPED,
+                    baseUrl = null,
+                    authority = null,
+                    callbackOrigin = null,
+                    error = null,
+                    recentLogs = snapshotLogs(),
+                )
+                throw failure
             } catch (failure: Throwable) {
-                readerJob.cancel()
-                runCatching { handle.terminateTree() }
-                if (activeHandle === handle) {
-                    activeHandle = null
-                    activeSession = null
-                }
-                val msg = failure.message ?: "dsh web 启动超时"
+                val msg = failure.message ?: "dsh web 启动失败"
+                val logFile = RustDshRuntime.startupLogFile(context, runtime.id)
+                val recentLogs = RustDshRuntime.readRecentLogs(logFile).ifEmpty { snapshotLogs() }
                 _status.value = _status.value.copy(
                     phase = Phase.ERROR,
+                    baseUrl = null,
+                    authority = null,
+                    callbackOrigin = null,
                     error = msg,
-                    recentLogs = snapshotLogs()
+                    recentLogs = recentLogs,
                 )
-                if (failure is CancellationException) throw failure
-                throw IOException(msg, failure)
+                throw if (failure is IOException) failure else IOException(msg, failure)
             }
         }
     }
 
-    /** Stops the managed local `dsh web` process if running. */
+    /** Alias for [ensureStarted] to keep callers using `ensureRunning` compatible. */
+    suspend fun ensureRunning(
+        context: Context,
+        preferredPort: Int = DEFAULT_PORT,
+        autoInstallIfMissing: Boolean = false
+    ): RunningSession = ensureStarted(
+        context = context,
+        preferredPort = preferredPort,
+        autoInstallIfMissing = autoInstallIfMissing,
+    )
+
+    /** Stops the Rust-hosted local `dsh web` daemon if running. */
     suspend fun stop() = lifecycleMutex.withLock {
         withContext(Dispatchers.IO) {
-            val handle = activeHandle
-            activeHandle = null
-            activeSession = null
+            val binding = activeBinding
+            val runtimeId = binding?.session?.runtimeId ?: _status.value.runtimeId
+            activeBinding = null
+            binding?.exited?.set(true)
             _status.value = _status.value.copy(
                 phase = Phase.STOPPED,
                 baseUrl = null,
                 authority = null,
                 callbackOrigin = null,
-                error = null
+                error = null,
             )
-            if (handle != null) {
-                runCatching { handle.terminateTree() }
+            if (!runtimeId.isNullOrBlank()) {
+                runCatching { RustDshRuntime.stop(runtimeId, binding?.executionId) }
+                    .onFailure { Log.w(TAG, "Failed to stop Rust-hosted dsh ($runtimeId): ${it.message}") }
             }
         }
     }
@@ -327,22 +386,23 @@ object DshLocalRuntime {
         return ensureStarted(context, preferredPort = preferredPort)
     }
 
-    private suspend fun installUnlocked(runtime: RuntimeEnvironment): Result<String> {
-        val npm = runCatching {
-            runtime.resolveExecutable("npm", runtime.homePath, runtime.processEnvironmentDefaults())
-        }.getOrNull() ?: return Result.failure(IOException("未找到 npm，请先在环境中安装 Node.js 20+"))
-        val res = runtime.executeArgv(
-            argv = listOf(npm, "install", "-g", NPM_PACKAGE),
-            timeoutSeconds = 300,
-            workingDir = runtime.homePath,
-            environment = runtime.processEnvironmentDefaults()
-        )
-        if (res.exitCode != 0) {
-            return Result.failure(IOException("安装 $NPM_PACKAGE 失败 (exit=${res.exitCode}): ${res.output.takeLast(300)}"))
+    private fun handleBindingExited(exitedFlag: AtomicBoolean) {
+        val current = activeBinding
+        if (current != null && current.exited === exitedFlag) {
+            activeBinding = null
+            val previous = _status.value
+            val recentLogs = current.logFile?.let { RustDshRuntime.readRecentLogs(it) }
+                ?.takeIf { it.isNotEmpty() }
+                ?: previous.recentLogs
+            _status.value = previous.copy(
+                phase = if (previous.phase == Phase.STOPPED) Phase.STOPPED else Phase.ERROR,
+                baseUrl = null,
+                authority = null,
+                callbackOrigin = null,
+                error = if (previous.phase == Phase.STOPPED) null else "dsh web 进程已退出",
+                recentLogs = recentLogs,
+            )
         }
-        val bin = resolveBinary(runtime)
-            ?: return Result.failure(IOException("安装完成但未找到 dsh 可执行文件"))
-        return Result.success(bin)
     }
 
     private fun failInstall(message: String): Result<String> {
@@ -355,70 +415,17 @@ object DshLocalRuntime {
         return Result.failure(IOException(message))
     }
 
-    private fun currentSupportedRuntime(context: Context): RuntimeEnvironment? {
-        val current = RuntimeEnvironments.current(context)
-        return current.takeIf {
-            it.isInstalled && it.supportsStdio &&
-                (it is RuntimeEnvironment.IndependentLinux || it is RuntimeEnvironment.Termux)
-        }
-    }
-
-    private fun resolveBinary(runtime: RuntimeEnvironment): String? {
-        RuntimeEnvironments.resolveManagedCli(runtime, "dsh")?.let { return it }
-        return try {
-            runtime.resolveExecutable("dsh", runtime.homePath, runtime.processEnvironmentDefaults())
-        } catch (_: RuntimeExecutableNotFound) {
-            null
-        }
-    }
-
-    private fun selectLoopbackPort(preferredPort: Int): Int {
-        if (isPortAvailable(preferredPort)) return preferredPort
-        return ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
-    }
-
-    private fun isPortAvailable(port: Int): Boolean = try {
-        ServerSocket(port, 1, InetAddress.getByName("127.0.0.1")).use { true }
-    } catch (_: IOException) {
-        false
-    }
-
-    private fun parseLaunchLine(line: String, expectedPort: Int, runtimeId: String): RunningSession? {
-        val urlMatch = Regex("""https?://\S+""").find(line) ?: return null
-        val raw = urlMatch.value.trimEnd('.', ',', ';', ')', ']')
-        val uri = runCatching { java.net.URI(raw) }.getOrNull() ?: return null
-        val query = uri.rawQuery ?: return null
-        val token = query.split('&')
-            .mapNotNull { pair ->
-                val idx = pair.indexOf('=')
-                if (idx <= 0) null else pair.substring(0, idx) to pair.substring(idx + 1)
-            }
-            .firstOrNull { it.first == "token" }
-            ?.second
-            ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
-            ?.takeIf { it.isNotBlank() }
-            ?: return null
-        val host = uri.host ?: "127.0.0.1"
-        val port = if (uri.port > 0) uri.port else expectedPort
-        val authority = "$host:$port"
-        val baseUrl = "http://$authority"
-        return RunningSession(
-            baseUrl = baseUrl,
-            authority = authority,
-            callbackOrigin = baseUrl,
-            launchToken = token,
-            port = port,
-            runtimeId = runtimeId
-        )
-    }
-
-    private fun redactSensitive(line: String): String = line
-        .replace(Regex("""(\?token=)[^\s&]+"""), "$1[REDACTED]")
-        .replace(Regex("""(?i)(Bearer\s+)[A-Za-z0-9._~+/-]+=*"""), "$1[REDACTED]")
-        .replace(Regex("""(?i)((?:token|secret|password|api[_-]?key)\s*[:=]\s*)\S+"""), "$1[REDACTED]")
+    private fun RustDshRuntime.NativeSession.toRunningSession(): RunningSession = RunningSession(
+        baseUrl = baseUrl,
+        authority = authority,
+        callbackOrigin = callbackOrigin,
+        launchToken = launchToken,
+        port = port,
+        runtimeId = runtimeId,
+    )
 
     private fun appendLog(line: String) {
-        val trimmed = line.trim()
+        val trimmed = RustDshRuntime.redactSensitive(line).trim()
         if (trimmed.isEmpty()) return
         synchronized(logLock) {
             if (logRing.size >= MAX_LOG_LINES) logRing.removeFirst()

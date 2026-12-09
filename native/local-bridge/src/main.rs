@@ -22,6 +22,7 @@ mod opencode_config;
 mod opencode_host;
 mod opencode_models;
 mod paseo_host;
+mod dsh_host;
 mod cli_controls;
 mod permissions;
 mod server_info;
@@ -459,6 +460,7 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut agy_hub_cleanup = None;
     let mut local_opencode_cleanup = None;
     let mut paseo_cleanup = None;
+    let mut dsh_cleanup = None;
     let mut acp_cleanup = None;
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
@@ -537,6 +539,9 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             let paseo = paseo_host::Host::new(core.clone(), shutdown_requested.subscribe());
             protected = protected.merge(paseo.clone().routes());
             paseo_cleanup = Some(paseo.clone());
+            let dsh = dsh_host::Host::new(core.clone(), shutdown_requested.subscribe());
+            protected = protected.merge(dsh.clone().routes());
+            dsh_cleanup = Some(dsh.clone());
             let acp = acp_host::Host::new(core.clone(), shutdown_requested.subscribe());
             protected = protected.merge(acp.routes());
             acp_cleanup = Some(acp.clone());
@@ -565,6 +570,7 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 opencode: local_opencode_cleanup.clone(),
                 agy_hub: agy_hub_inventory,
                 paseo,
+                dsh,
                 acp,
             };
             protected = protected.merge(
@@ -617,13 +623,14 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     shutdown_requested.send_replace(true);
     // Every native owner finishes its existing cleanup concurrently. Wait for
     // all results even if one fails; exiting early drops other reapers.
-    let (direct_codex, codex, claude, open_code, paseo, acp, remote_open_code,
+    let (direct_codex, codex, claude, open_code, paseo, dsh, acp, remote_open_code,
         remote_claude, hub) = tokio::join!(
         async { if let Some(codex) = direct_codex_cleanup { codex.stop().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = local_codex_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = local_claude_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = local_opencode_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = paseo_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
+        async { if let Some(host) = dsh_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = acp_cleanup { host.wait_idle().await?; } Ok::<(), io::Error>(()) },
         async {
             if let Some(cleanup) = remote_opencode_cleanup {
@@ -653,7 +660,7 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             Ok(())
         },
     );
-    for result in [direct_codex, codex, claude, open_code, paseo, acp, remote_open_code, remote_claude, hub] {
+    for result in [direct_codex, codex, claude, open_code, paseo, dsh, acp, remote_open_code, remote_claude, hub] {
         result?;
     }
     server_result?;
@@ -667,6 +674,7 @@ struct LocalServicesInventory {
     opencode: Option<opencode_host::Host>,
     agy_hub: Option<agy_hub_host::LocalInventory>,
     paseo: paseo_host::Host,
+    dsh: dsh_host::Host,
     acp: acp_host::Host,
 }
 
@@ -675,7 +683,7 @@ async fn local_services_inventory(State(services): State<LocalServicesInventory>
         host.snapshot().unwrap_or_else(|error| serde_json::json!({"success": false, "error": error}))
     });
     let opencode = services.opencode.as_ref().map(opencode_host::Host::snapshot);
-    let (codex, agy_hub, paseo) = tokio::join!(
+    let (codex, agy_hub, paseo, dsh) = tokio::join!(
         services.codex.snapshot(),
         async {
             match &services.agy_hub {
@@ -684,6 +692,7 @@ async fn local_services_inventory(State(services): State<LocalServicesInventory>
             }
         },
         services.paseo.snapshot(),
+        services.dsh.snapshot(),
     );
     let recovery = native_recovery_targets(&codex, agy_hub.as_ref(), opencode.as_ref());
     Json(serde_json::json!({
@@ -694,6 +703,7 @@ async fn local_services_inventory(State(services): State<LocalServicesInventory>
         "opencode": opencode,
         "agyHub": agy_hub,
         "paseo": paseo,
+        "dsh": dsh,
         "acp": services.acp.snapshot(),
     }))
 }

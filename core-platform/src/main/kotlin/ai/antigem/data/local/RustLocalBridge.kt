@@ -219,7 +219,7 @@ object RustLocalBridge {
             val client = timeoutSeconds?.let { hostClient.newBuilder().callTimeout(it, TimeUnit.SECONDS).readTimeout(it, TimeUnit.SECONDS).build() } ?: hostClient
             return client.newCall(request.build()).execute().use { response ->
                 val result = JSONObject(response.body?.string().orEmpty())
-                check(response.isSuccessful && result.optBoolean("success")) {
+                check(response.isSuccessful && (result.optBoolean("success") || result.optBoolean("ok"))) {
                     result.optString("error").ifBlank { "Rust host request failed: ${response.code}" }
                 }
                 result
