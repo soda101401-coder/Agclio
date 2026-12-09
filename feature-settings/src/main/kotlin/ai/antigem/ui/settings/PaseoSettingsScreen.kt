@@ -336,6 +336,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     page?.let { currentPage ->
         SettingsSubPage(title = stringResource(currentPage.labelRes), onBack = { page = null }) {
             if (currentPage == PaseoSettingsPage.CONNECTION) {
+                LaunchedEffect(backend) { backend.refreshHosts() }
                 DsSectionHeader(stringResource(R.string.agclio_paseo_daemon_connection))
                 DsGroupedCard {
                     DsSettingsRow(title = stringResource(R.string.agclio_paseo_edit_connection),
@@ -448,15 +449,14 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         }
                     }
                 }
-                DsSettingsGroup(2) { index ->
-                    if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_paseo_add_host), icon = DsRoundedIcons.Add, showChevron = true, onClick = {
+                DsSettingsGroup(1) {
+                    DsSettingsRow(title = stringResource(R.string.agclio_paseo_add_host), icon = DsRoundedIcons.Add, showChevron = true, onClick = {
                         editingHostId = null
                         hostLabel = ""
                         hostConnection = ""
                         hostFormError = null
                         showHostDialog = true
                     })
-                    else DsSettingsRow(title = stringResource(R.string.agclio_paseo_refresh_hosts), icon = DsRoundedIcons.Refresh, onClick = backend::refreshHosts)
                 }
             }
 

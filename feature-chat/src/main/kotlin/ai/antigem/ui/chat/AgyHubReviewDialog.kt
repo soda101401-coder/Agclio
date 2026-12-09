@@ -25,8 +25,7 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
     var error by remember(conversationId, endpoint, owner.hostGeneration, owner.generation, owner.accountRevision) {
         mutableStateOf<String?>(null)
     }
-    var revision by remember { mutableIntStateOf(0) }
-    LaunchedEffect(conversationId, endpoint, owner.hostGeneration, owner.generation, owner.accountRevision, revision) {
+    LaunchedEffect(conversationId, endpoint, owner.hostGeneration, owner.generation, owner.accountRevision) {
         result = null
         error = null
         try {
@@ -54,8 +53,6 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
                 }
             }
             DsActionGroup(actions = listOf(
-                DsAction("刷新", { result = null; error = null; revision++ }, DsButtonKind.TEXT,
-                    enabled = !loading, leadingIcon = DsRoundedIcons.Refresh),
                 DsAction("关闭", onDismiss, DsButtonKind.PRIMARY)
             ))
         }

@@ -14,6 +14,7 @@ import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsSubPage
+import ai.antigem.ui.cloud.OnAppResume
 import ai.antigem.ui.settings.AutoOpenAgentSignIn
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -110,6 +111,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         if (cliAvailable == true) backend.probeAgyAccount(targetRuntimeId = selected.id)
     }
 
+    OnAppResume { if (!installing) refresh() }
     LaunchedEffect(runtime.id, runtime.isInstalled, installing, installJob?.exitCode) {
         releases = null
         confirmVersion = null
@@ -326,12 +328,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 DsButton(text = if (useTerminal) "改用浏览器授权" else "改用终端验证码",
                     kind = DsButtonKind.TEXT, enabled = canLogin,
                     onClick = { alternateLogin = !alternateLogin })
-            }
-        }
-        if (!busy && terminal == null && cliAvailable == true) {
-            DsSettingsGroup(1) {
-                DsSettingsRow(title = "刷新登录状态", icon = DsRoundedIcons.Refresh,
-                    enabled = !installing, showChevron = true, onClick = { refresh() })
             }
         }
         if (cliAvailable == true && signedIn) {

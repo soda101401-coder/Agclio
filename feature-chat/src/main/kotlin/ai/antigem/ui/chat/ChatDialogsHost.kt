@@ -650,7 +650,9 @@ internal fun ChatWorkspacePicker(
     onOpenProjectInstructions: (String) -> Unit = {},
     inline: Boolean = false
 ) {
-    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        IdeDaemonManager.loadProjects(conversations)
+    }
     val currentConvPath = currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/') ?: ""
     val activeProj = if (currentConvPath.isNotBlank()) {
         usedProjects.find { it.path == currentConvPath } ?: ProjectItem(File(currentConvPath).name, currentConvPath)
@@ -684,7 +686,6 @@ internal fun ChatWorkspacePicker(
     val onSelect: (ProjectItem?) -> Boolean = viewModel::selectChatWorkspace
     val createCloud = onOpenCloudCreate.takeIf { cloudAvailable }
     val manageCloud = onOpenCloudProjects.takeIf { cloudAvailable }
-    val refresh: () -> Unit = { scope.launch { IdeDaemonManager.loadProjects(conversations) }; Unit }
     // Keep editor state inside the picker so opening it never dismisses its owner.
     val directoryConversation = acpSession?.transcript?.conversation ?: currentConv
     val workingDirectoryContent: (@Composable () -> Unit)? =
@@ -707,7 +708,7 @@ internal fun ChatWorkspacePicker(
             onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onOpenProjectInstructions = openProjectInstructions,
-            onRefresh = refresh, cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
+            cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
             editable = editable, allowNoWorkspace = !isAcp,
             workingDirectoryContent = workingDirectoryContent,
             onDismiss = onDismissProjectPicker, inline = true
@@ -718,7 +719,7 @@ internal fun ChatWorkspacePicker(
             onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onOpenProjectInstructions = openProjectInstructions,
-            onRefresh = refresh, cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
+            cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
             editable = editable, allowNoWorkspace = !isAcp,
             workingDirectoryContent = workingDirectoryContent,
             onDismiss = onDismissProjectPicker

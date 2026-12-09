@@ -259,9 +259,7 @@ private fun IndependentLinuxDetail(
         val statusLabel = linuxInstallLabel(selectedStatus, status)
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(title = selected.title, subtitle = statusLabel,
-                leading = { LinuxDistroBrandLogo(selected.name) },
-                trailing = { DsIconButton(icon = DsRoundedIcons.Refresh,
-                    label = stringResource(R.string.runtime_host_refresh), onClick = { refresh++ }) })
+                leading = { LinuxDistroBrandLogo(selected.name) })
         }
         if (selectedStatus?.phase?.busy == true) {
             if (selectedStatus.phase == LinuxInstallPhase.DOWNLOADING && selectedStatus.percent > 0) {

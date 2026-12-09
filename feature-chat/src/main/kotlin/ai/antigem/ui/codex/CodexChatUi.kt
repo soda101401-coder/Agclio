@@ -255,16 +255,14 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                     val colors = MaterialTheme.colorScheme
                     Column(
                         Modifier.fillMaxWidth()
-                            .clip(dsGroupedRowShape(shown.size, totalRows, ai.antigem.theme.AntiGemDesign.radii.cardGroup, 0.dp))
-                            .background(colors.surface)
-                            .padding(bottom = 12.dp)
+                            .padding(top = 6.dp, bottom = 4.dp)
                     ) {
                         DsHairlineDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                             color = colors.onSurface.copy(alpha = 0.08f)
                         )
                         Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(

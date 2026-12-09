@@ -46,9 +46,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import androidx.compose.runtime.Composable
@@ -110,6 +113,7 @@ fun ClaudeModelSheet(
         // the bridge's cached usage is fine when it was loaded a moment ago; after that, ask for fresh numbers
         val stale = System.currentTimeMillis() - account.usageUpdatedAt.value > 5 * 60_000L
         account.refreshUsage(force = stale)
+        backend.refreshInfo(force = backend.availableModels.value.isEmpty() || backend.modelsError.value != null)
         backend.refreshProviders()
     }
 
@@ -261,14 +265,17 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend,
         loading = false
     }
     val plan = (usage?.subscription_type ?: status?.auth?.subscriptionType)?.let { ai.antigem.ui.agents.claudePlanLabel(it) }
-    DsConfirmDialog(
-        title = stringResource(R.string.claude_chat_controls_usage),
-        confirmLabel = stringResource(R.string.agent_sheet_ui_refresh),
-        dismissLabel = stringResource(R.string.accounts_ui_close),
-        onConfirm = refresh,
-        onDismiss = onDismiss
-    ) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    DsContentDialog(onDismiss = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                stringResource(R.string.claude_chat_controls_usage),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Column(
+                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             Text(
                 listOfNotNull("Claude Code", plan?.let { stringResource(R.string.claude_chat_controls_plan_suffix, it) }).joinToString(" · "),
                 fontSize = 12.sp,
@@ -302,6 +309,10 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend,
                 fontSize = 11.5.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
             )
+            }
+            DsActionGroup(actions = listOf(
+                DsAction(stringResource(R.string.accounts_ui_close), onDismiss, DsButtonKind.PRIMARY)
+            ))
         }
     }
 }

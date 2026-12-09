@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="model_selector_bottom_sheet_connect_your_google_account_in_settings_or">"Connect your Google account in Settings or tap refresh to load your models."</string>
+    <string name="model_selector_bottom_sheet_connect_your_google_account_in_settings_or">"Connect your Google account in Settings to load your models."</string>
     <string name="quota_group_ui_done_editing_groups">"Done editing groups"</string>
     <string name="quota_group_ui_edit_quota_groups">"Edit quota groups"</string>
     <string name="quota_group_ui_no_group">"No group"</string>

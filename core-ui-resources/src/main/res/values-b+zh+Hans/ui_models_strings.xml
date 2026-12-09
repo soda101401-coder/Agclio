@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="model_selector_bottom_sheet_connect_your_google_account_in_settings_or">"在“设置”中连接你的 Google 帐户或点击“刷新”以加载你的模型。"</string>
+    <string name="model_selector_bottom_sheet_connect_your_google_account_in_settings_or">"在“设置”中连接你的 Google 帐户以加载你的模型。"</string>
     <string name="quota_group_ui_done_editing_groups">"完成编辑分组"</string>
     <string name="quota_group_ui_edit_quota_groups">"编辑配额组"</string>
     <string name="quota_group_ui_no_group">"未分组"</string>

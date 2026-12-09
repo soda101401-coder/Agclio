@@ -207,8 +207,6 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                     style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
-                loading = loading, enabled = !loading, onClick = { scope.launch { reload() } })
         }
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
 

@@ -454,11 +454,10 @@ internal fun AgentMcpPresets(items: List<AgentMcpPresetUi>) {
 }
 
 @Composable
-internal fun AgentMcpHeader(count: Int, loading: Boolean, onRefresh: () -> Unit, onAdd: () -> Unit) {
+internal fun AgentMcpHeader(count: Int, onAdd: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.codex_mcp_page_servers, count.toString()),
             style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-        DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = onRefresh, loading = loading)
         DsIconButton(icon = DsRoundedIcons.Add, label = stringResource(R.string.browser_screen_add), onClick = onAdd)
     }
 }

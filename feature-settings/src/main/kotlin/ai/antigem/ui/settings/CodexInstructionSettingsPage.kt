@@ -148,10 +148,6 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
         }
         if (busy) DsLoadingRow("正在读取原生配置…")
         notice?.let { DsHintBanner(text = it, tone = tone) }
-        DsSettingsGroup(1) {
-            DsSettingsRow(title = "刷新配置", icon = DsRoundedIcons.Refresh, enabled = !busy && !dirty,
-                onClick = { scope.launch { reload() } })
-        }
     }
     if (discard) DsConfirmDialog(title = "放弃未保存修改？", message = "当前编辑尚未写入原生配置。",
         confirmLabel = "放弃", dismissLabel = "继续编辑", onDismiss = { discard = false },

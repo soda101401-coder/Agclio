@@ -34,14 +34,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -130,7 +128,6 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
     val cli by BridgeInfo.agyCli.collectAsState()
     val error by BridgeInfo.agyError.collectAsState()
     val remoteJob by BridgeInfo.job.collectAsState()
-    val checking by BridgeInfo.checking.collectAsState()
     val remote = AuthPreferences.currentRemoteMode
     val subtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     var showDetails by remember { mutableStateOf(false) }
@@ -148,7 +145,6 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.AGY, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Antigravity")
                 Spacer(Modifier.width(12.dp))
                 Text("Antigravity CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), loading = checking, onClick = { BridgeInfo.refreshAgyCli() })
             }
             val running = nativeJob?.running ?: (job?.running == true)
             val managed = ai.antigem.data.local.LocalCliJobs.available(context)

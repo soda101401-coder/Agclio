@@ -180,13 +180,12 @@ fun OpenCodeNativeContextActions(backend: OpenCodeChatBackend, sessionId: String
     var snapshot by remember(sessionId) { mutableStateOf<OpenCodeChatBackend.NativeContextSnapshot?>(null) }
     var failed by remember(sessionId) { mutableStateOf(false) }
     var loading by remember(sessionId) { mutableStateOf(false) }
-    var refresh by remember(sessionId) { mutableStateOf(0) }
     var expanded by remember(sessionId) { mutableStateOf(false) }
     var confirmation by remember(sessionId) { mutableStateOf(false) }
     val request by backend.nativeCompactionRequest.collectAsState()
     val run by backend.isStreaming.collectAsState()
     val busy = request != null
-    androidx.compose.runtime.LaunchedEffect(sessionId, refresh) {
+    androidx.compose.runtime.LaunchedEffect(sessionId) {
         loading = true
         snapshot = null
         failed = false
@@ -206,8 +205,6 @@ fun OpenCodeNativeContextActions(backend: OpenCodeChatBackend, sessionId: String
                 else -> snapshot?.let { "${it.count} 条原生记录" } ?: "尚未读取"
             }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        DsButton(text = "刷新", kind = DsButtonKind.TEXT, enabled = !loading && !busy,
-            onClick = { confirmation = false; refresh++ })
         if (snapshot != null) DsButton(text = if (expanded) "收起" else "查看", kind = DsButtonKind.TEXT,
             onClick = { expanded = !expanded })
     }

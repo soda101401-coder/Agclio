@@ -174,7 +174,6 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
     fun action(label: String, available: Boolean = !busy, click: () -> Unit) { actions.add(Triple(label, available, click)) }
     when (section) {
         SystemSection.OVERVIEW -> {
-            action(stringResource(R.string.runtime_host_refresh)) { perform { overview = LinuxSystemManagement.overview(context, distro, policy) } }
             overview?.let { info ->
                 Text("系统镜像：" + (info.image ?: "未知") + "\n来源：" + (info.source ?: "未知"),
                     style = AntiGemDesign.typography.rowSubtitle)

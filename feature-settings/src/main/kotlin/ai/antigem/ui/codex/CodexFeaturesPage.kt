@@ -43,11 +43,7 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("实验功能", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy, loading = busy,
-                    onClick = { scope.launch { reload() } })
-            }
+            Text("实验功能", style = AntiGemDesign.typography.rowTitle)
             Text("更改对新会话生效。",
                 style = AntiGemDesign.typography.rowSubtitle)
             notice?.let { DsHintBanner(text = it, tone = noticeTone) }

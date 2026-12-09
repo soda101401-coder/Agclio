@@ -18,24 +18,22 @@ import kotlinx.coroutines.CancellationException
 internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: String, enabled: Boolean) {
     val context = LocalContext.current
     val reader = remember(context) { AgyNativeMcpCache(context) }
-    val scope = rememberCoroutineScope()
     var cache by remember(snapshot, server) { mutableStateOf<AgyCachedMcpDefinitions?>(null) }
     val pageOperation = rememberSettingsOperation(snapshot, server)
     val busy by pageOperation.busy
     var error by remember(snapshot, server) { mutableStateOf<String?>(null) }
     var detail by remember(snapshot, server) { mutableStateOf<AgyCachedMcpTool?>(null) }
     var instructions by remember(snapshot, server) { mutableStateOf(false) }
-    DsSectionHeader("原生工具缓存")
-    DsSettingsGroup(1) {
-        DsSettingsRow(title = "读取原生工具定义",
-            icon = DsRoundedIcons.Refresh, enabled = enabled && !busy, onClick = {
-                pageOperation.launch(scope, onStart = { error = null; cache = null }) {
-                    try { cache = reader.read(snapshot, server) }
-                    catch (cancelled: CancellationException) { throw cancelled }
-                    catch (failure: Exception) { error = failure.message ?: "无法读取工具缓存。" }
-                }
-            })
+    LaunchedEffect(snapshot, server) {
+        pageOperation.run {
+            error = null
+            cache = null
+            try { cache = reader.read(snapshot, server) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { error = failure.message ?: "无法读取工具缓存。" }
+        }
     }
+    DsSectionHeader("原生工具缓存")
     if (busy) DsLoadingRow(label = "读取原生工具缓存…")
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
     cache?.let { result ->
@@ -195,9 +193,7 @@ internal fun AgyNativeMcpCliPanel(snapshot: AgyNativeConfigSnapshot, enabled: Bo
                     onSecondary = { read(false) }, onPrimary = { read(true) },
                     primaryEnabled = valid, secondaryEnabled = valid)
             }
-            DsActionPair(secondaryLabel = "关闭", primaryLabel = "刷新列表",
-                onSecondary = { open = false }, onPrimary = { read() },
-                primaryEnabled = !loading, secondaryEnabled = !loading)
+            DsButton(text = "关闭", onClick = { open = false }, enabled = !loading, modifier = Modifier.fillMaxWidth())
         }
     }
 }

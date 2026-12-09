@@ -259,16 +259,9 @@ internal fun AgyNativePluginsScreen() {
                 }
             }
 
-            DsSettingsGroup(4) { index ->
+            DsSettingsGroup(3) { index ->
                 when (index) {
                     0 -> DsSettingsRow(
-                        title = "刷新市场目录",
-                        icon = DsRoundedIcons.Refresh,
-                        enabled = !catalogLoading,
-                        trailingText = currentList.takeIf { it.isNotEmpty() }?.size?.toString(),
-                        onClick = { catalogRefresh++ }
-                    )
-                    1 -> DsSettingsRow(
                         title = "从 GitHub / 仓库安装",
                         subtitle = "自定义插件仓库链接或 owner/repo",
                         icon = DsRoundedIcons.Add,
@@ -276,7 +269,7 @@ internal fun AgyNativePluginsScreen() {
                         showChevron = true,
                         onClick = { installFromGitHub = true }
                     )
-                    2 -> DsSettingsRow(
+                    1 -> DsSettingsRow(
                         title = "按官方名称手动安装",
                         icon = DsRoundedIcons.Add,
                         enabled = !busy && (snapshot != null || canRunLocalCli),
@@ -292,25 +285,16 @@ internal fun AgyNativePluginsScreen() {
             }
         } else {
             DsHintBanner(text = "使用 AGY 官方插件管理。插件中的自定义 Agent 可能增加额度消耗；建议优先使用内置 Agent、Rules 和 Skills。")
-            DsSettingsGroup(2) { index ->
-                when (index) {
-                    0 -> DsSettingsRow(
-                        title = "刷新已安装插件",
-                        icon = DsRoundedIcons.Refresh,
-                        enabled = !busy,
-                        trailingText = snapshot?.plugins?.size?.toString(),
-                        onClick = { perform { manager.inspect() } }
-                    )
-                    else -> DsSettingsRow(
-                        title = "安装原生反馈插件",
-                        subtitle = "仅观察本应用启动的 AGY 会话 · 不添加 Agent 或 MCP",
-                        icon = DsRoundedIcons.Add,
-                        enabled = !busy && snapshot != null &&
-                            runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.TERMUX &&
-                            snapshot?.plugins?.none { it.name == ai.antigem.data.local.AgyNativeFeedbackLease.PLUGIN_NAME } == true,
-                        onClick = { installFeedback = true }
-                    )
-                }
+            DsSettingsGroup(1) {
+                DsSettingsRow(
+                    title = "安装原生反馈插件",
+                    subtitle = "仅观察本应用启动的 AGY 会话 · 不添加 Agent 或 MCP",
+                    icon = DsRoundedIcons.Add,
+                    enabled = !busy && snapshot != null &&
+                        runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.TERMUX &&
+                        snapshot?.plugins?.none { it.name == ai.antigem.data.local.AgyNativeFeedbackLease.PLUGIN_NAME } == true,
+                    onClick = { installFeedback = true }
+                )
             }
             snapshot?.plugins?.let { plugins ->
                 if (!busy && plugins.isEmpty()) DsEmptyState(

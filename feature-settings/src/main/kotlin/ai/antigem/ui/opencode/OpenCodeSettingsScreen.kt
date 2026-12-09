@@ -63,6 +63,7 @@ import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsSearchField
@@ -186,13 +187,12 @@ private fun OpenCodeRegisteredSkills(backend: OpenCodeChatBackend, inventoryRevi
         if (remote) it else ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(context, it)
     }
     val state by backend.state.collectAsState()
-    var revision by remember(backend, runtime.id, endpoint, directory) { mutableStateOf(0) }
     var expanded by remember(backend, runtime.id, endpoint, directory) { mutableStateOf(false) }
     var skills by remember(backend, runtime.id, endpoint, directory) { mutableStateOf<List<Pair<String, String>>?>(null) }
     var failure by remember(backend, runtime.id, endpoint, directory) { mutableStateOf<String?>(null) }
     var loading by remember(backend, runtime.id, endpoint, directory) { mutableStateOf(true) }
 
-    LaunchedEffect(backend, runtime.id, endpoint, directory, state, revision, inventoryRevision) {
+    LaunchedEffect(backend, runtime.id, endpoint, directory, state, inventoryRevision) {
         loading = true
         failure = null
         skills = null
@@ -214,13 +214,7 @@ private fun OpenCodeRegisteredSkills(backend: OpenCodeChatBackend, inventoryRevi
         }
     }
     SettingsContentCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                DsSectionHeader("OpenCode 已注册技能", subtitle = directory ?: "服务默认工作区")
-            }
-            DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新原生技能", enabled = !loading,
-                loading = loading, onClick = { revision++ })
-        }
+        DsSectionHeader("OpenCode 已注册技能", subtitle = directory ?: "服务默认工作区")
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (loading) Text("正在读取 OpenCode 技能目录…", style = AntiGemDesign.typography.rowSubtitle)
         skills?.let { entries ->
@@ -324,8 +318,6 @@ fun OpenCodeSettingsScreen(
                         color = agentStatusColor(state)
                     )
                 }
-                DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
-                    onClick = { scope.launch { reload() } }, enabled = !loading, loading = loading)
             }
             AgentCliPath(status?.binary)
             if (nativeJobsAvailable || state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY) {
@@ -374,7 +366,7 @@ fun OpenCodeSettingsScreen(
         }
 
         if (page == OpenCodeSettingsPage.SERVER) {
-            OpenCodeDefaultShellPanel(backend.client)
+            OpenCodeDefaultShellPanel(backend.client, serviceReady = state == OpenCodeState.READY || status?.running == true)
             OpenCodeNativePtyPanel(backend.client)
             OpenCodeNativeImportPanel(backend)
         }
@@ -848,18 +840,25 @@ private suspend fun readOpenCodeShellSettings(
 }
 
 @Composable
-private fun OpenCodeDefaultShellPanel(client: ai.antigem.data.agent.opencode.OpenCodeBridgeClient) {
+private fun OpenCodeDefaultShellPanel(
+    client: ai.antigem.data.agent.opencode.OpenCodeBridgeClient,
+    serviceReady: Boolean = true
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
+    val remote by remember(auth) { auth.observeRemoteMode() }
+        .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
     val scope = rememberCoroutineScope()
-    var location by remember(client, runtime.id) {
+    var location by remember(client, runtime.id, remote, endpoint) {
         mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeBridgeClient.McpLocation?>(null)
     }
-    var settings by remember(client, runtime.id) { mutableStateOf<OpenCodeShellSettings?>(null) }
-    val pageOperation = rememberSettingsOperation(client, runtime.id)
+    var settings by remember(client, runtime.id, remote, endpoint) { mutableStateOf<OpenCodeShellSettings?>(null) }
+    val pageOperation = rememberSettingsOperation(client, runtime.id, remote, endpoint)
     val busy by pageOperation.busy
-    var failure by remember(client, runtime.id) { mutableStateOf<String?>(null) }
+    var failure by remember(client, runtime.id, remote, endpoint) { mutableStateOf<String?>(null) }
 
     fun runSelection(value: String?, change: Boolean) {
         val previous = location
@@ -896,15 +895,20 @@ private fun OpenCodeDefaultShellPanel(client: ai.antigem.data.agent.opencode.Ope
         }
     }
 
-    SettingsContentCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("默认 Shell", style = AntiGemDesign.typography.rowTitle)
-                Text("OpenCode 命令使用的 Shell · 由当前服务管理", style = AntiGemDesign.typography.rowSubtitle)
-            }
-            DsIconButton(icon = DsRoundedIcons.Refresh, label = "读取 Shell",
-                enabled = !busy, loading = busy, onClick = { runSelection(null, false) })
+    LaunchedEffect(client, runtime.id, remote, endpoint, serviceReady) {
+        if (serviceReady) {
+            runSelection(null, false)
+        } else {
+            location = null
+            settings = null
+            failure = null
         }
+    }
+
+    SettingsContentCard {
+        Text("默认 Shell", style = AntiGemDesign.typography.rowTitle)
+        Text("OpenCode 命令使用的 Shell · 由当前服务管理", style = AntiGemDesign.typography.rowSubtitle)
+        if (busy && settings == null) DsLoadingRow(label = "正在读取默认 Shell…")
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         settings?.let { current ->
             Text("当前：${current.selected ?: "自动"}", style = AntiGemDesign.typography.rowSubtitle)

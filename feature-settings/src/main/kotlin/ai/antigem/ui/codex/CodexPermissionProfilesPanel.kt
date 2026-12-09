@@ -81,13 +81,6 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            DsIconButton(
-                icon = DsRoundedIcons.Refresh,
-                label = "刷新",
-                enabled = !busy,
-                loading = busy,
-                onClick = { scope.launch { reload() } }
-            )
         }
 
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }

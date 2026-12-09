@@ -50,7 +50,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -102,12 +101,17 @@ private fun subtle() = MaterialTheme.colorScheme.onSurface.copy(alpha = subtleAl
 
 /** Runs [onResume] when the app comes back to the front (e.g. from the browser after connecting a service). */
 @Composable
-private fun OnAppResume(onResume: () -> Unit) {
+internal fun OnAppResume(onResume: () -> Unit) {
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val latest = androidx.compose.runtime.rememberUpdatedState(onResume)
     androidx.compose.runtime.DisposableEffect(owner) {
+        var paused = false
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) latest.value()
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) paused = true
+            else if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && paused) {
+                paused = false
+                latest.value()
+            }
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
@@ -267,16 +271,12 @@ fun CloudProjectsDialog(
                 }
                 Spacer(Modifier.height(10.dp))
                 if (tab == 0) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        DsButton(
-                            text = stringResource(R.string.agy_cloud_ui_new_cloud_project),
-                            onClick = { editor = EditorTarget.New },
-                            kind = DsButtonKind.PRIMARY,
-                            leadingIcon = DsRoundedIcons.Add
-                        )
-                        Spacer(Modifier.weight(1f))
-                        DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), loading = loading, onClick = { scope.launch { AgyCloud.refreshProjects() } })
-                    }
+                    DsButton(
+                        text = stringResource(R.string.agy_cloud_ui_new_cloud_project),
+                        onClick = { editor = EditorTarget.New },
+                        kind = DsButtonKind.PRIMARY,
+                        leadingIcon = DsRoundedIcons.Add
+                    )
                     if (error != null) DsHintBanner(text = error!!, tone = DsStatusTone.DANGER, modifier = Modifier.padding(vertical = 6.dp))
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
                         if (projects.isEmpty() && !loading && error == null) item {
@@ -490,16 +490,13 @@ private fun CloudProjectEditor(
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    DsSettingsRow(title = provider?.name ?: "资源来源", showChevron = true, onClick = { if (!saving) menu = true })
-                    DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
-                        providers.orEmpty().forEach { p ->
-                            DsActionItem(text = { Text(p.name) }, onClick = { menu = false; provider = p; search = "" })
-                        }
+            Box(Modifier.fillMaxWidth()) {
+                DsSettingsRow(title = provider?.name ?: "资源来源", showChevron = true, onClick = { if (!saving) menu = true })
+                DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
+                    providers.orEmpty().forEach { p ->
+                        DsActionItem(text = { Text(p.name) }, onClick = { menu = false; provider = p; search = "" })
                     }
                 }
-                DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新资源", enabled = !saving, onClick = { reload++ })
             }
             if (providerError != null || loadError != null) {
                 DsHintBanner(text = providerError ?: loadError.orEmpty(), tone = DsStatusTone.WARNING)
@@ -558,13 +555,10 @@ private fun ConnectionsTab(modifier: Modifier) {
         }.onFailure { error = "无法读取原生云端插件连接。" }
     }
     Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.agy_cloud_ui_connect_opens_antigravity_s_page_for_it),
-                style = AntiGemDesign.typography.rowSubtitle, color = subtle(), modifier = Modifier.weight(1f)
-            )
-            DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { reload++ })
-        }
+        Text(
+            stringResource(R.string.agy_cloud_ui_connect_opens_antigravity_s_page_for_it),
+            style = AntiGemDesign.typography.rowSubtitle, color = subtle()
+        )
         if (error != null) DsHintBanner(text = error!!, tone = DsStatusTone.DANGER)
         if (plugins == null && error == null) DsLoadingRow(label = "正在读取连接…")
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {

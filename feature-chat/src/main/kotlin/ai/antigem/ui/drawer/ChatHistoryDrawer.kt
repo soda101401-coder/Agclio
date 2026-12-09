@@ -741,9 +741,7 @@ fun ChatHistoryDrawer(
                                     expandedGroups = emptySet()
                                 })
                             }
-                            if (teamsOnly) {
-                                DsIconButton(DsRoundedIcons.Refresh, stringResource(R.string.agclio_team_refresh), onClick = onRefreshTeams)
-                            } else DrawerFilter(
+                            if (!teamsOnly) DrawerFilter(
                                 stringResource(if (showArchived) R.string.main_ui_show_chats else R.string.main_ui_show_archived_chats),
                                 showArchived,
                                 {

@@ -407,18 +407,16 @@ internal fun ManageSpaceScreen(
             Hint(stringResource(R.string.manage_space_activity_safe_to_clear_removes_temporary_logs_and))
 
             DsSectionHeader(stringResource(R.string.manage_space_activity_cleanup_title))
-            DsActionGroup(actions = buildList {
-                add(DsAction(stringResource(R.string.manage_space_activity_rescan), { refreshSizes() }, DsButtonKind.TEXT, enabled = !isCalculating,
-                    leadingIcon = DsRoundedIcons.Refresh))
-                if (residualItems.isNotEmpty()) {
-                    add(DsAction(
+            if (residualItems.isNotEmpty()) {
+                DsActionGroup(actions = listOf(
+                    DsAction(
                         stringResource(R.string.manage_space_activity_clean_all_size, Formatter.formatFileSize(context, residualTotalBytes)),
                         { confirmCleanAllResiduals = true },
                         DsButtonKind.SECONDARY,
                         enabled = !isCalculating
-                    ))
-                }
-            })
+                    )
+                ))
+            }
             if (isCalculating && residualItems.isEmpty()) {
                 DsLoadingRow(label = stringResource(R.string.manage_space_activity_scanning))
             } else if (residualItems.isEmpty()) {

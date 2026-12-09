@@ -65,14 +65,13 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
     }
     SettingsContentCard {
         DsSectionHeader("OpenCode 原生插件", subtitle = inventory?.directory ?: "当前选中的工作区")
-        DsActionGroup(actions = buildList {
+        val actions = buildList {
             if (canInstall) add(DsAction("添加 npm 插件", { pluginSpec = ""; showAddPlugin = true }, DsButtonKind.SECONDARY,
                 enabled = !busy && inventory != null, leadingIcon = DsRoundedIcons.Add))
             if (inventory?.canCheck == true) add(DsAction("检查更新", { scope.launch { pageOperation.run { reload(checkUpdates = true) } } },
                 DsButtonKind.TEXT, enabled = !busy))
-            add(DsAction("刷新", { scope.launch { pageOperation.run { reload() } } }, DsButtonKind.TEXT, enabled = !busy,
-                leadingIcon = DsRoundedIcons.Refresh))
-        })
+        }
+        if (actions.isNotEmpty()) DsActionGroup(actions = actions)
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (busy) DsLoadingRow(label = "正在与 OpenCode 同步插件…")
         val items = inventory?.entries

@@ -360,10 +360,11 @@ fun DsPillSearchField(
     placeholder: String,
     clearDescription: String,
     modifier: Modifier = Modifier,
+    containerColor: Color = dsMaterialCardColor(dsGroupedCardColor()),
     onSearch: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val fill = dsMaterialCardColor(dsGroupedCardColor())
+    val fill = containerColor
     val text = dsReadableForeground(fill, colors.onSurface)
     val muted = dsReadableForeground(fill, colors.onSurfaceVariant)
     BasicTextField(

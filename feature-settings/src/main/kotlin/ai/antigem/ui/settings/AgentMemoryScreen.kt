@@ -723,10 +723,11 @@ private fun ProjectMemoryIndexPanel(
                         else "已分配 ${item.references.size} 条 · ${item.unresolved.size} 条未匹配",
                     showChevron = false, enabled = !busy, onClick = { destination = item.target })
             }
-        } else if (inventoryError != null) DsHintBanner(text = inventoryError.orEmpty(), tone = DsStatusTone.DANGER)
-        else if (!busy) DsLoadingRow("正在核验各目标索引…")
-        DsButton(text = if (loaded) "刷新分配状态" else "重新读取索引", kind = DsButtonKind.TEXT,
-            enabled = !busy, onClick = { loaded = false; preview = null; saved = null; revision++ })
+        } else if (inventoryError != null) {
+            DsHintBanner(text = inventoryError.orEmpty(), tone = DsStatusTone.DANGER)
+            DsButton(text = "重试", kind = DsButtonKind.TEXT,
+                enabled = !busy, onClick = { loaded = false; preview = null; saved = null; revision++ })
+        } else if (!busy) DsLoadingRow("正在核验各目标索引…")
         if (loaded && missingRefs > 0) DsHintBanner(text = "有 $missingRefs 条已发布引用没有匹配现存记忆；再次发布将清除它们。", tone = DsStatusTone.WARNING)
         if (entries.isNotEmpty()) {
             DsSettingsGroup(entries.size) { index ->

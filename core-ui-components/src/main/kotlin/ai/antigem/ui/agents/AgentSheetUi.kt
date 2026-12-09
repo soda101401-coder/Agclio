@@ -1,9 +1,5 @@
 package ai.antigem.ui.agents
 
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
-import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
@@ -17,32 +13,26 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.label
-import ai.antigem.ui.designsystem.DsIconButton
 
-/** Sheet header shared by both agents' pickers: agent mark, title, "Agent · detail" line, refresh. */
+/** Sheet header shared by both agents' pickers: agent mark, title, "Agent · detail" line. */
 @Composable
 fun AgentSheetHeader(
     agent: AgentKind,
     title: String,
     detail: String?,
     modifier: Modifier = Modifier,
-    refreshing: Boolean = false,
-    onRefresh: (() -> Unit)? = null,
-    /** Extra buttons shown before refresh (e.g. the model picker's "edit groups"). */
+    /** Extra buttons shown at the trailing edge (e.g. the model picker's "edit groups"). */
     actions: (@Composable () -> Unit)? = null
 ) {
     Row(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -59,17 +49,6 @@ fun AgentSheetHeader(
             )
         }
         actions?.invoke()
-        if (onRefresh != null) {
-            val angle = ai.antigem.theme.AppMotion.refreshRotation(refreshing)
-            DsIconButton(
-                icon = DsRoundedIcons.Refresh,
-                label = stringResource(R.string.agent_sheet_ui_refresh),
-                onClick = onRefresh,
-                enabled = !refreshing,
-                modifier = Modifier.size(38.dp).graphicsLayer { rotationZ = angle?.value ?: 0f },
-                iconSize = 20.dp
-            )
-        }
     }
 }
 

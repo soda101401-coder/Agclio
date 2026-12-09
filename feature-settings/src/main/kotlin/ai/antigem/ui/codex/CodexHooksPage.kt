@@ -45,11 +45,7 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Hooks", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy,
-                    loading = busy, onClick = { scope.launch { pageOperation.run { reload() } } })
-            }
+            Text("Hooks", style = AntiGemDesign.typography.rowTitle)
             Text("修改后的 Hook 需重新信任后才会生效。",
                 style = AntiGemDesign.typography.rowSubtitle)
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }

@@ -221,6 +221,20 @@ private fun GitSourceControlContent(
                     val freshStatus = GitApiClient.getStatus(projPath)
                     if (refreshJob?.isActive != true && !isOperating && freshStatus != null && freshStatus != status) {
                         status = freshStatus
+                        if (!freshStatus.error.isNullOrBlank()) {
+                            branches = emptyList()
+                            commitLogs = emptyList()
+                        } else if (freshStatus.isGitRepo) {
+                            val freshBranches = GitApiClient.getBranches(projPath)
+                            val freshLogs = GitApiClient.getLog(projPath, 20)
+                            if (refreshJob?.isActive != true && !isOperating) {
+                                branches = freshBranches
+                                commitLogs = freshLogs
+                            }
+                        } else {
+                            branches = emptyList()
+                            commitLogs = emptyList()
+                        }
                     }
                 }
             } finally {
@@ -446,15 +460,6 @@ private fun GitSourceControlContent(
                     iconSize = DsRoundedIcons.fileTreeSize
                 )
 
-                // Refresh Button
-                DsIconButton(
-                    icon = DsRoundedIcons.Refresh,
-                    label = stringResource(R.string.agent_sheet_ui_refresh),
-                    onClick = { refreshGitData() },
-                    modifier = Modifier.size(32.dp),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    iconSize = DsRoundedIcons.fileTreeSize
-                )
             }
         }
 

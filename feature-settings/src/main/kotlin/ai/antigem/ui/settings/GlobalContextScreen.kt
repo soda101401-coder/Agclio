@@ -605,8 +605,6 @@ private fun NativeGlobalContextRuntimePage(
                 }
             }
         }
-        DsButton(text = if (checking && !busy) "重新核验全部" else "刷新同步状态",
-            kind = DsButtonKind.TEXT, enabled = !busy, onClick = { revision++ })
         DsSectionHeader("同步目标")
         ai.antigem.ui.designsystem.DsSlidingSelector(
             options = NativeGlobalContextTarget.entries.map { ai.antigem.ui.designsystem.DsSegmentOption(it, it.label) },

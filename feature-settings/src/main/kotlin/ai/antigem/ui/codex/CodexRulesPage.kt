@@ -42,11 +42,7 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("执行规则", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy, loading = busy,
-                    onClick = { operation { refresh() } })
-            }
+            Text("执行规则", style = AntiGemDesign.typography.rowTitle)
             Text("查看本地 Codex 规则文件（只读）。",
                 style = AntiGemDesign.typography.rowSubtitle)
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }

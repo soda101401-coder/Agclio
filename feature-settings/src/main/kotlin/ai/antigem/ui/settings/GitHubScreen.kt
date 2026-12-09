@@ -50,7 +50,6 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsSearchField
@@ -71,9 +70,18 @@ fun GitHubScreen(cardBg: Color, onBack: () -> Unit, onOpenProject: (ProjectItem)
     val state by GitHubManager.state.collectAsState()
     var selectedTab by remember { mutableStateOf(0) }
     var cloneUrl by remember { mutableStateOf<String?>(null) }
+    var skippedInitialResume by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.signedIn) {
-        if (state.signedIn && !state.reposLoaded && !state.reposLoading) GitHubManager.loadRepos()
+        if (state.signedIn && !state.reposLoading) GitHubManager.loadRepos()
+    }
+    OnAppResume {
+        if (!skippedInitialResume) {
+            skippedInitialResume = true
+            return@OnAppResume
+        }
+        GitHubManager.refresh()
+        if (state.signedIn && !state.reposLoading) GitHubManager.loadRepos()
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -81,14 +89,7 @@ fun GitHubScreen(cardBg: Color, onBack: () -> Unit, onOpenProject: (ProjectItem)
             "GitHub",
             onBack,
             titleLeading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) }
-        ) {
-            DsIconButton(
-                icon = DsRoundedIcons.Refresh,
-                label = stringResource(R.string.agent_sheet_ui_refresh),
-                loading = state.refreshing, enabled = !state.refreshing,
-                onClick = { GitHubManager.refresh() }
-            )
-        }
+        )
         Column(
             Modifier.weight(1f).fillMaxWidth()
                 .bouncyVerticalScroll(rememberScrollState())
@@ -497,16 +498,7 @@ private fun ReposCard(state: GitHubManager.State, cardBg: Color, onClone: (Strin
     }
     DsGroupedCard(containerColor = cardBg) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (state.reposLoaded) stringResource(R.string.github_screen_repositories_count, state.repos.size) else stringResource(R.string.github_screen_repositories), style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                DsIconButton(
-                    loading = state.reposLoading, enabled = !state.reposLoading,
-                    icon = DsRoundedIcons.Refresh,
-                    label = stringResource(R.string.git_hub_screen_reload_repositories),
-                    onClick = GitHubManager::loadRepos,
-                    iconSize = 20.dp
-                )
-            }
+            Text(if (state.reposLoaded) stringResource(R.string.github_screen_repositories_count, state.repos.size) else stringResource(R.string.github_screen_repositories), style = AntiGemDesign.typography.rowTitle)
             state.reposError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             if (state.repos.isNotEmpty()) {
                 DsSearchField(
@@ -578,6 +570,20 @@ private fun RepoRow(repo: GitHubManager.Repo, ownLogin: String?, onClone: () -> 
                 onClick = { menu = false; clipboard.setText(AnnotatedString(repo.cloneUrl)) }
             )
         }
+    }
+}
+
+/** Runs [onResume] when the app comes back to the front (e.g. from the browser after signing in). */
+@Composable
+private fun OnAppResume(onResume: () -> Unit) {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val latest = rememberUpdatedState(onResume)
+    DisposableEffect(owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) latest.value()
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
     }
 }
 

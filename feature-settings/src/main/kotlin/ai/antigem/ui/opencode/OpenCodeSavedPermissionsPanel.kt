@@ -71,13 +71,6 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                     style = AntiGemDesign.typography.rowSubtitle
                 )
             }
-            DsIconButton(
-                icon = DsRoundedIcons.Refresh,
-                label = "刷新",
-                enabled = !loading && !busy,
-                loading = loading,
-                onClick = { scope.launch { reload() } }
-            )
         }
         Text(
             directory?.let { "当前工作区 · $it" } ?: "当前默认工作区",

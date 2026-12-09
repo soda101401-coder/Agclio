@@ -2681,7 +2681,7 @@ fun ChatScreen(
                     quotaSummary = quotaSummary,
                     isRefreshingModels = isRefreshingModels,
                     showModelSelector = showModelSelector,
-                    onRefreshQuotas = { viewModel.refreshQuotas(force = true, showToastFeedback = true) },
+                    onRefreshQuotas = { viewModel.refreshQuotas(force = true, showToastFeedback = false) },
                     onSelectModel = viewModel::selectModelForConversation,
                     onReconnectControls = viewModel::reconnectChatControls,
                     onOpenCodexSettings = { settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.CODEX) },

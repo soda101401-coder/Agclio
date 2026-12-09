@@ -191,7 +191,6 @@ fun SkillsAndPluginsSubScreen(
                         plugins = installedPlugins,
                         isLoading = isInstalledPluginsLoading,
                         deletingPluginId = deletingPluginId,
-                        onRefresh = onRefreshInstalledPlugins,
                         onDeletePlugin = onDeletePlugin,
                         onSkillClick = { skillName ->
                             val matching = skills.find { it.name.equals(skillName, ignoreCase = true) }
@@ -206,7 +205,6 @@ fun SkillsAndPluginsSubScreen(
                     isLoading = isGooglePluginsLoading,
                     installedPlugins = installedPlugins,
                     installingPluginId = installingGooglePluginId,
-                    onRefresh = onRefreshGooglePlugins,
                     onInstall = onInstallGooglePlugin
                 )
             }
@@ -347,7 +345,6 @@ private fun InstalledPluginsTabView(
     plugins: List<InstalledPluginDto>,
     isLoading: Boolean,
     deletingPluginId: String?,
-    onRefresh: () -> Unit,
     onDeletePlugin: (String, String) -> Unit,
     onSkillClick: (String) -> Unit
 ) {
@@ -355,26 +352,12 @@ private fun InstalledPluginsTabView(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = stringResource(R.string.skills_and_plugins_sub_screen_installed_bundles_extensions),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-            )
-            DsIconButton(
-                icon = DsRoundedIcons.Refresh,
-                label = stringResource(R.string.agent_sheet_ui_refresh),
-                onClick = onRefresh,
-                iconSize = 18.dp,
-                loading = isLoading,
-                loadingIndicatorSize = 16.dp
-            )
-        }
+        Text(
+            text = stringResource(R.string.skills_and_plugins_sub_screen_installed_bundles_extensions),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+        )
 
         if (isLoading && plugins.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -504,33 +487,18 @@ private fun GooglePluginsStoreTabView(
     isLoading: Boolean,
     installedPlugins: List<InstalledPluginDto>,
     installingPluginId: String?,
-    onRefresh: () -> Unit,
     onInstall: (String, String) -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = stringResource(R.string.skills_and_plugins_sub_screen_official_build_with_google_plugins),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-            )
-            DsIconButton(
-                icon = DsRoundedIcons.Refresh,
-                label = stringResource(R.string.agent_sheet_ui_refresh),
-                onClick = onRefresh,
-                iconSize = 18.dp,
-                loading = isLoading,
-                loadingIndicatorSize = 16.dp
-            )
-        }
+        Text(
+            text = stringResource(R.string.skills_and_plugins_sub_screen_official_build_with_google_plugins),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+        )
 
         if (isLoading && catalog.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

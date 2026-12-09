@@ -2,6 +2,7 @@ package ai.antigem.ui.codex
 
 import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.components.openAgentSignInBrowser
+import ai.antigem.ui.cloud.OnAppResume
 import ai.antigem.ui.settings.AutoOpenAgentSignIn
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -255,6 +256,9 @@ fun CodexSettingsScreen(
         reload()
     }
 
+    if (page == CodexSettingsPage.ACCOUNT) {
+        OnAppResume { if (!loading) scope.launch { reload() } }
+    }
     AutoOpenAgentSignIn(login?.loginId, login?.url, enabled = page == CodexSettingsPage.ACCOUNT)
 
     Column(
@@ -277,8 +281,6 @@ fun CodexSettingsScreen(
                         color = agentStatusColor(state)
                     )
                 }
-                DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
-                    onClick = { scope.launch { reload() } }, enabled = !loading, loading = loading)
             }
             val l = login
             when {
@@ -382,7 +384,6 @@ fun CodexSettingsScreen(
                                 style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { backend.refreshRateLimits() } })
                 }
                 Spacer(Modifier.height(8.dp))
                 val lim = limits
@@ -415,8 +416,6 @@ fun CodexSettingsScreen(
                     Text(listOfNotNull(status?.version, if (status?.running == true) "运行中" else state.label).joinToString(" · "),
                         style = AntiGemDesign.typography.rowSubtitle, color = agentStatusColor(state))
                 }
-                DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
-                    onClick = { scope.launch { reload() } }, enabled = !loading, loading = loading)
             }
             AgentCliPath(status?.binary)
             if (managedLocal) {
@@ -571,11 +570,7 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
     }
     LaunchedEffect(backend, inventoryRevision) { reload() }
     SettingsContentCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Codex 原生技能", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-            DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy,
-                loading = busy, onClick = { scope.launch { reload() } })
-        }
+        Text("Codex 原生技能", style = AntiGemDesign.typography.rowTitle)
         error?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) }
         if (!busy && error == null && skills.isEmpty()) {
             Text("当前工作区没有发现技能", style = AntiGemDesign.typography.rowSubtitle)
@@ -677,12 +672,6 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    ai.antigem.ui.designsystem.DsIconButton(
-                        icon = DsRoundedIcons.Refresh,
-                        label = "刷新",
-                        enabled = !loading,
-                        onClick = { refreshAll() }
-                    )
                 }
                 if (loading && settings == null) {
                     DsLoadingRow("正在读取 Codex 记忆状态…")

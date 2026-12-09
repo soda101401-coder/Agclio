@@ -107,6 +107,8 @@ internal fun CommandsSettingsScreen(
     val projectsList by securityManager.projectsList.collectAsState()
     val isProjectsLoading by securityManager.isProjectsLoading.collectAsState()
 
+    LaunchedEffect(Unit) { securityManager.loadSecurityAndProjectSettings() }
+
     CommandsSubScreen(
         defaultApprovalScope = defaultApprovalScope,
         globalSecuritySettings = globalSecuritySettings,
@@ -124,7 +126,6 @@ internal fun CommandsSettingsScreen(
         onSetProjectInheritGlobal = { securityManager.setProjectInheritGlobal(it) },
         onSetProjectPreset = { proj, presetId -> securityManager.applySecurityPreset(proj, presetId) },
         onSetProjectReview = { proj, review -> securityManager.updateProjectReview(proj, review) },
-        onRefreshSecurityAndProjects = { securityManager.loadSecurityAndProjectSettings() },
         onSetDefaultApprovalScope = { scope ->
             settingsWriteScope.launch { authPrefs.setDefaultApprovalScope(scope) }
         },
@@ -290,7 +291,6 @@ private fun CommandsSubScreen(
     onSetProjectInheritGlobal: (ai.antigem.data.remote.AgyHubClient.ProjectItem) -> Unit,
     onSetProjectPreset: (ai.antigem.data.remote.AgyHubClient.ProjectItem, presetId: String) -> Unit,
     onSetProjectReview: (ai.antigem.data.remote.AgyHubClient.ProjectItem, review: String) -> Unit,
-    onRefreshSecurityAndProjects: () -> Unit,
     onSetDefaultApprovalScope: (String) -> Unit,
     onAddPermissionRule: (action: String, pattern: String, decision: String) -> Unit,
     onRemovePermissionRule: (rawRule: String) -> Unit,
@@ -409,17 +409,7 @@ private fun CommandsSubScreen(
     ) {
         // 1. Execution & Review
         Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                DsSectionHeader(title = "执行与审阅")
-                PermissionRefreshAction(
-                    loading = isGlobalSettingsLoading || isProjectsLoading,
-                    onRefresh = onRefreshSecurityAndProjects
-                )
-            }
+            DsSectionHeader(title = "执行与审阅")
 
             SettingsGroupCard(color = cardBg) {
                 Column(
@@ -1022,15 +1012,3 @@ private fun PermissionDecisionChoices(
     }
 }
 
-@Composable
-private fun PermissionRefreshAction(loading: Boolean, onRefresh: () -> Unit) {
-    DsIconButton(
-        icon = DsRoundedIcons.Refresh,
-        label = stringResource(R.string.agent_sheet_ui_refresh),
-        onClick = onRefresh,
-        tint = MaterialTheme.colorScheme.onSurface,
-        iconSize = 20.dp,
-        loading = loading,
-        loadingIndicatorSize = 18.dp
-    )
-}

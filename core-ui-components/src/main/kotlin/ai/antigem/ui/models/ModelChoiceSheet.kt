@@ -1,7 +1,16 @@
 package ai.antigem.ui.models
 
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsModalDialog
+import ai.antigem.ui.designsystem.DsPillSearchField
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.window.DialogProperties
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.QuotaWindowUi
@@ -14,9 +23,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsIconKind
-import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.dsGroupedRowShape
 import ai.antigem.domain.model.AiModel
@@ -54,108 +61,81 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModelChoiceSheet(
     onDismiss: () -> Unit,
-    refreshing: Boolean,
-    onRefresh: (() -> Unit)?,
+    @Suppress("UNUSED_PARAMETER") refreshing: Boolean,
+    @Suppress("UNUSED_PARAMETER") onRefresh: (() -> Unit)?,
     modelCount: Int,
-    actions: @Composable RowScope.() -> Unit = {},
+    actions: (@Composable RowScope.() -> Unit)? = null,
     content: LazyListScope.(query: String, noMatches: String, choose: (() -> Unit) -> Unit) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     var query by rememberSaveable { mutableStateOf("") }
-    var searchOpen by rememberSaveable { mutableStateOf(false) }
-    val canSearch = modelCount > 15
-    LaunchedEffect(canSearch) {
-        if (!canSearch) {
-            searchOpen = false
-            query = ""
-        }
+    val showSearch = modelCount > 3
+    LaunchedEffect(showSearch) {
+        if (!showSearch && query.isNotEmpty()) query = ""
     }
     val noMatches = stringResource(R.string.model_choice_no_matches)
-    val composerWidth = ai.antigem.ui.components.LocalChatComposerWidth.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
     val dismiss by rememberUpdatedState(onDismiss)
-    var closing by remember { mutableStateOf(false) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val maxCardHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.72f).coerceAtMost(580.dp)
     val choose: (() -> Unit) -> Unit = { applySelection ->
-        if (!closing) {
-            closing = true
-            scope.launch {
-                try {
-                    sheetState.hide()
-                    if (!sheetState.isVisible) {
-                        dismiss()
-                        applySelection()
-                    }
-                } finally {
-                    closing = false
-                }
-            }
-        }
+        dismiss()
+        applySelection()
     }
-    DsBottomSheet(
-        modifier = if (composerWidth != null) Modifier else Modifier.padding(horizontal = AntiGemDesign.spacing.lg),
-        sheetMaxWidth = composerWidth ?: 640.dp,
-        onDismiss = { if (!closing) dismiss() },
-        skipPartiallyExpanded = true,
-        sheetState = sheetState,
-        containerColor = ai.antigem.ui.designsystem.dsGroupedCanvasColor(),
-        contentColor = colors.onBackground,
-        shape = RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.composer),
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
+    DsModalDialog(
+        onDismissRequest = { dismiss() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AntiGemDesign.spacing.lg)
+            .widthIn(max = 440.dp)
+            .heightIn(max = maxCardHeight),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        border = BorderStroke(AntiGemDesign.borders.hairline, colors.onSurface.copy(alpha = 0.08f))
     ) {
         Column(
-            Modifier.fillMaxWidth()
-                .fillMaxHeight(0.86f)
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = AntiGemDesign.spacing.lg)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.md)
         ) {
-            DsTopBar(
-                title = stringResource(R.string.main_ui_select_model),
-                navigationIcon = DsIconKind.Back.vector,
-                navigationDescription = stringResource(R.string.agent_approval_panel_back),
-                onNavigateBack = { choose {} }
-            ) {
-                actions()
-                if (canSearch) {
-                    ai.antigem.ui.designsystem.DsIconButton(
-                        icon = if (searchOpen) DsRoundedIcons.Close else DsRoundedIcons.Search,
-                        label = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
-                        tint = colors.onSurfaceVariant,
-                        enabled = !closing,
-                        onClick = {
-                            searchOpen = !searchOpen
-                            if (!searchOpen) query = ""
-                        }
-                    )
-                }
-                if (onRefresh != null) ai.antigem.ui.designsystem.DsIconButton(
-                    icon = DsRoundedIcons.Refresh,
-                    label = stringResource(R.string.agent_sheet_ui_refresh),
-                    tint = colors.onSurfaceVariant,
-                    enabled = !closing && !refreshing,
-                    loading = refreshing,
-                    iconSize = DsRoundedIcons.toolbarSize,
-                    onClick = onRefresh
-                )
-            }
-            if (canSearch && searchOpen) {
-                DsSearchField(
-                    value = query, onValueChange = { query = it },
-                    placeholder = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
-                    clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                    modifier = Modifier.padding(bottom = 12.dp).fillMaxWidth()
-                )
-            }
+            val showBottomBar = showSearch || actions != null
             LazyColumn(
-                Modifier.fillMaxWidth().weight(1f).selectableGroup(),
-                contentPadding = PaddingValues(bottom = 16.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .selectableGroup(),
+                contentPadding = PaddingValues(bottom = if (showBottomBar) AntiGemDesign.spacing.sm else AntiGemDesign.spacing.xs)
             ) {
-                content(if (canSearch && searchOpen) query.trim() else "", noMatches, choose)
+                content(if (showSearch) query.trim() else "", noMatches, choose)
+            }
+            if (showBottomBar) {
+                DsHairlineDivider(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = AntiGemDesign.spacing.xs),
+                    color = colors.onSurface.copy(alpha = 0.08f)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (showSearch) {
+                        DsPillSearchField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
+                            clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                            modifier = Modifier.weight(1f),
+                            containerColor = dsGroupedCanvasColor(),
+                            onSearch = { keyboardController?.hide() }
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    actions?.invoke(this)
+                }
             }
         }
     }
@@ -178,7 +158,22 @@ fun AdvertisedModelSheet(
     ModelChoiceSheet(onDismiss, refreshing, onRefresh, models.size) { query, noMatches, choose ->
         val shown = models.filter { modelMatches(query, it.id, it.displayName, it.description) }
         if (shown.isEmpty()) item("empty") {
-            ModelChoiceMessage(if (query.isNotBlank()) noMatches else stringResource(R.string.main_ui_no_models_loaded))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            ) {
+                ModelChoiceMessage(if (query.isNotBlank()) noMatches else stringResource(R.string.main_ui_no_models_loaded))
+                if (query.isBlank() && onRefresh != null) {
+                    DsButton(
+                        text = stringResource(R.string.chat_screen_reconnect),
+                        onClick = onRefresh,
+                        kind = DsButtonKind.SECONDARY,
+                        enabled = !refreshing,
+                        loading = refreshing,
+                        leadingIcon = DsRoundedIcons.Refresh
+                    )
+                }
+            }
         } else {
             item("models") {
                 ModelChoiceGroupLabel(stringResource(R.string.codex_chat_ui_all_models), shown.size, first = true)
@@ -205,25 +200,33 @@ fun ModelChoiceGroupLabel(
     footer: (@Composable () -> Unit)? = null
 ) {
     Column(
-        Modifier.fillMaxWidth().padding(top = if (first) 0.dp else AntiGemDesign.spacing.xxl, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier.fillMaxWidth().padding(top = if (first) 2.dp else AntiGemDesign.spacing.lg, bottom = AntiGemDesign.spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            val color = MaterialTheme.colorScheme.onSurfaceVariant
-            Text(title, Modifier.weight(1f), color = color, fontSize = 14.sp)
-            Text(stringResource(R.string.main_ui_models, count), color = color, fontSize = 13.sp)
-        }
         if (windows.isNotEmpty() || footer != null) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                    .background(dsGroupedCanvasColor())
+                    .padding(horizontal = AntiGemDesign.spacing.md, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 windows.forEach { QuotaMeter(it) }
                 if (windows.isNotEmpty() && footer != null) {
-                    ai.antigem.ui.designsystem.DsHairlineDivider()
+                    DsHairlineDivider()
                 }
                 footer?.invoke()
             }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val color = MaterialTheme.colorScheme.onSurfaceVariant
+            Text(title, Modifier.weight(1f), color = color, style = AntiGemDesign.typography.sectionTitle)
+            Text(stringResource(R.string.main_ui_models, count), color = color, style = AntiGemDesign.typography.rowSubtitle)
         }
     }
 }
@@ -247,18 +250,12 @@ fun ModelChoiceRow(
     val interaction = remember { MutableInteractionSource() }
     val haptic = LocalHapticFeedback.current
     val selectedFill by dsAnimatedSelectionFill(selected)
-    // Zero inner radius and zero row gap preserve a continuous lazy-list group.
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(dsGroupedRowShape(index, count, AntiGemDesign.radii.cardGroup, 0.dp))
-            .background(colors.surface)
-            .padding(top = if (index == 0) 4.dp else 0.dp, bottom = if (index == count - 1) 4.dp else 0.dp)
-    ) {
+    Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 1.dp)
+                .padding(vertical = 1.dp)
                 .pressScaleFeedback(interaction, pressedScale = 0.98f)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(AntiGemDesign.radii.md))
                 .background(selectedFill)
                 .selectable(
                     selected = selected,
@@ -314,10 +311,10 @@ fun ModelChoiceRow(
 @Composable
 fun ModelChoiceAction(label: String, icon: ImageVector = DsRoundedIcons.Add, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(top = AntiGemDesign.spacing.xxl)
-            .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup)).background(MaterialTheme.colorScheme.surface)
+        Modifier.fillMaxWidth().padding(top = AntiGemDesign.spacing.md)
+            .clip(RoundedCornerShape(AntiGemDesign.radii.md)).background(dsGroupedCanvasColor())
             .clickable(role = Role.Button, onClick = onClick).heightIn(min = AntiGemDesign.sizes.listRow)
-            .padding(horizontal = AntiGemDesign.spacing.lg, vertical = 12.dp),
+            .padding(horizontal = AntiGemDesign.spacing.md, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

@@ -14,6 +14,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.cloud.OnAppResume
 import ai.antigem.ui.settings.AgentMcpHeader
 import ai.antigem.ui.settings.AgentMcpPresets
 import ai.antigem.ui.settings.AgentMcpPresetUi
@@ -340,6 +341,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
 
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    OnAppResume { deps.account.refreshStatus() }
     LaunchedEffect(runtime.id, ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
         deps.config.refreshCliJob()
         deps.account.refreshStatus()
@@ -351,7 +353,6 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
             ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CLAUDE, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Claude Code")
             Spacer(Modifier.width(12.dp))
             Text("Claude Code CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-            DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { deps.account.refreshStatus() })
         }
         when (state) {
             ClaudeStatus.CHECKING -> DsLoadingRow(stringResource(R.string.bridge_ui_checking))
@@ -435,8 +436,6 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                         }
                     )
                 }
-                DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.claude_settings_screen_refresh_usage),
-                    loading = usageRefreshing, enabled = !usageRefreshing, onClick = { deps.account.refreshUsage(force = true) })
             }
             usageError?.let { DsHintBanner(text = stringResource(R.string.claude_settings_screen_could_not_update, it.toString()), tone = DsStatusTone.DANGER) }
             val u = usage ?: return@SettingsContentCard
@@ -631,7 +630,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
     LaunchedEffect(target) { deps.config.loadMcp(cwd, targetRuntimeId) }
 
     Hint(listOfNotNull(targetRuntimeId ?: "远程 CLI", cwd ?: "默认工作区").joinToString(" · "))
-    AgentMcpHeader(servers.size, loading, { deps.config.loadMcp(cwd, targetRuntimeId) }, { addDraft = ClaudeMcpAddRequest(name = "") })
+    AgentMcpHeader(servers.size) { addDraft = ClaudeMcpAddRequest(name = "") }
     // quick presets, like the Antigravity MCP screen
     val deviceId = remember(context) {
         runCatching { android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) }.getOrNull().orEmpty()
@@ -1272,7 +1271,6 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
             Column(Modifier.weight(1f)) {
                 SectionTitle(stringResource(R.string.claude_settings_screen_claude_s_memory, projectName.toString()))
             }
-            DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { deps.config.loadAutoMemory(cwd) })
         }
         val a = auto
         when {

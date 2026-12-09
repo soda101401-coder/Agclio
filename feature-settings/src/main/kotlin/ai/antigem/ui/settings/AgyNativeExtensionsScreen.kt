@@ -50,7 +50,6 @@ private fun AgyNativeCustomizationsScreen() {
         var selected by remember(workspace) { mutableStateOf<AgyNativeConfigTarget?>(null) }
         var adding by remember(workspace) { mutableStateOf<Kind?>(null) }
         var name by remember(workspace) { mutableStateOf("") }
-        var revision by remember(workspace) { mutableIntStateOf(0) }
         var inventory by remember(workspace) { mutableStateOf<Map<Kind, List<String>>>(emptyMap()) }
         var errors by remember(workspace) { mutableStateOf<Map<Kind, String>>(emptyMap()) }
         var busy by remember(workspace) { mutableStateOf(true) }
@@ -60,7 +59,7 @@ private fun AgyNativeCustomizationsScreen() {
             Kind.SKILLS_MANIFEST, Kind.RULES_MANIFEST)
             else listOf(Kind.AGENTS_MD, Kind.GEMINI_MD, Kind.CONFIG_AGENTS_MD, Kind.CONFIG_GEMINI_MD,
                 Kind.HOOKS, Kind.SKILLS_MANIFEST, Kind.RULES_MANIFEST)
-        LaunchedEffect(workspace, revision, selected) {
+        LaunchedEffect(workspace, selected) {
             if (selected != null) return@LaunchedEffect
             busy = true
             inventory = emptyMap()
@@ -97,10 +96,6 @@ private fun AgyNativeCustomizationsScreen() {
                 if (workspace != null) Text(workspace, style = MaterialTheme.typography.bodySmall)
                 else if (projectPath == null) DsHintBanner(text = "未选择工作区")
                 DsHintBanner(text = "仅展示官方标准目录内的直接文件。内置组件、插件、父目录和额外发现清单的实际加载结果由 AGY 决定。可在原生终端使用 /skills 和 /hooks 核查。")
-                DsSettingsGroup(1) {
-                    DsSettingsRow(title = "刷新原生目录", icon = DsRoundedIcons.Refresh,
-                        enabled = !busy, onClick = { revision++ })
-                }
                 if (busy) DsLoadingRow(label = "正在读取原生目录…")
                 for (kind in namedKinds) {
                     DsSectionHeader(kind.title)
@@ -153,11 +148,10 @@ private fun AgyNativeAgentDefinitionsScreen() {
     key(runtime.id, projectPath) {
         var workspaceScope by remember { mutableStateOf(projectPath != null) }
         val workspace = if (workspaceScope) projectPath else null
-        var revision by remember { mutableIntStateOf(0) }
         var busy by remember(workspace) { mutableStateOf(true) }
         var output by remember(workspace) { mutableStateOf<String?>(null) }
         var error by remember(workspace) { mutableStateOf<String?>(null) }
-        LaunchedEffect(workspace, revision) {
+        LaunchedEffect(workspace) {
             busy = true
             output = null
             error = null
@@ -179,10 +173,6 @@ private fun AgyNativeAgentDefinitionsScreen() {
                 equalWidth = true, modifier = Modifier.fillMaxWidth()
             )
             DsHintBanner(text = "由官方 agy agents 命令返回可用 Agent 定义。不调用模型，不启动自定义 Agent；运行中的子 Agent 由当前会话事件和原生 /agents 面板管理。")
-            DsSettingsGroup(1) {
-                DsSettingsRow(title = "刷新官方 Agent 列表", icon = DsRoundedIcons.Refresh,
-                    enabled = !busy, onClick = { revision++ })
-            }
             if (busy) DsLoadingRow(label = "正在读取 AGY CLI…")
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             output?.let { value ->

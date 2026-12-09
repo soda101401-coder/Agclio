@@ -79,11 +79,7 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("官方远程控制", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy, loading = busy,
-                    onClick = { operation { refresh() } })
-            }
+            Text("官方远程控制", style = AntiGemDesign.typography.rowTitle)
             Text("允许通过 OpenAI 官方服务访问当前连接的 Codex 主机。与 Paseo 和云端任务相互独立。",
                 style = AntiGemDesign.typography.rowSubtitle)
             status?.let {

@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -50,6 +51,9 @@ fun PaseoModelSelectorSheet(
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    LaunchedEffect(activeProviderId) {
+        onRefreshProviders()
+    }
     val visibleProviders = if (draft) providers else providers.filter { it.id == activeProviderId }
     ai.antigem.ui.models.ModelChoiceSheet(
         onDismiss = onDismiss,
@@ -96,7 +100,7 @@ fun PaseoModelSelectorSheet(
                         "disabled" -> "此 Provider 已停用。"
                         "unavailable" -> "当前 Daemon 无法启动此 Provider。"
                         "error" -> "Paseo 获取模型失败。"
-                        else -> "暂未返回可选模型，可刷新重试。"
+                        else -> "暂未返回可选模型，请稍后再试。"
                     }
                     ai.antigem.ui.models.ModelChoiceMessage(message, error = provider.status == "error")
                 }
@@ -135,7 +139,7 @@ fun PaseoModelSelectorSheet(
             }
         }
         if (first) item("empty") {
-            ai.antigem.ui.models.ModelChoiceMessage(if (query.isNotEmpty()) noMatches else "暂无可用模型，可刷新或检查 Paseo 连接。")
+            ai.antigem.ui.models.ModelChoiceMessage(if (query.isNotEmpty()) noMatches else "暂无可用模型，请检查 Paseo 连接状态。")
         }
     }
 }

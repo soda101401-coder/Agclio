@@ -95,11 +95,13 @@ internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
                     if (result.omitted > 0) DsHintBanner(text = "另有 "+result.omitted+" 项超限或身份不明确。", tone = DsStatusTone.WARNING)
                 }
             }
-            DsActionGroup(actions = listOf(
-                DsAction("刷新", { catalog = null; error = false; revision++ }, DsButtonKind.TEXT,
-                    enabled = !loading && account.status == "online", leadingIcon = DsRoundedIcons.Refresh),
-                DsAction("关闭", onDismiss, DsButtonKind.PRIMARY)
-            ))
+            DsActionGroup(actions = buildList {
+                if (error) {
+                    add(DsAction("重试", { catalog = null; error = false; revision++ }, DsButtonKind.TEXT,
+                        enabled = !loading && account.status == "online", leadingIcon = DsRoundedIcons.Refresh))
+                }
+                add(DsAction("关闭", onDismiss, DsButtonKind.PRIMARY))
+            })
         }
     }
 }
@@ -114,8 +116,7 @@ internal fun AgyRemoteControlStatus(online: Boolean) {
     }
     var busy by remember(endpoint, online, owner.hostGeneration, owner.generation, owner.accountRevision) { mutableStateOf(false) }
     var error by remember(endpoint, online, owner.hostGeneration, owner.generation, owner.accountRevision) { mutableStateOf(false) }
-    var revision by remember { mutableIntStateOf(0) }
-    LaunchedEffect(endpoint, online, owner.hostGeneration, owner.generation, owner.accountRevision, revision) {
+    LaunchedEffect(endpoint, online, owner.hostGeneration, owner.generation, owner.accountRevision) {
         result = null; busy = false; error = false
         if (!online) return@LaunchedEffect
         busy = true
@@ -131,9 +132,6 @@ internal fun AgyRemoteControlStatus(online: Boolean) {
         result?.enabled == true -> if (result?.hasInstance == true) "已启用 · 原生实例已分配" else "已启用 · 实例未确认"
         result?.enabled == false -> "原生报告未启用"
         else -> "连接后可查询"
-    }, trailing = {
-        DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新原生状态", enabled = online && !busy, loading = busy,
-            onClick = { revision++ })
     })
     Text("与云端 Agent 不同。此处只读取状态；开启或停止请使用官方终端 /remote-control 或服务管理命令。",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

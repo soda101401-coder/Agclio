@@ -45,7 +45,6 @@ fun ProjectPickerDialog(
     onCreateCloud: (() -> Unit)? = null,
     onManageWorkspaces: (() -> Unit)? = null,
     onOpenProjectInstructions: ((ProjectItem) -> Unit)? = null,
-    onRefresh: (() -> Unit)? = null,
     /** Extra items at the bottom of the list (the Antigravity cloud projects). */
     cloudSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
     /** A cloud project is picked: no local choice shows as selected. */
@@ -75,7 +74,7 @@ fun ProjectPickerDialog(
                     projects = projects, activeProject = activeProject, onSelectProject = onSelectProject,
                     onBrowseFolder = onBrowseFolder, onCloneRepo = onCloneRepo, onCreateCloud = onCreateCloud,
                     onManageWorkspaces = onManageWorkspaces, onOpenProjectInstructions = onOpenProjectInstructions,
-                    onRefresh = onRefresh, cloudSection = cloudSection,
+                    cloudSection = cloudSection,
                     cloudSelected = cloudSelected, editable = editable,
                     allowNoWorkspace = allowNoWorkspace, workingDirectoryContent = workingDirectoryContent,
                     onDismiss = onDismiss
@@ -95,7 +94,6 @@ fun ProjectPickerContent(
     onCreateCloud: (() -> Unit)? = null,
     onManageWorkspaces: (() -> Unit)? = null,
     onOpenProjectInstructions: ((ProjectItem) -> Unit)? = null,
-    onRefresh: (() -> Unit)? = null,
     /** Extra items at the bottom of the list (the Antigravity cloud projects). */
     cloudSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
     /** A cloud project is picked: no local choice shows as selected. */
@@ -168,14 +166,6 @@ fun ProjectPickerContent(
                     fontWeight = FontWeight.SemiBold, color = colors.onSurface,
                     modifier = Modifier.weight(1f)
                 )
-                if (onRefresh != null) {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Refresh,
-                        label = stringResource(R.string.agent_sheet_ui_refresh),
-                        onClick = onRefresh,
-                        tint = colors.onSurfaceVariant
-                    )
-                }
                 DsIconButton(
                     icon = DsIconKind.Close.vector,
                     label = stringResource(R.string.accounts_ui_close),
@@ -198,7 +188,7 @@ fun ProjectPickerContent(
                 workingDirectoryContent()
                 DsHairlineDivider(Modifier.padding(vertical = 6.dp))
             }
-            if (listedProjects.isNotEmpty() || (inline && onRefresh != null)) item(key = "local_header") {
+            if (listedProjects.isNotEmpty()) item(key = "local_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -207,14 +197,6 @@ fun ProjectPickerContent(
                         title = stringResource(R.string.workspace_picker_local),
                         modifier = Modifier.weight(1f)
                     )
-                    if (inline && onRefresh != null) {
-                        DsIconButton(
-                            icon = DsRoundedIcons.Refresh,
-                            label = stringResource(R.string.agent_sheet_ui_refresh),
-                            onClick = onRefresh,
-                            tint = colors.onSurfaceVariant
-                        )
-                    }
                 }
             }
             itemsIndexed(listedProjects, key = { _, project -> project.path }) { index, project ->

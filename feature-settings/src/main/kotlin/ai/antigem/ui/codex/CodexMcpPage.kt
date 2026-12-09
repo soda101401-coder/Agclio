@@ -143,7 +143,7 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
         val targetLabel = if (threadId != null && !remote) backend.nativeRuntimeId(threadId) ?: "会话所属环境" else target
         Text(if (threadId != null) "会话所属 CLI · $targetLabel" else "当前设置环境 · $targetLabel",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        AgentMcpHeader(servers.size, loading, { scope.launch { reload() } }, { draft = McpDraft() })
+        AgentMcpHeader(servers.size) { draft = McpDraft() }
         DsGroupedCard {
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(SettingsDesign.PageGutter)) }
             when {

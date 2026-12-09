@@ -114,11 +114,11 @@ internal fun SharedMcpContent(
             DsHintBanner(text = if (agyWorkspace == null) "AGY 分配写入官方全局 MCP 文件；其他 Agent 的作用域不变。"
                 else "AGY 分配写入当前工作区 .agents/mcp_config.json；其他 Agent 的作用域不变。")
         }
-        DsSettingsGroup(3) { index ->
+        DsSettingsGroup(2) { index ->
             when (index) {
                 0 -> DsSettingsRow(title = stringResource(R.string.shared_mcp_add), icon = DsRoundedIcons.Add,
                     enabled = !busy, onClick = { editing = null; draft = McpDraft() })
-                1 -> Box {
+                else -> Box {
                     DsSettingsRow(title = stringResource(R.string.shared_mcp_presets), icon = DsRoundedIcons.Mcp,
                         enabled = !busy, onClick = { showPresets = true })
                     DsAnchoredPopup(
@@ -147,8 +147,6 @@ internal fun SharedMcpContent(
                         }
                     }
                 }
-                else -> DsSettingsRow(title = stringResource(R.string.shared_mcp_refresh), icon = DsRoundedIcons.Refresh,
-                    enabled = !busy, onClick = { perform { } })
             }
         }
         if (busy) DsLoadingRow(label = stringResource(R.string.shared_mcp_loading))
