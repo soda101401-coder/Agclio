@@ -131,15 +131,14 @@ fun DsCard(
     flat: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val materialColor = dsMaterialCardColor(containerColor)
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(cornerRadius),
-        color = materialColor,
+        color = containerColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
         border = BorderStroke(AntiGemDesign.borders.hairline, borderColor),
         tonalElevation = AntiGemDesign.elevation.flat,
-        shadowElevation = if (flat || isAppInDarkTheme() || materialColor.alpha < 1f) 0.dp else 1.dp
+        shadowElevation = if (flat || isAppInDarkTheme() || containerColor.alpha < 1f) 0.dp else 1.dp
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
@@ -159,15 +158,14 @@ fun DsGroupedCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
-    val materialColor = dsMaterialCardColor(containerColor)
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
-        color = materialColor,
+        color = containerColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
         border = if (isDark) BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)) else null,
         tonalElevation = 0.dp,
-        shadowElevation = if (isDark || materialColor.alpha < 1f) 0.dp else 0.5.dp
+        shadowElevation = if (isDark || containerColor.alpha < 1f) 0.dp else 0.5.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth(), content = content)
     }
@@ -195,7 +193,7 @@ fun DsSettingsGroup(
             Box(
                 Modifier.fillMaxWidth()
                     .clip(dsGroupedRowShape(index, count, outside = outer, inside = inner))
-                    .background(dsMaterialCardColor(containerColor))
+                    .background(containerColor)
             ) { item(index) }
         }
     }
