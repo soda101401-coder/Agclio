@@ -166,57 +166,33 @@ internal fun ExecutionRecordDetails(
     val tab = selected.takeIf { it in available } ?: available.first()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
         if (available.size > 1) {
-            Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    available.forEach { item ->
-                        val isSelected = item == tab
-                        val label = stringResource(when (item) {
-                            ExecutionDetailTab.PLAN -> R.string.agclio_execution_plan
-                            ExecutionDetailTab.STEPS -> R.string.agclio_execution_steps
-                            ExecutionDetailTab.DIFF -> R.string.agclio_execution_changes
-                            ExecutionDetailTab.LOGS -> R.string.agclio_execution_logs
-                            ExecutionDetailTab.AGENTS -> R.string.agclio_execution_agents
-                        })
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(
-                                    minWidth = AntiGemDesign.sizes.touchTarget,
-                                    minHeight = AntiGemDesign.sizes.touchTarget
-                                )
-                                .selectable(selected = isSelected, role = Role.Tab) { selected = item },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .heightIn(min = 24.dp)
-                                    .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                                    .background(
-                                        if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f)
-                                        else Color.Transparent
-                                    )
-                                    .padding(horizontal = 9.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
+            val planLabel = stringResource(R.string.agclio_execution_plan)
+            val stepsLabel = stringResource(R.string.agclio_execution_steps)
+            val diffLabel = stringResource(R.string.agclio_execution_changes)
+            val logsLabel = stringResource(R.string.agclio_execution_logs)
+            val agentsLabel = stringResource(R.string.agclio_execution_agents)
+            val tabOptions = remember(available, planLabel, stepsLabel, diffLabel, logsLabel, agentsLabel) {
+                available.map { item ->
+                    DsSegmentOption(
+                        value = item,
+                        label = when (item) {
+                            ExecutionDetailTab.PLAN -> planLabel
+                            ExecutionDetailTab.STEPS -> stepsLabel
+                            ExecutionDetailTab.DIFF -> diffLabel
+                            ExecutionDetailTab.LOGS -> logsLabel
+                            ExecutionDetailTab.AGENTS -> agentsLabel
                         }
-                    }
+                    )
                 }
-                DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
             }
+            DsSlidingSelector(
+                options = tabOptions,
+                selected = tab,
+                onSelect = { selected = it },
+                style = DsSlidingSelectorStyle.HighContrast,
+                size = DsSlidingSelectorSize.Compact,
+                modifier = Modifier.padding(bottom = AntiGemDesign.spacing.xxs)
+            )
         }
         Box(if (bounded) Modifier.weight(1f, fill = false) else Modifier) {
             if (tab == ExecutionDetailTab.PLAN) {

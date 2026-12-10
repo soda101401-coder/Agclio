@@ -386,7 +386,7 @@ internal fun ChatTimeline(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 0.dp)
+                                                    .padding(horizontal = 16.dp, vertical = 4.dp)
                                             ) {
                                                 ai.antigem.ui.components.TurnExecutionSummaryCard(
                                                     summaryText = "",

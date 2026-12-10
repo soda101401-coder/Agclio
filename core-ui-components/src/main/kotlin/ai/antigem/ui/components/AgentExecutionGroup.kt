@@ -84,12 +84,26 @@ internal fun AgentExecutionSurface(
     modifier: Modifier = Modifier,
     showSurface: Boolean = true,
     cornerRadius: androidx.compose.ui.unit.Dp = AntiGemDesign.radii.md,
+    accentBorderColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val dark = isAppInDarkTheme()
+    val scheme = MaterialTheme.colorScheme
+    // Keep surface fill stable across active/idle transitions so light themes never flash to white (#FCFCFC).
+    val stableSurface = androidx.compose.ui.graphics.lerp(
+        scheme.surfaceContainerLow,
+        scheme.surfaceContainerLowest,
+        if (dark) 0.18f else 0.42f
+    )
     DsCard(
         modifier = modifier,
-        containerColor = if (!showSurface) Color.Transparent else if (active) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-        borderColor = if (showSurface) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f) else Color.Transparent,
+        containerColor = if (!showSurface) Color.Transparent else stableSurface,
+        borderColor = when {
+            !showSurface -> Color.Transparent
+            accentBorderColor != null -> accentBorderColor
+            active -> scheme.outlineVariant.copy(alpha = if (dark) 0.72f else 0.85f)
+            else -> scheme.outlineVariant.copy(alpha = if (dark) 0.50f else 0.65f)
+        },
         cornerRadius = cornerRadius,
         contentPadding = PaddingValues(0.dp),
         flat = true,
