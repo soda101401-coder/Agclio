@@ -36,8 +36,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -639,7 +637,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
     detail?.let { (p, body) ->
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
         ai.antigem.ui.designsystem.DsConfirmDialog(
-            title = p.title, message = body, confirmLabel = "复制 ID", dismissLabel = "关闭",
+            title = AgentCatalogText.name(p.title), message = body, confirmLabel = "复制 ID", dismissLabel = "关闭",
             onConfirm = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(p.id)); detail = null },
             onDismiss = { detail = null }
         )

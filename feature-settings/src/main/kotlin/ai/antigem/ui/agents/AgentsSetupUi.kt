@@ -95,7 +95,7 @@ private val AGENT_OPTIONS = listOf(
     ),
     AgentOption(
         AgentKind.DSH,
-        "DeepSeek DSH",
+        "DSH",
         R.string.settings_section_dsh_subtitle
     )
 )

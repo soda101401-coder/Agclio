@@ -195,19 +195,34 @@ internal fun ChatTopBar(
 
                 remember(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
                 val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
-                val activeAgent = if (isPaseoChat) ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) ?: newChatAgent else currentConv?.agent ?: newChatAgent
-                val orderedAgents = remember(enabledAgents) {
+                val allAcpProviders by viewModel.acpProviders.collectAsState()
+                val dshAcpProvider = remember(allAcpProviders) {
+                    allAcpProviders.firstOrNull {
+                        it.enabled && !it.usesAgyAccount && nativeAgentForCustomAcp(it) == ai.antigem.domain.model.AgentKind.DSH
+                    }
+                }
+                val promotedAcpAgent = remember(currentConv?.acpProvider, allAcpProviders) {
+                    val id = currentConv?.acpProvider?.takeIf { it.isNotBlank() } ?: return@remember null
+                    allAcpProviders.firstOrNull { it.id == id }?.let(::nativeAgentForCustomAcp)
+                }
+                val activeAgent = when {
+                    promotedAcpAgent != null -> promotedAcpAgent
+                    isPaseoChat -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) ?: newChatAgent
+                    else -> currentConv?.agent ?: newChatAgent
+                }
+                val orderedAgents = remember(enabledAgents, dshAcpProvider) {
                     listOf(
                         ai.antigem.domain.model.AgentKind.AGY,
                         ai.antigem.domain.model.AgentKind.OPENCODE,
                         ai.antigem.domain.model.AgentKind.CODEX,
                         ai.antigem.domain.model.AgentKind.CLAUDE,
                         ai.antigem.domain.model.AgentKind.DSH,
-                    ).filter { it in enabledAgents }
+                    ).filter {
+                        it in enabledAgents || (it == ai.antigem.domain.model.AgentKind.DSH && dshAcpProvider != null)
+                    }
                 }
-                val allAcpProviders by viewModel.acpProviders.collectAsState()
                 val enabledCustomAcp = remember(allAcpProviders) {
-                    allAcpProviders.filter { it.enabled && !it.usesAgyAccount }
+                    allAcpProviders.filter { it.enabled && !it.usesAgyAccount && nativeAgentForCustomAcp(it) == null }
                 }
                 val activeCustomAcp = remember(currentConv?.acpProvider, enabledCustomAcp) {
                     val id = currentConv?.acpProvider?.takeIf { it.isNotBlank() } ?: return@remember null
@@ -240,8 +255,16 @@ internal fun ChatTopBar(
                 val currentWorkspacePath = currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/').orEmpty()
 
                 val handlePickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = { agent ->
-                    if (agent != activeAgent || isPaseoChat || activeCustomAcp != null) {
-                        if (isChatStarted || activeCustomAcp != null) {
+                    if (agent == ai.antigem.domain.model.AgentKind.DSH && agent !in enabledAgents && dshAcpProvider != null) {
+                        if (dshAcpProvider.id != currentConv?.acpProvider) {
+                            if (isChatStarted) {
+                                onSaveCurrentScroll()
+                                onClearConversationBackStack()
+                            }
+                            viewModel.startNewAcpChat(dshAcpProvider)
+                        }
+                    } else if (agent != activeAgent || isPaseoChat || activeCustomAcp != null || promotedAcpAgent != null) {
+                        if (isChatStarted || activeCustomAcp != null || promotedAcpAgent != null) {
                             onSaveCurrentScroll()
                             onClearConversationBackStack()
                             if (!isPaseoChat) viewModel.startNewChat(agent)
@@ -276,7 +299,7 @@ internal fun ChatTopBar(
                             DsSegmentOption(value = agent.name, label = label, contentDescription = when (agent) {
                                 ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude Code"
                                 ai.antigem.domain.model.AgentKind.AGY -> "Antigravity"
-                                ai.antigem.domain.model.AgentKind.DSH -> "DeepSeek Harness"
+                                ai.antigem.domain.model.AgentKind.DSH -> "DSH"
                                 else -> label
                             })
                         }
@@ -452,6 +475,12 @@ internal fun ChatTopBar(
                                         } else if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
                                             ai.antigem.ui.components.AgentBrandLogo(
                                                 agent = activeAgent,
+                                                size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
+                                                tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
+                                            )
+                                        } else {
+                                            ai.antigem.ui.components.BrandLogo(
+                                                spec = ai.antigem.ui.components.BrandMarks.PASEO,
                                                 size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
                                                 tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
                                             )
@@ -723,6 +752,12 @@ internal fun ChatTopBar(
                                                     size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
                                                     tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
                                                 )
+                                            } else {
+                                                ai.antigem.ui.components.BrandLogo(
+                                                    spec = ai.antigem.ui.components.BrandMarks.PASEO,
+                                                    size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
+                                                    tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
+                                                )
                                             }
                                             Text(
                                                 text = label,
@@ -792,6 +827,13 @@ internal fun ChatTopBar(
                                 } else if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
                                     ai.antigem.ui.components.AgentBrandLogo(
                                         agent = activeAgent,
+                                        size = ai.antigem.ui.components.BrandLogoSizes.Title,
+                                        tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                } else {
+                                    ai.antigem.ui.components.BrandLogo(
+                                        spec = ai.antigem.ui.components.BrandMarks.PASEO,
                                         size = ai.antigem.ui.components.BrandLogoSizes.Title,
                                         tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
                                     )
@@ -1227,6 +1269,17 @@ private fun TopBarWorkspaceDropdownPopover(
             onClick = { closeWithAction(onOpenFullPicker) },
             leadingIcon = { Icon(DsRoundedIcons.FolderOpen, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
         )
+    }
+}
+
+private fun nativeAgentForCustomAcp(provider: ai.antigem.data.agent.acp.AcpProvider): ai.antigem.domain.model.AgentKind? {
+    val registry = provider.registryId.trim().lowercase()
+    val id = provider.id.trim().lowercase()
+    val cmd = provider.command.firstOrNull()?.substringAfterLast('/')?.trim()?.lowercase().orEmpty()
+    return when {
+        registry == "deepseek-harness" || id == "dsh" || cmd == "dsh" ->
+            ai.antigem.domain.model.AgentKind.DSH
+        else -> null
     }
 }
 

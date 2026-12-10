@@ -19,7 +19,9 @@ import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -47,17 +49,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -133,13 +126,13 @@ internal fun DshMcpPage(backend: DshChatBackend) {
         ) {
             DsButton(
                 text = "添加 MCP",
-                leadingIcon = Icons.Outlined.Add,
+                leadingIcon = DsRoundedIcons.Add,
                 onClick = { showAddDialog = true },
                 modifier = Modifier.weight(1f)
             )
             DsButton(
                 text = "刷新",
-                leadingIcon = Icons.Outlined.Refresh,
+                leadingIcon = DsRoundedIcons.Refresh,
                 kind = DsButtonKind.SECONDARY,
                 enabled = !loading,
                 onClick = { reload() }
@@ -281,7 +274,7 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DsButton(
                             text = if (isBusy) "处理中…" else "测试连接",
-                            leadingIcon = Icons.Outlined.PlayArrow,
+                            leadingIcon = DsRoundedIcons.Play,
                             kind = DsButtonKind.SECONDARY,
                             enabled = !isBusy,
                             onClick = {
@@ -297,7 +290,7 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                         if (enabled) {
                             DsButton(
                                 text = "重启",
-                                leadingIcon = Icons.Outlined.Refresh,
+                                leadingIcon = DsRoundedIcons.Refresh,
                                 kind = DsButtonKind.SECONDARY,
                                 enabled = !isBusy,
                                 onClick = {
@@ -314,7 +307,7 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                         if (isConfigured) {
                             DsButton(
                                 text = "删除",
-                                leadingIcon = Icons.Outlined.DeleteOutline,
+                                leadingIcon = DsRoundedIcons.Delete,
                                 kind = DsButtonKind.DANGER,
                                 enabled = !isBusy,
                                 onClick = { confirmDelete = name }
@@ -433,11 +426,56 @@ private fun DshAddMcpDialog(
     var validationError by remember { mutableStateOf<String?>(null) }
     val editing = initialConfig != null
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (editing) "编辑 DSH MCP 服务器" else "添加 DSH MCP 服务器") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    DsConfirmDialog(
+        title = if (editing) "编辑 DSH MCP 服务器" else "添加 DSH MCP 服务器",
+        confirmLabel = if (editing) "保存" else "保存并启用",
+        dismissLabel = "取消",
+        onConfirm = {
+            val trimmedName = name.trim()
+            if (!trimmedName.matches(Regex("^[A-Za-z0-9_-]{1,32}$"))) {
+                validationError = "名称仅支持 1-32 位字母、数字、下划线或连字符"
+                return@DsConfirmDialog
+            }
+            if (transportTab == 0) {
+                val trimmedUrl = url.trim()
+                if (!trimmedUrl.startsWith("http://") && !trimmedUrl.startsWith("https://")) {
+                    validationError = "请输入有效的 http:// 或 https:// 地址"
+                    return@DsConfirmDialog
+                }
+                val headers = parseKeyValueLines(headersText, ':')
+                val cfg = buildJsonObject {
+                    put("transport", JsonPrimitive("streamable-http"))
+                    put("url", JsonPrimitive(trimmedUrl))
+                    put("enabled", JsonPrimitive(initialEnabled))
+                    if (headers.isNotEmpty()) {
+                        put("headers", buildJsonObject { headers.forEach { (k, v) -> put(k, JsonPrimitive(v)) } })
+                    }
+                }
+                onSave(trimmedName, cfg)
+            } else {
+                val trimmedCmd = command.trim()
+                if (trimmedCmd.isBlank()) {
+                    validationError = "请输入启动命令"
+                    return@DsConfirmDialog
+                }
+                val args = argsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+                val env = parseKeyValueLines(envText, '=')
+                val cfg = buildJsonObject {
+                    put("transport", JsonPrimitive("stdio"))
+                    put("command", JsonPrimitive(trimmedCmd))
+                    put("enabled", JsonPrimitive(initialEnabled))
+                    if (args.isNotEmpty()) {
+                        put("args", buildJsonArray { args.forEach { add(JsonPrimitive(it)) } })
+                    }
+                    if (env.isNotEmpty()) {
+                        put("env", buildJsonObject { env.forEach { (k, v) -> put(k, JsonPrimitive(v)) } })
+                    }
+                }
+                onSave(trimmedName, cfg)
+            }
+        },
+        onDismiss = onDismiss
+    ) {
                 DsSlidingSelector(
                     options = listOf(
                         DsSegmentOption(0, "远程 HTTP"),
@@ -493,56 +531,7 @@ private fun DshAddMcpDialog(
                 validationError?.let {
                     Text(it, style = AntiGemDesign.typography.rowSubtitle, color = AppColors.error)
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val trimmedName = name.trim()
-                if (!trimmedName.matches(Regex("^[A-Za-z0-9_-]{1,32}$"))) {
-                    validationError = "名称仅支持 1-32 位字母、数字、下划线或连字符"
-                    return@TextButton
-                }
-                if (transportTab == 0) {
-                    val trimmedUrl = url.trim()
-                    if (!trimmedUrl.startsWith("http://") && !trimmedUrl.startsWith("https://")) {
-                        validationError = "请输入有效的 http:// 或 https:// 地址"
-                        return@TextButton
-                    }
-                    val headers = parseKeyValueLines(headersText, ':')
-                    val cfg = buildJsonObject {
-                        put("transport", JsonPrimitive("streamable-http"))
-                        put("url", JsonPrimitive(trimmedUrl))
-                        put("enabled", JsonPrimitive(initialEnabled))
-                        if (headers.isNotEmpty()) {
-                            put("headers", buildJsonObject { headers.forEach { (k, v) -> put(k, JsonPrimitive(v)) } })
-                        }
-                    }
-                    onSave(trimmedName, cfg)
-                } else {
-                    val trimmedCmd = command.trim()
-                    if (trimmedCmd.isBlank()) {
-                        validationError = "请输入启动命令"
-                        return@TextButton
-                    }
-                    val args = argsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-                    val env = parseKeyValueLines(envText, '=')
-                    val cfg = buildJsonObject {
-                        put("transport", JsonPrimitive("stdio"))
-                        put("command", JsonPrimitive(trimmedCmd))
-                        put("enabled", JsonPrimitive(initialEnabled))
-                        if (args.isNotEmpty()) {
-                            put("args", buildJsonArray { args.forEach { add(JsonPrimitive(it)) } })
-                        }
-                        if (env.isNotEmpty()) {
-                            put("env", buildJsonObject { env.forEach { (k, v) -> put(k, JsonPrimitive(v)) } })
-                        }
-                    }
-                    onSave(trimmedName, cfg)
-                }
-            }) { Text(if (editing) "保存" else "保存并启用") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
+    }
 }
 
 @Composable
@@ -787,7 +776,7 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
 
         DsSlidingSelector(
             options = listOf(
-                DsSegmentOption(0, "已安装 (${bundles.size})"),
+                DsSegmentOption(0, "已安装 (${bundles.count { it.readOnlyReason == null || it.optional }})"),
                 DsSegmentOption(1, "插件市场")
             ),
             selected = selectedTab,
@@ -829,20 +818,20 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
             ) {
                 DsButton(
                     text = "安装插件",
-                    leadingIcon = Icons.Outlined.Download,
+                    leadingIcon = DsRoundedIcons.Download,
                     onClick = { showInstallDialog = true },
                     modifier = Modifier.weight(1f)
                 )
                 DsButton(
                     text = "刷新",
-                    leadingIcon = Icons.Outlined.Refresh,
+                    leadingIcon = DsRoundedIcons.Refresh,
                     kind = DsButtonKind.SECONDARY,
                     enabled = !loading,
                     onClick = { reloadInstalled() }
                 )
                 DsButton(
                     text = if (marketLoading) "检查中…" else "检查更新",
-                    leadingIcon = Icons.Outlined.Search,
+                    leadingIcon = DsRoundedIcons.Search,
                     kind = DsButtonKind.SECONDARY,
                     enabled = !loading && !marketLoading,
                     onClick = { checkUpdates() }
@@ -858,8 +847,10 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                     subtitle = "点击上方「安装插件」按 npm 包名或 Git 地址安装，或切换到「插件市场」浏览。"
                 )
             } else {
-                val installedThirdParty = remember(bundles) { bundles.filter { !it.optional } }
+                val installedThirdParty = remember(bundles) { bundles.filter { !it.optional && it.readOnlyReason == null } }
                 val optionalOfficial = remember(bundles) { bundles.filter { it.optional } }
+                val builtinReadOnly = remember(bundles) { bundles.filter { !it.optional && it.readOnlyReason != null } }
+                var showBuiltinBundles by remember { mutableStateOf(false) }
 
                 if (installedThirdParty.isNotEmpty()) {
                     Text("已安装插件", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -961,6 +952,28 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                     }
                 }
 
+                if (builtinReadOnly.isNotEmpty()) {
+                    SettingsContentCard {
+                        DsDisclosureHeader(
+                            title = "内置核心组件（${builtinReadOnly.size}，只读）",
+                            expanded = showBuiltinBundles,
+                            onToggle = { showBuiltinBundles = !showBuiltinBundles }
+                        )
+                        DsExpandableContent(expanded = showBuiltinBundles) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                builtinReadOnly.forEach { bundle ->
+                                    DshBundleCard(
+                                        bundle = bundle,
+                                        busy = false,
+                                        onToggle = {},
+                                        onRemove = null
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (pluginEntries.isNotEmpty()) {
                     Text("运行时插件条目", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     SettingsContentCard {
@@ -1044,7 +1057,7 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                 )
                 DsButton(
                     text = "搜索",
-                    leadingIcon = Icons.Outlined.Search,
+                    leadingIcon = DsRoundedIcons.Search,
                     enabled = !marketLoading,
                     onClick = { reloadMarket(query = marketQuery) }
                 )
@@ -1072,9 +1085,10 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    itemVerticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         plugin.displayTitle,
@@ -1107,7 +1121,7 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                             if (!isInstalled) {
                                 DsButton(
                                     text = if (isBusy) "安装中…" else "安装",
-                                    leadingIcon = Icons.Outlined.Download,
+                                    leadingIcon = DsRoundedIcons.Download,
                                     enabled = !isBusy && plugin.compatible,
                                     onClick = {
                                         scope.launch {
@@ -1132,7 +1146,7 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                             } else if (updateTarget != null) {
                                 DsButton(
                                     text = if (isBusy) "更新中…" else "更新到 v$updateTarget",
-                                    leadingIcon = Icons.Outlined.Refresh,
+                                    leadingIcon = DsRoundedIcons.Refresh,
                                     enabled = !isBusy && plugin.compatible,
                                     onClick = {
                                         scope.launch {
@@ -1212,29 +1226,16 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
     }
 
     confirmConnectorAction?.let { (account, button) ->
-        AlertDialog(
-            onDismissRequest = { confirmConnectorAction = null },
-            title = { Text(button.confirmTitle?.takeIf { it.isNotBlank() } ?: button.label) },
-            text = if (!button.confirmBody.isNullOrBlank()) {
-                { Text(button.confirmBody) }
-            } else {
-                null
+        DsConfirmDialog(
+            title = button.confirmTitle?.takeIf { it.isNotBlank() } ?: button.label,
+            message = button.confirmBody?.takeIf { it.isNotBlank() },
+            confirmLabel = button.confirmLabel?.takeIf { it.isNotBlank() } ?: "确认",
+            dismissLabel = "取消",
+            onConfirm = {
+                confirmConnectorAction = null
+                runConnectorButton(account, button)
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmConnectorAction = null
-                        runConnectorButton(account, button)
-                    }
-                ) {
-                    Text(button.confirmLabel?.takeIf { it.isNotBlank() } ?: "确认")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmConnectorAction = null }) {
-                    Text("取消")
-                }
-            }
+            onDismiss = { confirmConnectorAction = null }
         )
     }
 }
@@ -1259,9 +1260,10 @@ private fun DshBundleCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         bundle.displayTitle,
@@ -1287,7 +1289,12 @@ private fun DshBundleCard(
                     Text(desc, style = AntiGemDesign.typography.rowSubtitle)
                 }
                 bundle.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
-                    Text(err, style = AntiGemDesign.typography.rowSubtitle, color = AppColors.error)
+                    val readableErr = when (err) {
+                        "unsupported-platform" -> "当前平台不支持此插件"
+                        "missing-dependency" -> "缺少运行依赖"
+                        else -> err
+                    }
+                    Text(readableErr, style = AntiGemDesign.typography.rowSubtitle, color = AppColors.error)
                 }
             }
             DsSwitch(
@@ -1386,7 +1393,7 @@ private fun DshBundleCard(
                 Spacer(Modifier.weight(1f))
                 DsButton(
                     text = if (busy) "更新中…" else "更新",
-                    leadingIcon = Icons.Outlined.Refresh,
+                    leadingIcon = DsRoundedIcons.Refresh,
                     kind = DsButtonKind.SECONDARY,
                     enabled = !busy,
                     onClick = { onUpdate.invoke(latestVersion) }
@@ -1397,7 +1404,7 @@ private fun DshBundleCard(
             Spacer(Modifier.height(8.dp))
             DsButton(
                 text = "卸载",
-                leadingIcon = Icons.Outlined.DeleteOutline,
+                leadingIcon = DsRoundedIcons.Delete,
                 kind = DsButtonKind.DANGER,
                 enabled = !busy,
                 onClick = onRemove
@@ -1450,46 +1457,40 @@ private fun DshInstallPluginDialog(
     var spec by remember { mutableStateOf("") }
     var regTab by remember { mutableIntStateOf(0) } // 0: mirror, 1: official, 2: default
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("安装 DSH 插件") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                DsTextField(
-                    value = spec,
-                    onValueChange = { spec = it },
-                    label = "npm 包名或 Git 地址",
-                    placeholder = "例如 @scope/dsh-plugin 或 github:user/repo"
-                )
-                Text("安装源", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                DsSlidingSelector(
-                    options = listOf(
-                        DsSegmentOption(0, "国内镜像"),
-                        DsSegmentOption(1, "npm 官方"),
-                        DsSegmentOption(2, "引擎默认")
-                    ),
-                    selected = regTab,
-                    onSelect = { regTab = it },
-                    equalWidth = true,
-                    style = DsSlidingSelectorStyle.HighContrast
-                )
+    DsConfirmDialog(
+        title = "安装 DSH 插件",
+        confirmLabel = "安装",
+        dismissLabel = "取消",
+        confirmEnabled = spec.trim().isNotEmpty(),
+        onConfirm = {
+            val reg = when (regTab) {
+                0 -> registries.mirror
+                1 -> registries.official
+                else -> null
             }
+            onInstall(spec.trim(), reg)
         },
-        confirmButton = {
-            TextButton(
-                enabled = spec.trim().isNotEmpty(),
-                onClick = {
-                    val reg = when (regTab) {
-                        0 -> registries.mirror
-                        1 -> registries.official
-                        else -> null
-                    }
-                    onInstall(spec.trim(), reg)
-                }
-            ) { Text("安装") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
+        onDismiss = onDismiss
+    ) {
+        DsTextField(
+            value = spec,
+            onValueChange = { spec = it },
+            label = "npm 包名或 Git 地址",
+            placeholder = "例如 @scope/dsh-plugin 或 github:user/repo"
+        )
+        Text("安装源", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        DsSlidingSelector(
+            options = listOf(
+                DsSegmentOption(0, "国内镜像"),
+                DsSegmentOption(1, "npm 官方"),
+                DsSegmentOption(2, "引擎默认")
+            ),
+            selected = regTab,
+            onSelect = { regTab = it },
+            equalWidth = true,
+            style = DsSlidingSelectorStyle.HighContrast
+        )
+    }
 }
 
 @Composable
@@ -1526,7 +1527,7 @@ internal fun DshSkillsPage(backend: DshChatBackend) {
                     Spacer(Modifier.width(8.dp))
                     DsButton(
                         text = "刷新",
-                        leadingIcon = Icons.Outlined.Refresh,
+                        leadingIcon = DsRoundedIcons.Refresh,
                         kind = DsButtonKind.SECONDARY,
                         onClick = { backend.refreshSlashCommands() }
                     )
@@ -1575,7 +1576,7 @@ private fun DshNotConnectedCard(backend: DshChatBackend) {
         Spacer(Modifier.height(10.dp))
         DsButton(
             text = "连接本地 DSH 引擎",
-            leadingIcon = Icons.Outlined.PlayArrow,
+            leadingIcon = DsRoundedIcons.Play,
             onClick = { backend.start(autoInstallIfMissing = false) }
         )
     }

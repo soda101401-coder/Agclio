@@ -45,6 +45,7 @@ class BrandMarksTest {
         assertEquals("alibaba", BrandMarks.forProvider("dashscope", "Aliyun DashScope")?.monoAsset)
         assertEquals("volcengine", BrandMarks.forProvider("ark", "Volcengine Ark")?.monoAsset)
         assertEquals("zai", BrandMarks.forProvider("z.ai", "Z.ai")?.monoAsset)
+        assertEquals("paseo", BrandMarks.forProvider("paseo", "Paseo")?.monoAsset)
         assertNull(BrandMarks.forProvider("custom-internal-gateway", "Custom"))
     }
 

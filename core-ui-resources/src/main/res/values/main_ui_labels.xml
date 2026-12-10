@@ -147,6 +147,7 @@
     <string name="main_ui_y">"%1$sy"</string>
     <string name="main_ui_you_can_change_this_anytime_in_settings">"You can change this anytime in Settings."</string>
     <string name="main_ui_new_chat_title">"New Chat"</string>
+    <string name="chat_history_drawer_new_chat_short">"Chat"</string>
     <string name="main_ui_conversation_title">"Conversation"</string>
     <string name="main_ui_walkthrough">"Walkthrough"</string>
 </resources>

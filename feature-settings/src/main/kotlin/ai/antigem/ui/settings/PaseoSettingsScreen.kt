@@ -216,7 +216,12 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             DsSettingsRow(
                 title = "启用 Paseo",
                 subtitle = "关闭后不启动本机 Daemon 并在聊天入口隐藏；开启后由 Paseo 自行管理全部模型与插件",
-                icon = DsRoundedIcons.Hub,
+                leading = {
+                    ai.antigem.ui.components.BrandLogo(
+                        spec = ai.antigem.ui.components.BrandMarks.PASEO,
+                        size = ai.antigem.ui.components.BrandLogoSizes.Settings
+                    )
+                },
                 onClick = { backend.setEnabled(!saved.enabled) },
                 trailing = {
                     DsSwitch(
@@ -237,7 +242,12 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             DsSettingsRow(
                 title = "Paseo",
                 subtitle = saved.endpoint.takeIf { it.isNotBlank() },
-                icon = DsRoundedIcons.Hub,
+                leading = {
+                    ai.antigem.ui.components.BrandLogo(
+                        spec = ai.antigem.ui.components.BrandMarks.PASEO,
+                        size = ai.antigem.ui.components.BrandLogoSizes.Settings
+                    )
+                },
                 trailing = {
                     DsStatusPill(startupLabel, tone = startupTone)
                 }
@@ -268,7 +278,15 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         localService.legacyInstalled -> stringResource(R.string.paseo_local_service_legacy)
                         else -> localService.compatibleVersion
                     },
-                    icon = if (version == null) DsRoundedIcons.Download else DsRoundedIcons.Hub,
+                    icon = if (version == null) DsRoundedIcons.Download else null,
+                    leading = if (version != null) {
+                        {
+                            ai.antigem.ui.components.BrandLogo(
+                                spec = ai.antigem.ui.components.BrandMarks.PASEO,
+                                size = ai.antigem.ui.components.BrandLogoSizes.Settings
+                            )
+                        }
+                    } else null,
                     enabled = localService.prerequisitesReady && !localService.installing,
                     showChevron = !localService.installing,
                     onClick = { showVersions = true }

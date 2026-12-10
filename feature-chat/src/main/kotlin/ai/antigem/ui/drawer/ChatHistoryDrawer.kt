@@ -13,7 +13,9 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.label
 import ai.antigem.ui.components.AcpAgentIcon
 import ai.antigem.ui.components.AgentBrandLogo
+import ai.antigem.ui.components.BrandLogo
 import ai.antigem.ui.components.BrandLogoTone
+import ai.antigem.ui.components.BrandMarks
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.outlined.Terminal
@@ -27,6 +29,10 @@ import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppMotion
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.combinedClickable
@@ -663,78 +669,96 @@ fun ChatHistoryDrawer(
                 }
             ) {
                 item("history-intro") {
+                    val reducedMotion = AntiGemDesign.reducedMotion
                     Column {
-                        if (searchActive && isOpen) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                HistorySearch(
-                                    searchQuery,
-                                    onQueryChange = {
-                                        searchQuery = it
-                                        onSearchQueryChange(it)
-                                    },
-                                    hint = stringResource(R.string.browser_screen_search),
-                                    modifier = Modifier.weight(1f).focusRequester(searchFocusRequester)
-                                        .onFocusChanged { searchFocused = it.hasFocus },
-                                    onSearch = {
-                                        focusManager.clearFocus(force = true)
-                                        keyboard?.hide()
-                                        searchActive = false
-                                        if (!teamsOnly) advancedQuery = searchQuery
+                        AnimatedContent(
+                            targetState = searchActive && isOpen,
+                            transitionSpec = {
+                                AppMotion.Transitions.searchBarSwitch(
+                                    toSearch = targetState,
+                                    reducedMotion = reducedMotion
+                                ) using SizeTransform(clip = false)
+                            },
+                            contentAlignment = Alignment.Center,
+                            label = "drawer_search_bar_switch"
+                        ) { showSearch ->
+                            if (showSearch) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 46.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        HistorySearch(
+                                            searchQuery,
+                                            onQueryChange = {
+                                                searchQuery = it
+                                                onSearchQueryChange(it)
+                                            },
+                                            hint = stringResource(R.string.browser_screen_search),
+                                            modifier = Modifier.weight(1f).focusRequester(searchFocusRequester)
+                                                .onFocusChanged { searchFocused = it.hasFocus },
+                                            onSearch = {
+                                                focusManager.clearFocus(force = true)
+                                                keyboard?.hide()
+                                                searchActive = false
+                                                if (!teamsOnly) advancedQuery = searchQuery
+                                            }
+                                        )
+                                        DsCircleIconButton(
+                                            icon = DsRoundedIcons.Close,
+                                            contentDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                                            containerColor = card,
+                                            separatedSurface = true,
+                                            contentColor = colors.onSurface,
+                                            onClick = {
+                                                focusManager.clearFocus(force = true)
+                                                keyboard?.hide()
+                                                searchQuery = ""
+                                                onSearchQueryChange("")
+                                                searchActive = false
+                                            }
+                                        )
                                     }
-                                )
-                                DsCircleIconButton(
-                                    icon = DsRoundedIcons.Close,
-                                    contentDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                                    containerColor = card,
-                                    separatedSurface = true,
-                                    contentColor = colors.onSurface,
-                                    onClick = {
-                                        focusManager.clearFocus(force = true)
-                                        keyboard?.hide()
-                                        searchQuery = ""
-                                        onSearchQueryChange("")
-                                        searchActive = false
+                                    LaunchedEffect(Unit) {
+                                        searchFocusRequester.requestFocus()
+                                        keyboard?.show()
                                     }
-                                )
-                            }
-                            LaunchedEffect(Unit) {
-                                searchFocusRequester.requestFocus()
-                                keyboard?.show()
-                            }
-                        } else {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                DsCircleIconButton(
-                                    icon = DsRoundedIcons.Account,
-                                    contentDescription = stringResource(R.string.accounts_ui_accounts),
-                                    containerColor = card,
-                                    separatedSurface = true,
-                                    contentColor = colors.onSurface,
-                                    onClick = onAccounts
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.app_name), Modifier.weight(1f),
-                                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                                DsCircleIconButton(
-                                    icon = DsRoundedIcons.Search,
-                                    contentDescription = stringResource(R.string.browser_screen_search),
-                                    containerColor = card,
-                                    separatedSurface = true,
-                                    contentColor = if (searchQuery.isNotBlank()) colors.primary else colors.onSurface,
-                                    onClick = { if (isOpen) searchActive = true }
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                DsCircleIconButton(
-                                    icon = DsRoundedIcons.SidebarCollapsed,
-                                    contentDescription = stringResource(R.string.chat_history_drawer_back_to_conversation),
-                                    containerColor = card,
-                                    separatedSurface = true,
-                                    contentColor = colors.onSurface,
-                                    onClick = onClose
-                                )
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 46.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    DsCircleIconButton(
+                                        icon = DsRoundedIcons.Account,
+                                        contentDescription = stringResource(R.string.accounts_ui_accounts),
+                                        containerColor = card,
+                                        separatedSurface = true,
+                                        contentColor = colors.onSurface,
+                                        onClick = onAccounts
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.app_name), Modifier.weight(1f),
+                                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                                    DsCircleIconButton(
+                                        icon = DsRoundedIcons.Search,
+                                        contentDescription = stringResource(R.string.browser_screen_search),
+                                        containerColor = card,
+                                        separatedSurface = true,
+                                        contentColor = if (searchQuery.isNotBlank()) colors.primary else colors.onSurface,
+                                        onClick = { if (isOpen) searchActive = true }
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    DsCircleIconButton(
+                                        icon = DsRoundedIcons.SidebarCollapsed,
+                                        contentDescription = stringResource(R.string.chat_history_drawer_back_to_conversation),
+                                        containerColor = card,
+                                        separatedSurface = true,
+                                        contentColor = colors.onSurface,
+                                        onClick = onClose
+                                    )
+                                }
                             }
                         }
 
@@ -1239,7 +1263,7 @@ fun ChatHistoryDrawer(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = stringResource(R.string.main_ui_new_chat_title),
+                            text = stringResource(R.string.chat_history_drawer_new_chat_short),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1
@@ -1496,9 +1520,14 @@ private fun ChatHistoryItemRow(
                             iconSize = 13.dp,
                         )
                     }
+                } else if (conv.paseo && ai.antigem.data.agent.paseo.paseoAgentKind(conv.paseoProvider) == null) {
+                    Box(Modifier.semantics { contentDescription = "Paseo" }) {
+                        BrandLogo(BrandMarks.PASEO, size = ai.antigem.ui.components.BrandLogoSizes.Capsule, tone = BrandLogoTone.BrandColor)
+                    }
                 } else {
-                    Box(Modifier.semantics { contentDescription = conv.agent.label() }) {
-                        AgentBrandLogo(conv.agent, size = ai.antigem.ui.components.BrandLogoSizes.Capsule, tone = BrandLogoTone.BrandColor)
+                    val displayAgent = if (conv.paseo) ai.antigem.data.agent.paseo.paseoAgentKind(conv.paseoProvider) ?: conv.agent else conv.agent
+                    Box(Modifier.semantics { contentDescription = displayAgent.label() }) {
+                        AgentBrandLogo(displayAgent, size = ai.antigem.ui.components.BrandLogoSizes.Capsule, tone = BrandLogoTone.BrandColor)
                     }
                 }
             }

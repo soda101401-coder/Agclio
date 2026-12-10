@@ -42,12 +42,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Logout
-import androidx.compose.material.icons.outlined.OpenInBrowser
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -337,14 +331,14 @@ private fun DshAccountPage(backend: DshChatBackend) {
                         DsButton(
                             text = "刷新状态",
                             kind = DsButtonKind.PRIMARY,
-                            leadingIcon = androidx.compose.material.icons.Icons.Outlined.Refresh,
+                            leadingIcon = DsRoundedIcons.Refresh,
                             onClick = { backend.refreshAccountInfo() },
                             modifier = Modifier.weight(1f)
                         )
                         DsButton(
                             text = "重新打开",
                             kind = DsButtonKind.SECONDARY,
-                            leadingIcon = androidx.compose.material.icons.Icons.Outlined.OpenInBrowser,
+                            leadingIcon = DsRoundedIcons.External,
                             enabled = !accountState.authorizeUrl.isNullOrBlank(),
                             onClick = {
                                 accountState.authorizeUrl?.takeIf { it.isNotBlank() }?.let { url ->
@@ -381,14 +375,14 @@ private fun DshAccountPage(backend: DshChatBackend) {
                         DsButton(
                             text = "刷新账号与模型",
                             kind = DsButtonKind.SECONDARY,
-                            leadingIcon = androidx.compose.material.icons.Icons.Outlined.Refresh,
+                            leadingIcon = DsRoundedIcons.Refresh,
                             onClick = { backend.refreshAccountInfo() },
                             modifier = Modifier.weight(1f)
                         )
                         DsButton(
                             text = "退出登录",
                             kind = DsButtonKind.DANGER,
-                            leadingIcon = androidx.compose.material.icons.Icons.Outlined.Logout,
+                            leadingIcon = DsRoundedIcons.Logout,
                             onClick = { confirmSignOut = true }
                         )
                     }
@@ -399,14 +393,14 @@ private fun DshAccountPage(backend: DshChatBackend) {
                             DsButton(
                                 text = "查看用量",
                                 kind = DsButtonKind.TEXT,
-                                leadingIcon = androidx.compose.material.icons.Icons.Outlined.OpenInBrowser,
+                                leadingIcon = DsRoundedIcons.External,
                                 onClick = { openAgentSignInBrowser(context, links.usageUrl) },
                                 modifier = Modifier.weight(1f)
                             )
                             DsButton(
                                 text = "前往充值",
                                 kind = DsButtonKind.TEXT,
-                                leadingIcon = androidx.compose.material.icons.Icons.Outlined.OpenInBrowser,
+                                leadingIcon = DsRoundedIcons.External,
                                 onClick = { openAgentSignInBrowser(context, links.topUpUrl) },
                                 modifier = Modifier.weight(1f)
                             )
@@ -689,43 +683,45 @@ private fun DshServerPage(backend: DshChatBackend) {
         }
 
         // 2. Engine Lifecycle Controls
-        DsSettingsGroup(count = 4) {
-            AgentSettingAction(
-                title = if (runtimeStatus.installed) "更新 @deepseek-ai/dsh" else "安装 @deepseek-ai/dsh",
-                icon = androidx.compose.material.icons.Icons.Outlined.Download,
-                enabled = !busy,
-                busy = installing,
-                onClick = { backend.installLocalEngine() }
-            )
-            AgentSettingAction(
-                title = if (runtimeStatus.isRunning && connected) "重启本地引擎" else "启动并连接本地引擎",
-                icon = if (runtimeStatus.isRunning && connected)
-                    androidx.compose.material.icons.Icons.Outlined.Refresh
-                else
-                    androidx.compose.material.icons.Icons.Outlined.PlayArrow,
-                enabled = !busy,
-                busy = starting,
-                onClick = {
-                    if (runtimeStatus.isRunning && connected) backend.restartLocalEngine()
-                    else backend.start(autoInstallIfMissing = true)
-                }
-            )
-            AgentSettingAction(
-                title = "刷新状态与模型目录",
-                icon = androidx.compose.material.icons.Icons.Outlined.Refresh,
-                enabled = !busy,
-                onClick = {
-                    backend.probeLocalEngine()
-                    backend.refreshModels()
-                }
-            )
-            AgentSettingAction(
-                title = "停止本地引擎",
-                icon = androidx.compose.material.icons.Icons.Outlined.Stop,
-                enabled = !busy && (runtimeStatus.isRunning || connected),
-                destructive = true,
-                onClick = { backend.stop(stopLocalEngine = true) }
-            )
+        DsSettingsGroup(count = 4) { index ->
+            when (index) {
+                0 -> AgentSettingAction(
+                    title = if (runtimeStatus.installed) "更新 @deepseek-ai/dsh" else "安装 @deepseek-ai/dsh",
+                    icon = DsRoundedIcons.Download,
+                    enabled = !busy,
+                    busy = installing,
+                    onClick = { backend.installLocalEngine() }
+                )
+                1 -> AgentSettingAction(
+                    title = if (runtimeStatus.isRunning && connected) "重启本地引擎" else "启动并连接本地引擎",
+                    icon = if (runtimeStatus.isRunning && connected)
+                        DsRoundedIcons.Refresh
+                    else
+                        DsRoundedIcons.Play,
+                    enabled = !busy,
+                    busy = starting,
+                    onClick = {
+                        if (runtimeStatus.isRunning && connected) backend.restartLocalEngine()
+                        else backend.start(autoInstallIfMissing = true)
+                    }
+                )
+                2 -> AgentSettingAction(
+                    title = "刷新状态与模型目录",
+                    icon = DsRoundedIcons.Refresh,
+                    enabled = !busy,
+                    onClick = {
+                        backend.probeLocalEngine()
+                        backend.refreshModels()
+                    }
+                )
+                else -> AgentSettingAction(
+                    title = "停止本地引擎",
+                    icon = DsRoundedIcons.Stop,
+                    enabled = !busy && (runtimeStatus.isRunning || connected),
+                    destructive = true,
+                    onClick = { backend.stop(stopLocalEngine = true) }
+                )
+            }
         }
 
         // 3. Optional Remote dsh web Endpoint

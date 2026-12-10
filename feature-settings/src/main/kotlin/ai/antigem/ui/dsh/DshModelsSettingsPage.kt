@@ -13,6 +13,8 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,11 +43,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -439,51 +440,41 @@ fun DshModelsSettingsPage(
 
     // Confirm remove dialog
     pendingRemove?.let { target ->
-        AlertDialog(
-            onDismissRequest = { if (!busy) pendingRemove = null },
-            title = { Text("移除提供方「${target.entry.displayName}」？") },
-            text = {
-                Text("将清除该提供方的用户配置以及通过设置页保存的 API Key，移除后可随时重新添加。")
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !busy,
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            val ns = namespaces[target.entry.settingsNs]
-                            val credRef = target.apiKeyEnv ?: deriveKeyRef(target.entry.provider)
-                            // Official removal order: unset credential first, then unset settings path.
-                            if (target.credential?.configured == true && target.credential.writable) {
-                                backend.unsetCredential(credRef)
-                            }
-                            val res = backend.mutateSettings(
-                                ns = target.entry.settingsNs,
-                                ops = listOf(DshSettingsOp.Unset(target.entry.settingsPath)),
-                                expectedRevision = ns?.revision
-                            )
-                            busy = false
-                            pendingRemove = null
-                            res.onSuccess {
-                                if (editingProvider?.entry?.provider == target.entry.provider) {
-                                    editingProvider = null
-                                }
-                                feedback = "已移除「${target.entry.displayName}」" to true
-                                reload(refreshCatalog = true)
-                            }.onFailure { err ->
-                                feedback = (err.message ?: "移除提供方失败") to false
-                            }
-                        }
+        DsConfirmDialog(
+            title = "移除提供方「${target.entry.displayName}」？",
+            message = "将清除该提供方的用户配置以及通过设置页保存的 API Key，移除后可随时重新添加。",
+            confirmLabel = "确认移除",
+            dismissLabel = "取消",
+            destructive = true,
+            confirmEnabled = !busy,
+            onConfirm = {
+                scope.launch {
+                    busy = true
+                    val ns = namespaces[target.entry.settingsNs]
+                    val credRef = target.apiKeyEnv ?: deriveKeyRef(target.entry.provider)
+                    // Official removal order: unset credential first, then unset settings path.
+                    if (target.credential?.configured == true && target.credential.writable) {
+                        backend.unsetCredential(credRef)
                     }
-                ) {
-                    Text("确认移除", color = MaterialTheme.colorScheme.error)
+                    val res = backend.mutateSettings(
+                        ns = target.entry.settingsNs,
+                        ops = listOf(DshSettingsOp.Unset(target.entry.settingsPath)),
+                        expectedRevision = ns?.revision
+                    )
+                    busy = false
+                    pendingRemove = null
+                    res.onSuccess {
+                        if (editingProvider?.entry?.provider == target.entry.provider) {
+                            editingProvider = null
+                        }
+                        feedback = "已移除「${target.entry.displayName}」" to true
+                        reload(refreshCatalog = true)
+                    }.onFailure { err ->
+                        feedback = (err.message ?: "移除提供方失败") to false
+                    }
                 }
             },
-            dismissButton = {
-                TextButton(enabled = !busy, onClick = { pendingRemove = null }) {
-                    Text("取消")
-                }
-            }
+            onDismiss = { if (!busy) pendingRemove = null }
         )
     }
 }
@@ -755,12 +746,22 @@ private fun AddProviderCard(
             }
 
             if (showCatalogPicker) {
-                AlertDialog(
-                    onDismissRequest = { showCatalogPicker = false },
-                    title = { Text("选择内置模型厂商") },
-                    text = {
+                DsContentDialog(
+                    onDismiss = { showCatalogPicker = false },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("选择内置模型厂商", style = MaterialTheme.typography.titleLarge)
                         Column(
-                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 400.dp)
+                                .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             dormantCatalogRows.forEachIndexed { idx, candidate ->
@@ -793,11 +794,14 @@ private fun AddProviderCard(
                                 }
                             }
                         }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { showCatalogPicker = false }) { Text("关闭") }
+                        DsButton(
+                            text = "关闭",
+                            kind = DsButtonKind.SECONDARY,
+                            onClick = { showCatalogPicker = false },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
-                )
+                }
             }
         } else {
             // Custom API route (`llm-pi-ai` -> `providers.<route>`)

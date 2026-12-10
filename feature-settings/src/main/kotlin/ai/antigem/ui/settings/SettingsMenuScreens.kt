@@ -291,7 +291,8 @@ private fun MainSettingsMenu(
                     DsRoundedIcons.Hub,
                     c.info,
                     "Paseo",
-                    if (ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled) "已启用" else "已禁用"
+                    if (ai.antigem.data.agent.paseo.PaseoConnectionPreferences(context).load().enabled) "已启用" else "已禁用",
+                    leading = { ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp) }
                 ) { onNavigate(SettingsSection.PASEO) },
                 SettingsRowItem(DsRoundedIcons.Hub, MaterialTheme.colorScheme.primary, "自定义 ACP",
                     acpProviders.size.takeIf { it > 0 }?.let { "$it 个提供商" }) { onNavigate(SettingsSection.AGENTS) },

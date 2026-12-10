@@ -270,6 +270,30 @@ object AppMotion {
                 scaleIn(initialScale = 0.96f, animationSpec = Springs.snappy())) togetherWith
                 fadeOut(standardTween(Durations.MICRO))
 
+        fun searchBarSwitch(toSearch: Boolean, reducedMotion: Boolean): ContentTransform =
+            if (reducedMotion) EnterTransition.None togetherWith ExitTransition.None
+            else if (toSearch) {
+                (fadeIn(standardTween(Durations.FAST)) +
+                    slideInHorizontally(standardTween(Durations.NORMAL)) { it / 8 } +
+                    scaleIn(
+                        initialScale = 0.96f,
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f),
+                        animationSpec = Springs.snappy()
+                    )) togetherWith
+                    (fadeOut(standardTween(Durations.MICRO)) +
+                        slideOutHorizontally(standardTween(Durations.FAST)) { -it / 12 })
+            } else {
+                (fadeIn(standardTween(Durations.FAST)) +
+                    slideInHorizontally(standardTween(Durations.NORMAL)) { -it / 12 }) togetherWith
+                    (fadeOut(standardTween(Durations.MICRO)) +
+                        slideOutHorizontally(standardTween(Durations.FAST)) { it / 10 } +
+                        scaleOut(
+                            targetScale = 0.96f,
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f),
+                            animationSpec = standardTween(Durations.FAST)
+                        ))
+            }
+
         fun selectionEnter(reducedMotion: Boolean): EnterTransition =
             if (reducedMotion) EnterTransition.None
             else fadeIn(standardTween(Durations.FAST))
