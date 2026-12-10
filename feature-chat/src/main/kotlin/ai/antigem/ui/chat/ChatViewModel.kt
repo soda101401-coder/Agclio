@@ -363,9 +363,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     fun setNewChatAgent(agent: AgentKind) {
         claudePrefs.setNewChatAgent(agent)
-        val cur = store.currentConversation.value
-        val isFreshChat = cur == null || (cur.title == "New Chat" && messages.value.isEmpty())
-        if (cur?.paseo == true || (isFreshChat && cur?.agent != agent)) startNewChat(agent)
+        if (AgentBackendRegistry.requiresNewChatForAgent(store.currentConversation.value, agent)) {
+            startNewChat(agent)
+        }
     }
 
     // ==================== ANTIGRAVITY (AGY) — delegated to data/agent/agy ====================
@@ -641,14 +641,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 "USD" -> String.format(java.util.Locale.US, "$%.2f", v)
                 else -> String.format(java.util.Locale.US, "%.2f %s", v, primaryCurrency)
             }
-            val detail = when {
-                recharge > 0.0 && bonus > 0.0 -> "充值 ${fmt(recharge)} · 赠送 ${fmt(bonus)}"
-                bonus > 0.0 -> "赠送 ${fmt(bonus)}"
-                else -> "充值 ${fmt(recharge)}"
-            }
+            // Show the source breakdown only when it adds information to the total.
+            val hasBreakdown = recharge != 0.0 && bonus != 0.0
             ComposerBalanceUi(
                 totalText = fmt(total),
-                detailText = detail,
+                rechargeText = fmt(recharge).takeIf { hasBreakdown },
+                bonusText = fmt(bonus).takeIf { hasBreakdown },
                 isLow = total < 5.0
             )
         }

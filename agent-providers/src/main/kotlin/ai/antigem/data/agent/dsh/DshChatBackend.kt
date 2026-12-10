@@ -88,7 +88,9 @@ class DshChatBackend(
     val service = DshBackendService(context.applicationContext, scope)
 
     init {
-        scope.launch {
+        // Serialize the display publication with UI attach/detach. An IO
+        // callback must not restore DSH after the user selects another Agent.
+        scope.launch(Dispatchers.Main.immediate) {
             service.currentConversation.collect { conv ->
                 if (attached && conv != null) {
                     onCurrentConversationChanged(conv)
@@ -561,8 +563,13 @@ class DshChatBackend(
 
     fun setWorkspaceOfNewChat(path: String) {
         val updated = service.setWorkspaceOfNewChat(path)
-        if (attached && updated != null) {
-            onCurrentConversationChanged(updated)
+        val draft = store?.currentConversation?.value?.takeIf { it.agent == AgentKind.DSH && it.id.isBlank() }
+        val normalized = path.removePrefix("file://").trimEnd('/').takeIf { it.isNotBlank() }
+        if (attached) {
+            (updated ?: draft?.copy(
+                workspaceUri = normalized?.let { ai.antigem.data.agent.workspaceUri(it) }.orEmpty(),
+                workingDirectory = normalized
+            ))?.let(onCurrentConversationChanged)
         }
     }
 
@@ -575,27 +582,19 @@ class DshChatBackend(
     override fun startNewChat() {
         attached = true
         service.resetForNewChat()
+        val workspace = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path
+            ?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.startsWith("/") }
+        // A blank chat is a local draft. Create a native session only for an
+        // operation that needs it (send/command/upload), not for Agent selection.
         onCurrentConversationChanged(
             Conversation(
                 id = "",
                 title = "New Chat",
-                agent = AgentKind.DSH
+                agent = AgentKind.DSH,
+                workspaceUri = workspace?.let { ai.antigem.data.agent.workspaceUri(it) }.orEmpty(),
+                workingDirectory = workspace
             )
         )
-        scope.launch {
-            _isLoadingConversation.value = true
-            try {
-                if (!service.connected.value) {
-                    val conn = service.connectLocal(autoInstallIfMissing = false)
-                    if (conn.isFailure) return@launch
-                }
-                service.createAndSelectSession().onFailure { err ->
-                    service.reportError(err.message ?: "创建 DSH 会话失败")
-                }
-            } finally {
-                _isLoadingConversation.value = false
-            }
-        }
     }
 
     override fun selectConversation(id: String) {
@@ -644,14 +643,14 @@ class DshChatBackend(
                     return@launch
                 }
             }
+            val sessionId = service.ensureActiveSessionId().getOrElse { err ->
+                failSend(err.message ?: "创建 DSH 会话失败")
+                return@launch
+            }
             val images = atts.filter { it.isImage && !it.reference }.mapNotNull { it.toDshPromptImage() }
             val nonImageFiles = atts.filter { !it.isImage && !it.reference }
             val fileReceiptIds = ArrayList<String>(nonImageFiles.size)
             if (nonImageFiles.isNotEmpty()) {
-                val sessionId = service.ensureActiveSessionId().getOrElse { err ->
-                    failSend(err.message ?: "创建 DSH 会话失败")
-                    return@launch
-                }
                 for (att in nonImageFiles) {
                     val file = File(att.path)
                     if (!file.isFile) {
@@ -683,18 +682,15 @@ class DshChatBackend(
                     ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(checkpointRuntime)
                 } else null
                 if (checkpointStorage != null && ai.antigem.data.checkpoint.ProjectCheckpoints.mayCheckpoint(workspaceUri, checkpointStorage)) {
-                    val sessionId = service.ensureActiveSessionId().getOrNull()
-                    if (sessionId != null) {
-                        val afterSeq = service.messages.value.lastOrNull { it.role == ai.antigem.domain.model.MessageRole.USER }?.sequence ?: 0
-                        val tempKey = "dsh-pending-${java.util.UUID.randomUUID()}"
-                        val checkpoint = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(
-                                AgentKind.DSH, sessionId, workspaceUri, tempKey, text, storage = checkpointStorage
-                            )
-                        }
-                        if (checkpoint != null) {
-                            service.registerPendingCheckpoint(sessionId, workspaceUri, afterSeq, checkpoint)
-                        }
+                    val afterSeq = service.messages.value.lastOrNull { it.role == ai.antigem.domain.model.MessageRole.USER }?.sequence ?: 0
+                    val tempKey = "dsh-pending-${java.util.UUID.randomUUID()}"
+                    val checkpoint = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(
+                            AgentKind.DSH, sessionId, workspaceUri, tempKey, text, storage = checkpointStorage
+                        )
+                    }
+                    if (checkpoint != null) {
+                        service.registerPendingCheckpoint(sessionId, workspaceUri, afterSeq, checkpoint)
                     }
                 }
             }

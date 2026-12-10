@@ -7,6 +7,17 @@ import org.junit.Test
 
 class AgentOwnerClassificationTest {
     @Test
+    fun explicitAgentSwitchDoesNotDependOnDraftTitleOrMessages() {
+        val dsh = Conversation(id = "dsh-session", title = "DeepSeek DSH", agent = AgentKind.DSH)
+        for (agent in AgentKind.entries) {
+            assertEquals(agent != AgentKind.DSH, AgentBackendRegistry.requiresNewChatForAgent(dsh, agent))
+        }
+        assertEquals(true, AgentBackendRegistry.requiresNewChatForAgent(null, AgentKind.DSH))
+        assertEquals(true, AgentBackendRegistry.requiresNewChatForAgent(dsh.copy(paseo = true), AgentKind.DSH))
+        assertEquals(true, AgentBackendRegistry.requiresNewChatForAgent(dsh.copy(acpProvider = "acp"), AgentKind.DSH))
+    }
+
+    @Test
     fun routesSpecializedSessionsBeforeNativeAgents() {
         for (agent in AgentKind.entries) {
             val native = Conversation(id = "session", title = "Test", agent = agent)

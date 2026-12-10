@@ -38,6 +38,11 @@ class AgentBackendRegistry(
         conversation?.takeIf { ownerOf(it) == Owner.NATIVE }?.agent
 
     companion object {
+        // An explicit Agent choice changes the display owner, not the title of
+        // a draft. Providers may create a real session before the first message.
+        internal fun requiresNewChatForAgent(conversation: Conversation?, agent: AgentKind): Boolean =
+            conversation == null || classifyOwner(conversation) != Owner.NATIVE || conversation.agent != agent
+
         internal fun classifyOwner(conversation: Conversation?): Owner = when {
             conversation?.paseo == true -> Owner.PASEO
             conversation?.acpProvider != null -> Owner.ACP

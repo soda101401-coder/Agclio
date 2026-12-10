@@ -647,7 +647,7 @@ class DshBackendService(
                 client.selectModel(created.sessionId, provider = provider, model = model, reasoningEffort = effort)
             }.onFailure { Log.w(TAG, "apply initial model $desiredModel failed: ${it.message}") }
         }
-        selectSession(created.sessionId)
+        selectSession(created.sessionId, initialCwd = effectiveCwd)
         scope.launch { refreshCatalogAndSessions() }
         created.sessionId
     }
@@ -694,6 +694,7 @@ class DshBackendService(
         followJob?.cancel()
         followJob = null
         activeTranscript = null
+        pendingWorkspaceCwd = null
         pendingTurnBalance.set(null)
         pendingOptimisticMessage = null
         _currentConversation.value = null
@@ -714,9 +715,13 @@ class DshBackendService(
         _error.value = message
     }
 
-    fun selectSession(sessionId: String) {
+    fun selectSession(sessionId: String, initialCwd: String? = null) {
         val conv = _conversations.value.firstOrNull { it.id == sessionId }
-            ?: Conversation(id = sessionId, title = DEFAULT_SESSION_TITLE, sessionId = sessionId, agent = AgentKind.DSH)
+            ?: Conversation(
+                id = sessionId, title = DEFAULT_SESSION_TITLE, sessionId = sessionId, agent = AgentKind.DSH,
+                workspaceUri = initialCwd?.let { ai.antigem.data.agent.workspaceUri(it) }.orEmpty(),
+                workingDirectory = initialCwd
+            )
         _currentConversation.value = conv.copy(hasUnread = false)
         _runState.value = AgentRunSnapshot.IDLE
         val readState = sessionReadStates[sessionId]

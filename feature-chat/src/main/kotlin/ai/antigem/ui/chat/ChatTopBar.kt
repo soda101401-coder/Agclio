@@ -267,8 +267,8 @@ internal fun ChatTopBar(
                         if (isChatStarted || activeCustomAcp != null || promotedAcpAgent != null) {
                             onSaveCurrentScroll()
                             onClearConversationBackStack()
-                            if (!isPaseoChat) viewModel.startNewChat(agent)
                         }
+                        // One owner transition via the ViewModel, even for an empty DSH session.
                         onPickAgent(agent)
                     }
                 }

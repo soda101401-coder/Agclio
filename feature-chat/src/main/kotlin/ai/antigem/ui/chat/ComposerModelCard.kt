@@ -93,7 +93,8 @@ internal data class ComposerControlOption(
 
 internal data class ComposerBalanceUi(
     val totalText: String,
-    val detailText: String? = null,
+    val rechargeText: String? = null,
+    val bonusText: String? = null,
     val isLow: Boolean = false,
 )
 
@@ -601,36 +602,44 @@ private fun compactPermissionLabel(label: String): String = when (label) {
 
 @Composable
 private fun ComposerBalanceRow(balance: ComposerBalanceUi) {
+    // Use the same compact row rhythm and aligned numeric values as quota windows.
+    // A wallet has no fixed capacity, so no fabricated percentage/progress bar.
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ComposerBalanceValue(
+            label = stringResource(R.string.composer_panel_balance),
+            value = balance.totalText,
+            total = true,
+            low = balance.isLow,
+        )
+        balance.rechargeText?.let {
+            ComposerBalanceValue(stringResource(R.string.composer_panel_balance_recharge), it)
+        }
+        balance.bonusText?.let {
+            ComposerBalanceValue(stringResource(R.string.composer_panel_balance_bonus), it)
+        }
+    }
+}
+
+@Composable
+private fun ComposerBalanceValue(label: String, value: String, total: Boolean = false, low: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "余额",
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                color = colors.onSurfaceVariant
-            )
-            Text(
-                text = balance.totalText,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = if (balance.isLow) colors.error else colors.onSurface
-            )
-        }
-        balance.detailText?.takeIf { it.isNotBlank() }?.let { detail ->
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label, Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+            color = colors.onSurfaceVariant
+        )
+        Text(
+            value,
+            style = (if (total) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall)
+                .copy(fontWeight = if (total) FontWeight.SemiBold else FontWeight.Medium, fontFeatureSettings = "tnum"),
+            color = if (low) colors.error else colors.onSurface,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End
+        )
     }
 }
 
