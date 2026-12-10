@@ -293,6 +293,7 @@ internal fun ChatHistoryDrawerHost(
                             else if (viewModel.paseoBackend.conversations.value.any { it.id == id }) viewModel.loadPaseoMessages(id)
                             else if (viewModel.openCodeBackend.conversations.value.any { it.id == id }) viewModel.loadOpenCodeMessages(id)
                             else if (viewModel.codexBackend.conversations.value.any { it.id == id }) viewModel.loadCodexMessages(id)
+                            else if (viewModel.dshBackend.conversations.value.any { it.id == id }) viewModel.loadDshMessages(id)
                             else viewModel.loadClaudeMessages(id)
                         },
                         rename = { id, title -> viewModel.renameConversation(id, title) },
@@ -311,7 +312,8 @@ internal fun ChatHistoryDrawerHost(
                                     } finally { nativeMoveBusy = false }
                                 }
                             }
-                        }
+                        },
+                        markUnread = { id -> viewModel.dshBackend.markSessionUnread(id) }
                     )
                 }
             )

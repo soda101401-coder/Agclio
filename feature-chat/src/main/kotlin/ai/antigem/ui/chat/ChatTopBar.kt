@@ -927,7 +927,8 @@ internal fun ChatTopBar(
                                 }
                                 currentConv != null && !currentConv.readOnly && !isPaseoChat &&
                                     (currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX ||
-                                        currentConv.agent == ai.antigem.domain.model.AgentKind.CLAUDE) -> {
+                                        currentConv.agent == ai.antigem.domain.model.AgentKind.CLAUDE ||
+                                        currentConv.agent == ai.antigem.domain.model.AgentKind.DSH) -> {
                                     {
                                         Spacer(Modifier.height(8.dp))
                                         ai.antigem.ui.designsystem.DsButton(

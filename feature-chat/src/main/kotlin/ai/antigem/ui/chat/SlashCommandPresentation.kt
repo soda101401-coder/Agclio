@@ -189,6 +189,27 @@ private val slashKeys = mapOf(
         "context" to "context",
         "status" to "status",
         "permissions" to "permissions"
+    ),
+    AgentKind.DSH to mapOf(
+        "compact" to "compact",
+        "plan" to "plan",
+        "goal" to "goal",
+        "model" to "model",
+        "models" to "model",
+        "effort" to "effort",
+        "permission" to "permissions",
+        "permissions" to "permissions",
+        "usage" to "usage",
+        "status" to "status",
+        "mcp" to "mcp",
+        "plugin" to "plugins",
+        "plugins" to "plugins",
+        "skills" to "skills",
+        "new" to "new",
+        "clear" to "new",
+        "fork" to "fork",
+        "rename" to "rename",
+        "help" to "help"
     )
 )
 

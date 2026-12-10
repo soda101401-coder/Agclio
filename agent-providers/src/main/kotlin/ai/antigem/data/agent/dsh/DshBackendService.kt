@@ -425,6 +425,39 @@ class DshBackendService(
         return DshLocalRuntime.currentSession()?.runtimeId ?: DshLocalRuntime.status.value.runtimeId
     }
 
+    suspend fun loadSessionMessages(sessionId: String): List<ChatMessage> {
+        if (_currentConversation.value?.id == sessionId && _messages.value.isNotEmpty()) {
+            return _messages.value
+        }
+        val client = rpc ?: return emptyList()
+        val sessionCwd = _conversations.value.firstOrNull { it.id == sessionId }?.workingDirectory
+        val transcript = DshTranscript(
+            conversationId = sessionId,
+            sessionCwd = sessionCwd,
+            resolveCachedImagePath = { attId -> resolveHydratedImagePath(sessionId, attId) }
+        )
+        val handle = runCatching { client.openSessionFollow(sessionId, assistantStream = false) }.getOrNull()
+            ?: return emptyList()
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                handle.asFlow().collect { frame ->
+                    transcript.applyFollowFrame(frame)
+                    val frameType = (frame as? kotlinx.serialization.json.JsonObject)?.get("type") as? kotlinx.serialization.json.JsonPrimitive
+                    if (frameType?.isString == true && frameType.content == "snapshot") {
+                        throw kotlinx.coroutines.CancellationException("snapshot_loaded")
+                    }
+                }
+            }
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            // Expected once initial snapshot frame is applied
+        } catch (e: Exception) {
+            Log.w(TAG, "loadSessionMessages($sessionId) failed: ${e.message}")
+        } finally {
+            handle.cancel()
+        }
+        return transcript.toChatMessages()
+    }
+
     fun selectSession(sessionId: String) {
         val conv = _conversations.value.firstOrNull { it.id == sessionId }
             ?: Conversation(id = sessionId, title = DEFAULT_SESSION_TITLE, sessionId = sessionId, agent = AgentKind.DSH)

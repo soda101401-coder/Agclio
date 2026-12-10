@@ -1742,6 +1742,23 @@ private fun ChatHistoryItemRow(
                         }
                     )
                 }
+                if (conv.agent == ai.antigem.domain.model.AgentKind.DSH &&
+                    !conv.hasUnread && !isSelected && claudeActions?.markUnread != null
+                ) {
+                    DsActionItem(
+                        text = { Text("标为未读") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = DsRoundedIcons.Notifications,
+                                contentDescription = null,
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                            )
+                        },
+                        onClick = dismissThen {
+                            claudeActions.markUnread.invoke(conv.id)
+                        }
+                    )
+                }
                 if (isClaudeConv && claudeActions != null) {
                     DsActionItem(
                         text = { Text(stringResource(R.string.chat_history_drawer_restart_chat)) },
@@ -2250,5 +2267,6 @@ class ClaudeDrawerActions(
     /** Archives (true) or unarchives (false) a chat of any agent. */
     val archive: (String, Boolean) -> Unit = { _, _ -> },
     val exportOpenCode: (suspend (String, Boolean) -> Result<String>)? = null,
-    val moveOpenCode: ((String) -> Unit)? = null
+    val moveOpenCode: ((String) -> Unit)? = null,
+    val markUnread: ((String) -> Unit)? = null
 )

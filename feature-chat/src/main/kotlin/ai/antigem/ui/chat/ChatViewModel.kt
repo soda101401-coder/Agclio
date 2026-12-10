@@ -1544,6 +1544,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         codexBackend.loadMessages(conversationId)
     suspend fun loadPaseoMessages(conversationId: String): List<ChatMessage> = paseoBackend.loadMessages(conversationId)
 
+    /** Sidebar export / share of a DSH chat that is not open. */
+    suspend fun loadDshMessages(conversationId: String): List<ChatMessage> = dshBackend.loadMessages(conversationId)
+
     fun renameConversation(id: String, title: String) {
         val target = requireConversation(id) ?: return
         backendRegistry.renameConversation(target, title)
@@ -2336,6 +2339,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (isClaudeEnabled) claudeBackend.start()
         if (isOpenCodeEnabled) openCodeBackend.start()
         if (isCodexEnabled) codexBackend.start()
+        if (isDshEnabled) dshBackend.start()
         // Create the initial chat through the selected backend, not AGY's constructor.
         if (store.currentConversation.value == null) startNewChat()
         claudeAccount.onAccountChanged = {
@@ -2360,7 +2364,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     AgentKind.CODEX -> if (isCodexEnabled) codexBackend.refreshSkills()
                     AgentKind.AGY -> if (isAgyEnabled) ai.antigem.data.remote.SlashCommandsCache.refresh()
                     AgentKind.OPENCODE -> if (isOpenCodeEnabled) openCodeBackend.refreshSlashCommands()
-                    AgentKind.DSH -> Unit
+                    AgentKind.DSH -> if (isDshEnabled) dshBackend.refreshSlashCommands()
                 }
             }
         }

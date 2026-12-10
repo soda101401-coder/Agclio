@@ -708,7 +708,7 @@ private fun BoxScope.TimelineSlashSuggestions(
 
     // a Claude command that needs no argument runs on tap (when nothing else is typed and no turn runs)
     val slashRunsOnTap: (SlashCommandItem) -> Boolean = { item ->
-        (isClaudeChat || (isCodexChat && item.type == "command")) && item.type != "app" && item.type != "plugin" && item.type != "custom" && item.argumentHint.isBlank() &&
+        (isClaudeChat || ((isCodexChat || isDshChat) && item.type == "command")) && item.type != "app" && item.type != "plugin" && item.type != "custom" && item.argumentHint.isBlank() &&
             (slash == null || slash.nothingBefore) && !isActivelyRunning && !hasAttachments
     }
     DsExpandableContent(

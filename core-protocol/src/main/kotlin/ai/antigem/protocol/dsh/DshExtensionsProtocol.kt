@@ -722,7 +722,8 @@ object DshExtensionsProtocol {
                 DshAccountNotificationAction(
                     label = label,
                     isPrimary = a.str("style") == "primary",
-                    targetType = target?.str("type") ?: "dismiss"
+                    targetType = target?.str("type") ?: "dismiss",
+                    targetUrl = target?.str("url")
                 )
             }
             DshAccountNotification(
@@ -942,7 +943,8 @@ data class DshScheduleDelivery(
 data class DshAccountNotificationAction(
     val label: String,
     val isPrimary: Boolean = false,
-    val targetType: String = "dismiss"
+    val targetType: String = "dismiss",
+    val targetUrl: String? = null
 )
 
 data class DshAccountNotification(

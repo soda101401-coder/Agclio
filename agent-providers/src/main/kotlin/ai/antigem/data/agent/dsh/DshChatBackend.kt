@@ -674,6 +674,9 @@ class DshChatBackend(
         attached = false
     }
 
+    suspend fun loadMessages(conversationId: String): List<ChatMessage> =
+        service.loadSessionMessages(conversationId)
+
     override fun deleteConversation(id: String) {
         setArchived(id, archived = true)
     }
@@ -711,10 +714,7 @@ class DshChatBackend(
 
     override fun onAppForegrounded() {
         scope.launch {
-            if (service.connected.value) {
-                accountManager.refreshProfileAndBalance()
-                service.refreshCatalogAndSessions()
-            }
+            service.onAppForegrounded()
         }
     }
 }

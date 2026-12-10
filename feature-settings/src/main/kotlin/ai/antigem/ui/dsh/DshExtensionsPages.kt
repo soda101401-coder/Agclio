@@ -356,12 +356,17 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                     busyServer = originalName
                     backend.upsertMcpServer(name, newConfig)
                         .onSuccess {
+                            var removeError: String? = null
                             if (name != originalName) {
                                 backend.removeMcpServer(originalName)
-                                    .onFailure { feedback = (it.message ?: "重命名后移除旧配置失败") to false }
+                                    .onFailure { removeError = it.message ?: "重命名后移除旧配置失败" }
                             }
                             probeResults = probeResults - originalName - name
-                            feedback = "已更新并热加载 MCP：$name" to true
+                            feedback = if (removeError != null) {
+                                removeError!! to false
+                            } else {
+                                "已更新并热加载 MCP：$name" to true
+                            }
                             reload()
                         }
                         .onFailure { feedback = (it.message ?: "更新 MCP 失败") to false }
@@ -617,27 +622,43 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
             marketIndexes = indexes
             val target = selectedMarketUrl?.takeIf { u -> indexes.any { it.url == u } } ?: indexes.firstOrNull()?.url
             selectedMarketUrl = target
-            if (target == null) {
+            if (indexes.isEmpty()) {
                 feedback = "未配置插件市场索引源，无法检查更新" to false
             } else {
-                backend.searchMarket(target, text = "")
-                    .onSuccess { plugins ->
-                        marketPlugins = plugins
-                        val versions = plugins.mapNotNull { plugin ->
-                            plugin.latestVersion?.takeIf { v -> v.isNotBlank() }?.let { v -> plugin.name to v }
-                        }.toMap()
-                        marketVersions = versions
-                        val available = bundles.count { bundle ->
-                            val latest = versions[bundle.name]
-                            latest != null && latest != bundle.version
+                val aggregatedVersions = linkedMapOf<String, String>()
+                var anySuccess = false
+                var firstError: String? = null
+                indexes.forEach { idx ->
+                    backend.searchMarket(idx.url, text = "")
+                        .onSuccess { plugins ->
+                            anySuccess = true
+                            if (idx.url == target) {
+                                marketPlugins = plugins
+                            }
+                            plugins.forEach { plugin ->
+                                plugin.latestVersion?.takeIf { v -> v.isNotBlank() }?.let { v ->
+                                    aggregatedVersions[plugin.name] = v
+                                }
+                            }
                         }
-                        feedback = if (available > 0) {
-                            "发现 $available 个可更新插件" to true
-                        } else {
-                            "所有插件均为最新版本" to true
+                        .onFailure { err ->
+                            if (firstError == null) firstError = err.message
                         }
+                }
+                if (anySuccess) {
+                    marketVersions = aggregatedVersions
+                    val available = bundles.count { bundle ->
+                        val latest = aggregatedVersions[bundle.name]
+                        latest != null && latest != bundle.version
                     }
-                    .onFailure { feedback = (it.message ?: "检查更新失败") to false }
+                    feedback = if (available > 0) {
+                        "发现 $available 个可更新插件" to true
+                    } else {
+                        "所有插件均为最新版本" to true
+                    }
+                } else {
+                    feedback = (firstError ?: "检查更新失败") to false
+                }
             }
             marketLoading = false
         }

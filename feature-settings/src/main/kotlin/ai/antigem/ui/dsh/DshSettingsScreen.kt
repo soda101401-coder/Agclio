@@ -90,7 +90,6 @@ fun DshSettingsGroup(
     val accountState by backend.accountState.collectAsState()
     val connected by backend.connected.collectAsState()
     val models by backend.availableModels.collectAsState()
-    val accountNotifications by backend.accountNotifications.collectAsState()
     val mcpServers by backend.mcpServers.collectAsState()
     val runtimeSkills by backend.runtimeSkills.collectAsState()
     val schedules by backend.schedules.collectAsState()
@@ -214,6 +213,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
     val connected by backend.connected.collectAsState()
     val serviceError by backend.conversationError.collectAsState()
     val models by backend.availableModels.collectAsState()
+    val accountNotifications by backend.accountNotifications.collectAsState()
 
     var confirmSignOut by remember { mutableStateOf(false) }
     var apiKeyInput by remember { mutableStateOf("") }
@@ -477,7 +477,9 @@ private fun DshAccountPage(backend: DshChatBackend) {
                                 kind = if (act.isPrimary) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
                                 onClick = {
                                     val links = accountState.links
-                                    val url = if (act.label.contains("充") || act.label.contains("top", ignoreCase = true)) {
+                                    val url = act.targetUrl?.takeIf { it.isNotBlank() } ?: if (
+                                        act.label.contains("充") || act.label.contains("top", ignoreCase = true)
+                                    ) {
                                         links?.topUpUrl
                                     } else {
                                         links?.usageUrl ?: links?.topUpUrl
