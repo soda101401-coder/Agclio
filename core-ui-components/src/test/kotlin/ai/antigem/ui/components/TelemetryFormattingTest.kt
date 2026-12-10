@@ -1,9 +1,21 @@
 package ai.antigem.ui.components
 
+import ai.antigem.domain.model.TokenUsage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TelemetryFormattingTest {
+    @Test
+    fun replyConsumptionPrefersCostThenQuotaAndMarksWalletEstimates() {
+        assertEquals("\$0.1250", replyConsumptionLabel(TokenUsage(costUsd = 0.125, quotaDeltaLabel = "5h -1%")))
+        assertEquals("≈¥0.0123", replyConsumptionLabel(TokenUsage(costUsd = 0.0123, costCurrency = "CNY", costDetail = "10 → 9.9877")))
+        assertEquals("5h -1%", replyConsumptionLabel(TokenUsage(quotaDeltaLabel = "5h -1%")))
+        assertEquals("\$0.0000", replyConsumptionLabel(TokenUsage(costUsd = 0.0)))
+        assertNull(replyConsumptionLabel(TokenUsage()))
+        assertNull(replyConsumptionLabel(TokenUsage(costUsd = Double.NaN)))
+    }
+
     @Test
     fun durationPreservesExistingThresholdsAndMissingValuePolicies() {
         assertEquals("0 毫秒", formatTelemetryDuration(0))

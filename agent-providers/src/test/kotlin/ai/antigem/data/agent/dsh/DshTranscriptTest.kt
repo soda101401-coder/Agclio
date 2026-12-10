@@ -5,10 +5,36 @@ import ai.antigem.domain.model.MessageRole
 import ai.antigem.protocol.dsh.DshProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DshTranscriptTest {
+    @Test
+    fun completedTurnDurationUsesNativeBoundariesAndTargetsOnlyFinalReply() {
+        val transcript = DshTranscript("turn-metrics")
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+          "type":"snapshot", "events":[
+            {"seq":1,"type":"turn/start","time":1000},
+            {"seq":2,"type":"assistant/message","time":1200,"data":{"content":[{"type":"text","text":"处理中"}],"usage":{"inputTokens":10,"outputTokens":2}}},
+            {"seq":3,"type":"assistant/message","time":1800,"data":{"content":[{"type":"text","text":"完成"}],"usage":{"inputTokens":20,"outputTokens":5,"cacheWriteTokens":3}}},
+            {"seq":4,"type":"turn/end","time":2000},
+            {"seq":5,"type":"turn/start","time":2100},
+            {"seq":6,"type":"assistant/message","time":2400,"data":{"content":[{"type":"text","text":"下一轮"}]}}
+          ]
+        }"""))
+        val inProgress = transcript.toChatMessages()
+        assertNull(inProgress[0].replyDurationMs)
+        assertEquals(1000L, inProgress[1].replyDurationMs)
+        assertEquals(3, inProgress[1].tokenUsage?.cacheCreationTokens)
+        assertNull(inProgress[2].replyDurationMs)
+        assertNull(transcript.lastCompletedTurnAssistantId)
+        transcript.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{"type":"event","event":{"seq":7,"type":"turn/end","time":2600}}"""))
+        val completed = transcript.toChatMessages()
+        assertEquals(500L, completed[2].replyDurationMs)
+        assertEquals(completed[2].id, transcript.lastCompletedTurnAssistantId)
+    }
+
     @Test
     fun foldsSnapshotAndStreamingDeltasIntoChatMessages() {
         val transcript = DshTranscript("sess-1")

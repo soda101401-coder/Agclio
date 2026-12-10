@@ -80,6 +80,9 @@ class DshTranscript(
         val args: StringBuilder = StringBuilder()
     )
 
+    internal var lastCompletedTurnAssistantId: String? = null
+        private set
+
     val isRunning: Boolean get() = running
     val sessionTitle: String? get() = title
     val currentPermissionPreset: String? get() = permissionPreset
@@ -420,6 +423,9 @@ class DshTranscript(
     /** Projects durable events + active streaming draft into Agclio [ChatMessage]s. */
     fun toChatMessages(): List<ChatMessage> {
         val result = ArrayList<ChatMessage>(durableEvents.size + 1)
+        lastCompletedTurnAssistantId = null
+        var turnStartIndex: Int? = null
+        var turnStartTime: Long? = null
         val toolResults = HashMap<String, Pair<String, Boolean>>() // callId -> (output, ok)
 
         for (event in durableEvents.values) {
@@ -437,8 +443,14 @@ class DshTranscript(
         for ((seq, event) in durableEvents) {
             val type = event.str("type") ?: continue
             val data = (event["data"] as? JsonObject) ?: event
-            val ts = event.long("timestamp") ?: event.long("time") ?: System.currentTimeMillis()
+            val nativeTime = event.long("timestamp") ?: event.long("time")
+            val ts = nativeTime ?: System.currentTimeMillis()
             when (type) {
+                "turn/start" -> {
+                    lastCompletedTurnAssistantId = null
+                    turnStartIndex = result.size
+                    turnStartTime = nativeTime
+                }
                 "user/message" -> {
                     val sourceKind = (data["source"] as? JsonObject)?.str("kind")
                     if (sourceKind != null && sourceKind != "user") continue
@@ -486,6 +498,21 @@ class DshTranscript(
                     )
                 }
                 "turn/end" -> {
+                    val startIndex = turnStartIndex
+                    val startTime = turnStartTime
+                    if (startIndex != null) {
+                        val finalIndex = result.indexOfLast {
+                            it.role == MessageRole.ASSISTANT && (it.content.isNotBlank() || it.structuredBlocks.isNotEmpty())
+                        }
+                        if (finalIndex >= startIndex) {
+                            lastCompletedTurnAssistantId = result[finalIndex].id
+                            if (startTime != null && nativeTime != null && nativeTime > startTime) {
+                                result[finalIndex] = result[finalIndex].copy(responseDurationMs = nativeTime - startTime)
+                            }
+                        }
+                    }
+                    turnStartIndex = null
+                    turnStartTime = null
                     val reason = data["reason"] as? JsonObject ?: continue
                     val kind = reason.str("kind") ?: continue
                     if (kind == "error") {
@@ -842,13 +869,17 @@ class DshTranscript(
         val output = obj.int("outputTokens") ?: obj.int("completionTokens") ?: 0
         val cached = obj.int("cacheReadTokens") ?: 0
         val reasoning = obj.int("reasoningTokens") ?: 0
+        val cacheWrite = obj.int("cacheWriteTokens") ?: 0
+        val duration = obj.long("durationMs")?.takeIf { it > 0L } ?: 0L
         val total = obj.int("totalTokens") ?: (prompt + output)
-        if (total == 0 && prompt == 0 && output == 0) return null
+        if (total == 0 && prompt == 0 && output == 0 && cached == 0 && cacheWrite == 0 && reasoning == 0 && duration == 0L) return null
         return TokenUsage(
             promptTokens = prompt,
             outputTokens = output,
             cachedTokens = cached,
+            cacheCreationTokens = cacheWrite,
             reasoningTokens = reasoning,
+            durationMs = duration,
             totalTokens = total
         )
     }

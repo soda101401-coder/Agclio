@@ -65,7 +65,9 @@ internal fun ReplyUsageLink(
     if (nativeCounters == null && usage == null && responseDurationMs == null) return
     var showDetails by remember(message.id) { mutableStateOf(false) }
     val duration = responseDurationMs?.let { formatTelemetryDuration(it) }.orEmpty()
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    val consumption = replyConsumptionLabel(usage)
+    val summary = listOfNotNull(duration.takeIf(String::isNotBlank), consumption).joinToString(" · ")
+    val tint = DsRoundedIcons.foreground().copy(alpha = 0.84f)
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
@@ -76,25 +78,28 @@ internal fun ReplyUsageLink(
             )
             .sizeIn(minWidth = AntiGemDesign.sizes.touchTarget, minHeight = AntiGemDesign.sizes.touchTarget)
             .padding(horizontal = AntiGemDesign.spacing.xs),
-        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.End),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = DsRoundedIcons.Usage,
             contentDescription = null,
-            tint = tint.copy(alpha = 0.78f),
-            modifier = Modifier.size(13.dp)
+            tint = tint,
+            modifier = Modifier.size(18.dp)
         )
         Text(
-            text = duration.ifBlank { stringResource(R.string.reply_usage_short) },
+            text = summary.ifBlank { stringResource(R.string.reply_usage_short) },
             color = tint,
-            style = AntiGemDesign.typography.rowSubtitle
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
         Icon(
             imageVector = DsRoundedIcons.Right,
             contentDescription = null,
-            tint = tint.copy(alpha = 0.55f),
-            modifier = Modifier.size(13.dp)
+            tint = tint,
+            modifier = Modifier.size(14.dp)
         )
     }
     if (showDetails) {
@@ -107,6 +112,16 @@ internal fun ReplyUsageLink(
             responseDurationMs = responseDurationMs
         )
     }
+}
+
+/** Prefer reported monetary cost; otherwise show only an observed quota delta. */
+internal fun replyConsumptionLabel(usage: TokenUsage?): String? =
+    replyCostLabel(usage) ?: usage?.quotaDeltaLabel?.takeIf(String::isNotBlank)
+
+private fun replyCostLabel(usage: TokenUsage?): String? {
+    val cost = usage?.costUsd?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
+    val prefix = if (usage.costDetail.isNullOrBlank()) "" else "≈"
+    return prefix + formatTelemetryCost(cost, usage.costCurrency)
 }
 
 /** The model name as the usage pill shows it (short); the sheet shows the full id. */
@@ -235,8 +250,8 @@ fun TokenUsageDetailsSheet(
                         responseDurationMs?.takeIf { it > 0L }?.let { ms ->
                             CleanStatRow(stringResource(R.string.reply_usage_elapsed), formatTelemetryDuration(ms))
                         }
-                        usage?.costUsd?.takeIf { it > 0.0 }?.let { cost ->
-                            CleanStatRow(stringResource(R.string.reply_usage_cost), formatTelemetryCost(cost, usage.costCurrency))
+                        replyCostLabel(usage)?.let { cost ->
+                            CleanStatRow(stringResource(R.string.reply_usage_cost), cost)
                         }
                         usage?.costDetail?.takeIf { it.isNotBlank() }?.let { detail ->
                             CleanStatRow("余额变动", detail)
@@ -331,7 +346,7 @@ fun TokenUsageDetailsSheet(
 
                     // Group 3: Steps, Requests & Cost
                     val hasMetaGroup = stepCount > 0 || usage.requestCount > 0 ||
-                        (usage.costUsd != null && usage.costUsd!! > 0.0) ||
+                        replyCostLabel(usage) != null ||
                         !usage.costDetail.isNullOrBlank() ||
                         !usage.quotaDeltaLabel.isNullOrBlank() ||
                         usage.updatedAtMs > 0L
@@ -343,8 +358,8 @@ fun TokenUsageDetailsSheet(
                         if (usage.requestCount > 0) {
                             CleanStatRow(label = stringResource(R.string.reply_usage_requests), value = usage.requestCount.toString())
                         }
-                        usage.costUsd?.takeIf { it > 0.0 }?.let { cost ->
-                            CleanStatRow(label = stringResource(R.string.reply_usage_cost), value = formatTelemetryCost(cost, usage.costCurrency))
+                        replyCostLabel(usage)?.let { cost ->
+                            CleanStatRow(label = stringResource(R.string.reply_usage_cost), value = cost)
                         }
                         usage.costDetail?.takeIf { it.isNotBlank() }?.let { detail ->
                             CleanStatRow(label = "余额变动", value = detail)
