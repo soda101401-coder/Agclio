@@ -127,6 +127,7 @@ fun AgentExecutionGroup(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     summary: String? = null,
+    summaryContent: (@Composable () -> Unit)? = null,
     leading: @Composable () -> Unit = { DsIcon(DsIconKind.Terminal) },
     compact: Boolean = false,
     headerContentColor: Color? = null,
@@ -138,6 +139,7 @@ fun AgentExecutionGroup(
     val body: @Composable ColumnScope.() -> Unit = {
         DsDisclosureHeader(
             title = title, expanded = expanded, onToggle = onToggle, summary = summary,
+            summaryContent = summaryContent,
             modifier = Modifier,
             leading = leading, compact = compact, contentColor = headerContentColor,
             minHeight = if (compact) AntiGemDesign.sizes.agentExecutionCompactRow else AntiGemDesign.sizes.agentExecutionRow

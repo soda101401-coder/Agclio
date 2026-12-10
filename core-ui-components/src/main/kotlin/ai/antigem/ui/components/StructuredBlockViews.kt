@@ -294,19 +294,41 @@ fun FileDiffCard(
     val links = LocalFileLinkHandler.current
     val totalAdded = block.entries.sumOf { it.addedLines ?: 0 }
     val totalRemoved = block.entries.sumOf { it.removedLines ?: 0 }
-    val diffStatSummary = buildList {
-        if (totalAdded > 0) add("+$totalAdded")
-        if (totalRemoved > 0) add("-$totalRemoved")
-    }.joinToString(" ").ifBlank { null }
+    val contentColors = chatContentColors()
+    val diffStatSummary: (@Composable () -> Unit)? = if (totalAdded > 0 || totalRemoved > 0) {
+        {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (totalAdded > 0) {
+                    Text(
+                        text = "+$totalAdded",
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = contentColors.editing,
+                        maxLines = 1
+                    )
+                }
+                if (totalRemoved > 0) {
+                    Text(
+                        text = "-$totalRemoved",
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = contentColors.success,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    } else null
 
     val title = if (showDiffPreview) shortDiagnosticTitle(block.summary) ?: "文件变更（${block.entries.size} 个文件）"
         else "文件变更（${block.entries.size} 个文件）"
     AgentExecutionGroup(
         title = title,
         expanded = expanded, onToggle = { expanded = !expanded },
-        modifier = modifier, summary = diffStatSummary, compact = true,
-        headerContentColor = chatContentColors().editing,
-        leading = { Icon(DsRoundedIcons.Diff, null, tint = chatContentColors().editing, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) }
+        modifier = modifier, summaryContent = diffStatSummary, compact = true,
+        headerContentColor = contentColors.editing,
+        leading = { Icon(DsRoundedIcons.Diff, null, tint = contentColors.editing, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) }
     ) {
         if (showDiffPreview && block.summary.isNotBlank() && shortDiagnosticTitle(block.summary) == null) {
             Text(block.summary, style = AntiGemDesign.typography.rowSubtitle)
@@ -397,8 +419,8 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                     else Modifier
                 )
             )
-            entry.addedLines?.takeIf { it > 0 }?.let { DiffStatBadge("+$it", chatContentColors().success) }
-            entry.removedLines?.takeIf { it > 0 }?.let { DiffStatBadge("-$it", chatContentColors().error) }
+            entry.addedLines?.takeIf { it > 0 }?.let { DiffStatBadge("+$it", chatContentColors().editing) }
+            entry.removedLines?.takeIf { it > 0 }?.let { DiffStatBadge("-$it", chatContentColors().success) }
             if (entry.diffPreview.isNotBlank()) {
                 MessageContentActionBar(text = entry.diffPreview, quoteText = "${entry.path}\n${entry.diffPreview}", fillWidth = false)
             }

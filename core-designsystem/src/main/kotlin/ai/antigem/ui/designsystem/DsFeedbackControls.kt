@@ -418,6 +418,7 @@ fun DsDisclosureHeader(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     summary: String? = null,
+    summaryContent: (@Composable () -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
     compact: Boolean = false,
     contentColor: Color? = null,
@@ -439,7 +440,9 @@ fun DsDisclosureHeader(
             style = if (compact) AntiGemDesign.typography.rowSubtitle else AntiGemDesign.typography.rowTitle,
             color = contentColor ?: if (compact) colors.onSurfaceVariant else colors.onSurface,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (!summary.isNullOrBlank()) {
+        if (summaryContent != null) {
+            summaryContent()
+        } else if (!summary.isNullOrBlank()) {
             Text(summary, style = AntiGemDesign.typography.rowSubtitle, color = secondaryColor,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
