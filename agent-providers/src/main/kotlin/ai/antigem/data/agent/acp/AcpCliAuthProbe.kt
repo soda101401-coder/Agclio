@@ -163,7 +163,8 @@ internal object AcpCliAuthProbe {
                 fi
             """.trimIndent()
             CliFamily.COPILOT -> """
-                if [ -s "${'$'}HOME/.config/github-copilot/apps.json" ] || [ -s "${'$'}HOME/.config/github-copilot/hosts.json" ]; then
+                xdg="${'$'}{XDG_CONFIG_HOME:-${'$'}HOME/.config}"
+                if [ -s "${'$'}xdg/github-copilot/apps.json" ] || [ -s "${'$'}xdg/github-copilot/hosts.json" ] || [ -s "${'$'}HOME/.config/github-copilot/apps.json" ] || [ -s "${'$'}HOME/.config/github-copilot/hosts.json" ]; then
                   echo "AUTH:GitHub Copilot"
                 elif command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
                   echo "AUTH:GitHub CLI"
@@ -304,9 +305,14 @@ internal object AcpCliAuthProbe {
                 else CliAuthStatus("unauthenticated", null)
             }
             CliFamily.COPILOT -> {
-                val apps = hostFile(context, runtime, "$homeGuest/.config/github-copilot/apps.json")
-                val hosts = hostFile(context, runtime, "$homeGuest/.config/github-copilot/hosts.json")
-                if (nonEmptyFile(apps) || nonEmptyFile(hosts)) CliAuthStatus("authenticated", "GitHub Copilot")
+                val xdg = resolveGuest(mergedEnv["XDG_CONFIG_HOME"], ".config")
+                val candidates = listOf(
+                    hostFile(context, runtime, "$xdg/github-copilot/apps.json"),
+                    hostFile(context, runtime, "$xdg/github-copilot/hosts.json"),
+                    hostFile(context, runtime, "$homeGuest/.config/github-copilot/apps.json"),
+                    hostFile(context, runtime, "$homeGuest/.config/github-copilot/hosts.json"),
+                )
+                if (candidates.any(::nonEmptyFile)) CliAuthStatus("authenticated", "GitHub Copilot")
                 else null
             }
             CliFamily.KIRO -> null

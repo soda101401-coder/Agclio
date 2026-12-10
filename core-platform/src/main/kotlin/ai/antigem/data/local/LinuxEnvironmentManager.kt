@@ -1982,15 +1982,21 @@ object LinuxEnvironmentManager {
         val agentMounts = runCatching {
             val (dataRoot, cacheRoot) = AgentPersistentStorage.prepareForLinuxLaunch(context, distro, activeProfile)
             val agyGemini = AgentPersistentStorage.hostAgyGeminiDir(context, activeProfile)
-            // Ensure /root/.gemini mountpoint exists inside rootfs before bind-mounting.
+            val qwenDir = AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.QWEN, activeProfile)
+            val kimiDir = AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.KIMI, activeProfile)
+            // Ensure /root/.{gemini,qwen,kimi} mountpoints exist inside rootfs before bind-mounting.
             LinuxRootfsIdentity.resolve(root, "/root")?.let { guestRootHome ->
-                val geminiMount = File(guestRootHome, ".gemini")
-                if (Files.notExists(geminiMount.toPath(), NOFOLLOW_LINKS)) geminiMount.mkdir()
+                for (dotDir in listOf(".gemini", ".qwen", ".kimi")) {
+                    val mountPoint = File(guestRootHome, dotDir)
+                    if (Files.notExists(mountPoint.toPath(), NOFOLLOW_LINKS)) mountPoint.mkdir()
+                }
             }
             listOf(
                 dataRoot.absolutePath to AgentPersistentStorage.GUEST_AGENT_DATA,
                 cacheRoot.absolutePath to AgentPersistentStorage.GUEST_AGENT_CACHE,
                 agyGemini.absolutePath to "/root/.gemini",
+                qwenDir.absolutePath to "/root/.qwen",
+                kimiDir.absolutePath to "/root/.kimi",
             )
         }.onFailure { failure ->
             android.util.Log.w("LinuxEnvironmentManager", "Persistent agent volume setup degraded", failure)
@@ -2012,7 +2018,9 @@ object LinuxEnvironmentManager {
                 "CLAUDE_CONFIG_DIR" to "$profileRoot/claude",
                 "DSH_HOME" to "$profileRoot/dsh",
                 "PASEO_HOME" to "$profileRoot/paseo",
+                "CODEBUDDY_CONFIG_DIR" to "$profileRoot/codebuddy",
                 "GH_CONFIG_DIR" to "$profileRoot/xdg/config/gh",
+                "GIT_CONFIG_GLOBAL" to "$profileRoot/xdg/config/git/config",
             )
         } else emptyMap()
         val guestEnv = buildMap {

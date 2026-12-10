@@ -532,8 +532,24 @@ object RuntimeEnvironments {
         if (guestPath.isBlank()) return null
         return when (runtime) {
             is RuntimeEnvironment.IndependentLinux -> {
+                val normalized = java.nio.file.Paths.get(guestPath).normalize().toString()
+                val bindMounts = listOf(
+                    AgentPersistentStorage.GUEST_AGENT_DATA to { AgentPersistentStorage.hostRoot(context) },
+                    AgentPersistentStorage.GUEST_AGENT_CACHE to { AgentPersistentStorage.hostCacheRoot(context) },
+                    "/root/.gemini" to { AgentPersistentStorage.hostAgyGeminiDir(context) },
+                    "/root/.qwen" to { AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.QWEN) },
+                    "/root/.kimi" to { AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.KIMI) },
+                )
+                for ((mountPoint, hostProvider) in bindMounts) {
+                    if (normalized == mountPoint || normalized.startsWith("$mountPoint/")) {
+                        val hostBase = hostProvider().canonicalFile
+                        val rel = normalized.removePrefix(mountPoint).removePrefix("/")
+                        val target = (if (rel.isEmpty()) hostBase else File(hostBase, rel)).canonicalFile
+                        return if (target.path == hostBase.path || target.path.startsWith(hostBase.path + File.separator)) target else null
+                    }
+                }
                 val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
-                val target = File(root, guestPath.removePrefix("/")).canonicalFile
+                val target = File(root, normalized.removePrefix("/")).canonicalFile
                 if (target.path == root.path || target.path.startsWith(root.path + File.separator)) target else null
             }
             else -> runtime.hostFile(guestPath)

@@ -103,4 +103,28 @@ class AgentPersistentStorageTest {
             migrationsDir.deleteRecursively()
         }
     }
+
+    @Test fun singleFileMigrationCopiesVerifiesAndNeverOverwritesExistingTarget() {
+        val base = Files.createTempDirectory("agclio-single-file-mig").toFile().canonicalFile
+        try {
+            val source = base.resolve(".gitconfig").apply { writeText("[user]\n\tname = Legacy\n") }
+            val target = base.resolve("xdg/config/git/config")
+            val receiptFile = base.resolve("migrations/gitconfig.json")
+            val lockFile = base.resolve("locks/gitconfig.lock")
+
+            val first = AgentPersistentStorage.migrateFileNonDestructive(source, target, receiptFile, lockFile)
+            assertNotNull(first)
+            assertTrue(first!!.verified)
+            assertEquals(1, first.copiedFiles)
+            assertEquals("[user]\n\tname = Legacy\n", target.readText())
+            assertEquals("[user]\n\tname = Legacy\n", source.readText())
+
+            // Receipt short-circuits repeated calls and preserves newer target edits.
+            target.writeText("[user]\n\tname = Updated\n")
+            assertNull(AgentPersistentStorage.migrateFileNonDestructive(source, target, receiptFile, lockFile))
+            assertEquals("[user]\n\tname = Updated\n", target.readText())
+        } finally {
+            base.deleteRecursively()
+        }
+    }
 }

@@ -59,6 +59,9 @@ object AgentPersistentStorage {
         PASEO("paseo"),
         AGY("agy-home"),
         OPENCODE("xdg"),
+        CODEBUDDY("codebuddy"),
+        QWEN("qwen"),
+        KIMI("kimi"),
     }
 
     data class MigrationReceipt(
@@ -140,6 +143,15 @@ object AgentPersistentStorage {
     fun hostGhConfigDir(context: Context, profile: String = activeProfile(context)): File =
         ensurePrivateDir(File(hostXdgConfigDir(context, profile), "gh"))
 
+    fun hostCopilotConfigDir(context: Context, profile: String = activeProfile(context)): File =
+        ensurePrivateDir(File(hostXdgConfigDir(context, profile), "github-copilot"))
+
+    fun hostGitConfigDir(context: Context, profile: String = activeProfile(context)): File =
+        ensurePrivateDir(File(hostXdgConfigDir(context, profile), "git"))
+
+    fun hostGitConfigFile(context: Context, profile: String = activeProfile(context)): File =
+        File(hostGitConfigDir(context, profile), "config")
+
     fun hostDshNodeCompileCacheDir(context: Context): File =
         ensurePrivateDir(File(hostCacheRoot(context), DSH_NODE_CACHE_SUBDIR))
 
@@ -203,6 +215,15 @@ object AgentPersistentStorage {
         return "${guestXdgConfigDir(context, runtime, profile)}/gh"
     }
 
+    fun guestGitConfigFile(
+        context: Context,
+        runtime: RuntimeEnvironment,
+        profile: String = activeProfile(context),
+    ): String {
+        hostGitConfigDir(context, profile)
+        return "${guestXdgConfigDir(context, runtime, profile)}/git/config"
+    }
+
     fun guestDshNodeCompileCacheDir(context: Context, runtime: RuntimeEnvironment): String {
         hostDshNodeCompileCacheDir(context)
         return "${guestXdgCacheDir(context, runtime)}/$DSH_NODE_CACHE_SUBDIR"
@@ -230,7 +251,9 @@ object AgentPersistentStorage {
         "CLAUDE_CONFIG_DIR" to guestAgentDir(context, runtime, AgentScope.CLAUDE, profile),
         "DSH_HOME" to guestAgentDir(context, runtime, AgentScope.DSH, profile),
         "PASEO_HOME" to guestAgentDir(context, runtime, AgentScope.PASEO, profile),
+        "CODEBUDDY_CONFIG_DIR" to guestAgentDir(context, runtime, AgentScope.CODEBUDDY, profile),
         "GH_CONFIG_DIR" to guestGhConfigDir(context, runtime, profile),
+        "GIT_CONFIG_GLOBAL" to guestGitConfigFile(context, runtime, profile),
     )
 
     /**
@@ -254,12 +277,14 @@ object AgentPersistentStorage {
         hostXdgStateDir(context, norm)
         hostOpenCodeConfigDir(context, norm)
         hostGhConfigDir(context, norm)
+        hostCopilotConfigDir(context, norm)
+        hostGitConfigDir(context, norm)
 
         val runtimeKey = "linux:${distro.container}"
         val rootfs = LinuxEnvironmentManager.rootfs(context, distro)
         val legacyHome = File(rootfs, "root")
         if (legacyHome.isDirectory) {
-            migrateGhConfigIfNeeded(context, legacyHome, runtimeKey, norm)
+            migrateAdditionalCliConfigsIfNeeded(context, legacyHome, runtimeKey, norm)
         }
         val migrationsDir = ensurePrivateDir(File(dataRoot, "migrations"))
         if (isRuntimeMigrationDone(migrationsDir, runtimeKey, norm)) {
@@ -304,7 +329,7 @@ object AgentPersistentStorage {
             else -> return
         }
         if (legacyHome.isDirectory) {
-            migrateGhConfigIfNeeded(context, legacyHome, runtimeKey, norm)
+            migrateAdditionalCliConfigsIfNeeded(context, legacyHome, runtimeKey, norm)
         }
         val migrationsDir = ensurePrivateDir(File(hostRoot(context), "migrations"))
         if (isRuntimeMigrationDone(migrationsDir, runtimeKey, norm)) return
@@ -321,20 +346,35 @@ object AgentPersistentStorage {
         }
     }
 
-    private fun migrateGhConfigIfNeeded(
+    private fun migrateAdditionalCliConfigsIfNeeded(
         context: Context,
         legacyHome: File,
         runtimeKey: String,
         profile: String,
     ): Boolean {
-        val legacyGh = File(legacyHome, ".config/gh")
-        if (!legacyGh.isDirectory || Files.isSymbolicLink(legacyGh.toPath())) return true
-        return migrateDirectoryNonDestructive(
-            context = context,
-            sourceDir = legacyGh,
-            targetDir = hostGhConfigDir(context, profile),
-            sourceKey = "$runtimeKey:gh-config:$profile",
-        )?.verified != false
+        val dirPairs = listOf(
+            Triple(File(legacyHome, ".config/gh"), hostGhConfigDir(context, profile), "$runtimeKey:gh-config:$profile"),
+            Triple(File(legacyHome, ".config/github-copilot"), hostCopilotConfigDir(context, profile), "$runtimeKey:copilot-config:$profile"),
+            Triple(File(legacyHome, ".config/git"), hostGitConfigDir(context, profile), "$runtimeKey:git-config-dir:$profile"),
+            Triple(File(legacyHome, ".codebuddy"), hostAgentDir(context, AgentScope.CODEBUDDY, profile), "$runtimeKey:codebuddy:$profile"),
+            Triple(File(legacyHome, ".qwen"), hostAgentDir(context, AgentScope.QWEN, profile), "$runtimeKey:qwen:$profile"),
+            Triple(File(legacyHome, ".kimi"), hostAgentDir(context, AgentScope.KIMI, profile), "$runtimeKey:kimi:$profile"),
+        )
+        var allOk = true
+        for ((src, dst, key) in dirPairs) {
+            if (!src.isDirectory || Files.isSymbolicLink(src.toPath())) continue
+            if (migrateDirectoryNonDestructive(context, src, dst, key)?.verified == false) {
+                allOk = false
+            }
+        }
+        val legacyGitConfig = File(legacyHome, ".gitconfig")
+        if (legacyGitConfig.isFile && !Files.isSymbolicLink(legacyGitConfig.toPath())) {
+            val targetGitConfig = hostGitConfigFile(context, profile)
+            if (migrateSingleFileNonDestructive(context, legacyGitConfig, targetGitConfig, "$runtimeKey:gitconfig:$profile")?.verified == false) {
+                allOk = false
+            }
+        }
+        return allOk
     }
 
     private fun migrateLegacyHome(context: Context, legacyHome: File, runtimeKey: String, profile: String): Boolean {
@@ -416,6 +456,18 @@ object AgentPersistentStorage {
             )
             listOf(r1, r2, r3, r4).none { it?.verified == false }
         }
+        AgentScope.CODEBUDDY -> migrateDirectoryNonDestructive(
+            context, File(legacyHome, ".codebuddy"), hostAgentDir(context, AgentScope.CODEBUDDY, profile),
+            "$runtimeKey:codebuddy:$profile",
+        )?.verified != false
+        AgentScope.QWEN -> migrateDirectoryNonDestructive(
+            context, File(legacyHome, ".qwen"), hostAgentDir(context, AgentScope.QWEN, profile),
+            "$runtimeKey:qwen:$profile",
+        )?.verified != false
+        AgentScope.KIMI -> migrateDirectoryNonDestructive(
+            context, File(legacyHome, ".kimi"), hostAgentDir(context, AgentScope.KIMI, profile),
+            "$runtimeKey:kimi:$profile",
+        )?.verified != false
     }
 
     /**
@@ -467,6 +519,129 @@ object AgentPersistentStorage {
                 completedMigrations[sourceKey] = true
             }
             receipt
+        }
+    }
+
+    /**
+     * Lossless, non-destructive single-file migration (e.g. legacy `~/.gitconfig` -> `xdg/config/git/config`).
+     * Never modifies the source and never overwrites an already-existing target file.
+     */
+    fun migrateSingleFileNonDestructive(
+        context: Context,
+        sourceFile: File,
+        targetFile: File,
+        sourceKey: String,
+    ): MigrationReceipt? {
+        if (completedMigrations.containsKey(sourceKey)) return null
+        if (!sourceFile.isFile || Files.isSymbolicLink(sourceFile.toPath())) return null
+        val sourceCanonical = runCatching { sourceFile.canonicalFile }.getOrNull() ?: return null
+        val targetParent = targetFile.parentFile ?: return null
+        val targetCanonical = File(runCatching { ensurePrivateDir(targetParent).canonicalFile }.getOrNull() ?: return null, targetFile.name)
+        if (sourceCanonical == targetCanonical) {
+            completedMigrations[sourceKey] = true
+            return null
+        }
+
+        val receiptFile = migrationReceiptFile(context, sourceKey)
+        if (isReceiptVerified(receiptFile)) {
+            completedMigrations[sourceKey] = true
+            return null
+        }
+
+        return synchronized(migrationLock) {
+            if (completedMigrations.containsKey(sourceKey) || isReceiptVerified(receiptFile)) {
+                completedMigrations[sourceKey] = true
+                return@synchronized null
+            }
+            val lockFile = File(ensurePrivateDir(File(hostRoot(context), "locks")), "migration-${sha256Hex(sourceKey).take(16)}.lock")
+            val receipt = migrateFileNonDestructive(
+                sourceFile = sourceCanonical,
+                targetFile = targetCanonical,
+                receiptFile = receiptFile,
+                lockFile = lockFile,
+                onFailure = { failure ->
+                    runCatching {
+                        Log.w(TAG, "Non-destructive file migration failed for $sourceKey (original data preserved): ${failure.message}")
+                    }
+                },
+            )
+            if (receipt?.verified == true) {
+                completedMigrations[sourceKey] = true
+            }
+            receipt
+        }
+    }
+
+    internal fun migrateFileNonDestructive(
+        sourceFile: File,
+        targetFile: File,
+        receiptFile: File,
+        lockFile: File,
+        onFailure: ((Exception) -> Unit)? = null,
+    ): MigrationReceipt? {
+        if (!sourceFile.isFile || Files.isSymbolicLink(sourceFile.toPath())) return null
+        val sourceCanonical = runCatching { sourceFile.canonicalFile }.getOrNull() ?: return null
+        val targetParent = targetFile.parentFile ?: return null
+        val targetCanonical = File(runCatching { ensurePrivateDir(targetParent).canonicalFile }.getOrNull() ?: return null, targetFile.name)
+        if (sourceCanonical == targetCanonical) return null
+
+        return withLockFile(lockFile) {
+            if (isReceiptVerified(receiptFile)) return@withLockFile null
+            val src = sourceCanonical.toPath()
+            val dst = targetCanonical.toPath()
+            try {
+                var copied = 0
+                var skipped = 0
+                var totalBytes = 0L
+                val verified = if (Files.exists(dst, NOFOLLOW_LINKS)) {
+                    skipped = 1
+                    true
+                } else {
+                    val temp = Files.createTempFile(targetCanonical.parentFile.toPath(), ".agclio-mig-", ".tmp")
+                    try {
+                        val srcDigest = copyWithSha256(src, temp)
+                        val dstDigest = fileSha256(temp)
+                        if (srcDigest != dstDigest || Files.size(temp) != Files.size(src)) {
+                            throw IOException("Migration checksum mismatch for ${sourceCanonical.name}")
+                        }
+                        Files.move(temp, dst, ATOMIC_MOVE, REPLACE_EXISTING)
+                        runCatching { Files.setLastModifiedTime(dst, Files.getLastModifiedTime(src, NOFOLLOW_LINKS)) }
+                        copied = 1
+                        totalBytes = Files.size(dst)
+                        Files.isRegularFile(dst, NOFOLLOW_LINKS) &&
+                            Files.size(dst) == Files.size(src) &&
+                            fileSha256(dst) == fileSha256(src)
+                    } finally {
+                        runCatching { Files.deleteIfExists(temp) }
+                    }
+                }
+                val receipt = MigrationReceipt(
+                    sourcePath = sourceCanonical.absolutePath,
+                    targetPath = targetCanonical.absolutePath,
+                    copiedFiles = copied,
+                    skippedFiles = skipped,
+                    totalBytes = totalBytes,
+                    verified = verified,
+                    sourcePreserved = true,
+                    migratedAt = System.currentTimeMillis(),
+                )
+                writeReceiptAtomically(receiptFile, receipt)
+                receipt
+            } catch (failure: Exception) {
+                onFailure?.invoke(failure)
+                val failedReceipt = MigrationReceipt(
+                    sourcePath = sourceCanonical.absolutePath,
+                    targetPath = targetCanonical.absolutePath,
+                    copiedFiles = 0,
+                    skippedFiles = 0,
+                    totalBytes = 0L,
+                    verified = false,
+                    sourcePreserved = true,
+                    migratedAt = System.currentTimeMillis(),
+                )
+                runCatching { writeReceiptAtomically(receiptFile, failedReceipt) }
+                failedReceipt
+            }
         }
     }
 
