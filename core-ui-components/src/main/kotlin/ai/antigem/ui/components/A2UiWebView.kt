@@ -16,7 +16,6 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -225,14 +224,7 @@ internal fun A2UiWebSurfaceCard(
 
     val html = remember(json, isDark) { buildA2UiV1WebHtml(json = json, isDark = isDark) }
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = AntiGemDesign.spacing.xs),
-        shape = RoundedCornerShape(AntiGemDesign.radii.lg),
-        color = AppColors.card,
-        border = BorderStroke(AntiGemDesign.borders.thin, AppColors.border)
-    ) {
+    A2UiAppCard(modifier) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Compact native header
             Row(

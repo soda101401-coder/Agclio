@@ -1,6 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsCard
 import androidx.compose.ui.res.stringResource
 
 import ai.antigem.data.render.A2UiRendererMode
@@ -29,12 +30,12 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -845,6 +846,17 @@ private fun resolveDouble(el: JsonElement?, dataModel: JsonObject): Double? {
 // Native Compose Rendering
 // ================================================================================================
 
+/** App-owned frame; protocol content and its layout stay in the renderer. */
+@Composable
+internal fun A2UiAppCard(modifier: Modifier, content: @Composable () -> Unit) {
+    DsCard(
+        modifier = modifier.padding(vertical = AntiGemDesign.spacing.xs),
+        cornerRadius = AntiGemDesign.radii.lg,
+        contentPadding = PaddingValues(0.dp),
+        flat = true
+    ) { content() }
+}
+
 @Composable
 fun A2UiBlockView(
     json: String,
@@ -852,12 +864,7 @@ fun A2UiBlockView(
     modifier: Modifier = Modifier
 ) {
     if (!complete) {
-        Surface(
-            modifier = modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.xs),
-            shape = RoundedCornerShape(AntiGemDesign.radii.lg),
-            color = AppColors.card,
-            border = BorderStroke(AntiGemDesign.borders.thin, AppColors.border)
-        ) {
+        A2UiAppCard(modifier) {
             Box(Modifier.padding(AntiGemDesign.spacing.md)) {
                 DsLoadingRow(label = stringResource(R.string.a2ui_loading))
             }
@@ -922,12 +929,7 @@ fun A2UiBlockView(
         }
     }
 
-    Surface(
-        modifier = modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.xs),
-        shape = RoundedCornerShape(AntiGemDesign.radii.lg),
-        color = AppColors.card,
-        border = BorderStroke(AntiGemDesign.borders.thin, AppColors.border)
-    ) {
+    A2UiAppCard(modifier) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
