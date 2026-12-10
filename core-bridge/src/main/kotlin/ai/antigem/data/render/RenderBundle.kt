@@ -359,7 +359,7 @@ object RenderBundle {
         if (RenderComponent.A2UI in on) lines += """
             - ```a2ui: Official Google A2UI v1.0 protocol (JSONL or JSON array; rendered by user-selected Native Compose or WebUI engine).
               Use standard `agent_to_renderer` messages (`createSurface`, `updateDataModel`, `updateComponents`) with flat component list (`id:"root"`), `{"@path":"/key"}` data bindings (or `${'$'}{/key}`), and Basic Catalog components:
-              `Column`, `Row`, `Card`, `Text` (`variant`: `h1|h2|h3|body|caption`), `Divider`, `Button` (`primary`, `action`), `TextField`, `CheckBox`, `ChoicePicker`, `Slider`, `Tabs`, `List`, `Image`.
+              `Column`, `Row`, `Card`, `Text` (`variant`: `h1|h2|h3|body|caption`), `Icon` (`name`, `label`, `tone`), `Divider`, `Button` (`primary`, `variant`: `solid|outline|soft|danger`, `action`), `TextField`, `Switch` (`label`, `description`, `value`), `CheckBox`, `ChoicePicker`, `Slider`, `Tabs`, `List`, `Image`, `Chart` (`chartType`: `bar|line|area|pie|donut`, `categories`, `series`/`values`/`items`).
               Example:
               `{"agent_to_renderer":{"createSurface":{"surfaceId":"s1","title":"Check"}}}`
               `{"agent_to_renderer":{"updateDataModel":{"surfaceId":"s1","path":"/cfg","value":{"env":"prod","retry":true}}}}`

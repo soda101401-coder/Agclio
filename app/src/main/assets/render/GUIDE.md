@@ -4,7 +4,7 @@ How AntiGem's chat draws these blocks. Each one is a fenced code block with the 
 
 | Block | Library (exact version) | Best for |
 |---|---|---|
-| ```` ```a2ui ```` | built-in (Native Compose Card / A2UI subset) | KPI cards, status lists, progress bars, bar charts |
+| ```` ```a2ui ```` | built-in (Native Compose / WebUI A2UI v1.0) | KPI cards, interactive forms, switches, bar/line/area/pie/donut charts |
 | `\ce{...}` in `$...$` | built-in (mhchem syntax) | reactions, formulas, ions, equilibria |
 | ```` ```smiles ```` | SmilesDrawer 2.4.1 | organic structures |
 | ```` ```functionplot ```` | function-plot 1.26.0 | calculus graphs |
@@ -41,8 +41,8 @@ Follows the official Google A2UI v1.0 protocol (`agent_to_renderer` envelopes, `
 
 Supported official A2UI v1.0 Basic Catalog components (both Native Compose & WebUI):
 - Layout: `Column`, `Row`, `Card`, `List`, `Tabs`, `Divider`
-- Display: `Text` (`variant`: `h1`, `h2`, `h3`, `body`, `caption`), `Image`
-- Interactive: `Button` (`primary`, `action`), `TextField` (`label`, `value`, `placeholder`), `CheckBox` (`label`, `value`), `ChoicePicker` (`label`, `options`, `selections`, `maxAllowedSelections`), `Slider` (`label`, `min`, `max`, `step`, `value`)
+- Display: `Text` (`variant`: `h1`, `h2`, `h3`, `body`, `caption`; live `${/path}` updates), `Icon` (`name`, `label`, `tone`), `Image`, `Chart` (`chartType`: `bar`, `line`, `area`, `pie`, `donut`)
+- Interactive: `Button` (`primary`, `variant`: `solid|outline|soft|danger`, `action`), `TextField` (`label`, `value`, `placeholder`), `Switch` (`label`, `description`, `value`), `CheckBox` (`label`, `value`), `ChoicePicker` (`label`, `options`, `selections`, `maxAllowedSelections`), `Slider` (`label`, `min`, `max`, `step`, `value`)
 - Bindings: `{"@path": "/a/b"}` (v1.0) or `{"path": "/a/b"}` (v0.9 compat), `{"literalString": "..."}`, and `${/a/b}` string interpolation.
 
 ---

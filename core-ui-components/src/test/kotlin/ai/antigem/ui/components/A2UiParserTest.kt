@@ -320,4 +320,49 @@ class A2UiParserTest {
         assertEquals(9.0, values[2], 0.001)
     }
 
+
+    @Test
+    fun parsesSwitchIconAndMultiTypeChartsAndPreservesLiveTemplate() {
+        val raw = """
+            [
+            {"agent_to_renderer":{"createSurface":{"surfaceId":"dash","title":"可视化仪表盘"}}},
+            {"agent_to_renderer":{"updateDataModel":{"surfaceId":"dash","path":"/cfg","value":{"auto":true,"rate":40}}}},
+            {"agent_to_renderer":{"updateComponents":{"surfaceId":"dash","components":[
+              {"id":"root","component":"Column","children":["t1","sw1","ic1","c_line","c_donut"]},
+              {"id":"t1","component":"Text","text":"当前比率：${'$'}{/cfg/rate}%","variant":"body"},
+              {"id":"sw1","component":"Switch","label":"自动同步","description":"实时更新图表","value":{"@path":"/cfg/auto"}},
+              {"id":"ic1","component":"Icon","name":"account_circle","label":"当前账号","tone":"info"},
+              {"id":"c_line","component":"Chart","chartType":"area","title":"趋势","categories":["周一","周二","周三"],"values":[12,28,22]},
+              {"id":"c_donut","component":"DonutChart","title":"占比","items":[{"label":"原生","value":70},{"label":"WebUI","value":30}]}
+            ]}}}
+            ]
+        """.trimIndent()
+
+        val doc = requireNotNull(parseA2UiDocument(raw))
+        assertEquals(5, doc.blocks.size)
+
+        val text = doc.blocks[0] as A2UiNode.TextBlock
+        assertEquals("当前比率：40%", text.text)
+        assertEquals("当前比率：\${/cfg/rate}%", text.template)
+
+        val sw = doc.blocks[1] as A2UiNode.SwitchBlock
+        assertEquals("自动同步", sw.label)
+        assertEquals("实时更新图表", sw.description)
+        assertEquals(true, sw.initialChecked)
+        assertEquals("/cfg/auto", sw.bindPath)
+
+        val icon = doc.blocks[2] as A2UiNode.IconBlock
+        assertEquals("account_circle", icon.name)
+        assertEquals(A2UiTone.INFO, icon.tone)
+
+        val area = doc.blocks[3] as A2UiNode.BarChart
+        assertEquals(A2UiChartType.AREA, area.chartType)
+        assertEquals(listOf(12.0, 28.0, 22.0), area.series.single().values)
+
+        val donut = doc.blocks[4] as A2UiNode.BarChart
+        assertEquals(A2UiChartType.DONUT, donut.chartType)
+        assertEquals(listOf("原生", "WebUI"), donut.categories)
+        assertEquals(listOf(70.0, 30.0), donut.series.single().values)
+    }
+
 }

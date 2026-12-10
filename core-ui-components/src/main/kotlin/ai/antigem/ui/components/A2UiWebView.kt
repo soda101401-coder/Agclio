@@ -458,17 +458,23 @@ private fun A2UiWebCanvas(
 internal fun buildA2UiV1WebHtml(json: String, isDark: Boolean): String {
     val payloadBase64 = java.util.Base64.getEncoder().encodeToString(json.toByteArray(Charsets.UTF_8))
 
-    val bg = if (isDark) "#1C1C1E" else "#FFFFFF"
-    val surface = if (isDark) "#262629" else "#F6F7F9"
-    val text = if (isDark) "#F2F2F7" else "#18181B"
-    val muted = if (isDark) "#A1A1AA" else "#64748B"
-    val border = if (isDark) "#3A3A3F" else "#E2E8F0"
-    val primary = if (isDark) "#E07A5F" else "#D97757"
-    val primaryText = "#FFFFFF"
-    val success = if (isDark) "#34D399" else "#16A34A"
+    val bg = if (isDark) "#18181B" else "#FFFFFF"
+    val surface = if (isDark) "#232328" else "#F4F5F7"
+    val surfaceHover = if (isDark) "#2C2C33" else "#ECEEF2"
+    val text = if (isDark) "#F4F4F5" else "#111827"
+    val muted = if (isDark) "#A1A1AA" else "#6B7280"
+    val border = if (isDark) "#32323A" else "#E5E7EB"
+    val primary = if (isDark) "#F4F4F5" else "#111827"
+    val primaryText = if (isDark) "#111827" else "#FFFFFF"
+    val success = if (isDark) "#34D399" else "#10B981"
     val info = if (isDark) "#60A5FA" else "#2563EB"
     val warning = if (isDark) "#FBBF24" else "#D97706"
-    val error = if (isDark) "#F87171" else "#DC2626"
+    val error = if (isDark) "#F87171" else "#E11D48"
+    val chartPalette = if (isDark) {
+        "['#60A5FA','#34D399','#A78BFA','#FBBF24','#F87171','#2DD4BF']"
+    } else {
+        "['#2563EB','#10B981','#7C3AED','#D97706','#E11D48','#0D9488']"
+    }
 
     return """
 <!DOCTYPE html>
@@ -481,6 +487,7 @@ internal fun buildA2UiV1WebHtml(json: String, isDark: Boolean): String {
   :root {
     --bg: $bg;
     --surface: $surface;
+    --surface-hover: $surfaceHover;
     --text: $text;
     --muted: $muted;
     --border: $border;
@@ -491,15 +498,16 @@ internal fun buildA2UiV1WebHtml(json: String, isDark: Boolean): String {
     --warning: $warning;
     --error: $error;
   }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
     margin: 0;
     padding: 0;
     background: var(--bg);
     color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
     font-size: 14px;
-    line-height: 1.45;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
   }
   #a2ui-root { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
   .a2-col { display: flex; flex-direction: column; gap: 10px; }
@@ -507,97 +515,131 @@ internal fun buildA2UiV1WebHtml(json: String, isDark: Boolean): String {
   .a2-card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 12px;
+    border-radius: 14px;
+    padding: 13px;
     display: flex;
     flex-direction: column;
     gap: 10px;
   }
-  .a2-h1 { font-size: 19px; font-weight: 700; margin: 0; }
-  .a2-h2 { font-size: 16px; font-weight: 700; margin: 0; }
-  .a2-h3 { font-size: 15px; font-weight: 600; margin: 0; }
+  .a2-h1 { font-size: 18px; font-weight: 650; letter-spacing: -0.01em; margin: 0; }
+  .a2-h2 { font-size: 16px; font-weight: 650; letter-spacing: -0.01em; margin: 0; }
+  .a2-h3 { font-size: 14px; font-weight: 600; margin: 0; }
   .a2-caption { font-size: 12px; color: var(--muted); margin: 0; }
   .a2-body { font-size: 14px; margin: 0; white-space: pre-wrap; }
-  .a2-divider { height: 1px; background: var(--border); border: 0; margin: 4px 0; }
-  .a2-field { display: flex; flex-direction: column; gap: 4px; width: 100%; }
-  .a2-label { font-size: 12px; font-weight: 600; color: var(--muted); }
+  .a2-divider { height: 1px; background: var(--border); border: 0; margin: 4px 0; opacity: 0.7; }
+  .a2-field { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+  .a2-label { font-size: 12px; font-weight: 600; color: var(--text); }
   .a2-input, .a2-select, .a2-textarea {
     width: 100%;
-    padding: 9px 11px;
-    border-radius: 9px;
+    padding: 10px 12px;
+    border-radius: 11px;
     border: 1px solid var(--border);
-    background: var(--bg);
+    background: var(--surface);
     color: var(--text);
     font-size: 14px;
     font-family: inherit;
     outline: none;
+    transition: border-color 0.15s ease, background 0.15s ease;
   }
-  .a2-input:focus, .a2-select:focus, .a2-textarea:focus { border-color: var(--primary); }
+  .a2-input:focus, .a2-select:focus, .a2-textarea:focus { border-color: var(--primary); background: var(--bg); }
   .a2-btn {
     border: 1px solid var(--border);
-    border-radius: 9px;
-    padding: 9px 14px;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    background: var(--surface);
-    color: var(--text);
-    transition: opacity 0.15s ease;
-  }
-  .a2-btn:active { opacity: 0.72; }
-  .a2-btn.primary {
-    background: var(--primary);
-    color: var(--primary-text);
-    border-color: transparent;
-  }
-  .a2-check {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    cursor: pointer;
-    user-select: none;
-  }
-  .a2-check input { width: 16px; height: 16px; accent-color: var(--primary); }
-  .a2-slider-wrap { display: flex; flex-direction: column; gap: 4px; width: 100%; }
-  .a2-slider-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
-  .a2-slider { width: 100%; accent-color: var(--primary); }
-  .a2-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .a2-chip {
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--text);
     border-radius: 999px;
-    padding: 5px 11px;
-    font-size: 12px;
-    cursor: pointer;
-  }
-  .a2-chip.selected {
-    background: var(--primary);
-    color: var(--primary-text);
-    border-color: transparent;
-  }
-  .a2-tabs-bar { display: flex; gap: 4px; border-bottom: 1px solid var(--border); padding-bottom: 6px; overflow-x: auto; }
-  .a2-tab-btn {
-    border: 0;
-    background: transparent;
-    color: var(--muted);
-    padding: 6px 10px;
-    border-radius: 8px;
+    padding: 8px 16px;
+    min-height: 36px;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
-  }
-  .a2-tab-btn.active { background: var(--surface); color: var(--text); }
-  .a2-img { max-width: 100%; border-radius: 10px; display: block; border: 1px solid var(--border); }
-  .a2-metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
-  .a2-metric { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
-  .a2-metric-val { font-size: 18px; font-weight: 700; }
-  .a2-callout {
-    border-left: 3px solid var(--info);
     background: var(--surface);
-    border-radius: 8px;
-    padding: 10px 12px;
+    color: var(--text);
+    transition: transform 0.12s ease, opacity 0.15s ease;
   }
+  .a2-btn:active { transform: scale(0.97); opacity: 0.85; }
+  .a2-btn.primary { background: var(--primary); color: var(--primary-text); border-color: transparent; }
+  .a2-btn.danger { background: var(--error); color: #FFFFFF; border-color: transparent; }
+  .a2-btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  .a2-switch-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 4px 0; cursor: pointer; user-select: none;
+  }
+  .a2-switch-text { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+  .a2-switch-title { font-size: 14px; font-weight: 500; color: var(--text); }
+  .a2-switch-desc { font-size: 12px; color: var(--muted); }
+  .a2-switch { position: relative; width: 44px; height: 26px; flex-shrink: 0; }
+  .a2-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .a2-switch-track {
+    position: absolute; inset: 0; border-radius: 999px;
+    background: var(--border); transition: background 0.18s ease;
+  }
+  .a2-switch-track::after {
+    content: ""; position: absolute; width: 20px; height: 20px; left: 3px; top: 3px;
+    border-radius: 50%; background: var(--bg); box-shadow: 0 1px 3px rgba(0,0,0,0.22);
+    transition: transform 0.18s ease;
+  }
+  .a2-switch input:checked + .a2-switch-track { background: var(--primary); }
+  .a2-switch input:checked + .a2-switch-track::after { transform: translateX(18px); background: var(--primary-text); }
+  .a2-check { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; padding: 3px 0; }
+  .a2-check input {
+    appearance: none; -webkit-appearance: none; width: 19px; height: 19px;
+    border-radius: 6px; border: 1.5px solid var(--border); background: transparent;
+    display: grid; place-content: center; flex-shrink: 0;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .a2-check input:checked { background: var(--primary); border-color: var(--primary); }
+  .a2-check input:checked::after {
+    content: ""; width: 5px; height: 9px; border: solid var(--primary-text);
+    border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px);
+  }
+  .a2-slider-wrap { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+  .a2-slider-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+  .a2-slider-val {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600;
+    background: var(--surface); padding: 2px 8px; border-radius: 999px;
+  }
+  .a2-slider {
+    -webkit-appearance: none; appearance: none; width: 100%; height: 5px;
+    border-radius: 999px; background: var(--border); outline: none;
+  }
+  .a2-slider::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; width: 18px; height: 18px;
+    border-radius: 50%; background: var(--primary); cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,0.22);
+  }
+  .a2-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+  .a2-chip {
+    border: 1px solid var(--border); background: transparent; color: var(--muted);
+    border-radius: 999px; padding: 6px 13px; font-size: 12px; font-weight: 500;
+    cursor: pointer; transition: all 0.15s ease;
+  }
+  .a2-chip.selected { background: var(--primary); color: var(--primary-text); border-color: transparent; font-weight: 600; }
+  .a2-tabs-bar { display: flex; gap: 4px; background: var(--surface); padding: 3px; border-radius: 999px; overflow-x: auto; }
+  .a2-tab-btn {
+    border: 0; background: transparent; color: var(--muted); padding: 6px 12px;
+    border-radius: 999px; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
+  }
+  .a2-tab-btn.active { background: var(--primary); color: var(--primary-text); font-weight: 600; }
+  .a2-img { max-width: 100%; border-radius: 12px; display: block; border: 1px solid var(--border); }
+  .a2-metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+  .a2-metric { background: var(--surface); border-radius: 12px; padding: 10px 12px; }
+  .a2-metric-val { font-size: 19px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .a2-callout { border-left: 3px solid var(--info); background: var(--surface); border-radius: 10px; padding: 10px 12px; }
+  .a2-icon-row { display: inline-flex; align-items: center; gap: 6px; }
+  .a2-chart-box { display: flex; flex-direction: column; gap: 8px; }
+  .a2-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .a2-chart-tip {
+    font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
+    padding: 3px 9px; display: none; align-items: center; gap: 6px;
+  }
+  .a2-chart-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); }
+  .a2-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+  .a2-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .a2-pie-wrap { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .a2-pie-legend { flex: 1; min-width: 130px; display: flex; flex-direction: column; gap: 6px; }
+  .a2-pie-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 12px; padding: 4px 6px; border-radius: 8px; cursor: pointer;
+  }
+  .a2-pie-row.active { background: var(--surface); font-weight: 600; }
 </style>
 </head>
 <body>
@@ -605,6 +647,7 @@ internal fun buildA2UiV1WebHtml(json: String, isDark: Boolean): String {
 <script nonce="agclio-a2ui">
 (function() {
   const RAW = new TextDecoder().decode(Uint8Array.from(atob("$payloadBase64"), c => c.charCodeAt(0)));
+  const PALETTE = $chartPalette;
   const rootEl = document.getElementById('a2ui-root');
 
   function reportHeight() {
@@ -720,6 +763,53 @@ internal fun buildA2UiV1WebHtml(json: String, isDark: Boolean): String {
     return [];
   }
 
+  function fmtNum(n) {
+    if (!Number.isFinite(n)) return '–';
+    return Math.abs(n - Math.round(n)) < 1e-6 ? String(Math.round(n)) : n.toFixed(1);
+  }
+
+  function svgEl(tag, attrs) {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    return el;
+  }
+
+  const ICON_PATHS = {
+    check: 'M5 12L10 17L19 7',
+    success: 'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM7.5 12L10.5 15L16.5 9',
+    close: 'M6 6L18 18M18 6L6 18',
+    error: 'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM12 7V13M12 17H12.01',
+    warning: 'M12 4L21 20H3ZM12 9V14M12 17H12.01',
+    info: 'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM12 11V16M12 7.5H12.01',
+    search: 'M16 10A6.5 6.5 0 1 1 3 10A6.5 6.5 0 1 1 16 10ZM14.5 15L20.5 21',
+    settings: 'M12 8.5A3.5 3.5 0 1 0 12 15.5A3.5 3.5 0 1 0 12 8.5ZM4 12H6M18 12H20M12 4V6M12 18V20',
+    home: 'M3.5 11L12 3.5L20.5 11V19.5H15V14H9V19.5H3.5Z',
+    user: 'M16 7.5A4 4 0 1 1 8 7.5A4 4 0 1 1 16 7.5ZM4 20V18Q4 13.5 12 13.5Q20 13.5 20 18V20',
+    code: 'M8 7L3.5 12L8 17M16 7L20.5 12L16 17M13.8 4.5L10.2 19.5',
+    terminal: 'M5 5H19V19H5ZM7.5 9L10.5 12L7.5 15M13 15H17',
+    folder: 'M3.5 6H10L12 8.5H20.5V19H3.5Z',
+    file: 'M6 3.5H14L19 8.5V20.5H6Z',
+    link: 'M10 8L13 5A4 4 0 0 1 19 11L16 14M8 10L5 13A4 4 0 0 0 11 19L14 16M8.5 15.5L15.5 8.5',
+    lock: 'M7.5 10V7A4.5 4.5 0 0 1 16.5 7V10M5.5 10H18.5V20H5.5Z',
+    play: 'M7 5L19 12L7 19Z',
+    refresh: 'M20 10A8 8 0 1 0 19 17M20 4V10H14',
+    sparkle: 'M12 3L14 10L21 12L14 14L12 21L10 14L3 12L10 10Z'
+  };
+
+  function makeIconSvg(rawName, sizePx, color) {
+    const k = String(rawName || '').toLowerCase().replace(/[_\-\s]/g, '');
+    const d = ICON_PATHS[k]
+      || (k.includes('check') || k.includes('done') ? ICON_PATHS.success
+      : k.includes('warn') || k.includes('alert') ? ICON_PATHS.warning
+      : k.includes('err') || k.includes('fail') ? ICON_PATHS.error
+      : k.includes('user') || k.includes('account') || k.includes('person') ? ICON_PATHS.user
+      : k.includes('info') || k.includes('help') ? ICON_PATHS.info
+      : ICON_PATHS.sparkle);
+    const svg = svgEl('svg', { width: sizePx, height: sizePx, viewBox: '0 0 24 24', fill: 'none', stroke: color || 'currentColor', 'stroke-width': '1.9', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+    svg.appendChild(svgEl('path', { d }));
+    return svg;
+  }
+
   function runBuiltInA2UiV1() {
     let msgs;
     try {
@@ -770,6 +860,260 @@ internal fun buildA2UiV1WebHtml(json: String, isDark: Boolean): String {
 
     const tabState = new Map();
 
+    function syncTemplates() {
+      rootEl.querySelectorAll('[data-a2-tpl]').forEach(node => {
+        node.textContent = String(resolveValue(node.getAttribute('data-a2-tpl'), dataModel) ?? '');
+      });
+    }
+
+    function renderSvgChart(comp) {
+      const wrap = document.createElement('div');
+      wrap.className = 'a2-chart-box';
+      const chartType = String(comp.chartType || comp.chart_type || comp.kind || comp.variant || comp.component || comp.type || 'bar').toLowerCase();
+      const title = resolveValue(comp.title, dataModel);
+      const array = input => { const v = resolveValue(input, dataModel); return Array.isArray(v) ? v.slice(0, 64) : []; };
+      const text = input => String(resolveValue(input, dataModel) ?? '');
+      const number = input => {
+        const v = resolveValue(input, dataModel);
+        if ((typeof v !== 'number' && typeof v !== 'string') || v === '') return null;
+        const n = Number(v);
+        return Number.isFinite(n) ? n : null;
+      };
+      let labels = array(comp.categories ?? comp.labels ?? comp.x).map(text);
+      const seriesSpec = array(comp.series).slice(0, 12);
+      const itemRows = array(comp.items ?? comp.slices);
+      const byCategory = array(comp.valuesByCategory ?? comp.values_by_category);
+      const values = array(comp.values);
+      let series = [];
+      if (seriesSpec.length && typeof seriesSpec[0] === 'object' && seriesSpec[0] !== null) {
+        series = seriesSpec.map(e => ({ name: text(e.name ?? e.label), values: array(e.values ?? e.data).map(number) }));
+      } else if (byCategory.length || Array.isArray(values[0])) {
+        const rows = (byCategory.length ? byCategory : values).map(array);
+        const transpose = byCategory.length || (labels.length && seriesSpec.length && labels.length !== seriesSpec.length &&
+          rows.length === labels.length && rows.every(r => r.length === seriesSpec.length));
+        if (transpose) {
+          const cnt = Math.min(12, Math.max(seriesSpec.length, ...rows.map(r => r.length)));
+          series = Array.from({ length: cnt }, (_, i) => ({ name: text(seriesSpec[i]), values: rows.map(r => number(r[i])) }));
+        } else {
+          series = rows.slice(0, 12).map((r, i) => ({ name: text(seriesSpec[i]), values: r.map(number) }));
+        }
+      } else if (values.length) {
+        series = [{ name: text(seriesSpec[0] ?? comp.seriesName), values: values.map(number) }];
+      } else if (itemRows.length) {
+        if (!labels.length) labels = itemRows.map(it => text(it?.label ?? it?.name));
+        series = [{ name: '', values: itemRows.map(it => number(it?.value)) }];
+      }
+      if (!series.length) return null;
+      if (!labels.length) labels = Array.from({ length: Math.max(...series.map(s => s.values.length)) }, (_, i) => '#' + (i + 1));
+
+      const head = document.createElement('div');
+      head.className = 'a2-chart-head';
+      if (title) {
+        const t = document.createElement('div');
+        t.className = 'a2-h3';
+        t.textContent = String(title);
+        head.appendChild(t);
+      }
+      const tip = document.createElement('div');
+      tip.className = 'a2-chart-tip';
+      head.appendChild(tip);
+      wrap.appendChild(head);
+
+      const isPie = chartType.includes('pie') || chartType.includes('donut') || chartType.includes('doughnut');
+      if (isPie) {
+        const isDonut = chartType.includes('donut') || chartType.includes('doughnut');
+        const vals = series[0].values;
+        const slices = labels.map((l, i) => ({ label: l, value: vals[i] })).filter(s => s.value != null && s.value > 0);
+        if (!slices.length) return null;
+        const total = slices.reduce((a, b) => a + b.value, 0);
+        const pieWrap = document.createElement('div');
+        pieWrap.className = 'a2-pie-wrap';
+        const svg = svgEl('svg', { width: 136, height: 136, viewBox: '0 0 136 136' });
+        const cx = 68, cy = 68, r = isDonut ? 48 : 58;
+        let angle = -Math.PI / 2;
+        const arcEls = [];
+        slices.forEach((s, idx) => {
+          const frac = s.value / total;
+          const sweep = frac * Math.PI * 2;
+          const color = PALETTE[idx % PALETTE.length];
+          if (isDonut) {
+            const C = 2 * Math.PI * r;
+            const circ = svgEl('circle', {
+              cx, cy, r, fill: 'none', stroke: color, 'stroke-width': 20,
+              'stroke-dasharray': Math.max(1, frac * C - 2) + ' ' + C,
+              'stroke-dashoffset': -((angle + Math.PI / 2) / (Math.PI * 2)) * C,
+              transform: 'rotate(-90 68 68)'
+            });
+            svg.appendChild(circ);
+            arcEls.push(circ);
+          } else {
+            const x1 = cx + r * Math.cos(angle), y1 = cy + r * Math.sin(angle);
+            const x2 = cx + r * Math.cos(angle + sweep), y2 = cy + r * Math.sin(angle + sweep);
+            const large = sweep > Math.PI ? 1 : 0;
+            const path = svgEl('path', { d: 'M' + cx + ' ' + cy + ' L' + x1 + ' ' + y1 + ' A' + r + ' ' + r + ' 0 ' + large + ' 1 ' + x2 + ' ' + y2 + ' Z', fill: color });
+            svg.appendChild(path);
+            arcEls.push(path);
+          }
+          angle += sweep;
+        });
+        let centerVal, centerLbl;
+        if (isDonut) {
+          centerVal = svgEl('text', { x: cx, y: cy + 2, 'text-anchor': 'middle', fill: 'var(--text)', 'font-size': '15', 'font-weight': '700' });
+          centerVal.textContent = fmtNum(total);
+          centerLbl = svgEl('text', { x: cx, y: cy + 16, 'text-anchor': 'middle', fill: 'var(--muted)', 'font-size': '10' });
+          centerLbl.textContent = '总计';
+          svg.appendChild(centerVal);
+          svg.appendChild(centerLbl);
+        }
+        pieWrap.appendChild(svg);
+        const leg = document.createElement('div');
+        leg.className = 'a2-pie-legend';
+        let activeIdx = -1;
+        const rowEls = [];
+        slices.forEach((s, idx) => {
+          const pct = Math.round((s.value / total) * 100);
+          const row = document.createElement('div');
+          row.className = 'a2-pie-row';
+          row.innerHTML = '<span class="a2-legend-item"><span class="a2-dot" style="background:' + PALETTE[idx % PALETTE.length] + '"></span>' + s.label.replace(/</g,'&lt;') + '</span><span>' + fmtNum(s.value) + ' (' + pct + '%)</span>';
+          row.onclick = () => {
+            activeIdx = activeIdx === idx ? -1 : idx;
+            rowEls.forEach((el, j) => el.classList.toggle('active', j === activeIdx));
+            arcEls.forEach((el, j) => el.setAttribute('opacity', activeIdx === -1 || activeIdx === j ? '1' : '0.35'));
+            if (isDonut) {
+              centerVal.textContent = activeIdx === -1 ? fmtNum(total) : (Math.round((slices[activeIdx].value / total) * 100) + '%');
+              centerLbl.textContent = activeIdx === -1 ? '总计' : slices[activeIdx].label.slice(0, 8);
+            }
+          };
+          rowEls.push(row);
+          leg.appendChild(row);
+        });
+        pieWrap.appendChild(leg);
+        wrap.appendChild(pieWrap);
+        return wrap;
+      }
+
+      if (series.some(s => s.name)) {
+        const legend = document.createElement('div');
+        legend.className = 'a2-chart-legend';
+        series.forEach((s, i) => {
+          if (!s.name) return;
+          const item = document.createElement('span');
+          item.className = 'a2-legend-item';
+          const dot = document.createElement('span');
+          dot.className = 'a2-dot';
+          dot.style.background = PALETTE[i % PALETTE.length];
+          const lbl = document.createElement('span');
+          lbl.textContent = s.name;
+          item.appendChild(dot);
+          item.appendChild(lbl);
+          legend.appendChild(item);
+        });
+        wrap.appendChild(legend);
+      }
+
+      const W = 340, H = 180, padL = 34, padR = 10, padT = 12, padB = 26;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const rawMax = Math.max(1, ...series.flatMap(s => s.values.map(v => v == null ? 0 : Math.abs(v))));
+      const niceMax = rawMax <= 4 ? Math.ceil(rawMax) : Math.ceil(rawMax * 1.15);
+      const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, width: '100%', style: 'display:block;overflow:visible;' });
+      const defs = svgEl('defs');
+      series.forEach((_, i) => {
+        const g = svgEl('linearGradient', { id: 'a2g_' + i + '_' + Math.random().toString(36).slice(2, 6), x1: '0', y1: '0', x2: '0', y2: '1' });
+        g.appendChild(svgEl('stop', { offset: '0%', 'stop-color': PALETTE[i % PALETTE.length], 'stop-opacity': chartType.includes('area') ? '0.32' : '0.14' }));
+        g.appendChild(svgEl('stop', { offset: '100%', 'stop-color': PALETTE[i % PALETTE.length], 'stop-opacity': '0' }));
+        defs.appendChild(g);
+      });
+      svg.appendChild(defs);
+
+      for (let s = 0; s <= 4; s++) {
+        const y = padT + plotH * (s / 4);
+        svg.appendChild(svgEl('line', {
+          x1: padL, y1: y, x2: W - padR, y2: y,
+          stroke: 'var(--border)', 'stroke-width': s === 4 ? 1 : 0.75,
+          'stroke-dasharray': s === 4 ? '' : '4 4', opacity: s === 4 ? '0.9' : '0.55'
+        }));
+        const t = svgEl('text', { x: padL - 6, y: y + 3, 'text-anchor': 'end', fill: 'var(--muted)', 'font-size': '10' });
+        t.textContent = fmtNum(niceMax * (1 - s / 4));
+        svg.appendChild(t);
+      }
+
+      const nCat = labels.length;
+      const groupW = plotW / Math.max(1, nCat);
+      const isLine = chartType.includes('line') || chartType.includes('area');
+
+      function showTip(idx) {
+        tip.style.display = 'inline-flex';
+        tip.innerHTML = '';
+        const cat = document.createElement('strong');
+        cat.textContent = labels[idx];
+        tip.appendChild(cat);
+        series.forEach((s, si) => {
+          const v = s.values[idx];
+          if (v == null) return;
+          const sp = document.createElement('span');
+          sp.className = 'a2-legend-item';
+          sp.innerHTML = '<span class="a2-dot" style="background:' + PALETTE[si % PALETTE.length] + '"></span>' + fmtNum(v);
+          tip.appendChild(sp);
+        });
+      }
+
+      if (isLine) {
+        series.forEach((s, si) => {
+          const col = PALETTE[si % PALETTE.length];
+          const pts = [];
+          for (let c = 0; c < nCat; c++) {
+            const v = s.values[c];
+            if (v == null) continue;
+            pts.push({ c, x: padL + c * groupW + groupW / 2, y: padT + plotH * (1 - Math.max(0, Math.min(1, v / niceMax))) });
+          }
+          if (!pts.length) return;
+          let d = 'M' + pts[0].x + ' ' + pts[0].y;
+          for (let i = 1; i < pts.length; i++) {
+            const mx = (pts[i - 1].x + pts[i].x) / 2;
+            d += ' C' + mx + ' ' + pts[i - 1].y + ', ' + mx + ' ' + pts[i].y + ', ' + pts[i].x + ' ' + pts[i].y;
+          }
+          if (pts.length >= 2) {
+            const areaD = d + ' L' + pts[pts.length - 1].x + ' ' + (padT + plotH) + ' L' + pts[0].x + ' ' + (padT + plotH) + ' Z';
+            svg.appendChild(svgEl('path', { d: areaD, fill: 'url(#' + defs.children[si].id + ')' }));
+            svg.appendChild(svgEl('path', { d, fill: 'none', stroke: col, 'stroke-width': 2.4, 'stroke-linecap': 'round' }));
+          }
+          pts.forEach(pt => {
+            svg.appendChild(svgEl('circle', { cx: pt.x, cy: pt.y, r: 4, fill: 'var(--bg)' }));
+            svg.appendChild(svgEl('circle', { cx: pt.x, cy: pt.y, r: 2.5, fill: col }));
+          });
+        });
+      } else {
+        const nSer = series.length;
+        const inner = groupW * 0.18;
+        const gap = nSer > 1 ? 3 : 0;
+        const barW = Math.max(6, Math.min(32, (groupW - inner * 2 - gap * (nSer - 1)) / nSer));
+        const totalW = barW * nSer + gap * (nSer - 1);
+        for (let c = 0; c < nCat; c++) {
+          const x0 = padL + c * groupW + (groupW - totalW) / 2;
+          for (let si = 0; si < nSer; si++) {
+            const v = series[si].values[c];
+            if (v == null || v <= 0) continue;
+            const bh = Math.max(3, plotH * Math.min(1, v / niceMax));
+            const x = x0 + si * (barW + gap);
+            const y = padT + plotH - bh;
+            svg.appendChild(svgEl('rect', { x, y, width: barW, height: bh, rx: 4, fill: PALETTE[si % PALETTE.length] }));
+          }
+        }
+      }
+
+      for (let c = 0; c < nCat; c++) {
+        const hit = svgEl('rect', { x: padL + c * groupW, y: padT, width: groupW, height: plotH, fill: 'transparent', style: 'cursor:pointer;' });
+        hit.addEventListener('click', () => showTip(c));
+        hit.addEventListener('mouseenter', () => showTip(c));
+        svg.appendChild(hit);
+        const xl = svgEl('text', { x: padL + c * groupW + groupW / 2, y: H - 6, 'text-anchor': 'middle', fill: 'var(--muted)', 'font-size': '10' });
+        xl.textContent = labels[c].length > 8 ? labels[c].slice(0, 7) + '…' : labels[c];
+        svg.appendChild(xl);
+      }
+      wrap.appendChild(svg);
+      return wrap;
+    }
+
     function renderNode(comp, visited) {
       if (!comp) return null;
       if (comp.id) {
@@ -818,8 +1162,27 @@ internal fun buildA2UiV1WebHtml(json: String, isDark: Boolean): String {
         const el = document.createElement('div');
         const variant = String(comp.variant || comp.usageHint || comp.style || 'body').toLowerCase();
         el.className = variant === 'h1' ? 'a2-h1' : variant === 'h2' ? 'a2-h2' : variant === 'h3' ? 'a2-h3' : variant === 'caption' ? 'a2-caption' : 'a2-body';
-        el.textContent = String(resolveValue(comp.text ?? comp.value, dataModel) ?? '');
+        const rawText = comp.text ?? comp.value;
+        if (typeof rawText === 'string' && rawText.includes('${'$'}{')) el.setAttribute('data-a2-tpl', rawText);
+        el.textContent = String(resolveValue(rawText, dataModel) ?? '');
         return el;
+      }
+
+      if (kind === 'icon') {
+        const wrap = document.createElement('span');
+        wrap.className = 'a2-icon-row';
+        const name = resolveValue(comp.name ?? comp.icon ?? comp.symbol, dataModel);
+        const sz = Math.max(14, Math.min(32, Number(resolveValue(comp.size, dataModel) || 18)));
+        const tone = String(comp.tone || comp.color || '').toLowerCase();
+        const col = tone === 'success' ? 'var(--success)' : tone === 'error' || tone === 'danger' ? 'var(--error)' : tone === 'warning' ? 'var(--warning)' : tone === 'info' ? 'var(--info)' : 'var(--muted)';
+        wrap.appendChild(makeIconSvg(name, sz, col));
+        const lbl = resolveValue(comp.label ?? comp.text, dataModel);
+        if (lbl) {
+          const s = document.createElement('span');
+          s.textContent = String(lbl);
+          wrap.appendChild(s);
+        }
+        return wrap;
       }
 
       if (kind === 'divider' || kind === 'separator') {
@@ -830,8 +1193,9 @@ internal fun buildA2UiV1WebHtml(json: String, isDark: Boolean): String {
 
       if (kind === 'button') {
         const btn = document.createElement('button');
-        const isPrimary = comp.primary === true || String(comp.variant || '').toLowerCase() === 'primary';
-        btn.className = isPrimary ? 'a2-btn primary' : 'a2-btn';
+        const v = String(comp.variant || '').toLowerCase();
+        const isPrimary = comp.primary === true || v === 'primary' || v === 'solid';
+        btn.className = v === 'danger' || v === 'destructive' ? 'a2-btn danger' : (v === 'ghost' || v === 'text' ? 'a2-btn ghost' : (isPrimary ? 'a2-btn primary' : 'a2-btn'));
         if (comp.child && byId.has(comp.child)) {
           const inner = renderNode(byId.get(comp.child), new Set(visited));
           if (inner) btn.appendChild(inner);
@@ -847,7 +1211,7 @@ internal fun buildA2UiV1WebHtml(json: String, isDark: Boolean): String {
               if (item && item.key) ctx[item.key] = resolveValue(item.value, dataModel);
             }
           } else if (act.context && typeof act.context === 'object') {
-            for (const [k, v] of Object.entries(act.context)) ctx[k] = resolveValue(v, dataModel);
+            for (const [k, val] of Object.entries(act.context)) ctx[k] = resolveValue(val, dataModel);
           }
           emitAction(surfaceId, name, ctx, dataModel);
         };
@@ -878,19 +1242,51 @@ internal fun buildA2UiV1WebHtml(json: String, isDark: Boolean): String {
         }
         input.value = curVal == null ? '' : String(curVal);
         if (comp.placeholder) input.placeholder = String(resolveValue(comp.placeholder, dataModel) ?? '');
-        input.oninput = () => { if (bindPath) setByPath(dataModel, bindPath, input.value); };
+        input.oninput = () => { if (bindPath) { setByPath(dataModel, bindPath, input.value); syncTemplates(); } };
         wrap.appendChild(input);
         return wrap;
       }
 
-      if (kind === 'checkbox' || kind === 'check_box' || kind === 'switch' || kind === 'toggle') {
+      if (kind === 'switch' || kind === 'toggle') {
+        const row = document.createElement('label');
+        row.className = 'a2-switch-row';
+        const textWrap = document.createElement('span');
+        textWrap.className = 'a2-switch-text';
+        const titleEl = document.createElement('span');
+        titleEl.className = 'a2-switch-title';
+        titleEl.textContent = String(resolveValue(comp.label ?? comp.text, dataModel) ?? '');
+        textWrap.appendChild(titleEl);
+        const desc = resolveValue(comp.description ?? comp.subtitle, dataModel);
+        if (desc) {
+          const descEl = document.createElement('span');
+          descEl.className = 'a2-switch-desc';
+          descEl.textContent = String(desc);
+          textWrap.appendChild(descEl);
+        }
+        const sw = document.createElement('span');
+        sw.className = 'a2-switch';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        const bindPath = extractBindPath(comp.value ?? comp.checked);
+        cb.checked = Boolean(resolveValue(comp.value ?? comp.checked, dataModel));
+        cb.onchange = () => { if (bindPath) { setByPath(dataModel, bindPath, cb.checked); syncTemplates(); } };
+        const track = document.createElement('span');
+        track.className = 'a2-switch-track';
+        sw.appendChild(cb);
+        sw.appendChild(track);
+        row.appendChild(textWrap);
+        row.appendChild(sw);
+        return row;
+      }
+
+      if (kind === 'checkbox' || kind === 'check_box') {
         const lbl = document.createElement('label');
         lbl.className = 'a2-check';
         const cb = document.createElement('input');
         cb.type = 'checkbox';
         const bindPath = extractBindPath(comp.value ?? comp.checked);
         cb.checked = Boolean(resolveValue(comp.value ?? comp.checked, dataModel));
-        cb.onchange = () => { if (bindPath) setByPath(dataModel, bindPath, cb.checked); };
+        cb.onchange = () => { if (bindPath) { setByPath(dataModel, bindPath, cb.checked); syncTemplates(); } };
         const span = document.createElement('span');
         span.textContent = String(resolveValue(comp.label ?? comp.text, dataModel) ?? '');
         lbl.appendChild(cb);
@@ -906,9 +1302,11 @@ internal fun buildA2UiV1WebHtml(json: String, isDark: Boolean): String {
         const head = document.createElement('div');
         head.className = 'a2-slider-head';
         const lbl = document.createElement('span');
+        lbl.className = 'a2-label';
         lbl.textContent = String(resolveValue(comp.label, dataModel) ?? '');
         const num = document.createElement('span');
-        num.textContent = String(val);
+        num.className = 'a2-slider-val';
+        num.textContent = fmtNum(val);
         head.appendChild(lbl);
         head.appendChild(num);
         const range = document.createElement('input');
@@ -920,8 +1318,8 @@ internal fun buildA2UiV1WebHtml(json: String, isDark: Boolean): String {
         range.value = String(val);
         range.oninput = () => {
           const n = Number(range.value);
-          num.textContent = String(n);
-          if (bindPath) setByPath(dataModel, bindPath, n);
+          num.textContent = fmtNum(n);
+          if (bindPath) { setByPath(dataModel, bindPath, n); syncTemplates(); }
         };
         wrap.appendChild(head);
         wrap.appendChild(range);
@@ -992,75 +1390,10 @@ internal fun buildA2UiV1WebHtml(json: String, isDark: Boolean): String {
         return wrap;
       }
 
-      if (kind === 'bar_chart' || kind === 'barchart' || kind === 'chart') {
-        const group = document.createElement('div');
-        group.className = 'a2-col';
-        const title = resolveValue(comp.title, dataModel);
-        if (title) {
-          const heading = document.createElement('strong');
-          heading.textContent = String(title);
-          group.appendChild(heading);
-        }
-        const array = input => {
-          const value = resolveValue(input, dataModel);
-          return Array.isArray(value) ? value.slice(0, 64) : [];
-        };
-        const text = input => String(resolveValue(input, dataModel) ?? '');
-        const number = input => {
-          const value = resolveValue(input, dataModel);
-          if ((typeof value !== 'number' && typeof value !== 'string') || value === '') return null;
-          const numeric = Number(value);
-          return Number.isFinite(numeric) ? numeric : null;
-        };
-        let labels = array(comp.categories ?? comp.labels ?? comp.x).map(text);
-        const seriesSpec = array(comp.series).slice(0, 12);
-        const itemRows = array(comp.items);
-        const byCategory = array(comp.valuesByCategory ?? comp.values_by_category);
-        const values = array(comp.values);
-        let series = [];
-        if (seriesSpec.length && typeof seriesSpec[0] === 'object' && seriesSpec[0] !== null) {
-          series = seriesSpec.map(entry => ({name:text(entry.name ?? entry.label), values:array(entry.values ?? entry.data).map(number)}));
-        } else if (byCategory.length || Array.isArray(values[0])) {
-          const rows = (byCategory.length ? byCategory : values).map(array);
-          const transpose = byCategory.length || (labels.length && seriesSpec.length && labels.length !== seriesSpec.length &&
-            rows.length === labels.length && rows.every(row => row.length === seriesSpec.length));
-          if (transpose) {
-            const count = Math.min(12, Math.max(seriesSpec.length, ...rows.map(row => row.length)));
-            series = Array.from({length:count}, (_, i) => ({name:text(seriesSpec[i]), values:rows.map(row => number(row[i]))}));
-          } else {
-            series = rows.slice(0, 12).map((row,i) => ({name:text(seriesSpec[i]), values:row.map(number)}));
-          }
-        } else if (values.length) {
-          series = [{name:text(seriesSpec[0] ?? comp.seriesName), values:values.map(number)}];
-        } else if (itemRows.length) {
-          if (!labels.length) labels = itemRows.map(item => text(item?.label ?? item?.name));
-          series = [{name:'', values:itemRows.map(item => number(item?.value))}];
-        }
-        if (!series.length) return null;
-        if (!labels.length) labels = Array.from({length:Math.max(...series.map(item => item.values.length))}, (_,i) => '#' + (i+1));
-        const maximum = Math.max(1, ...series.flatMap(item => item.values.map(v => Math.abs(v ?? 0))));
-        labels.forEach((label, index) => {
-          const caption = document.createElement('strong');
-          caption.textContent = label;
-          group.appendChild(caption);
-          series.forEach((item, i) => {
-            const value = item.values[index];
-            if (value == null) return;
-            const row = document.createElement('div');
-            row.className = 'a2-col';
-            const valueLabel = document.createElement('span');
-            valueLabel.textContent = item.name ? item.name + ': ' + String(value) : String(value);
-            row.appendChild(valueLabel);
-            const bar = document.createElement('div');
-            bar.style.width = (Math.abs(value) / maximum * 100) + '%';
-            bar.style.height = '8px';
-            bar.style.borderRadius = '4px';
-            bar.style.backgroundColor = ['var(--primary)', 'var(--success)', 'var(--info)', 'var(--warning)'][i % 4];
-            row.appendChild(bar);
-            group.appendChild(row);
-          });
-        });
-        return group;
+      if (kind === 'bar_chart' || kind === 'barchart' || kind === 'chart' ||
+          kind === 'line_chart' || kind === 'linechart' || kind === 'area_chart' || kind === 'areachart' ||
+          kind === 'pie_chart' || kind === 'piechart' || kind === 'donut_chart' || kind === 'donutchart') {
+        return renderSvgChart(comp);
       }
 
       if (kind === 'image') {
