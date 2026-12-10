@@ -69,7 +69,7 @@ git submodule update --init --depth 1 termux-am
 | profile | 覆盖 |
 |---|---|
 | `normal` | Kotlin 编译 + 模块回归测试 + Rust 验证 + UI 设计系统检查 |
-| `release-compile` | Release 编译 + 回归测试 |
+| `release-compile` | 只编译 Release 生产代码及 JVM 模块；不运行测试、不打包 |
 | `debug-check` | Debug 编译 + 回归测试 |
 | `runtime-only` | 终端/运行环境相关模块编译与单测 |
 | `chat-previews` | 聊天样式截图渲染与产物上传 |
