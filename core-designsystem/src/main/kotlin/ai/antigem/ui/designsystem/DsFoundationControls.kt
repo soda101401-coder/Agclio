@@ -1,5 +1,8 @@
 package ai.antigem.ui.designsystem
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.filled.Check
@@ -244,12 +247,17 @@ fun DsTextField(
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
         if (label != null) {
-            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                label,
+                modifier = Modifier.clearAndSetSemantics { },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(if (label == null) Modifier else Modifier.semantics { contentDescription = label }),
             enabled = enabled,
             readOnly = readOnly,
             textStyle = MaterialTheme.typography.bodyLarge,
@@ -481,7 +489,8 @@ fun DsPasswordField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     isError: Boolean = false,
-    supportingText: String? = null
+    supportingText: String? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
 ) {
     var revealed by remember { mutableStateOf(false) }
     DsTextField(
@@ -492,7 +501,7 @@ fun DsPasswordField(
         enabled = enabled,
         isError = isError,
         supportingText = supportingText,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        keyboardOptions = keyboardOptions,
         visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
             IconButton(onClick = { revealed = !revealed }, enabled = enabled) {

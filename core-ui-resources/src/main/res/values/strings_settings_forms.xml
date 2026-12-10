@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_form_adb_connect_phone">Connect this phone</string>
+    <string name="settings_form_adb_connect_server">Connect this phone to the server</string>
+    <string name="settings_form_adb_connect_other">Connect another device</string>
+    <string name="settings_form_adb_server_port">Set this phone’s port manually</string>
+    <string name="settings_form_adb_host">IP address or hostname</string>
+    <string name="settings_form_adb_host_error">Enter a valid IP address or hostname, without the port.</string>
+    <string name="settings_form_adb_connect_port">Connection port</string>
+    <string name="settings_form_adb_connect_port_hint">Use the port on the Wireless debugging screen, not in the pairing prompt.</string>
+    <string name="settings_form_adb_port_error">Enter a port from 1 to 65535.</string>
+    <string name="settings_form_adb_pair_port">Pairing port</string>
+    <string name="settings_form_adb_pair_code">Six-digit pairing code</string>
+    <string name="settings_form_dsh_remote">Remote DSH connection</string>
+    <string name="settings_form_dsh_remote_configured">Remote endpoint configured</string>
+    <string name="settings_form_dsh_remote_optional">Optional · use an existing DSH server</string>
+    <string name="settings_form_dsh_use_local">Use the local engine</string>
+    <string name="settings_form_dsh_url">Endpoint or launch URL</string>
+    <string name="settings_form_dsh_url_hint">Launch links can contain a token and are hidden by default.</string>
+    <string name="settings_form_dsh_host_optional">Host header (optional)</string>
+    <string name="settings_form_dsh_host_hint">Leave it blank to detect it automatically.</string>
+    <string name="settings_form_show_address">Show address</string>
+    <string name="settings_form_hide_address">Hide address</string>
+    <string name="settings_form_show_token">Show token</string>
+    <string name="settings_form_hide_token">Hide token</string>
+    <string name="settings_form_identity_none">Not configured</string>
+    <string name="settings_form_git_name">Name to use in commits</string>
+    <string name="settings_form_adb_pairing_port">Pairing on port %1$d…</string>
+</resources>

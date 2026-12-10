@@ -160,8 +160,7 @@ object AdbConnectManager {
             .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     }
 
-    fun setHost(host: String) {
-        val value = host.trim().ifBlank { DEFAULT_HOST }
+    private fun setHost(value: String) {
         prefs.edit().putString("host", value).apply()
         _state.update { it.copy(host = value) }
     }
@@ -312,7 +311,18 @@ object AdbConnectManager {
         _state.update { it.copy(installLog = (it.installLog + line).takeLast(400)) }
 
     /** Connects to [port], or finds this device's Wireless debugging port over mDNS when [port] is null. */
+    fun validManualHost(host: String): Boolean = normalizeAdbConnectionHost(host) != null
+
+    fun parsePort(port: String): Int? = parseAdbConnectionPort(port)
+
+    fun connectManually(host: String, port: Int) {
+        if (port !in 1..65535 || _state.value.busy != null || connectJob?.isActive == true) return
+        if (!remote) setHost(normalizeAdbConnectionHost(host) ?: return)
+        connect(port)
+    }
+
     fun connect(port: Int?) {
+        if (port != null && port !in 1..65535) return
         if (_state.value.busy != null || connectJob?.isActive == true) return
         connectJob = scope.launch { connectNow(port, quiet = false) }
     }
@@ -353,7 +363,7 @@ object AdbConnectManager {
                 _state.update { it.copy(busy = null) }
             }
         }
-        val host = _state.value.host
+        val host = if (port == null) DEFAULT_HOST else normalizeAdbConnectionHost(_state.value.host) ?: return false
         try {
             val target = port ?: run {
                 _state.update { it.copy(busy = appContext.getString(R.string.notification_adb_finding_port)) }
@@ -366,7 +376,7 @@ object AdbConnectManager {
             _state.update { it.copy(busy = appContext.getString(R.string.notification_adb_connecting_host, host, target)) }
             // Old ports from an earlier Wireless debugging session show up as offline; drop them first
             listDevices().filter { it.state == "offline" }.forEach { adb("disconnect ${it.serial}", 10) }
-            val out = adb("connect $host:$target").output.trim()
+            val out = adb("connect ${shellQuote("$host:$target")}").output.trim()
             val ok = out.contains("connected to") && !out.contains("failed") && !out.contains("cannot")
             if (ok) report(appContext.getString(R.string.notification_adb_connected_host, host, target)) else if (!quiet) report(out.ifBlank { appContext.getString(R.string.notification_adb_connect_failed) }, true)
             _state.update { it.copy(devices = listDevices()) }
@@ -467,15 +477,16 @@ object AdbConnectManager {
 
     /** Pairs with a port and code typed in the app (the manual fallback). */
     fun pairManually(context: Context, port: Int, code: String) {
-        if (_state.value.pairing is Pairing.InProgress) return
-        pair(context, port, code.trim())
+        if (_state.value.pairing is Pairing.InProgress || port !in 1..65535) return
+        val value = code.trim()
+        if (value.length != 6 || !value.all { it in '0'..'9' }) return
+        pair(context, port, value, normalizeAdbConnectionHost(_state.value.host) ?: DEFAULT_HOST)
     }
 
-    private fun pair(context: Context, port: Int, code: String) = scope.launch {
+    private fun pair(context: Context, port: Int, code: String, host: String = DEFAULT_HOST) = scope.launch {
         setPairing(Pairing.InProgress(port))
-        val host = _state.value.host
         val out = if (remote) DeviceBridgeHooks.pairServerAdb(appContext, code, port).fold({ "Successfully paired" }, { it.message ?: "Pairing failed" })
-        else adb("pair $host:$port $code", 25).output.trim()
+        else adb("pair ${shellQuote("$host:$port")} ${shellQuote(code)}", 25).output.trim()
         if (!out.contains("Successfully paired")) {
             // Ubuntu 22.04's adb (29) has no `adb pair`: Wi-Fi pairing needs adb 30 or newer
             if (out.contains("unknown command", ignoreCase = true)) {
@@ -491,7 +502,7 @@ object AdbConnectManager {
         setPairing(Pairing.Paired)
         pairingJob?.cancel()
         pairingJob = null
-        val connected = connectNow(null, quiet = true)
+        val connected = if (remote || host == DEFAULT_HOST) connectNow(null, quiet = true) else false
         val device = _state.value.connectedDevice?.serial
         postResult(
             if (connected) appContext.getString(R.string.notification_adb_connected) else appContext.getString(R.string.notification_adb_result_paired),

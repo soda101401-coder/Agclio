@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
+import ai.antigem.ui.designsystem.DsSettingsRow
 
+import androidx.compose.ui.text.input.ImeAction
 import ai.antigem.ui.designsystem.DsGroupedCard
 
 import ai.antigem.theme.AntiGemDesign
@@ -311,35 +313,35 @@ private fun SignInCard(state: GitHubManager.State, cardBg: Color) {
 private fun TokenLogin() {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
-    var token by remember { mutableStateOf("") }
-    DsButton(
-        text = if (open) stringResource(R.string.git_hub_screen_hide_token_sign_in) else stringResource(R.string.git_hub_screen_use_a_personal_access_token_instead),
-        onClick = { open = !open },
-        kind = DsButtonKind.TEXT,
-        minHeight = 36.dp
-    )
-    if (!open) return
-    Hint(stringResource(R.string.git_hub_screen_classic_tokens_need_the_repo_and_read))
-    DsButton(
-        text = stringResource(R.string.git_hub_screen_create_a_token_on_github),
-        onClick = { openUrl(context, GitHubManager.TOKEN_URL) },
-        kind = DsButtonKind.TEXT,
-        minHeight = 36.dp
-    )
-    DsPasswordField(
-        value = token,
-        onValueChange = { token = it.trim() },
-        label = stringResource(R.string.git_hub_screen_token),
-        showDescription = stringResource(R.string.git_hub_screen_token),
-        hideDescription = stringResource(R.string.git_hub_screen_token),
-        modifier = Modifier.fillMaxWidth()
-    )
-    DsButton(
-        text = stringResource(R.string.git_hub_screen_sign_in_with_token),
-        onClick = { GitHubManager.loginWithToken(token); token = "" },
-        kind = DsButtonKind.PRIMARY,
-        enabled = token.isNotEmpty()
-    )
+    val title = stringResource(R.string.git_hub_screen_use_a_personal_access_token_instead)
+    DsSettingsRow(title = title, icon = DsRoundedIcons.Key, showChevron = true, onClick = { open = true })
+    if (open) {
+        var token by remember { mutableStateOf("") }
+        SettingsFormDialog(title = title, onDismiss = { open = false }, footer = {
+            DsButton(
+                text = stringResource(R.string.git_hub_screen_sign_in_with_token),
+                onClick = { GitHubManager.loginWithToken(token); token = ""; open = false },
+                kind = DsButtonKind.PRIMARY,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = token.isNotEmpty()
+            )
+        }) {
+            Hint(stringResource(R.string.git_hub_screen_classic_tokens_need_the_repo_and_read))
+            DsPasswordField(
+                value = token,
+                onValueChange = { token = it.trim() },
+                label = stringResource(R.string.git_hub_screen_token),
+                showDescription = stringResource(R.string.settings_form_show_token),
+                hideDescription = stringResource(R.string.settings_form_hide_token),
+                modifier = Modifier.fillMaxWidth()
+            )
+            DsButton(
+                text = stringResource(R.string.git_hub_screen_create_a_token_on_github),
+                onClick = { openUrl(context, GitHubManager.TOKEN_URL) },
+                kind = DsButtonKind.TEXT
+            )
+        }
+    }
 }
 
 @Composable
@@ -444,8 +446,7 @@ private fun GitHubSignOut(state: GitHubManager.State, cardBg: Color) {
 @Composable
 private fun GitSetupCard(state: GitHubManager.State, cardBg: Color) {
     val account = state.account
-    var name by remember(state.gitUserName, account) { mutableStateOf(state.gitUserName ?: account?.name ?: account?.login.orEmpty()) }
-    var email by remember(state.gitUserEmail, account) { mutableStateOf(state.gitUserEmail ?: account?.email ?: account?.noreplyEmail.orEmpty()) }
+    var showIdentity by remember { mutableStateOf(false) }
     DsGroupedCard(containerColor = cardBg) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Git", style = AntiGemDesign.typography.rowTitle)
@@ -465,28 +466,46 @@ private fun GitSetupCard(state: GitHubManager.State, cardBg: Color) {
                 )
             }
             DsHairlineDivider()
-            Text(stringResource(R.string.git_hub_screen_commit_identity), style = AntiGemDesign.typography.rowTitle)
-            if (state.gitUserName == null || state.gitUserEmail == null) {
-                Hint(stringResource(R.string.git_hub_screen_not_set_yet_git_won_t_commit))
+            DsSettingsRow(
+                title = stringResource(R.string.git_hub_screen_commit_identity),
+                subtitle = listOfNotNull(state.gitUserName, state.gitUserEmail).joinToString(" · ").ifBlank {
+                    stringResource(R.string.settings_form_identity_none)
+                },
+                icon = DsRoundedIcons.Account,
+                showChevron = true,
+                onClick = { showIdentity = true }
+            )
+        }
+    }
+    if (showIdentity) {
+        var name by remember(state.gitUserName, account) { mutableStateOf(state.gitUserName ?: account?.name ?: account?.login.orEmpty()) }
+        var email by remember(state.gitUserEmail, account) { mutableStateOf(state.gitUserEmail ?: account?.email ?: account?.noreplyEmail.orEmpty()) }
+        val changed = name.trim() != state.gitUserName.orEmpty() || email.trim() != state.gitUserEmail.orEmpty()
+        SettingsFormDialog(
+            title = stringResource(R.string.git_hub_screen_commit_identity),
+            onDismiss = { showIdentity = false },
+            footer = {
+                DsButton(
+                    text = stringResource(R.string.claude_providers_page_save),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { GitHubManager.setGitIdentity(name, email); showIdentity = false },
+                    enabled = changed && name.isNotBlank() && email.contains('@') && state.busy == null
+                )
             }
-            DsTextField(value = name, onValueChange = { name = it }, label = "user.name", singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = "你的 Git 用户名")
+        ) {
             DsTextField(
-                value = email,
-                onValueChange = { email = it.trim() },
-                label = "user.email",
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = "you@example.com"
+                value = name, onValueChange = { name = it },
+                label = "user.name", placeholder = stringResource(R.string.settings_form_git_name),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
             )
-            if (account != null && account.email == null) Hint(stringResource(R.string.git_hub_screen_your_github_email_is_private_keeps_it, account.noreplyEmail.toString()))
-            val changed = name.trim() != state.gitUserName.orEmpty() || email.trim() != state.gitUserEmail.orEmpty()
-            DsButton(
-                text = stringResource(R.string.claude_providers_page_save),
-                onClick = { GitHubManager.setGitIdentity(name, email) },
-                kind = DsButtonKind.PRIMARY,
-                enabled = changed && name.isNotBlank() && email.contains('@') && state.busy == null
+            DsTextField(
+                value = email, onValueChange = { email = it.trim() },
+                label = "user.email", placeholder = "you@example.com",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done)
             )
+            if (account != null && account.email == null) {
+                Hint(stringResource(R.string.git_hub_screen_your_github_email_is_private_keeps_it, account.noreplyEmail.toString()))
+            }
         }
     }
 }

@@ -428,6 +428,37 @@ internal fun AgentSettingsStatusHeader(
     }
 }
 
+/** Shared short-form surface: the keyboard can shrink the scroll area, but not cover the actions. */
+@Composable
+internal fun SettingsFormDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    footer: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    ai.antigem.ui.designsystem.DsContentDialog(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier.fillMaxWidth().imePadding().padding(AntiGemDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        ) {
+            Text(title, style = AntiGemDesign.typography.pageTitle)
+            Column(
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                    .heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+                content = content
+            )
+            if (footer != null) footer()
+            else DsButton(
+                text = stringResource(R.string.accounts_ui_close),
+                onClick = onDismiss,
+                kind = DsButtonKind.TEXT,
+                modifier = Modifier.align(Alignment.End)
+            )
+        }
+    }
+}
+
 /** Secondary details and short forms stay off the main action path. */
 @Composable
 internal fun AgentSettingsDetails(
@@ -440,26 +471,7 @@ internal fun AgentSettingsDetails(
     DsSettingsGroup(1) {
         DsSettingsRow(title = title, icon = icon, subtitle = subtitle, showChevron = true, onClick = { open = true })
     }
-    if (open) ai.antigem.ui.designsystem.DsContentDialog(onDismiss = { open = false }) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
-        ) {
-            Text(title, style = AntiGemDesign.typography.pageTitle)
-            Column(
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
-                    .heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
-                content = content
-            )
-            DsButton(
-                text = stringResource(R.string.accounts_ui_close),
-                onClick = { open = false },
-                kind = DsButtonKind.TEXT,
-                modifier = Modifier.align(Alignment.End)
-            )
-        }
-    }
+    if (open) SettingsFormDialog(title = title, onDismiss = { open = false }, content = content)
 }
 
 /** Common agent controls. Backends retain ownership of install, update and restart. */

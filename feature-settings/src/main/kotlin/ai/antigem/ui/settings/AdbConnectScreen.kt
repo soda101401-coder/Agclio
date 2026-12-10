@@ -1,5 +1,9 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
 import ai.antigem.ui.designsystem.DsLogPanel
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -88,6 +92,9 @@ fun AdbConnectScreen(cardBg: Color) {
     val connected = state.connectedDevice
     val wirelessReady = devOptionsOn && wirelessOn
     var page by remember { mutableStateOf<String?>(null) }
+    val auth = remember(context) { AuthPreferences.getInstance(context) }
+    val remoteMode by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = AuthPreferences.currentRemoteMode)
+    var showManualConnect by remember(remoteMode) { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
@@ -114,67 +121,48 @@ fun AdbConnectScreen(cardBg: Color) {
             DevToolEntry("设备配对", DsRoundedIcons.Link, if (state.pairedOnce) "已配对" else "未配对", state.pairedOnce) { page = "设备配对" }
         ), cardBg)
 
-        // Step 4: connect
-        StepCard(stringResource(R.string.agy_cloud_ui_connect), if (connected != null) stringResource(R.string.connection_status_connected) else null, cardBg) {
-            var host by remember(state.host) { mutableStateOf(state.host) }
-            var port by remember { mutableStateOf("") }
-            Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                DsTextField(
-                    value = host,
-                    onValueChange = { host = it.trim() },
-                    label = "IP",
-                    singleLine = true,
-                    modifier = Modifier.weight(1.4f),
-                    placeholder = "127.0.0.1"
-                )
-                DsTextField(
-                    value = port,
-                    onValueChange = { port = it.filter(Char::isDigit).take(5) },
-                    label = stringResource(R.string.cloud_preview_port),
-                    placeholder = stringResource(R.string.adb_connect_screen_auto),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-            }
-            Hint(stringResource(R.string.adb_connect_screen_leave_the_port_empty_to_find_it))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
-            ) {
-                DsButton(
-                    text = stringResource(R.string.agy_cloud_ui_connect),
-                    modifier = Modifier.weight(1f),
-                    enabled = installed && state.busy == null,
-                    loading = state.busy != null,
-                    onClick = { AdbConnectManager.setHost(host); AdbConnectManager.connect(port.toIntOrNull()) }
-                )
-                if (state.busy != null) {
+        // Connection actions are separate from optional inputs and persistent preferences.
+        StepCard(
+            stringResource(R.string.agy_cloud_ui_connect),
+            if (connected != null) stringResource(R.string.connection_status_connected) else null,
+            cardBg
+        ) {
+            when {
+                state.busy != null -> {
+                    DsLoadingRow(state.busy.orEmpty())
                     DsButton(
                         text = stringResource(R.string.accounts_ui_cancel),
-                        modifier = Modifier.weight(1f),
                         onClick = AdbConnectManager::cancelConnect,
                         kind = DsButtonKind.SECONDARY
                     )
-                } else if (connected != null) {
-                    DsButton(
-                        text = stringResource(R.string.agy_cloud_ui_disconnect),
-                        modifier = Modifier.weight(1f),
-                        onClick = AdbConnectManager::disconnectAll,
-                        kind = DsButtonKind.SECONDARY
-                    )
                 }
+                connected != null -> DsButton(
+                    text = stringResource(R.string.agy_cloud_ui_disconnect),
+                    onClick = AdbConnectManager::disconnectAll,
+                    kind = DsButtonKind.SECONDARY
+                )
+                else -> DsButton(
+                    text = stringResource(if (remoteMode) R.string.settings_form_adb_connect_server else R.string.settings_form_adb_connect_phone),
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = installed,
+                    onClick = { AdbConnectManager.connect(null) }
+                )
             }
-            state.busy?.let { DsLoadingRow(it) }
-            DsHairlineDivider()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.adb_connect_screen_reconnect_automatically), style = AntiGemDesign.typography.rowTitle)
+            DsSettingsRow(
+                title = stringResource(if (remoteMode) R.string.settings_form_adb_server_port else R.string.settings_form_adb_connect_other),
+                icon = DsRoundedIcons.Network,
+                showChevron = true,
+                enabled = installed && state.busy == null,
+                onClick = { showManualConnect = true }
+            )
+        }
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(
+                title = stringResource(R.string.adb_connect_screen_reconnect_automatically),
+                trailing = {
+                    DsSwitch(checked = state.autoReconnect, onCheckedChange = AdbConnectManager::setAutoReconnect)
                 }
-                Spacer(Modifier.width(AntiGemDesign.spacing.sm))
-                DsSwitch(checked = state.autoReconnect, onCheckedChange = AdbConnectManager::setAutoReconnect)
-            }
+            )
         }
         SettingsSectionTitle("设备（${state.devices.size}）")
         if (state.devices.isEmpty()) {
@@ -190,6 +178,14 @@ fun AdbConnectScreen(cardBg: Color) {
             })
         }
 
+    }
+    if (showManualConnect) {
+        AdbManualConnectForm(
+            manualHost = state.host.takeUnless { it == AdbConnectManager.DEFAULT_HOST }.orEmpty(),
+            serverMode = remoteMode,
+            busy = state.busy != null,
+            onDismiss = { showManualConnect = false }
+        )
     }
     page?.let { selected ->
         SettingsSubPage(title = selected, onBack = { page = null }) {
@@ -285,7 +281,7 @@ fun AdbConnectScreen(cardBg: Color) {
                     }
                 )
             }
-            PairingStatus(state.pairing, state.host)
+            PairingStatus(state.pairing)
             val pairingActive = state.pairing !is Pairing.Idle && state.pairing !is Pairing.Paired
             Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                 if (pairingActive) {
@@ -383,14 +379,69 @@ private fun PairingSteps() {
 }
 
 @Composable
-private fun PairingStatus(pairing: Pairing, host: String) {
+private fun PairingStatus(pairing: Pairing) {
     when (pairing) {
         Pairing.Idle -> return
         Pairing.Searching -> DsLoadingRow("正在等待配对弹窗…")
         is Pairing.Ready -> DsHintBanner(text = "已在端口 ${pairing.port} 找到配对弹窗。请在通知里输入配对码。", icon = DsRoundedIcons.About, tone = DsStatusTone.NEUTRAL)
-        is Pairing.InProgress -> DsLoadingRow("正在与 $host:${pairing.port} 配对…")
+        is Pairing.InProgress -> DsLoadingRow(stringResource(R.string.settings_form_adb_pairing_port, pairing.port))
         Pairing.Paired -> DsHintBanner(text = "已配对。这台手机上不用再做一次了。", icon = DsRoundedIcons.Success, tone = DsStatusTone.SUCCESS)
         is Pairing.Failed -> DsHintBanner(text = pairing.message, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER)
+    }
+}
+
+@Composable
+private fun AdbManualConnectForm(
+    manualHost: String,
+    serverMode: Boolean,
+    busy: Boolean,
+    onDismiss: () -> Unit
+) {
+    var host by remember { mutableStateOf(manualHost) }
+    var port by remember { mutableStateOf("") }
+    var attempted by remember { mutableStateOf(false) }
+    val hostValid = serverMode || AdbConnectManager.validManualHost(host)
+    val validPort = AdbConnectManager.parsePort(port)
+    val submit = {
+        attempted = true
+        if (!busy && hostValid && validPort != null) {
+            AdbConnectManager.connectManually(host, validPort)
+            onDismiss()
+        }
+    }
+    SettingsFormDialog(
+        title = stringResource(if (serverMode) R.string.settings_form_adb_server_port else R.string.settings_form_adb_connect_other),
+        onDismiss = onDismiss,
+        footer = {
+            DsButton(
+                text = stringResource(R.string.agy_cloud_ui_connect),
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !busy,
+                onClick = submit
+            )
+        }
+    ) {
+        if (!serverMode) DsTextField(
+            value = host,
+            onValueChange = { host = it.trim() },
+            label = stringResource(R.string.settings_form_adb_host),
+            placeholder = "192.168.1.20",
+            isError = attempted && !hostValid,
+            supportingText = stringResource(R.string.settings_form_adb_host_error).takeIf { attempted && !hostValid },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
+        )
+        DsTextField(
+            value = port,
+            onValueChange = { port = it.filter { c -> c in '0'..'9' }.take(5) },
+            label = stringResource(R.string.settings_form_adb_connect_port),
+            supportingText = stringResource(
+                if (attempted && validPort == null) R.string.settings_form_adb_port_error
+                else R.string.settings_form_adb_connect_port_hint
+            ),
+            isError = attempted && validPort == null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() })
+        )
     }
 }
 
@@ -398,41 +449,51 @@ private fun PairingStatus(pairing: Pairing, host: String) {
 private fun ManualPairing(enabled: Boolean) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
-    var port by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
-    DsDisclosureHeader(
-        title = if (open) stringResource(R.string.adb_connect_screen_hide_manual_pairing) else stringResource(R.string.adb_connect_screen_pair_manually_instead),
-        expanded = open,
-        onToggle = { open = !open },
-        compact = true
+    DsSettingsRow(
+        title = stringResource(R.string.adb_connect_screen_pair_manually_instead),
+        icon = DsRoundedIcons.Link,
+        showChevron = true,
+        enabled = enabled,
+        onClick = { open = true }
     )
-    DsExpandableContent(expanded = open) {
-        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md), modifier = Modifier.padding(top = 4.dp)) {
-            Hint(stringResource(R.string.adb_connect_screen_use_this_on_a_split_screen_or))
-            Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                DsTextField(
-                    value = port,
-                    onValueChange = { port = it.filter(Char::isDigit).take(5) },
-                    label = stringResource(R.string.cloud_preview_port),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    placeholder = "例如 37451"
-                )
-                DsTextField(
-                    value = code,
-                    onValueChange = { code = it.filter(Char::isDigit).take(6) },
-                    label = stringResource(R.string.code_block_code),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    placeholder = "6 位数字配对码"
+    if (open) {
+        var port by remember { mutableStateOf("") }
+        var code by remember { mutableStateOf("") }
+        val validPort = AdbConnectManager.parsePort(port)
+        val canPair = enabled && validPort != null && code.length == 6
+        val submit = {
+            if (canPair && validPort != null) {
+                AdbConnectManager.pairManually(context, validPort, code)
+                open = false
+            }
+        }
+        SettingsFormDialog(
+            title = stringResource(R.string.adb_connect_screen_pair_manually_instead),
+            onDismiss = { open = false },
+            footer = {
+                DsButton(
+                    text = stringResource(R.string.adb_connect_screen_pair),
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = canPair,
+                    onClick = submit
                 )
             }
-            DsButton(
-                text = stringResource(R.string.adb_connect_screen_pair),
-                enabled = enabled && port.isNotEmpty() && code.length == 6,
-                onClick = { AdbConnectManager.pairManually(context, port.toInt(), code) }
+        ) {
+            Hint(stringResource(R.string.adb_connect_screen_use_this_on_a_split_screen_or))
+            DsTextField(
+                value = port,
+                onValueChange = { port = it.filter { c -> c in '0'..'9' }.take(5) },
+                label = stringResource(R.string.settings_form_adb_pair_port),
+                isError = port.isNotEmpty() && validPort == null,
+                supportingText = stringResource(R.string.settings_form_adb_port_error).takeIf { port.isNotEmpty() && validPort == null },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
+            )
+            DsTextField(
+                value = code,
+                onValueChange = { code = it.filter { c -> c in '0'..'9' }.take(6) },
+                label = stringResource(R.string.settings_form_adb_pair_code),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() })
             )
         }
     }

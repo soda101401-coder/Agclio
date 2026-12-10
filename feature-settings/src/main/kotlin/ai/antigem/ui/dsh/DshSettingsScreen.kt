@@ -1,4 +1,8 @@
 package ai.antigem.ui.dsh
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import ai.antigem.ui.settings.SettingsFormDialog
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.settings.AgentSettingsDetails
@@ -584,6 +588,7 @@ private fun DshServerPage(backend: DshChatBackend) {
     val remoteHostHeader by backend.remoteHostHeader.collectAsState()
     val serviceError by backend.conversationError.collectAsState()
 
+    var showRemoteForm by remember { mutableStateOf(false) }
     var remoteUrlInput by remember(remoteBaseUrl) { mutableStateOf(remoteBaseUrl) }
     var remoteHostInput by remember(remoteHostHeader) { mutableStateOf(remoteHostHeader) }
     var headlessFastBoot by remember { mutableStateOf(DshLocalRuntime.isHeadlessFastBootEnabled(context)) }
@@ -778,57 +783,64 @@ private fun DshServerPage(backend: DshChatBackend) {
 
         }
 
-        // 3. Optional Remote dsh web Endpoint
-        SettingsContentCard {
-            Text("远程 dsh web 端点（可选）", style = AntiGemDesign.typography.rowTitle)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "粘贴远程或 SSH 端口转发的 launch URL（如 http://127.0.0.1:3080/?token=...），直接复用远端宿主。",
-                style = AntiGemDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+        DsSettingsGroup(if (remoteBaseUrl.isNotBlank()) 2 else 1) { index ->
+            if (index == 0) DsSettingsRow(
+                title = stringResource(R.string.settings_form_dsh_remote),
+                subtitle = stringResource(
+                    if (remoteBaseUrl.isNotBlank()) R.string.settings_form_dsh_remote_configured else R.string.settings_form_dsh_remote_optional
+                ),
+                icon = DsRoundedIcons.Network,
+                showChevron = true,
+                onClick = {
+                    remoteUrlInput = remoteBaseUrl
+                    remoteHostInput = remoteHostHeader
+                    showRemoteForm = true
+                }
+            ) else DsSettingsRow(
+                title = stringResource(R.string.settings_form_dsh_use_local),
+                icon = DsRoundedIcons.Refresh,
+                onClick = {
+                    remoteUrlInput = ""
+                    remoteHostInput = ""
+                    backend.disconnectRemoteAndUseLocal()
+                }
             )
-            Spacer(Modifier.height(12.dp))
-            DsTextField(
-                value = remoteUrlInput,
-                onValueChange = { remoteUrlInput = it },
-                label = "端点或 Launch URL",
-                placeholder = "http://127.0.0.1:3080/?token=...",
-                singleLine = true
-            )
-            Spacer(Modifier.height(10.dp))
-            DsTextField(
-                value = remoteHostInput,
-                onValueChange = { remoteHostInput = it },
-                label = "Host 头（留空自动解析）",
-                placeholder = "127.0.0.1:3080",
-                singleLine = true
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        }
+        if (showRemoteForm) SettingsFormDialog(
+            title = stringResource(R.string.settings_form_dsh_remote),
+            onDismiss = { showRemoteForm = false },
+            footer = {
                 DsButton(
-                    text = "连接远程端点",
+                    text = stringResource(R.string.agy_cloud_ui_connect),
                     kind = DsButtonKind.PRIMARY,
+                    modifier = Modifier.fillMaxWidth(),
                     enabled = remoteUrlInput.isNotBlank(),
                     onClick = {
                         backend.connectRemote(
                             baseUrlOrLaunchUrl = remoteUrlInput.trim(),
                             hostHeader = remoteHostInput.trim().takeIf { it.isNotEmpty() }
                         )
-                    },
-                    modifier = Modifier.weight(1f)
+                        showRemoteForm = false
+                    }
                 )
-                if (remoteBaseUrl.isNotBlank()) {
-                    DsButton(
-                        text = "切回本地",
-                        kind = DsButtonKind.SECONDARY,
-                        onClick = {
-                            remoteUrlInput = ""
-                            remoteHostInput = ""
-                            backend.disconnectRemoteAndUseLocal()
-                        }
-                    )
-                }
             }
+        ) {
+            DsPasswordField(
+                value = remoteUrlInput,
+                onValueChange = { remoteUrlInput = it },
+                label = stringResource(R.string.settings_form_dsh_url),
+                showDescription = stringResource(R.string.settings_form_show_address),
+                hideDescription = stringResource(R.string.settings_form_hide_address),
+                supportingText = stringResource(R.string.settings_form_dsh_url_hint),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
+            )
+            DsTextField(
+                value = remoteHostInput,
+                onValueChange = { remoteHostInput = it },
+                label = stringResource(R.string.settings_form_dsh_host_optional),
+                supportingText = stringResource(R.string.settings_form_dsh_host_hint),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done)
+            )
         }
 
         // 4. Recent Logs

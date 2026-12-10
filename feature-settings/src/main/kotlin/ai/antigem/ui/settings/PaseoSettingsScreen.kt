@@ -631,7 +631,15 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
         ) {
             DsSectionHeader(stringResource(R.string.agclio_paseo_connection_mode))
             SettingsSegments(listOf(PaseoConnectionMode.AUTO to stringResource(R.string.agclio_paseo_auto), PaseoConnectionMode.MANUAL to stringResource(R.string.agclio_paseo_manual)), mode, { mode = it })
-            DsTextField(value = endpoint, onValueChange = { endpoint = it }, label = stringResource(R.string.agclio_paseo_endpoint), singleLine = true, placeholder = "http://127.0.0.1:8787", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+            if (mode == PaseoConnectionMode.MANUAL) {
+                DsTextField(
+                    value = endpoint,
+                    onValueChange = { endpoint = it; localSaveError = null },
+                    label = stringResource(R.string.agclio_paseo_endpoint),
+                    placeholder = "http://127.0.0.1:8787",
+                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                )
+            }
             DsSectionHeader(stringResource(R.string.agclio_paseo_auth_mode))
             SettingsSegments(listOf(
                 PaseoAuthMode.LOCAL_CREDENTIAL to stringResource(R.string.agclio_paseo_local_credential),
