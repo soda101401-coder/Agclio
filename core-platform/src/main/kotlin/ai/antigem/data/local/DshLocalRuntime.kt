@@ -2,6 +2,7 @@ package ai.antigem.data.local
 
 import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.domain.model.AgentKind
+import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -164,6 +165,11 @@ object DshLocalRuntime {
         "ui-plan",
         "ui-user-questions",
         "ui-trajectory",
+        "terminal-controller",
+        "session-log-download",
+        "message-feedback",
+        "cordis-host-runner",
+        "cordis-inspect-providers",
     )
 
     enum class Phase {
@@ -200,6 +206,23 @@ object DshLocalRuntime {
 
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status.asStateFlow()
+
+    @Volatile
+    private var explicitlyStopped = false
+
+    internal fun wasExplicitlyStopped(): Boolean = explicitlyStopped
+
+    private fun computeNodeOldSpaceMb(context: Context): Int {
+        val totalBytes = runCatching {
+            val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val info = ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(info)
+            info.totalMem
+        }.getOrDefault(0L)
+        if (totalBytes <= 0L) return 768
+        val quarterMb = totalBytes / (1024L * 1024L) / 4L
+        return ((quarterMb / 128L) * 128L).coerceIn(512L, 1536L).toInt()
+    }
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -289,6 +312,12 @@ object DshLocalRuntime {
                     "DSH_TELEMETRY_DISABLED" to "1",
                 )
             },
+            defaultEnvForRuntime = { context, _ ->
+                mapOf(
+                    "NODE_OPTIONS" to "--max-old-space-size=${computeNodeOldSpaceMb(context)}",
+                    "UV_THREADPOOL_SIZE" to "2",
+                )
+            },
             buildArgv = { binary, port ->
                 listOf(binary, "web", "--host", "127.0.0.1", "--port", port.toString(), "--no-open")
             },
@@ -337,6 +366,8 @@ object DshLocalRuntime {
         hostProvider: (suspend () -> RustLocalBridge.Session)? = null,
     ): RunningSession? {
         if (!isAgentEnabled(context) || usesRemoteEndpoint(context)) return null
+        if (restart) explicitlyStopped = false
+        if (explicitlyStopped) return null
         return daemon.prewarmIfInstalled(
             context = context,
             preferredPort = DEFAULT_PORT,
@@ -366,11 +397,14 @@ object DshLocalRuntime {
         context: Context,
         preferredPort: Int = DEFAULT_PORT,
         autoInstallIfMissing: Boolean = false
-    ): RunningSession = daemon.ensureStarted(
+    ): RunningSession {
+        explicitlyStopped = false
+        return daemon.ensureStarted(
         context = context,
         preferredPort = preferredPort,
         autoInstallIfMissing = autoInstallIfMissing,
     ).toRunningSession()
+    }
 
     /** Alias for [ensureStarted] to keep callers using `ensureRunning` compatible. */
     suspend fun ensureRunning(
@@ -384,10 +418,21 @@ object DshLocalRuntime {
     )
 
     /** Stops the Rust-hosted local `dsh web` daemon if running. */
-    suspend fun stop(runtimeId: String? = null) = daemon.stop(runtimeId)
+    suspend fun stop(runtimeId: String? = null) {
+        if (runtimeId == null) explicitlyStopped = true
+        daemon.stop(runtimeId)
+    }
 
-    suspend fun restart(context: Context, preferredPort: Int = DEFAULT_PORT): RunningSession =
-        daemon.restart(context, preferredPort = preferredPort).toRunningSession()
+    suspend fun restart(context: Context, preferredPort: Int = DEFAULT_PORT): RunningSession {
+        explicitlyStopped = false
+        return daemon.restart(context, preferredPort = preferredPort).toRunningSession()
+    }
+
+    internal fun recoveryRuntimeIds(host: RustLocalBridge.Session): Set<String> =
+        daemon.recoveryRuntimeIds(host)
+
+    internal fun retireHostBindings(host: RustLocalBridge.Session?) =
+        daemon.retireHostBindings(host)
 
     private fun RustManagedDaemon.State.toStatus(): Status = Status(
         phase = when (phase) {

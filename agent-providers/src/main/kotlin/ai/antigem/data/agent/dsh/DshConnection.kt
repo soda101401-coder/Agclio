@@ -257,7 +257,7 @@ class DshConnection(
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(120, TimeUnit.SECONDS)
                 .writeTimeout(60, TimeUnit.SECONDS)
-                .pingInterval(15, TimeUnit.SECONDS)
+                .pingInterval(45, TimeUnit.SECONDS)
                 .build()
         }
 

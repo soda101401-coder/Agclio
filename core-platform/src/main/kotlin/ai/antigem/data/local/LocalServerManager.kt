@@ -562,7 +562,8 @@ object LocalServerManager {
     private data class RetiredLocalServices(
         val hubs: Set<String> = emptySet(),
         val codex: Set<String> = emptySet(),
-        val openCode: Set<String> = emptySet()
+        val openCode: Set<String> = emptySet(),
+        val dsh: Set<String> = emptySet()
     )
 
     /** Only used when the native owner can no longer supply its recovery set. */
@@ -574,7 +575,8 @@ object LocalServerManager {
                         AgyHubPreviewPhase.STARTING, AgyHubPreviewPhase.READY, AgyHubPreviewPhase.UNREACHABLE))
             }.mapTo(mutableSetOf()) { it.runtimeId },
             RustCodexRuntime.recoveryRuntimeIds(host),
-            RustOpenCodeRuntime.recoveryRuntimeIds(host)
+            RustOpenCodeRuntime.recoveryRuntimeIds(host),
+            DshLocalRuntime.recoveryRuntimeIds(host)
         )
 
     private suspend fun shutdownSharedHost(captureRecoveryTargets: Boolean = false): RetiredLocalServices = withContext(NonCancellable) {
@@ -591,7 +593,8 @@ object LocalServerManager {
                 if (inventory == null) fallback else RetiredLocalServices(
                     NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "agy") ?: fallback.hubs,
                     NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "codex") ?: fallback.codex,
-                    NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "opencode") ?: fallback.openCode
+                    NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "opencode") ?: fallback.openCode,
+                    NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "dsh") ?: fallback.dsh
                 )
             } else RetiredLocalServices()
             stopRustHostLocked()
@@ -603,6 +606,7 @@ object LocalServerManager {
         coroutineScope {
             val codex = async { RustCodexRuntime.retireHostBindings(stoppedHost) }
             val openCode = async { RustOpenCodeRuntime.retireHostBindings(stoppedHost) }
+            val dsh = async { DshLocalRuntime.retireHostBindings(stoppedHost) }
             hubInstances.values.toList().map { instance ->
                 async {
                     instance.operation.withLock {
@@ -617,6 +621,7 @@ object LocalServerManager {
             }.awaitAll()
             codex.await()
             openCode.await()
+            dsh.await()
             recovery
         }
     }
@@ -739,8 +744,13 @@ object LocalServerManager {
         }
         // Recover a failed/exited host on the next visible activity entry,
         // without restarting a deliberately stopped host or duplicating startup.
-        if (hasInitialAutoStarted &&
-            (rustHostPaused || activeJob?.isActive == true || activeRustHost() != null)) return
+        if (hasInitialAutoStarted) {
+            if (rustHostPaused || activeJob?.isActive == true) return
+            if (activeRustHost() != null) {
+                reconcileDeadLocalDaemons(context.applicationContext)
+                return
+            }
+        }
         if (!RuntimeEnvironments.current(context).isInstalled) {
             Log.d(TAG, "[ServerManager] Bootstrap not installed yet, deferring auto-start until installation completes")
             return
@@ -809,15 +819,44 @@ object LocalServerManager {
         host.await()
     }
 
+    /**
+     * Re-warms enabled local daemons (currently DSH) that exited unexpectedly while the
+     * shared Rust host remained alive (e.g. Android LMK or background process sweeps).
+     */
+    private fun reconcileDeadLocalDaemons(app: Context) {
+        if (AuthPreferences.isRemoteEndpoint() || !ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)) return
+        val runtime = RuntimeEnvironments.current(app)
+        if (!runtime.isInstalled || !runtime.supportsStdio) return
+        if (runtime !is RuntimeEnvironment.Termux && runtime !is RuntimeEnvironment.IndependentLinux) return
+        if (!DshLocalRuntime.isAgentEnabled(app) || DshLocalRuntime.usesRemoteEndpoint(app)) return
+        if (DshLocalRuntime.wasExplicitlyStopped()) return
+        val phase = DshLocalRuntime.status.value.phase
+        if (DshLocalRuntime.currentSession() != null ||
+            phase == DshLocalRuntime.Phase.STARTING ||
+            phase == DshLocalRuntime.Phase.INSTALLING ||
+            phase == DshLocalRuntime.Phase.RUNNING
+        ) return
+        managerScope.launch {
+            try {
+                DshLocalRuntime.prewarmIfInstalled(app, restart = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w(TAG, "DSH background recovery failed in ${runtime.id}", failure)
+            }
+        }
+    }
+
     /** Restore only persistent services previously bound in each runtime. */
     private fun restoreLocalServices(app: Context, targets: RetiredLocalServices, skipRuntimeId: String? = null) {
-        for (id in targets.hubs + targets.codex + targets.openCode) {
+        for (id in targets.hubs + targets.codex + targets.openCode + targets.dsh) {
             if (id == skipRuntimeId) continue
             val runtime = RuntimeEnvironments.byId(app, id) ?: continue
             val services = buildSet {
                 if (id in targets.hubs) add(RuntimeExecutionAgent.AGY)
                 if (id in targets.codex) add(RuntimeExecutionAgent.CODEX)
                 if (id in targets.openCode) add(RuntimeExecutionAgent.OPENCODE)
+                if (id in targets.dsh) add(RuntimeExecutionAgent.DSH)
             }
             startEnabledLocalServices(app, runtime, services = services, selectedOnly = false)
         }

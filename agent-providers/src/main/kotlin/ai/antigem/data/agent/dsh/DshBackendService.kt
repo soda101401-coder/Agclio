@@ -61,6 +61,7 @@ import ai.antigem.protocol.dsh.DshSkillInfo
 import ai.antigem.protocol.dsh.DshUserQuestionRequest
 import kotlinx.serialization.json.JsonElement
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -373,16 +374,72 @@ class DshBackendService(
         }
     }
 
+    private val autoRestartLock = Any()
+    private val autoRestartTimestamps = ArrayDeque<Long>()
+    private var autoRestartJob: Job? = null
+
     init {
         scope.launch {
             DshLocalRuntime.status.collect { status ->
-                if (status.phase == DshLocalRuntime.Phase.RUNNING &&
-                    !_connected.value &&
-                    !userDisconnected.get() &&
-                    !DshLocalRuntime.usesRemoteEndpoint(context)
-                ) {
-                    connectLocal(autoInstallIfMissing = false)
+                if (DshLocalRuntime.usesRemoteEndpoint(context)) return@collect
+                when (status.phase) {
+                    DshLocalRuntime.Phase.RUNNING -> {
+                        cancelAutoRestart()
+                        if (!_connected.value && !userDisconnected.get()) {
+                            connectLocal(autoInstallIfMissing = false)
+                        }
+                    }
+                    DshLocalRuntime.Phase.STOPPED, DshLocalRuntime.Phase.ERROR -> {
+                        if (_connected.value || rpc != null || mux != null) {
+                            disconnect(stopLocalEngine = false)
+                        }
+                        if (status.phase == DshLocalRuntime.Phase.ERROR &&
+                            !userDisconnected.get() &&
+                            status.installed &&
+                            DshLocalRuntime.isAgentEnabled(context)
+                        ) {
+                            scheduleLocalAutoRestart()
+                        }
+                    }
+                    else -> Unit
                 }
+            }
+        }
+    }
+
+    private fun cancelAutoRestart() {
+        synchronized(autoRestartLock) {
+            autoRestartJob?.cancel()
+            autoRestartJob = null
+        }
+    }
+
+    private fun nextAutoRestartDelayMs(): Long? = synchronized(autoRestartLock) {
+        val now = SystemClock.elapsedRealtime()
+        while (autoRestartTimestamps.isNotEmpty() && now - autoRestartTimestamps.first() >= AUTO_RESTART_WINDOW_MS) {
+            autoRestartTimestamps.removeFirst()
+        }
+        val attempt = autoRestartTimestamps.size
+        val delayMs = AUTO_RESTART_DELAYS_MS.getOrNull(attempt) ?: return@synchronized null
+        autoRestartTimestamps.addLast(now)
+        delayMs
+    }
+
+    private fun scheduleLocalAutoRestart() {
+        val delayMs = synchronized(autoRestartLock) {
+            if (autoRestartJob?.isActive == true) return
+            nextAutoRestartDelayMs()
+        } ?: run {
+            Log.w(TAG, "DSH auto-restart budget exhausted within 10m window; waiting for manual or foreground recovery")
+            return
+        }
+        Log.i(TAG, "Local DSH exited unexpectedly; scheduling auto-restart in ${delayMs / 1000}s")
+        synchronized(autoRestartLock) {
+            autoRestartJob = scope.launch {
+                delay(delayMs)
+                if (userDisconnected.get() || DshLocalRuntime.usesRemoteEndpoint(context)) return@launch
+                if (_connected.value && rpc != null && DshLocalRuntime.currentSession() != null) return@launch
+                connectLocal(autoInstallIfMissing = false)
             }
         }
     }
@@ -516,8 +573,21 @@ class DshBackendService(
      * running, and pulls fresh `account/getState` + model catalog in parallel.
      */
     suspend fun onAppForegrounded() {
-        mux?.reconnectNow()
-        if (_connected.value && rpc != null) {
+        val remoteMode = DshLocalRuntime.usesRemoteEndpoint(context)
+        if (remoteMode) {
+            mux?.reconnectNow()
+            if (_connected.value && rpc != null) {
+                coroutineScope {
+                    launch { accountManager.refreshState(forceProfileRefresh = true) }
+                    launch { refreshCatalogAndSessions() }
+                    launch { refreshSchedules() }
+                    launch { refreshAccountNotifications() }
+                }
+            }
+            return
+        }
+        if (_connected.value && rpc != null && DshLocalRuntime.currentSession() != null) {
+            mux?.reconnectNow()
             coroutineScope {
                 launch { accountManager.refreshState(forceProfileRefresh = true) }
                 launch { refreshCatalogAndSessions() }
@@ -526,8 +596,13 @@ class DshBackendService(
             }
             return
         }
+        if (_connected.value || rpc != null || mux != null) {
+            disconnect(stopLocalEngine = false)
+        }
         val status = probeLocalEngine()
-        if (status.isRunning) {
+        if (status.isRunning ||
+            (status.installed && !userDisconnected.get() && DshLocalRuntime.isAgentEnabled(context))
+        ) {
             connectLocal(autoInstallIfMissing = false)
         }
     }
@@ -876,7 +951,10 @@ class DshBackendService(
     }
 
     suspend fun disconnect(stopLocalEngine: Boolean = false) {
-        if (stopLocalEngine) userDisconnected.set(true)
+        if (stopLocalEngine) {
+            userDisconnected.set(true)
+            cancelAutoRestart()
+        }
         followJob?.cancel()
         followJob = null
         hostEventsJob?.cancel()
@@ -1417,13 +1495,59 @@ class DshBackendService(
         }
     }
 
-    private suspend inline fun <T> withRpc(block: suspend (DshRpcClient) -> T): Result<T> {
-        val client = rpc ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
+    private fun isRecoverableLocalTransportFailure(e: Exception): Boolean {
+        if (e is IOException) return true
+        val msg = e.message.orEmpty()
+        return msg.contains("Failed to connect", ignoreCase = true) ||
+            msg.contains("Connection refused", ignoreCase = true) ||
+            msg.contains("connection reset", ignoreCase = true) ||
+            msg.contains("Broken pipe", ignoreCase = true) ||
+            msg.contains("closed", ignoreCase = true) ||
+            msg.contains("not connected", ignoreCase = true)
+    }
+
+    private suspend fun ensureLocalRpcReady(): DshRpcClient? {
+        rpc?.let { existing ->
+            if (DshLocalRuntime.usesRemoteEndpoint(context) || DshLocalRuntime.currentSession() != null) {
+                return existing
+            }
+        }
+        if (DshLocalRuntime.usesRemoteEndpoint(context) || userDisconnected.get()) return rpc
+        if (!DshLocalRuntime.isAgentEnabled(context)) return rpc
+        val installed = DshLocalRuntime.status.value.installed || probeLocalEngine().installed
+        if (!installed) return null
+        connectLocal(autoInstallIfMissing = false)
+        return rpc
+    }
+
+    private suspend fun <T> withRpc(block: suspend (DshRpcClient) -> T): Result<T> {
+        val client = ensureLocalRpcReady() ?: return Result.failure(IllegalStateException("DSH 尚未连接"))
         return try {
             Result.success(block(client))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
+            if (!DshLocalRuntime.usesRemoteEndpoint(context) &&
+                !userDisconnected.get() &&
+                isRecoverableLocalTransportFailure(e)
+            ) {
+                val alive = DshLocalRuntime.currentSession() != null && DshLocalRuntime.probe(context).isRunning
+                if (!alive) {
+                    Log.w(TAG, "Local DSH died during RPC (${e.message}); restarting and retrying once")
+                    disconnect(stopLocalEngine = false)
+                    val recovered = connectLocal(autoInstallIfMissing = false)
+                    val retryClient = rpc
+                    if (recovered.isSuccess && retryClient != null) {
+                        return try {
+                            Result.success(block(retryClient))
+                        } catch (retryCancelled: CancellationException) {
+                            throw retryCancelled
+                        } catch (retryErr: Exception) {
+                            Result.failure(retryErr)
+                        }
+                    }
+                }
+            }
             Result.failure(e)
         }
     }
@@ -2042,6 +2166,8 @@ class DshBackendService(
 
     companion object {
         private const val TAG = "DshBackendService"
+        private const val AUTO_RESTART_WINDOW_MS = 600_000L
+        private val AUTO_RESTART_DELAYS_MS = longArrayOf(5_000L, 15_000L, 45_000L)
         private const val DEFAULT_SESSION_TITLE = "DeepSeek DSH"
         private const val AGCLIO_MEMORY_MCP_NAME = "agclio-memory"
 private const val MCP_MANAGER_NAMESPACE = "mcp-manager"

@@ -58,6 +58,7 @@ internal class RustManagedDaemon(
         val maxRecentLogLines: Int = 80,
         val strippedEnvKeys: Set<String> = emptySet(),
         val defaultEnv: (RuntimeEnvironment) -> Map<String, String> = { emptyMap() },
+        val defaultEnvForRuntime: ((Context, RuntimeEnvironment) -> Map<String, String>)? = null,
         val buildArgv: (binary: String, port: Int) -> List<String>,
         val buildArgvForRuntime: ((Context, RuntimeEnvironment, String, Int) -> List<String>)? = null,
     )
@@ -533,7 +534,7 @@ internal class RustManagedDaemon(
                         argv = spec.buildArgvForRuntime?.invoke(app, runtime, binary, port)
                             ?: spec.buildArgv(binary, port),
                         workingDirectory = runtime.homePath,
-                        environment = sanitizedBaseEnv(runtime),
+                        environment = sanitizedBaseEnv(runtime, context),
                     )
                 )
                 Triple(pendingHost.await(), builtPlan, RuntimeEnvironments.acquireTicket(app, runtime))
@@ -622,6 +623,28 @@ internal class RustManagedDaemon(
             .also { inventory.setBinding(slot, it) }
     }
 
+    internal fun recoveryRuntimeIds(host: RustLocalBridge.Session): Set<String> =
+        inventory.values.mapNotNullTo(mutableSetOf()) { slot ->
+            val binding = slot.binding ?: return@mapNotNullTo null
+            if (binding.host === host && binding.live) binding.session.runtimeId else null
+        }
+
+    internal fun retireHostBindings(host: RustLocalBridge.Session?) {
+        if (host == null) return
+        var affectedCurrent = false
+        val currentRuntimeId = _state.value.runtimeId
+        for (slot in inventory.values.toList()) {
+            val binding = slot.binding ?: continue
+            if (binding.host !== host) continue
+            binding.exited.set(true)
+            if (slot.binding === binding) inventory.setBinding(slot, null)
+            if (currentRuntimeId == binding.session.runtimeId) affectedCurrent = true
+        }
+        if (affectedCurrent && _state.value.phase != Phase.STOPPED) {
+            publishState(disconnectedCopy(Phase.STOPPED, error = null))
+        }
+    }
+
     private fun clearBinding(runtimeId: String, expectedExitedFlag: AtomicBoolean? = null): Binding? {
         val slot = inventory[runtimeId] ?: return null
         val current = slot.binding ?: return null
@@ -692,10 +715,13 @@ internal class RustManagedDaemon(
         return next
     }
 
-    private fun sanitizedBaseEnv(runtime: RuntimeEnvironment): Map<String, String> =
+    private fun sanitizedBaseEnv(runtime: RuntimeEnvironment, context: Context? = null): Map<String, String> =
         runtime.processEnvironmentDefaults().toMutableMap().apply {
             spec.strippedEnvKeys.forEach(::remove)
             spec.defaultEnv(runtime).forEach { (k, v) -> putIfAbsent(k, v) }
+            if (context != null) {
+                spec.defaultEnvForRuntime?.invoke(context, runtime)?.forEach { (k, v) -> putIfAbsent(k, v) }
+            }
         }
 
     private fun startupLogFile(context: Context, runtimeId: String): File {
