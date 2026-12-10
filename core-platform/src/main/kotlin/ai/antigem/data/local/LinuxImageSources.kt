@@ -16,7 +16,6 @@ internal object LinuxImageSources {
         distro: LinuxTerminalRuntime,
         label: String,
         base: String,
-        includeRocky: Boolean,
     ): Source? = when (distro) {
         LinuxTerminalRuntime.UBUNTU -> Source(label, base,
             "ubuntu-cdimage/ubuntu-base/releases/24.04.5/release/",
@@ -28,19 +27,17 @@ internal object LinuxImageSources {
             "fedora/releases/44/Container/aarch64/images/",
             "Fedora-Container-Base-Generic-44-1.7.aarch64.oci.tar.xz",
             "Fedora-Container-44-1.7-aarch64-CHECKSUM", Format.OCI)
-        LinuxTerminalRuntime.ROCKY -> if (includeRocky) Source(label, base,
+        LinuxTerminalRuntime.ROCKY -> Source(label, base,
             "rockylinux/10.3/images/aarch64/",
             "Rocky-10-Container-Base-10.3-20261112.0.aarch64.oci.tar.xz",
-            "Rocky-10-Container-Base-10.3-20261112.0.aarch64.oci.tar.xz.CHECKSUM", Format.OCI) else null
+            "Rocky-10-Container-Base-10.3-20261112.0.aarch64.oci.tar.xz.CHECKSUM", Format.OCI)
         LinuxTerminalRuntime.DEBIAN -> null
     }
 
     /** Official distribution archives only; mirrors share the same release artifact. */
     fun domestic(distro: LinuxTerminalRuntime): List<Source> = listOfNotNull(
-        officialMinimal(distro, "Aliyun", "https://mirrors.aliyun.com/", includeRocky = true),
-        officialMinimal(distro, "Huawei Cloud", "https://mirrors.huaweicloud.com/", includeRocky = true),
-        officialMinimal(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/", includeRocky = false),
-        officialMinimal(distro, "USTC", "https://mirrors.ustc.edu.cn/", includeRocky = false),
+        officialMinimal(distro, "Aliyun", "https://mirrors.aliyun.com/"),
+        officialMinimal(distro, "Huawei Cloud", "https://mirrors.huaweicloud.com/"),
     )
 
     /** Accept GNU sha256sum and BSD/Fedora/Rocky SHA256 (filename) = digest. */

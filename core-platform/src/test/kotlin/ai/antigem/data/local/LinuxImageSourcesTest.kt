@@ -16,10 +16,8 @@ class LinuxImageSourcesTest {
             val sources = LinuxImageSources.domestic(distro)
             when (distro) {
                 LinuxTerminalRuntime.DEBIAN -> assertTrue(sources.isEmpty())
-                LinuxTerminalRuntime.ROCKY ->
-                    assertEquals(listOf("Aliyun", "Huawei Cloud"), sources.map { it.label })
                 else ->
-                    assertEquals(listOf("Aliyun", "Huawei Cloud", "Tsinghua", "USTC"), sources.map { it.label })
+                    assertEquals(listOf("Aliyun", "Huawei Cloud"), sources.map { it.label })
             }
             // All mirrors of this release must point to the same official artifact/checksum name.
             assertTrue(sources.map { it.directory to it.filename }.distinct().size <= 1)
@@ -29,7 +27,6 @@ class LinuxImageSourcesTest {
 
     @Test fun sourceMetadataDoesNotRequireKnownMirrorNames() {
         assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("https-archive:Huawei Cloud"))
-        assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("https-archive:USTC"))
         assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("https-archive:New mirror"))
         assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("local-zip"))
         assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("backup-unverified"))
