@@ -275,7 +275,8 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onTogglePaseoFold: (() -> Unit)? = null,
     onDelegatePaseoTask: (() -> Unit)? = null,
     onOpenDshSessionRef: (() -> Unit)? = null,
-    onOpenDshTrajectory: (() -> Unit)? = null
+    onOpenDshTrajectory: (() -> Unit)? = null,
+    onOpenDshGoal: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -385,6 +386,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onDelegatePaseoTask = onDelegatePaseoTask,
             onOpenDshSessionRef = onOpenDshSessionRef,
             onOpenDshTrajectory = onOpenDshTrajectory,
+            onOpenDshGoal = onOpenDshGoal,
             anchor = attachmentAnchor
         )
     }

@@ -716,7 +716,9 @@ class DshRpcClient(
             call(
                 "goals/edit",
                 buildJsonObject {
-                    put("sessionId", JsonPrimitive(sessionId))
+                    // Goal mutations are agent-scoped on the wire: the gateway descriptor
+                    // expects `agentId` (the live agent, i.e. this session id) and rejects `sessionId`.
+                    put("agentId", JsonPrimitive(sessionId))
                     put("ref", buildJsonObject {
                         put("id", JsonPrimitive(id))
                         put("revision", JsonPrimitive(revision))
@@ -747,7 +749,9 @@ class DshRpcClient(
         call(
             method,
             buildJsonObject {
-                put("sessionId", JsonPrimitive(sessionId))
+                // pause / resume / clear are agent-scoped: the descriptor requires `agentId`,
+                // and an extra `sessionId` fails strict argument validation.
+                put("agentId", JsonPrimitive(sessionId))
                 put("ref", buildJsonObject {
                     put("id", JsonPrimitive(id))
                     put("revision", JsonPrimitive(revision))

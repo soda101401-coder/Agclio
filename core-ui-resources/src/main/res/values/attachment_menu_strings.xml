@@ -7,4 +7,7 @@
     <string name="agclio_attachment_menu_skills">Skills</string>
     <string name="agclio_attachment_menu_dsh_session_ref">Reference a session</string>
     <string name="agclio_attachment_menu_dsh_trajectory">Trajectory log</string>
+    <string name="agclio_attachment_menu_dsh_goal">Goal</string>
+    <string name="agclio_dsh_current_goal">Current goal</string>
+    <string name="agclio_dsh_no_active_goal">No active goal in this conversation.</string>
 </resources>

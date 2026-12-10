@@ -472,20 +472,10 @@ internal fun ChatComposerArea(
                     )
                 }
 
-                val dshGoal by viewModel.dshBackend.goalState.collectAsStateWithLifecycle()
                 val dshTeam by viewModel.dshBackend.agentTeamState.collectAsStateWithLifecycle()
                 val dshJobs by viewModel.dshBackend.backgroundJobs.collectAsStateWithLifecycle()
-                DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && dshGoal?.isVisible == true) {
-                    dshGoal?.let { g ->
-                        ai.antigem.ui.dsh.DshGoalBar(
-                            goal = g,
-                            onEdit = { viewModel.dshBackend.editGoal(it) },
-                            onPause = { viewModel.dshBackend.pauseGoal() },
-                            onResume = { viewModel.dshBackend.resumeGoal() },
-                            onClear = { viewModel.dshBackend.clearGoal() }
-                        )
-                    }
-                }
+                // The live goal is reached from the composer `+` menu, like 轨迹账本 and @引用会话;
+                // it no longer renders as its own floating card above the composer.
                 val hasDshLiveStrip = dshJobs.isNotEmpty() || dshTeam?.tasks.orEmpty().isNotEmpty() || dshTeam?.enabled == true
                 DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && hasDshLiveStrip) {
                     ai.antigem.ui.dsh.DshSessionToolsStrip(

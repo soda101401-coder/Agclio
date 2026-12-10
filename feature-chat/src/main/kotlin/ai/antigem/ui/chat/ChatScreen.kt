@@ -1962,6 +1962,7 @@ fun ChatScreen(
     var showAttachmentSelector by remember(currentConv?.id) { mutableStateOf(false) }
     var showDshSessionRefDialog by remember(currentConv?.id) { mutableStateOf(false) }
     var showDshTrajectoryDialog by remember(currentConv?.id) { mutableStateOf(false) }
+    var showDshGoalDialog by remember(currentConv?.id) { mutableStateOf(false) }
     val dshTrajectory by viewModel.dshBackend.trajectory.collectAsStateWithLifecycle()
     var attachmentAnchor by remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
     var showAttachFromFiles by remember(currentConv?.id) { mutableStateOf(false) }
@@ -2896,6 +2897,9 @@ fun ChatScreen(
                 onOpenDshTrajectory = if (mode.isDsh && !isReadOnlyChat && !dshTrajectory.isEmpty) {
                     { showDshTrajectoryDialog = true }
                 } else null,
+                onOpenDshGoal = if (mode.isDsh && !isReadOnlyChat) {
+                    { showDshGoalDialog = true }
+                } else null,
                 showAttachFromFiles = showAttachFromFiles,
                 onOpenAttachFromFiles = { showAttachFromFiles = true },
                 onDismissAttachFromFiles = { showAttachFromFiles = false },
@@ -2945,6 +2949,12 @@ fun ChatScreen(
                 ai.antigem.ui.dsh.DshTrajectoryDialog(
                     snapshot = dshTrajectory,
                     onDismiss = { showDshTrajectoryDialog = false }
+                )
+            }
+            if (showDshGoalDialog && mode.isDsh && !isReadOnlyChat) {
+                ai.antigem.ui.dsh.DshGoalDialog(
+                    backend = viewModel.dshBackend,
+                    onDismiss = { showDshGoalDialog = false }
                 )
             }
         }
