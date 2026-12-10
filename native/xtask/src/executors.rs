@@ -464,6 +464,8 @@ fn build_burrow(root: &Path, lock: &ExecutorsLock, ndk_dir: &Path, burrow_dir: &
         if obj_dir.exists() {
             let _ = fs::remove_dir_all(&obj_dir);
         }
+        fs::create_dir_all(&obj_dir)
+            .map_err(|e| format!("Failed to create {}: {e}", obj_dir.display()))?;
         let output = obj_dir.join(&lock.burrow.binary_name);
         let jobs = available_jobs().to_string();
         run_cmd(
