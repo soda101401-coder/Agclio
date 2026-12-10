@@ -70,4 +70,26 @@ class AcpCliAuthProbeTest {
             ),
         )
     }
+
+    @Test
+    fun `terminalCommandForAuthMethod strips acp flag when method has no explicit command`() {
+        assertEquals(
+            listOf("/root/.agclio/acp/codebuddy-code/2.190.0/node_modules/.bin/codebuddy", "login"),
+            AcpCliAuthProbe.terminalCommandForAuthMethod(
+                providerCommand = listOf("/root/.agclio/acp/codebuddy-code/2.190.0/node_modules/.bin/codebuddy", "--acp"),
+                methodCommand = emptyList(),
+                methodArgs = listOf("login"),
+                resolvedBin = "/root/.agclio/acp/codebuddy-code/2.190.0/node_modules/.bin/codebuddy",
+            ),
+        )
+        assertEquals(
+            listOf("/usr/bin/codebuddy", "auth", "login"),
+            AcpCliAuthProbe.terminalCommandForAuthMethod(
+                providerCommand = listOf("/root/.agclio/acp/codebuddy-code/2.190.0/node_modules/.bin/codebuddy", "--acp"),
+                methodCommand = listOf("codebuddy", "auth"),
+                methodArgs = listOf("login"),
+                resolvedBin = "/usr/bin/codebuddy",
+            ),
+        )
+    }
 }

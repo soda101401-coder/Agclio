@@ -3,6 +3,8 @@ package ai.antigem.data.agent.acp
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
+import android.content.Context
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -57,6 +59,7 @@ internal object AcpCliAuthProbe {
         runtime: RuntimeEnvironment,
         provider: AcpProvider,
         mergedEnv: Map<String, String>,
+        context: Context? = null,
     ): CliAuthStatus? = withContext(Dispatchers.IO) {
         val family = identifyCli(provider)
         if (family == null) {
@@ -67,6 +70,10 @@ internal object AcpCliAuthProbe {
         }
 
         envKeyStatus(family, mergedEnv)?.let { return@withContext it }
+
+        if (context != null) {
+            probeHostFiles(context, runtime, family, mergedEnv)?.let { return@withContext it }
+        }
 
         val checkCmd = when (family) {
             CliFamily.CODEBUDDY -> {
@@ -205,6 +212,107 @@ internal object AcpCliAuthProbe {
         }
     }
 
+    private fun hostFile(context: Context, runtime: RuntimeEnvironment, guestPath: String): File? =
+        runCatching { RuntimeEnvironments.guestHostFile(context, runtime, guestPath) }.getOrNull()
+
+    private fun nonEmptyFile(file: File?): Boolean = file != null && file.isFile && file.length() > 0L
+
+    private fun fileMatches(file: File?, regex: Regex): Boolean {
+        if (!nonEmptyFile(file)) return false
+        return runCatching { regex.containsMatchIn(file!!.readText(Charsets.UTF_8)) }.getOrDefault(false)
+    }
+
+    private fun probeHostFiles(
+        context: Context,
+        runtime: RuntimeEnvironment,
+        family: CliFamily,
+        mergedEnv: Map<String, String>,
+    ): CliAuthStatus? {
+        if (family == CliFamily.KIRO) return null
+        val homeGuest = runtime.homePath.trimEnd('/')
+        if (homeGuest.isBlank()) return null
+        // Verify host filesystem access to the runtime's HOME before trusting negative results.
+        val homeDir = hostFile(context, runtime, homeGuest)
+        if (homeDir == null || !homeDir.isDirectory) return null
+
+        fun resolveGuest(customDir: String?, defaultRel: String): String {
+            val raw = customDir?.trim()?.takeIf { it.isNotBlank() } ?: "$homeGuest/$defaultRel"
+            return when {
+                raw.startsWith("~/") -> "$homeGuest/${raw.removePrefix("~/")}"
+                raw == "~" -> homeGuest
+                else -> raw.trimEnd('/')
+            }
+        }
+
+        return when (family) {
+            CliFamily.CODEBUDDY -> {
+                val base = resolveGuest(mergedEnv["CODEBUDDY_CONFIG_DIR"], ".codebuddy")
+                val authDir = hostFile(context, runtime, "$base/auth")
+                val hasAuthDir = authDir != null && authDir.isDirectory &&
+                    (authDir.listFiles()?.isNotEmpty() == true)
+                val hasAuthFile = nonEmptyFile(hostFile(context, runtime, "$base/auth.json")) ||
+                    nonEmptyFile(hostFile(context, runtime, "$base/credentials.json")) ||
+                    nonEmptyFile(hostFile(context, runtime, "$base/.credentials.json"))
+                val hasCustomModels = fileMatches(
+                    hostFile(context, runtime, "$base/models.json"),
+                    Regex("\"(apiKey|models)\"\\s*:"),
+                )
+                when {
+                    hasAuthDir || hasAuthFile -> CliAuthStatus("authenticated", "CodeBuddy 本地账号")
+                    hasCustomModels -> CliAuthStatus("authenticated", "CodeBuddy 自定义模型")
+                    else -> CliAuthStatus("unauthenticated", null)
+                }
+            }
+            CliFamily.DEEPSEEK -> {
+                val base = resolveGuest(mergedEnv["DSH_HOME"], ".dsh")
+                val cred = hostFile(context, runtime, "$base/.credentials.yaml")
+                val hasCred = fileMatches(cred, Regex("(?m)^\\s*[^#\\s]+:\\s*\\S+"))
+                if (hasCred) CliAuthStatus("authenticated", "DSH 凭据")
+                else CliAuthStatus("unauthenticated", null)
+            }
+            CliFamily.CLAUDE -> {
+                val base = resolveGuest(mergedEnv["CLAUDE_CONFIG_DIR"], ".claude")
+                val cred = hostFile(context, runtime, "$base/.credentials.json")
+                if (fileMatches(cred, Regex("accessToken|oauth"))) CliAuthStatus("authenticated", "Claude 账号")
+                else CliAuthStatus("unauthenticated", null)
+            }
+            CliFamily.GEMINI -> {
+                val cred = hostFile(context, runtime, "$homeGuest/.gemini/oauth_creds.json")
+                if (nonEmptyFile(cred)) CliAuthStatus("authenticated", "Google 账号")
+                else CliAuthStatus("unauthenticated", null)
+            }
+            CliFamily.CODEX -> {
+                val base = resolveGuest(mergedEnv["CODEX_HOME"], ".codex")
+                val cred = hostFile(context, runtime, "$base/auth.json")
+                if (fileMatches(cred, Regex("tokens|OPENAI_API_KEY|access_token"))) CliAuthStatus("authenticated", "Codex 账号")
+                else CliAuthStatus("unauthenticated", null)
+            }
+            CliFamily.QWEN -> {
+                val cred = hostFile(context, runtime, "$homeGuest/.qwen/oauth_creds.json")
+                if (nonEmptyFile(cred)) CliAuthStatus("authenticated", "Qwen 账号")
+                else CliAuthStatus("unauthenticated", null)
+            }
+            CliFamily.KIMI -> {
+                val cred = hostFile(context, runtime, "$homeGuest/.kimi/credentials.json")
+                if (nonEmptyFile(cred)) CliAuthStatus("authenticated", "Kimi 账号")
+                else CliAuthStatus("unauthenticated", null)
+            }
+            CliFamily.OPENCODE -> {
+                val xdg = resolveGuest(mergedEnv["XDG_DATA_HOME"], ".local/share")
+                val cred = hostFile(context, runtime, "$xdg/opencode/auth.json")
+                if (fileMatches(cred, Regex("\"key\"|\"access\"|\"refresh\""))) CliAuthStatus("authenticated", "OpenCode 本地凭据")
+                else CliAuthStatus("unauthenticated", null)
+            }
+            CliFamily.COPILOT -> {
+                val apps = hostFile(context, runtime, "$homeGuest/.config/github-copilot/apps.json")
+                val hosts = hostFile(context, runtime, "$homeGuest/.config/github-copilot/hosts.json")
+                if (nonEmptyFile(apps) || nonEmptyFile(hosts)) CliAuthStatus("authenticated", "GitHub Copilot")
+                else null
+            }
+            CliFamily.KIRO -> null
+        }
+    }
+
     internal fun baseCliCommandWithoutAcp(command: List<String>, resolvedBin: String): List<String> {
         if (command.isEmpty()) return if (resolvedBin.isNotBlank()) listOf(resolvedBin) else emptyList()
         val binName = command.first().substringAfterLast('/').lowercase()
@@ -215,17 +323,34 @@ internal object AcpCliAuthProbe {
         return listOf(head) + keptArgs
     }
 
+    internal fun terminalCommandForAuthMethod(
+        providerCommand: List<String>,
+        methodCommand: List<String>,
+        methodArgs: List<String>,
+        resolvedBin: String,
+    ): List<String> {
+        if (methodCommand.isNotEmpty()) {
+            val head = resolvedBin.ifBlank { methodCommand.first() }
+            return listOf(head) + methodCommand.drop(1) + methodArgs
+        }
+        return baseCliCommandWithoutAcp(providerCommand, resolvedBin) + methodArgs
+    }
+
     suspend fun resolveTerminalLoginSpec(
         runtime: RuntimeEnvironment,
         provider: AcpProvider,
         workdir: String,
         env: Map<String, String> = emptyMap(),
+        context: Context? = null,
     ): CliLoginSpec? = withContext(Dispatchers.IO) {
         val family = identifyCli(provider) ?: return@withContext null
         val rawBin = provider.command.firstOrNull().orEmpty()
-        val resolvedBin = if (rawBin.isNotBlank()) {
-            runCatching { runtime.resolveExecutable(rawBin, workdir, env) }.getOrDefault(rawBin)
-        } else ""
+        val resolvedBin = when {
+            rawBin.isBlank() -> ""
+            rawBin.startsWith("/") && context != null &&
+                hostFile(context, runtime, rawBin)?.exists() == true -> rawBin
+            else -> runCatching { runtime.resolveExecutable(rawBin, workdir, env) }.getOrDefault(rawBin)
+        }
         val baseCmd = baseCliCommandWithoutAcp(provider.command, resolvedBin)
 
         when (family) {

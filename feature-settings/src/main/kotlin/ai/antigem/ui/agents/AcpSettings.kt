@@ -1303,7 +1303,7 @@ private fun AcpAccountDialog(
         .collectAsState(initial = RuntimeEnvironments.current(context))
     var probe by remember(provider.id, runtime.id) { mutableStateOf(backend.cachedProbe(runtime.id, provider.id)) }
     var operation by remember(provider.id) { mutableStateOf<Job?>(null) }
-    var busy by remember(provider.id) { mutableStateOf(true) }
+    var busy by remember(provider.id) { mutableStateOf(probe == null) }
     var signingIn by remember(provider.id) { mutableStateOf(false) }
     var loginAttempt by remember(provider.id) { mutableStateOf<String?>(null) }
     var busyLabel by remember(provider.id) { mutableStateOf("正在检测 ACP 握手与登录状态…") }
@@ -1344,8 +1344,19 @@ private fun AcpAccountDialog(
         }
     }
 
-    fun refreshProbe() = launchAction("正在检测 ACP 握手与登录状态…") {
-        probe = backend.probe(provider)
+    fun refreshProbe(forceHandshake: Boolean = true) {
+        if (!forceHandshake && probe != null && probe?.supportsProtocolAuthStatus == false) {
+            operation?.cancel()
+            operation = scope.launch {
+                runCatching { backend.refreshCachedProbeAuth(provider) }
+                    .getOrNull()
+                    ?.let { probe = it }
+            }
+            return
+        }
+        launchAction("正在检测 ACP 握手与登录状态…") {
+            probe = backend.probe(provider)
+        }
     }
 
     fun openTerminalLogin(method: AcpChatBackend.AuthMethod?) = launchAction("正在启动登录终端…") {
@@ -1365,10 +1376,10 @@ private fun AcpAccountDialog(
     }
 
     LaunchedEffect(provider.id, runtime.id) {
-        refreshProbe()
+        refreshProbe(forceHandshake = probe == null)
     }
     OnAppResume {
-        if (!busy && terminal == null) refreshProbe()
+        if (!busy && terminal == null) refreshProbe(forceHandshake = false)
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -1440,7 +1451,8 @@ private fun AcpAccountDialog(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { operation?.cancel() }
                 )
-            } else {
+            }
+            if (!signingIn && (!busy || probe != null)) {
                 probe?.let { info ->
                     val isAuthed = info.authState.equals("authenticated", ignoreCase = true)
                     val isUnauthed = info.authState.equals("unauthenticated", ignoreCase = true)
@@ -1601,7 +1613,7 @@ private fun AcpAccountDialog(
         fun closeTerminal() {
             session.close()
             terminal = null
-            refreshProbe()
+            refreshProbe(forceHandshake = false)
         }
         DsContentDialog(
             onDismiss = ::closeTerminal,

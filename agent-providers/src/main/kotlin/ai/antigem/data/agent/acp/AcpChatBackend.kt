@@ -1340,12 +1340,26 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 connection,
                 supportsTerminalAuth = runtime.isInstalled && runtime.capabilities.supportsPty && runtime.supportsStdio,
             )
-            when (action) {
+            val authRpcResult = when (action) {
                 "login" -> client.authenticate(authMethod)
-                "logout" -> client.logout()
+                "logout" -> {
+                    client.logout()
+                    null
+                }
+                else -> null
+            }
+            if (action == "login") {
+                val authObj = authRpcResult as? JsonObject
+                if (authObj?.get("success") == JsonPrimitive(false)) {
+                    val detail = authObj.str("message")
+                        ?: authObj.str("error")
+                        ?: authObj.str("reason")
+                        ?: "认证未完成，请重试或改用终端登录"
+                    throw java.io.IOException("登录失败：$detail")
+                }
             }
             var statusError: JsonElement? = null
-            val auth = try {
+            val rawAuth = try {
                 client.authenticationStatus() ?: pushedAuthStatus
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1357,6 +1371,22 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 statusError = JsonPrimitive(failure.message ?: "ACP 账户状态不可用")
                 pushedAuthStatus
             }
+            val auth = rawAuth ?: if (action == "login" && statusError == null) {
+                val authObj = authRpcResult as? JsonObject
+                val identity = authObj?.let { obj ->
+                    obj.str("userNickname")
+                        ?: obj.str("userName")
+                        ?: obj.str("email")
+                        ?: obj.str("account")
+                        ?: obj.str("userId")
+                }
+                if (identity != null || authObj?.get("success") == JsonPrimitive(true)) {
+                    buildJsonObject {
+                        put("state", "authenticated")
+                        if (!identity.isNullOrBlank()) put("email", identity)
+                    }
+                } else null
+            } else null
             return buildJsonObject {
                 put("initialization", client.initialization)
                 put("authentication", auth ?: JsonNull)
@@ -1425,6 +1455,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val authMethods: List<AuthMethod> = emptyList(),
         val canLogout: Boolean = false,
         val accountLabel: String? = null,
+        val supportsProtocolAuthStatus: Boolean = false,
     )
 
     private val mutableProviderProbes = MutableStateFlow<Map<String, Probe>>(emptyMap())
@@ -1490,7 +1521,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 command = command,
             )
         }
-        val canLogout = init.obj("agentCapabilities")?.obj("auth")?.obj("logout") != null
+        val authCaps = init.obj("agentCapabilities")?.obj("auth")
+        val canLogout = authCaps?.obj("logout") != null
+        val supportsProtocolAuthStatus = authCaps?.obj("status") != null
         val protocolState = auth?.str("state")
         val effectiveState = protocolState ?: cliFallback?.state
         val effectiveLabel = auth?.let { accountIdentity(it, legacyEmail = true) }
@@ -1503,6 +1536,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             authMethods = methods,
             canLogout = canLogout,
             accountLabel = effectiveLabel,
+            supportsProtocolAuthStatus = supportsProtocolAuthStatus,
         )
     }
 
@@ -1526,7 +1560,26 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val directory = runCatching { resolveDirectory(provider.directory, runtime) }.getOrDefault(runtime.homePath)
         val mergedEnv = runCatching { launchConfig(runtime, provider, directory, applyPermissionMode = false).environment }
             .getOrDefault(provider.environment)
-        return AcpCliAuthProbe.probeStatus(runtime, provider, mergedEnv)
+        return AcpCliAuthProbe.probeStatus(runtime, provider, mergedEnv, context = app)
+    }
+
+    /**
+     * Fast-path auth status refresh for providers whose cached handshake is already known
+     * and whose auth state is determined from local CLI credentials/env rather than ACP `auth/status`.
+     * Avoids cold-spawning a PRoot Node/CLI process just to re-check login state.
+     */
+    suspend fun refreshCachedProbeAuth(provider: AcpProvider): Probe? = withContext(Dispatchers.IO) {
+        val runtime = RuntimeEnvironments.current(app)
+        if (executionUnavailable(runtime) != null) return@withContext null
+        val cached = cachedProbe(runtime.id, provider.id) ?: return@withContext null
+        if (cached.supportsProtocolAuthStatus) return@withContext null
+        val fallback = AcpCliAuthProbe.probeStatus(runtime, provider, provider.environment, context = app)
+            ?: return@withContext cached
+        val updated = cached.copy(
+            authState = fallback.state,
+            accountLabel = fallback.accountLabel?.takeIf { fallback.state.equals("authenticated", ignoreCase = true) },
+        )
+        cacheProbe(runtime.id, provider.id, updated)
     }
 
     suspend fun probe(provider: AcpProvider): Probe = withContext(Dispatchers.IO) {
@@ -1605,12 +1658,25 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (method != null && (method.command.isNotEmpty() || provider.command.isNotEmpty())) {
             val targetCommand = if (method.command.isNotEmpty()) method.command else provider.command
             val rawBin = targetCommand.first()
-            val resolvedBin = runCatching { runtime.resolveExecutable(rawBin, workdir, mergedEnv) }.getOrDefault(rawBin)
-            val fullArgs = targetCommand.drop(1) + method.args
-            val execCmd = wrapKeepOpenOnFailure(RuntimeEnvironments.nativeCliPtyCommand(runtime, resolvedBin, fullArgs))
+            val resolvedBin = if (rawBin.startsWith("/") &&
+                runCatching { RuntimeEnvironments.guestHostFile(app, runtime, rawBin)?.exists() == true }.getOrDefault(false)
+            ) {
+                rawBin
+            } else {
+                runCatching { runtime.resolveExecutable(rawBin, workdir, mergedEnv) }.getOrDefault(rawBin)
+            }
+            val fullCommand = AcpCliAuthProbe.terminalCommandForAuthMethod(
+                providerCommand = provider.command,
+                methodCommand = method.command,
+                methodArgs = method.args,
+                resolvedBin = resolvedBin,
+            )
+            val execCmd = wrapKeepOpenOnFailure(
+                RuntimeEnvironments.nativeCliPtyCommand(runtime, fullCommand.first(), fullCommand.drop(1))
+            )
             if (exports.isNotBlank()) "$exports; $execCmd" else execCmd
         } else {
-            val loginSpec = AcpCliAuthProbe.resolveTerminalLoginSpec(runtime, provider, workdir, mergedEnv)
+            val loginSpec = AcpCliAuthProbe.resolveTerminalLoginSpec(runtime, provider, workdir, mergedEnv, context = app)
             if (loginSpec != null && loginSpec.command.isNotEmpty()) {
                 val execCmd = wrapKeepOpenOnFailure(
                     RuntimeEnvironments.nativeCliPtyCommand(
