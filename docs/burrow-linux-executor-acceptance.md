@@ -16,7 +16,7 @@ Burrow `src/l2s.c` 和锁定 PRoot 都使用 `.l2s.` 中间链与四位计数后
 - Burrow 使用 seccomp/SIGSYS 处理 guest syscall；PRoot 的 `link2symlink` 在 supervisor 中翻译 syscall。两者需要真实运行夹具验证 `stat/readlink`、rename/unlink、成员 link 和并发计数更新。
 - Agclio 的 scoped hardlink patch 仍是未接受候选，Burrow 不得读取或写入该候选的外部 managed backing。
 
-因此生产选择器当前只允许 Burrow 使用 `CLEAR`、未声明 owner 的 rootfs。发现 PRoot/Crest/legacy/managed/unknown metadata 时直接返回 `HARDLINK_METADATA`；不会写入 `BURROW` owner、不会把它登记为 PRoot、不会 dematerialize 或复制文件。只有完成下方隔离夹具并取得目标设备证据后，才可以单独审查是否放开普通 PRoot metadata。
+生产选择器只允许 Burrow 启动 `CLEAR` 或自己拥有的 `BURROW` rootfs，不直接消费 PRoot/Crest 的非空 metadata，也不将其登记为 PRoot。用户可明确确认并停止目标环境后，复用既有 PRoot/Crest 硬链接中性化转换再选择 Burrow；转换支持 PRoot 的两级中间链接，先验证所有引用的 backing，再原子替换为普通文件。禁止迁移 managed/unknown metadata；非空 Burrow metadata 的反向切换和 PRoot/Burrow 的无转换双向兼容仍需隔离设备验收。
 
 ## 隔离夹具
 

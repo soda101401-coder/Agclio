@@ -289,7 +289,7 @@ internal object LinuxSystemBindings {
         val l2sDir = canonicalRoot.resolve(".l2s")
         require(Files.isDirectory(l2sDir, NOFOLLOW_LINKS)) { "Missing .l2s directory during migration" }
 
-        val linksByBacking = LinkedHashMap<Path, MutableList<Path>>()
+        val linksByTarget = LinkedHashMap<Path, MutableList<Path>>()
         Files.walkFileTree(canonicalRoot, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                 if (dir == l2sDir) return FileVisitResult.SKIP_SUBTREE
@@ -302,7 +302,7 @@ internal object LinuxSystemBindings {
                 if (!attrs.isSymbolicLink) return FileVisitResult.CONTINUE
                 val rawTarget = Files.readSymbolicLink(file)
                 val resolved = resolveL2sTarget(canonicalRoot, l2sDir, file, rawTarget) ?: return FileVisitResult.CONTINUE
-                linksByBacking.getOrPut(resolved) { mutableListOf() }.add(file)
+                linksByTarget.getOrPut(resolved) { mutableListOf() }.add(file)
                 return FileVisitResult.CONTINUE
             }
 
@@ -320,12 +320,26 @@ internal object LinuxSystemBindings {
             }
         })
 
-        // Validate all referenced backing files before replacing any links.
-        for (backing in linksByBacking.keys) {
+        // PRoot link2symlink uses guest link -> intermediate symlink -> regular
+        // backing file with a link-count suffix. Older/direct links remain valid.
+        // Validate the complete chain before replacing any guest link.
+        val linksByBacking = LinkedHashMap<Path, MutableList<Path>>()
+        for ((target, links) in linksByTarget) {
+            val backing = if (Files.isSymbolicLink(target)) {
+                require(target.parent == l2sDir) {
+                    "Invalid hardlink intermediate: ${target.fileName}"
+                }
+                val resolved = resolveL2sTarget(canonicalRoot, l2sDir, target, Files.readSymbolicLink(target))
+                require(resolved != null && resolved.parent == l2sDir) {
+                    "Hardlink intermediate points outside backing store: ${target.fileName}"
+                }
+                resolved
+            } else target
             require(Files.isRegularFile(backing, NOFOLLOW_LINKS) &&
                 backing.toRealPath().startsWith(l2sDir)) {
-                "Missing or invalid hardlink backing: ${backing.fileName}"
+                "Missing or invalid hardlink backing: ${backing.fileName} (via ${target.fileName})"
             }
+            linksByBacking.getOrPut(backing) { mutableListOf() }.addAll(links)
         }
         var materialized = 0
         for ((backing, links) in linksByBacking) {

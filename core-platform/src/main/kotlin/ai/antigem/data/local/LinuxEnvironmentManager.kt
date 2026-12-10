@@ -239,8 +239,8 @@ object LinuxEnvironmentManager {
         if (!canExecute(context, preference) || !installed(context, distro)) return false
         val metadata = LinuxSystemBindings.hardlinkMetadata(rootfs(context, distro))
         return when (metadata) {
-            LinuxSystemBindings.HardlinkMetadata.CREST -> preference == LinuxExecutorPreference.PROOT
-            LinuxSystemBindings.HardlinkMetadata.PROOT -> preference == LinuxExecutorPreference.CREST
+            LinuxSystemBindings.HardlinkMetadata.CREST -> preference == LinuxExecutorPreference.PROOT || preference == LinuxExecutorPreference.BURROW
+            LinuxSystemBindings.HardlinkMetadata.PROOT -> preference == LinuxExecutorPreference.CREST || preference == LinuxExecutorPreference.BURROW
             LinuxSystemBindings.HardlinkMetadata.LEGACY -> true
             else -> false
         }

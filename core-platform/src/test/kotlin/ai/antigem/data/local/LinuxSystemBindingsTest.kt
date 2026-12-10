@@ -208,6 +208,59 @@ class LinuxSystemBindingsTest {
         } finally { parent.deleteRecursively() }
     }
 
+    @Test fun migrationResolvesRealProotIntermediateAndCountedBacking() {
+        val parent = Files.createTempDirectory("agclio-proot-chain").toFile().canonicalFile
+        try {
+            val root = parent.resolve("rootfs").apply { mkdir() }
+            val store = LinuxSystemBindings.ensureProotL2sStore(root)
+            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
+            val intermediate = store.resolve(".l2s.tmp_obj_heEiQ50001").toPath()
+            val backing = store.resolve(".l2s.tmp_obj_heEiQ50001.0003").apply { writeText("package-object") }
+            Files.createSymbolicLink(intermediate, backing.toPath())
+            val bin = root.resolve("usr/bin").apply { mkdirs() }
+            val a = bin.resolve("a").toPath()
+            val b = bin.resolve("b").toPath()
+            val c = bin.resolve("c").toPath()
+            Files.createSymbolicLink(a, intermediate)
+            Files.createSymbolicLink(b, java.nio.file.Paths.get("../../.l2s/" + intermediate.fileName))
+            Files.createSymbolicLink(c, java.nio.file.Paths.get("/.l2s/" + intermediate.fileName))
+            assertEquals(3, LinuxSystemBindings.dematerializeHardlinkMetadata(root))
+            for (link in listOf(a, b, c)) {
+                assertFalse(Files.isSymbolicLink(link))
+                assertEquals("package-object", Files.readString(link))
+            }
+            assertFalse(store.exists())
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.hardlinkMetadata(root))
+        } finally { parent.deleteRecursively() }
+    }
+
+    @Test fun migrationRejectsInvalidProotIntermediateWithoutChangingFiles() {
+        val parent = Files.createTempDirectory("agclio-proot-invalid-chain").toFile().canonicalFile
+        try {
+            val root = parent.resolve("rootfs").apply { mkdir() }
+            val store = LinuxSystemBindings.ensureProotL2sStore(root)
+            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
+            val outside = parent.resolve("outside").apply { writeText("outside") }
+            val backing = store.resolve("valid").apply { writeText("keep") }
+            val good = root.resolve("good").toPath()
+            Files.createSymbolicLink(good, backing.toPath())
+            val intermediate = store.resolve(".l2s.invalid0001").toPath()
+            val broken = root.resolve("broken").toPath()
+            Files.createSymbolicLink(broken, intermediate)
+            // External targets, missing backing objects and symlink cycles
+            // must all fail before the valid member is materialized.
+            for (target in listOf(outside.toPath(), store.resolve("missing").toPath(), intermediate)) {
+                Files.deleteIfExists(intermediate)
+                Files.createSymbolicLink(intermediate, target)
+                assertTrue(runCatching { LinuxSystemBindings.dematerializeHardlinkMetadata(root) }.isFailure)
+                assertTrue(Files.isSymbolicLink(good))
+                assertTrue(Files.isSymbolicLink(broken))
+                assertEquals("keep", backing.readText())
+                assertEquals("outside", outside.readText())
+            }
+        } finally { parent.deleteRecursively() }
+    }
+
     @Test fun migrationHandlesRestrictedBindDirectoriesAndPreservesGuestModes() {
         val parent = Files.createTempDirectory("agclio-demat-permissions").toFile().canonicalFile
         val root = parent.resolve("rootfs").apply { mkdir() }
