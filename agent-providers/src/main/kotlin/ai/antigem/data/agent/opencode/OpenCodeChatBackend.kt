@@ -435,7 +435,8 @@ class OpenCodeChatBackend(
                     canSendNow = enabled && item.delivery == "queue",
                     canDelete = enabled,
                     isPending = state.busyId == item.id,
-                    interruptsCurrentTurn = false
+                    interruptsCurrentTurn = false,
+                    delivery = openCodeInboxDelivery(isUser, item.delivery, state.unavailable)
                 )
             }
         } else emptyList()
@@ -457,7 +458,8 @@ class OpenCodeChatBackend(
             canSendNow = false,
             canDelete = false,
             isPending = true,
-            interruptsCurrentTurn = false
+            interruptsCurrentTurn = false,
+            delivery = ai.antigem.domain.model.QueuedMessageDelivery.SUBMITTING
         )
         _pendingQueued.value = sessionId to (current.filterNot { it.id == id } + entry)
         publishQueuedMessages()

@@ -212,6 +212,8 @@ data class Conversation(
     val isCloud: Boolean get() = cloudProjectId != null
 }
 
+enum class QueuedMessageDelivery { AFTER_TURN, NEXT_MODEL_CALL, WAITING, SYNC_PENDING, SUBMITTING }
+
 /** A message sent while the agent was working, waiting to be delivered (shown in the queued-messages card). */
 data class QueuedMessage(
     val id: String,
@@ -224,7 +226,8 @@ data class QueuedMessage(
     /** Not confirmed by the agent yet (just sent from this app). */
     val isPending: Boolean = false,
     /** This action interrupts the current turn rather than steering it. */
-    val interruptsCurrentTurn: Boolean = false
+    val interruptsCurrentTurn: Boolean = false,
+    val delivery: QueuedMessageDelivery = QueuedMessageDelivery.AFTER_TURN
 )
 
 enum class ModelFamily {

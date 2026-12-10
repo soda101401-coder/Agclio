@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="queued_delivery_next_call">Sent on the next model call</string>
+    <string name="queued_delivery_waiting">Waiting to be processed</string>
+    <string name="queued_delivery_sync_pending">Waiting to sync</string>
+    <string name="queued_delivery_submitting">Submitting</string>
+</resources>

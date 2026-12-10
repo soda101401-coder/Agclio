@@ -3,6 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.core.resources.R
 import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.domain.model.QueuedMessage
+import ai.antigem.domain.model.QueuedMessageDelivery
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.designsystem.DsActivityIndicator
@@ -53,9 +54,15 @@ fun QueuedMessagesCard(
             } else {
                 stringResource(R.string.queued_messages_card_queued_messages, messages.size.toString())
             }
-            val delivery = stringResource(R.string.queued_messages_card_sends_when_the_agent_is_done)
             messages.forEachIndexed { index, msg ->
                 key(msg.id) {
+                    val delivery = stringResource(when (msg.delivery) {
+                        QueuedMessageDelivery.AFTER_TURN -> R.string.queued_messages_card_sends_when_the_agent_is_done
+                        QueuedMessageDelivery.NEXT_MODEL_CALL -> R.string.queued_delivery_next_call
+                        QueuedMessageDelivery.WAITING -> R.string.queued_delivery_waiting
+                        QueuedMessageDelivery.SYNC_PENDING -> R.string.queued_delivery_sync_pending
+                        QueuedMessageDelivery.SUBMITTING -> R.string.queued_delivery_submitting
+                    })
                     QueuedRow(
                         msg = msg,
                         status = if (index == 0) "$count · $delivery" else delivery,
