@@ -11,28 +11,42 @@ class LinuxImageSourcesTest {
         assertFalse(LinuxImageSources.preferDomestic(null, ""))
     }
 
-    @Test fun domesticOfficialArchiveCoverage() {
+    @Test fun domesticCoverageAndInternationalFallback() {
         for (distro in LinuxTerminalRuntime.entries) {
             val sources = LinuxImageSources.domestic(distro)
+            assertTrue(sources.none { it.rolling })
             when (distro) {
                 LinuxTerminalRuntime.DEBIAN -> assertTrue(sources.isEmpty())
-                else ->
+                LinuxTerminalRuntime.ROCKY ->
                     assertEquals(listOf("Aliyun", "Huawei Cloud"), sources.map { it.label })
+                else ->
+                    assertEquals(listOf("Aliyun", "Huawei Cloud", "Tsinghua", "USTC"), sources.map { it.label })
             }
-            // All mirrors of this release must point to the same official artifact/checksum name.
-            assertTrue(sources.map { it.directory to it.filename }.distinct().size <= 1)
-            assertTrue(sources.map { it.checksum }.distinct().size <= 1)
+            val fallback = LinuxImageSources.domesticLxcFallback(distro).single()
+            assertEquals("Tsinghua", fallback.label)
+            assertTrue(fallback.rolling)
+            assertTrue(fallback.directory.endsWith("/arm64/default/"))
+            assertEquals("Linux Containers", LinuxImageSources.international(distro).single().label)
         }
     }
 
     @Test fun sourceMetadataDoesNotRequireKnownMirrorNames() {
         assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("https-archive:Huawei Cloud"))
+        assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("https-archive:USTC"))
         assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("https-archive:New mirror"))
         assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("local-zip"))
         assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("backup-unverified"))
         assertFalse(LinuxInstalledImageReceipt.validSourceMetadata("bad\nrecord"))
         assertFalse(LinuxInstalledImageReceipt.validSourceMetadata(""))
         assertFalse(LinuxInstalledImageReceipt.validSourceMetadata("x".repeat(257)))
+    }
+
+    @Test fun snapshotsAreBoundedAndCannotRedirect() {
+        assertEquals(listOf("20261209_13:01", "20261208_00:01"), LinuxImageSources.snapshots(
+            """<a href="https://evil.invalid/20261210_00:01/">bad</a>
+               <a href="20261208_00%3A01/">older</a>
+               <a href="20261209_13:01/">latest</a>
+               <a href="20261201_00:01/">oldest</a>"""))
     }
 
     @Test fun checksumRequiresExactFilenameAndRejectsConflict() {

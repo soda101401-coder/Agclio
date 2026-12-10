@@ -7,15 +7,33 @@ internal object LinuxImageSources {
     data class Source(
         val label: String, val base: String, val directory: String,
         val filename: String, val checksum: String, val format: Format,
+        val rolling: Boolean = false,
+    )
+    data class Candidate(
+        val source: Source, val url: String, val digest: String, val size: Long,
+        val sampleNanos: Long, val sampleBytes: Int,
     )
 
     fun preferDomestic(networkCountry: String?, region: String): Boolean =
         (networkCountry?.takeIf { it.isNotBlank() } ?: region).equals("CN", ignoreCase = true)
 
+    private fun lxc(distro: LinuxTerminalRuntime, label: String, base: String): Source {
+        val directory = when (distro) {
+            LinuxTerminalRuntime.UBUNTU -> "ubuntu/noble"
+            LinuxTerminalRuntime.DEBIAN -> "debian/trixie"
+            LinuxTerminalRuntime.ALPINE -> "alpine/3.23"
+            LinuxTerminalRuntime.FEDORA -> "fedora/44"
+            LinuxTerminalRuntime.ROCKY -> "rockylinux/10"
+        }
+        return Source(label, base, "images/$directory/arm64/default/",
+            "rootfs.tar.xz", "SHA256SUMS", Format.ROOTFS, rolling = true)
+    }
+
     private fun officialMinimal(
         distro: LinuxTerminalRuntime,
         label: String,
         base: String,
+        includeRocky: Boolean,
     ): Source? = when (distro) {
         LinuxTerminalRuntime.UBUNTU -> Source(label, base,
             "ubuntu-cdimage/ubuntu-base/releases/24.04.5/release/",
@@ -27,18 +45,33 @@ internal object LinuxImageSources {
             "fedora/releases/44/Container/aarch64/images/",
             "Fedora-Container-Base-Generic-44-1.7.aarch64.oci.tar.xz",
             "Fedora-Container-44-1.7-aarch64-CHECKSUM", Format.OCI)
-        LinuxTerminalRuntime.ROCKY -> Source(label, base,
+        LinuxTerminalRuntime.ROCKY -> if (includeRocky) Source(label, base,
             "rockylinux/10.3/images/aarch64/",
             "Rocky-10-Container-Base-10.3-20261112.0.aarch64.oci.tar.xz",
-            "Rocky-10-Container-Base-10.3-20261112.0.aarch64.oci.tar.xz.CHECKSUM", Format.OCI)
+            "Rocky-10-Container-Base-10.3-20261112.0.aarch64.oci.tar.xz.CHECKSUM", Format.OCI) else null
         LinuxTerminalRuntime.DEBIAN -> null
     }
 
-    /** Official distribution archives only; mirrors share the same release artifact. */
+    /** Domestic mirrors serving identical official minimal base/container tarballs (same SHA-256). */
     fun domestic(distro: LinuxTerminalRuntime): List<Source> = listOfNotNull(
-        officialMinimal(distro, "Aliyun", "https://mirrors.aliyun.com/"),
-        officialMinimal(distro, "Huawei Cloud", "https://mirrors.huaweicloud.com/"),
+        officialMinimal(distro, "Aliyun", "https://mirrors.aliyun.com/", includeRocky = true),
+        officialMinimal(distro, "Huawei Cloud", "https://mirrors.huaweicloud.com/", includeRocky = true),
+        officialMinimal(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/", includeRocky = false),
+        officialMinimal(distro, "USTC", "https://mirrors.ustc.edu.cn/", includeRocky = false),
     )
+
+    /** Last-resort domestic LXC fallback used only if official minimal tarballs and domestic registries fail. */
+    fun domesticLxcFallback(distro: LinuxTerminalRuntime): List<Source> =
+        listOf(lxc(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/"))
+
+    fun international(distro: LinuxTerminalRuntime): List<Source> =
+        listOf(lxc(distro, "Linux Containers", "https://images.linuxcontainers.org/"))
+
+    /** Directory listings supply dates, not arbitrary download URLs. */
+    fun snapshots(html: String): List<String> =
+        Regex("""(?i)href\s*=\s*["'](?:\./)?(\d{8}_\d{2}(?::|%3a)\d{2})/?["']""")
+            .findAll(html).map { it.groupValues[1].replace(Regex("(?i)%3a"), ":") }
+            .distinct().sortedDescending().take(2).toList()
 
     /** Accept GNU sha256sum and BSD/Fedora/Rocky SHA256 (filename) = digest. */
     fun checksum(text: String, filename: String): String? {
