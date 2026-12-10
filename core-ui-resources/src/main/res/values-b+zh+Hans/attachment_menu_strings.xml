@@ -5,4 +5,6 @@
     <string name="agclio_attachment_menu_file">文件</string>
     <string name="agclio_attachment_menu_workspace">工作区</string>
     <string name="agclio_attachment_menu_skills">技能</string>
+    <string name="agclio_attachment_menu_dsh_session_ref">\@引用会话</string>
+    <string name="agclio_attachment_menu_dsh_trajectory">轨迹账本</string>
 </resources>

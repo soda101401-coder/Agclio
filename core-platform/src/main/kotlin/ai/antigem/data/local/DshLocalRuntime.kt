@@ -306,15 +306,11 @@ object DshLocalRuntime {
             apiPrefix = "/api/local/dsh",
             defaultPort = DEFAULT_PORT,
             strippedEnvKeys = setOf(DEEPSEEK_API_KEY_ENV),
-            defaultEnv = { runtime ->
+            defaultEnv = { mapOf("DSH_TELEMETRY_DISABLED" to "1") },
+            defaultEnvForRuntime = { context, runtime ->
                 mapOf(
-                    "DSH_HOME" to AgentPersistentStorage.guestAgentDir(runtime.context, runtime, AgentPersistentStorage.AgentScope.DSH),
-                    "NODE_COMPILE_CACHE" to AgentPersistentStorage.guestDshNodeCompileCacheDir(runtime.context, runtime),
-                    "DSH_TELEMETRY_DISABLED" to "1",
-                )
-            },
-            defaultEnvForRuntime = { context, _ ->
-                mapOf(
+                    "DSH_HOME" to AgentPersistentStorage.guestAgentDir(context, runtime, AgentPersistentStorage.AgentScope.DSH),
+                    "NODE_COMPILE_CACHE" to AgentPersistentStorage.guestDshNodeCompileCacheDir(context, runtime),
                     "NODE_OPTIONS" to "--max-old-space-size=${computeNodeOldSpaceMb(context)}",
                     "UV_THREADPOOL_SIZE" to "2",
                 )

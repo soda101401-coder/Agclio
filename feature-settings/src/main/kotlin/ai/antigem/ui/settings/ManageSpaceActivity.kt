@@ -436,9 +436,10 @@ internal fun ManageSpaceScreen(
                             isCalculating = true
                             scope.launch(Dispatchers.IO) {
                                 runCatching {
-                                    CacheJanitor.clearSafeCache(context) {
-                                        HubMediaResolver.clearRamCache()
-                                    }
+                                    CacheJanitor.clearSafeCache(
+                                        context,
+                                        onClearRamCache = { HubMediaResolver.clearRamCache() },
+                                    )
                                 }
                                 refreshSizes()
                             }

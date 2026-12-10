@@ -118,10 +118,10 @@ fun AttachmentSelectorBottomSheet(
                         AttachmentAction(stringResource(R.string.paseo_composer_delegate), DsRoundedIcons.Hub, afterClose == null) { close { onDelegatePaseoTask() } }
                     }
                     if (onOpenDshSessionRef != null) {
-                        AttachmentAction("@引用会话", DsRoundedIcons.Link, afterClose == null) { close { onOpenDshSessionRef() } }
+                        AttachmentAction(stringResource(R.string.agclio_attachment_menu_dsh_session_ref), DsRoundedIcons.Link, afterClose == null) { close { onOpenDshSessionRef() } }
                     }
                     if (onOpenDshTrajectory != null) {
-                        AttachmentAction("轨迹账本", DsRoundedIcons.Bolt, afterClose == null) { close { onOpenDshTrajectory() } }
+                        AttachmentAction(stringResource(R.string.agclio_attachment_menu_dsh_trajectory), DsRoundedIcons.Bolt, afterClose == null) { close { onOpenDshTrajectory() } }
                     }
                     if (onOpenNativeCli != null) {
                         AttachmentAction(stringResource(R.string.agclio_session_native_cli), DsRoundedIcons.Terminal, afterClose == null) {

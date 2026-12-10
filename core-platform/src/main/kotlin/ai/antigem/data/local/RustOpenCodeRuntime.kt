@@ -134,9 +134,9 @@ object RustOpenCodeRuntime {
         } catch (_: RuntimeExecutableNotFound) { null }
     }
 
-    private fun configDirectory(runtime: RuntimeEnvironment): String {
-        AgentPersistentStorage.ensureMigrated(runtime.context, runtime, AgentPersistentStorage.AgentScope.OPENCODE)
-        return AgentPersistentStorage.hostOpenCodeConfigDir(runtime.context).absolutePath
+    private fun configDirectory(context: Context, runtime: RuntimeEnvironment): String {
+        AgentPersistentStorage.ensureMigrated(context, runtime, AgentPersistentStorage.AgentScope.OPENCODE)
+        return AgentPersistentStorage.hostOpenCodeConfigDir(context).absolutePath
     }
 
     suspend fun config(context: Context, action: String, id: String = "", value: JSONObject? = null,
@@ -146,7 +146,7 @@ object RustOpenCodeRuntime {
             suspend fun request(host: RustLocalBridge.Session, binding: Binding? = null): JSONObject =
                 RuntimeEnvironments.withUse(runtime) {
                     val body = JSONObject().put("action", action).put("id", id)
-                        .put("value", value ?: JSONObject.NULL).put("directory", configDirectory(runtime))
+                        .put("value", value ?: JSONObject.NULL).put("directory", configDirectory(context, runtime))
                     host.call("/api/local/opencode/config", body,
                         timeoutSeconds = 60L.takeIf { action == "models.fetch" },
                         headers = binding?.let { mapOf("X-Agclio-OpenCode-Generation" to it.connection.generation) }.orEmpty())
@@ -356,7 +356,7 @@ object RustOpenCodeRuntime {
                     val startMs = android.os.SystemClock.elapsedRealtime()
                     val executable = resolve(runtime) ?: error("当前运行环境未找到 OpenCode CLI。")
                     val resolveMs = android.os.SystemClock.elapsedRealtime() - startMs
-                    val configDir = configDirectory(runtime)
+                    val configDir = configDirectory(app, runtime)
                     val configPath = AgentPersistentStorage.guestOpenCodeConfigFile(app, runtime)
                     // The runtime adapts the argv/env to Android or the guest;
                     // Rust materializes its own private endpoint at admission.
