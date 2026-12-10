@@ -271,7 +271,7 @@ fun AgentsSettingsPage(
         .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
         .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
-        AcpSettings(enabled, showBuiltInModes = false)
+        AcpSettings(enabled, showBuiltInModes = true)
     }
 }
 

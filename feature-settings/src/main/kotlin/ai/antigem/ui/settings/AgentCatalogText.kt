@@ -55,7 +55,110 @@ internal object AgentCatalogText {
         "Twilio Developer Kit" to "Twilio 开发工具包",
         "Datadog (Preview)" to "Datadog（预览）",
         "Life Sciences NGS Analysis" to "生命科学测序分析",
-        "OpenAI Ads Conversions" to "OpenAI 广告转化"
+        "OpenAI Ads Conversions" to "OpenAI 广告转化",
+        // AGY Google official plugins & categories
+        "Data Agent Kit" to "数据智能体工具包",
+        "Google Docs" to "Google 文档",
+        "Google Sheets" to "Google 表格",
+        "Google Slides" to "Google 幻灯片",
+        "Android CLI" to "Android 命令行工具",
+        "Chrome DevTools" to "Chrome 开发者工具",
+        "Google Antigravity SDK" to "Google Antigravity 开发套件",
+        "Google Developer Knowledge" to "Google 开发者知识库",
+        "Google Maps Platform" to "Google 地图平台",
+        "Google Cloud Developer" to "Google Cloud 开发者工具",
+        "Google Health Developer" to "Google Health 开发者工具",
+        "Google Home Developer" to "Google Home 开发者工具",
+        "Modern Web Guidance" to "现代 Web 开发指南",
+        "Chemistry" to "化学研究",
+        "Genomics" to "基因组学",
+        "Mass Spectrometry" to "质谱分析",
+        "Science Overview" to "科研插件总览",
+        "Scientific Literature" to "科研文献检索",
+        "Structural Biology" to "结构生物学",
+        "Elephant-Goldfish Model" to "上下文与文档评审模型",
+        "Dart and Flutter" to "Dart 与 Flutter",
+        "Robotics" to "机器人开发",
+        "Cloud" to "云计算",
+        "Databases" to "数据库",
+        "Design" to "设计",
+        "Legal" to "法律",
+        "Marketing" to "营销",
+        "Observability" to "可观测性",
+        "Identity and Access Management" to "身份与访问管理",
+        "research" to "科研",
+        // AGY MCP catalog common names
+        "Cloud Run" to "Google Cloud Run",
+        "BigQuery" to "Google BigQuery",
+        "Cloud Audit Manager" to "云审计管理器",
+        "GitLab Orbit" to "GitLab Orbit 代码协作",
+        "Midpage Legal Research" to "Midpage 法律检索",
+        "DirectCase Legal Search" to "DirectCase 法律检索",
+        "Descrybe Legal Engine" to "Descrybe 法律引擎",
+        "Adspirer Marketing Analytics" to "Adspirer 营销分析",
+        "Atlassian Teamwork Graph CLI" to "Atlassian 协作图谱工具",
+        "CoreWeave Forge Agent Lens" to "CoreWeave Forge 追踪观测",
+        "MongoDB Atlas (Managed MCP)" to "MongoDB Atlas（托管 MCP）",
+        // Claude Code official plugin categories & common names
+        "development" to "开发工具",
+        "Development" to "开发工具",
+        "productivity" to "效率工具",
+        "learning" to "学习与引导",
+        "Learning" to "学习与引导",
+        "security" to "安全",
+        "testing" to "测试",
+        "Testing" to "测试",
+        "deployment" to "部署运维",
+        "Deployment" to "部署运维",
+        "monitoring" to "监控可观测",
+        "Monitoring" to "监控可观测",
+        "database" to "数据库",
+        "Database" to "数据库",
+        "design" to "设计",
+        "code-review" to "代码审查",
+        "workflow" to "工作流",
+        "Workflow" to "工作流",
+        "documentation" to "文档",
+        "Documentation" to "文档",
+        "lsp" to "语言服务 (LSP)",
+        "LSP" to "语言服务 (LSP)",
+        "integrations" to "第三方集成",
+        "Integrations" to "第三方集成",
+        "utilities" to "实用工具",
+        "Utilities" to "实用工具",
+        "frontend" to "前端开发",
+        "Frontend" to "前端开发",
+        "backend" to "后端开发",
+        "Backend" to "后端开发",
+        "mobile" to "移动开发",
+        "Mobile" to "移动开发",
+        "devops" to "DevOps",
+        "claude-plugins-official" to "Claude 官方插件市场",
+        "anthropic-agent-skills" to "Anthropic 官方技能",
+        "code-simplifier" to "代码精简器",
+        "commit-commands" to "Git 提交工作流",
+        "pr-review-toolkit" to "PR 审查工具包",
+        "feature-dev" to "功能开发工作流",
+        "frontend-design" to "前端界面设计",
+        "plugin-dev" to "插件开发套件",
+        "agent-sdk-dev" to "Agent SDK 开发",
+        "security-guidance" to "安全编码指南",
+        "explanatory-output-style" to "解释型输出风格",
+        "learning-output-style" to "学习型输出风格",
+        "claude-md-management" to "CLAUDE.md 管理",
+        "claude-code-setup" to "Claude Code 环境配置",
+        "typescript-lsp" to "TypeScript 语言服务",
+        "pyright-lsp" to "Python (Pyright) 语言服务",
+        "rust-analyzer-lsp" to "Rust 语言服务",
+        "gopls-lsp" to "Go 语言服务",
+        "swift-lsp" to "Swift 语言服务",
+        "kotlin-lsp" to "Kotlin 语言服务",
+        "clangd-lsp" to "C/C++ 语言服务",
+        "jdtls-lsp" to "Java 语言服务",
+        "csharp-lsp" to "C# 语言服务",
+        "php-lsp" to "PHP 语言服务",
+        "lua-lsp" to "Lua 语言服务",
+        "Why Won't AI" to "AI 爬虫可见性检测"
     )
 
     private val descriptions = mapOf(
@@ -128,10 +231,146 @@ internal object AgentCatalogText {
         "Turn Codex into your ClickUp command center." to "在 Codex 中集中管理 ClickUp 工作",
         "Explore scientific research" to "探索科学研究",
         "Install and connect ChatCut" to "安装并连接 ChatCut",
-        "Every image and video model" to "使用各类图片和视频模型"
+        "Every image and video model" to "使用各类图片和视频模型",
+        // AGY Google official plugin descriptions
+        "This plugin provides a specialized suite of skills for data engineers and database practitioners working on Google Cloud. It acts as an expert assistant, allowing you to use natural language prompts in your preferred coding agent to architect complex data pipelines, transform data with dbt, write Spark and BigQuery SQL notebooks, and orchestrate end-to-end workflows across GCP's data ecosystem." to
+            "面向 Google Cloud 数据工程师与数据库从业者的技能套件，支持设计数据管道、dbt 转换、Spark/BigQuery SQL 与端到端数据工作流。",
+        "Check availability, schedule events, and RSVP." to "查看空闲时间、安排日程并回复邀请。",
+        "Read, draft, and edit docs." to "阅读、起草和编辑 Google 文档。",
+        "Search, upload, download, and share files." to "搜索、上传、下载和分享云端硬盘文件。",
+        "Search, read, draft, and send emails in Gmail." to "搜索、阅读、起草并发送 Gmail 邮件。",
+        "Read, write, and format spreadsheets." to "读取、写入并格式化 Google 表格。",
+        "Read, edit, and export presentations." to "阅读、编辑并导出 Google 幻灯片。",
+        "Core tools and knowledge required to develop for Android." to "Android 应用开发所需的核心工具与实践知识。",
+        "Reliable automation, in-depth debugging, and performance analysis in Chrome using Chrome DevTools and Puppeteer" to
+            "基于 Chrome DevTools 与 Puppeteer 的浏览器自动化、深度调试与性能分析。",
+        "Prototype, build & run modern apps that users love with Firebase's backend, AI, and operational infrastructure." to
+            "借助 Firebase 后端、AI 与运维基础设施快速原型设计、构建并运行现代应用。",
+        "Using the Google Antigravity Python SDK to build AI agents" to "使用 Google Antigravity Python SDK 构建 AI 智能体。",
+        "Search and retrieve official documentation across Google Cloud, Gemini, Android, Firebase, Flutter, and Web. Requires Google Cloud credentials (ADC) or an API key." to
+            "检索 Google Cloud、Gemini、Android、Firebase、Flutter 与 Web 官方文档（需配置 ADC 凭证或 API Key）。",
+        "Integration skill and tools for Google Maps Platform APIs" to "Google 地图平台 API 集成技能与开发工具。",
+        "Build applications and shell workflows with the Gemini Interactions API, Decisions API, Live API, Genie 4 interactive worlds, and Gemini API CLI, including text, image, video, speech, and music generation, managed agents, and real-time multimodal streaming." to
+            "使用 Gemini Interactions/Decisions/Live API 与 CLI 构建应用和工作流，支持文本、图像、视频、语音、音乐生成及实时多模态流。",
+        "Google Cloud guidance for coding agents: first-project onboarding, authentication and credential selection, and safety-critical validation for gcloud CLI commands. Includes the Google Developer Knowledge MCP server for grounded, up-to-date Google Cloud documentation." to
+            "Google Cloud 编码智能体指南：涵盖项目初始化、身份认证与 gcloud 命令安全校验，内置官方开发者知识库 MCP。",
+        "Search and retrieve official Google Health API documentation on developers.google.com/health through the Google Health Developer MCP server." to
+            "通过 Google Health Developer MCP 检索官方健康 API 文档。",
+        "Search official Google Home, Matter, and OpenThread documentation and query Cloud-to-cloud user feedback integration diagnostics through the Google Home Developer MCP server." to
+            "检索 Google Home、Matter 与 OpenThread 官方文档并查询云端集成诊断信息。",
+        "Keep your coding agent up to date with the latest web best practices." to "让编码智能体始终遵循最新的现代 Web 开发最佳实践。",
+        "Tools to work with molecules, their properties, and the data associated with them." to "用于分子结构、理化性质及相关数据分析的化学科研工具。",
+        "AlphaGenome and major genetics databases to analyze DNA variants, gene regulation, and links between genes and disease." to
+            "结合 AlphaGenome 与主流遗传数据库分析 DNA 变异、基因调控及疾病关联。",
+        "Collection of tools for tandem mass spectrometry (MS/MS) analysis, including spectrum preprocessing, GNPS and MoNA spectral library search, SIRIUS formula prediction, and MetFrag and MAGMa fragment annotation." to
+            "串联质谱（MS/MS）分析工具集，支持谱图预处理、GNPS/MoNA 谱库检索、SIRIUS 分子式预测与碎片注释。",
+        "Antigravity for science highlights, and an overview of the main science plugins." to "Antigravity 科研能力亮点与核心科学插件总览。",
+        "Search, synthesize, and review scientific literature, clinical trials, and preprints." to "检索、综合并评审科研文献、临床试验与预印本论文。",
+        "Tools to analyze protein sequence, structure, function, interactions, and pathways." to "分析蛋白质序列、结构、功能、相互作用与代谢通路的工具集。",
+        "Develop ideas with context and review documents with fresh eyes." to "结合上下文推进构思，并以全新视角审阅文档。",
+        "Official plugin for Dart and Flutter that installs Flutter/Dart Skills, Rules, Custom Agents, and Dart MCP server for building natively compiled, visually stunning applications for mobile, web, desktop, and embedded devices from a single codebase" to
+            "Dart 与 Flutter 官方插件，集成 Skills、Rules、Agent 与 Dart MCP，支持跨移动、Web、桌面与嵌入式原生开发。",
+        "Connect to your managed Looker MCP server to explore data, run saved Looks, build dashboards, and validate LookML." to
+            "连接托管 Looker MCP 服务，探索数据、运行报表、构建仪表盘并校验 LookML。",
+        "Robotics skills for any robot: 3D perception, collision-free motion planning, visual servoing, robot bring-up, sim2real, agent iteration, MuJoCo simulation, SimReady 3D asset authoring and physics auditing, and a live MuJoCo Studio 3D web sidecar." to
+            "通用机器人开发技能：涵盖 3D 感知、无碰撞运动规划、视觉伺服、MuJoCo 仿真与 Sim2Real 迭代。",
+        // Popular AGY Partner plugins
+        "Accept payments and grow your business. Stripe's official MCP server enables AI agents to manage customers, products, prices, payment links, invoices, subscriptions, and refunds, as well as search Stripe documentation." to
+            "Stripe 官方 MCP 服务，支持管理客户、商品、价格、账单、订阅与退款，并检索官方文档。",
+        "Official Supabase plugin for Antigravity with Supabase skills and MCP access for project management, database work, auth, storage, and Postgres best practices." to
+            "Supabase 官方插件与 MCP，支持项目管理、数据库、认证、存储与 Postgres 最佳实践。",
+        "Turn Figma designs into production code, map components with Code Connect, and create or edit Figma files in Antigravity." to
+            "将 Figma 设计稿转化为生产代码，支持 Code Connect 组件映射及文件编辑。",
+        "Connect Antigravity to your Notion workspace with the Notion MCP server, plus skills for research, documentation, meeting prep, specs, trackers, and project updates." to
+            "通过 Notion MCP 连接工作区，支持调研、文档、会议准备、需求规格与项目进度管理。",
+        "The product development system for teams and agents. Manage issues, projects, and documents across your Linear workspace from Antigravity." to
+            "连接 Linear 工作区，直接管理议题、项目和文档。",
+        "Build and deploy web apps and AI agents on Vercel with skills for Next.js, AI SDK, and cloud services, plus the official Vercel MCP server." to
+            "通过 Vercel 官方 MCP 与技能构建并部署 Next.js 应用、AI SDK 与云服务。",
+        "Build, deploy and manage apps on Cloudflare Workers, storage and AI, with platform skills and the Cloudflare API through one MCP server." to
+            "通过 Cloudflare 官方 MCP 与技能构建、部署和管理 Workers、存储与 AI 应用。",
+        "Set up Sentry monitoring, investigate production errors, and configure alerts and releases with expert skills and live context from your Sentry projects." to
+            "配置 Sentry 监控、排查线上错误，并管理告警与发布版本。",
+        "Use Datadog directly in Antigravity through a preconfigured Datadog MCP server. Query logs, metrics, traces, dashboards, and more through natural conversation." to
+            "通过预配置的 Datadog MCP 直接查询日志、指标、链路追踪与仪表盘。",
+        "Create, edit, review, resize, and brand-check Canva designs with the Canva MCP server." to
+            "通过 Canva MCP 创建、编辑、审阅、调整尺寸并进行品牌规范检查。",
+        "Up-to-date documentation lookup. Pull version-specific documentation and code examples directly from source repositories into your coding agent's context." to
+            "实时检索最新版本的技术文档与代码示例，直接注入编码智能体上下文。",
+        "Web search, content extraction, website crawling, URL discovery, and deep research for Antigravity via Tavily's hosted MCP server and skills." to
+            "通过 Tavily 托管 MCP 提供联网搜索、网页抓取、内容提取与深度研究能力。",
+        "Build, test, and manage n8n workflows and Agents through your instance MCP server. Use official skills for node setup, credentials, and debugging." to
+            "通过 n8n MCP 构建、测试和管理自动化工作流与智能体。",
+        "Give your AI agent 600,000+ real app screens, and the skills to use them. Includes the Mobbin MCP and a skill that redesigns your screen from patterns real apps ship, in your own design system, with the references behind every change." to
+            "接入 60 万+ 真实应用界面参考（Mobbin MCP），按成熟产品设计模式优化界面。",
+        "Build and deploy on Netlify: functions, edge functions, blobs, database, identity, forms, image CDN, caching, and AI Gateway, plus the Netlify MCP server." to
+            "通过 Netlify MCP 构建与部署函数、边缘计算、数据库、认证与 AI 网关。",
+        "Official Antigravity plugin for MongoDB Atlas (hosted MCP Server + Skills). Connect to the MongoDB-hosted Atlas MCP server, explore data, manage collections, optimize queries, generate reliable code, implement best practices, develop advanced features, and more." to
+            "MongoDB Atlas 官方托管 MCP 与技能，支持数据探索、集合管理与查询优化。",
+        "Equip Antigravity with specialized Postman skills for the complete API lifecycle. Discover, design, test, document, mock, monitor, and improve APIs through agent-friendly, filesystem-first workflows." to
+            "Postman 全生命周期 API 开发技能，支持设计、测试、文档、Mock 与监控。",
+        "Make your coding agent a better engineer" to "让编码智能体具备更系统的软件工程方法论。",
+        "Develop, verify, deploy, and monitor mobile apps with Expo and React Native, from Expo docs to EAS builds, TestFlight, and app stores." to
+            "使用 Expo 与 React Native 开发、构建、发布并监控移动应用。",
+        "Automate workflows across 10,000+ apps. Run one-off actions or build automations for YouTube, Instagram, Gmail, Facebook Pages, LinkedIn, Slack, Pinterest." to
+            "跨 10,000+ 应用的 Zapier 自动化工作流编排与执行。",
+        // Claude Code official common plugin descriptions
+        "GitHub integration for Claude Code" to "为 Claude Code 提供 GitHub 仓库、PR 与议题集成。",
+        "GitLab integration for Claude Code" to "为 Claude Code 提供 GitLab 仓库与合并请求集成。",
+        "Linear issue tracking integration" to "连接 Linear 管理议题、项目与研发进度。",
+        "Notion workspace integration" to "连接 Notion 工作区读写文档与数据库。",
+        "Figma design integration" to "连接 Figma 读取设计稿与组件规范。",
+        "Slack workspace integration" to "连接 Slack 读取消息、频道与协作上下文。",
+        "Sentry error monitoring integration" to "连接 Sentry 排查线上报错与事件追踪。",
+        "Supabase integration for database and auth workflows" to "连接 Supabase 管理数据库、认证与存储工作流。",
+        "Stripe payment and billing integration" to "连接 Stripe 处理支付、账单与文档检索。",
+        "Vercel deployment and project integration" to "连接 Vercel 管理项目构建与部署流程。",
+        "Playwright browser automation and testing" to "通过 Playwright 进行浏览器自动化操作与端到端测试。",
+        "Up-to-date library documentation lookup via Context7" to "通过 Context7 实时检索最新开源库文档与代码示例。",
+        "Automated code review for pull requests and local changes" to "对拉取请求与本地改动进行自动化代码审查。",
+        "Streamlined git commit, push, and PR creation commands" to "一键完成 Git 提交、推送与创建 PR 的快捷命令集。",
+        "Comprehensive feature development workflow with architecture and review agents" to "覆盖需求探索、架构设计与代码审查的完整功能开发工作流。",
+        "Create distinctive, production-grade frontend interfaces" to "设计并构建高水准、富有表现力的生产级前端界面。",
+        "Security best practices and vulnerability prevention hooks" to "提供安全编码最佳实践与潜在漏洞防护提示。",
+        "TypeScript/JavaScript language server for code intelligence" to "TypeScript/JavaScript 语言服务，提供类型检查与跳转补全。",
+        "Python language server (Pyright) for type checking and navigation" to "Python (Pyright) 语言服务，提供静态类型检查与代码导航。",
+        "Rust language server (rust-analyzer) for code intelligence" to "Rust 语言服务（rust-analyzer），提供类型推导与符号导航。",
+        "Go language server (gopls) for code intelligence" to "Go 语言服务（gopls），提供补全、诊断与跳转导航。"
     )
 
-    fun name(original: String): String = names[original] ?: original
+    private val trustLevels = mapOf(
+        "TRUSTED" to "官方认证",
+        "VERIFIED" to "已验证",
+        "OFFICIAL" to "官方",
+        "PARTNER" to "合作伙伴",
+        "COMMUNITY" to "社区",
+        "UNVERIFIED" to "未验证"
+    )
+
+    private val namesLower: Map<String, String> by lazy {
+        names.entries.associate { (k, v) -> k.lowercase() to v }
+    }
+
+    fun name(original: String): String {
+        val trimmed = original.trim()
+        names[trimmed]?.let { return it }
+        namesLower[trimmed.lowercase()]?.let { return it }
+        val parenIdx = trimmed.indexOf(" (")
+        if (parenIdx > 0 && trimmed.endsWith(")")) {
+            val base = trimmed.substring(0, parenIdx)
+            val suffix = trimmed.substring(parenIdx)
+            (names[base] ?: namesLower[base.lowercase()])?.let { return it + suffix }
+        }
+        return original
+    }
+
+    fun category(original: String): String =
+        original.split(" · ").joinToString(" · ") { part ->
+            val t = part.trim()
+            names[t] ?: namesLower[t.lowercase()] ?: t
+        }
 
     fun description(original: String): String = descriptions[original.trim()] ?: original
+
+    fun trustLevel(original: String): String = trustLevels[original.trim().uppercase()] ?: original
 }

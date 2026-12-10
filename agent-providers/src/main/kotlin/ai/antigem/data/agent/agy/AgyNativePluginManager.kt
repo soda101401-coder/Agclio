@@ -6,7 +6,9 @@ import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.AgyNativeFeedbackLease
 import ai.antigem.data.local.LocalSkillsService
+import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.ConcurrentHashMap
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -171,23 +173,78 @@ class AgyNativePluginManager(context: Context) {
             }
         }
 
-    suspend fun fetchMarketplaceCatalog(marketplace: AgyPluginMarketplace): List<AgyMarketplacePlugin> =
-        withContext(Dispatchers.IO) {
-            val req = okhttp3.Request.Builder()
-                .url(marketplace.catalogUrl)
-                .header("User-Agent", "Agclio-Android")
-                .header("Accept", "application/json")
-                .build()
-            val body = runCatching {
-                ai.antigem.data.local.GitHubNetworkHelper.apiClient.newCall(req).execute().use { resp ->
-                    check(resp.isSuccessful) { "HTTP ${resp.code}" }
-                    resp.body?.string() ?: error("返回内容为空")
-                }
-            }.getOrElse { err ->
-                error("拉取官方插件目录失败（${err.message ?: err.javaClass.simpleName}）。")
+    fun cachedMarketplaceCatalog(marketplace: AgyPluginMarketplace): List<AgyMarketplacePlugin>? {
+        catalogCache[marketplace]?.let { return it }
+        val file = File(app.cacheDir, "agy_marketplace_${marketplace.source}.json")
+        if (!file.isFile || file.length() <= 0L || file.length() > 4 * 1024 * 1024) return null
+        val parsed = runCatching { parseMarketplaceCatalog(file.readText(), marketplace) }.getOrNull() ?: return null
+        if (parsed.isNotEmpty()) catalogCache[marketplace] = parsed
+        return parsed.takeIf { it.isNotEmpty() }
+    }
+
+    suspend fun fetchMarketplaceCatalog(
+        marketplace: AgyPluginMarketplace,
+        forceRefresh: Boolean = false,
+    ): List<AgyMarketplacePlugin> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            val cached = catalogCache[marketplace]
+            val fetchedAt = catalogFetchedAtMs[marketplace] ?: 0L
+            if (cached != null && fetchedAt > 0L && now - fetchedAt < MARKETPLACE_TTL_MS) {
+                return@withContext cached
             }
-            parseMarketplaceCatalog(body, marketplace)
         }
+        val req = okhttp3.Request.Builder()
+            .url(marketplace.catalogUrl)
+            .header("User-Agent", "Agclio-Android")
+            .header("Accept", "application/json")
+            .build()
+        val body = runCatching {
+            ai.antigem.data.local.GitHubNetworkHelper.apiClient.newCall(req).execute().use { resp ->
+                check(resp.isSuccessful) { "HTTP ${resp.code}" }
+                resp.body?.string() ?: error("返回内容为空")
+            }
+        }.getOrElse { err ->
+            cachedMarketplaceCatalog(marketplace)?.let { return@withContext it }
+            error("拉取官方插件目录失败（${err.message ?: err.javaClass.simpleName}）。")
+        }
+        val parsed = parseMarketplaceCatalog(body, marketplace)
+        catalogCache[marketplace] = parsed
+        catalogFetchedAtMs[marketplace] = System.currentTimeMillis()
+        runCatching {
+            val dir = app.cacheDir
+            if (dir.isDirectory || dir.mkdirs()) {
+                val target = File(dir, "agy_marketplace_${marketplace.source}.json")
+                val tmp = File(dir, "agy_marketplace_${marketplace.source}.json.tmp")
+                tmp.writeText(body)
+                if (!tmp.renameTo(target)) {
+                    target.writeText(body)
+                    tmp.delete()
+                }
+            }
+        }
+        parsed
+    }
+
+    /** Returns a normalized-key -> official logo URL map across Google & Partner marketplaces. */
+    suspend fun loadOfficialLogoMap(): Map<String, String> = withContext(Dispatchers.IO) {
+        val all = AgyPluginMarketplace.entries.flatMap { market ->
+            runCatching { fetchMarketplaceCatalog(market, forceRefresh = false) }
+                .getOrElse { cachedMarketplaceCatalog(market).orEmpty() }
+        }
+        buildMap {
+            for (plugin in all) {
+                val logo = plugin.logoUrl?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                fun putKey(raw: String) {
+                    val norm = normalizeCatalogKey(raw)
+                    if (norm.isNotEmpty()) putIfAbsent(norm, logo)
+                }
+                putKey(plugin.name)
+                putKey(plugin.displayName)
+                putKey(plugin.name.removeSuffix("-plugin").removeSuffix("-mcp").removeSuffix("-skills").removeSuffix("-antigravity"))
+            }
+        }
+    }
 
     suspend fun installOfficial(snapshot: AgyNativePluginSnapshot, name: String,
         marketplace: AgyPluginMarketplace = AgyPluginMarketplace.GOOGLE): AgyNativePluginSnapshot =
@@ -229,7 +286,12 @@ class AgyNativePluginManager(context: Context) {
         }
 
         private val gate = Mutex()
+        private const val MARKETPLACE_TTL_MS = 15 * 60 * 1000L
+        private val catalogCache = ConcurrentHashMap<AgyPluginMarketplace, List<AgyMarketplacePlugin>>()
+        private val catalogFetchedAtMs = ConcurrentHashMap<AgyPluginMarketplace, Long>()
         fun validName(value: String) = value.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"))
+        fun normalizeCatalogKey(value: String): String =
+            value.lowercase().replace(Regex("[^a-z0-9]+"), "")
     }
 }
 
@@ -296,7 +358,13 @@ internal fun parseMarketplaceCatalog(raw: String, marketplace: AgyPluginMarketpl
             version = obj.text("version"),
             logoUrl = obj.text("logo"),
             author = author,
-            category = obj.text("category"),
+            category = when (val c = obj["category"]) {
+                is JsonPrimitive -> c.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
+                is JsonArray -> c.mapNotNull {
+                    (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim()?.takeIf { s -> s.isNotEmpty() }
+                }.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+                else -> null
+            },
             keywords = keywords,
             marketplace = marketplace
         )

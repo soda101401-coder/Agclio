@@ -38,7 +38,9 @@ import ai.antigem.protocol.acp.AcpConnection
 import ai.antigem.protocol.acp.AcpRpcException
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -857,42 +859,139 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         selection.isNotEmpty() && it.isAbsolute && it.isDirectory && it.canExecute()
     }
 
+    private val discoveredCache = ConcurrentHashMap<String, List<AcpProvider>>()
+
+    private data class PreparedCandidate(
+        val provider: AcpProvider,
+        val selected: RuntimeEnvironment,
+        val directory: String,
+        val configuredCommand: List<String>,
+        val probeNames: List<String>,
+    )
+
+    private data class BatchKey(
+        val runtimeId: String,
+        val directory: String,
+        val env: Map<String, String>,
+    )
+
+    data class CatalogResult(
+        val catalog: List<AcpCatalogEntry>,
+        val registryAvailable: Boolean,
+    )
+
     data class Discovery(
         val providers: List<AcpProvider>,
         val registryAvailable: Boolean,
         val catalog: List<AcpCatalogEntry> = emptyList(),
     )
 
-    suspend fun discover(): Discovery = withContext(Dispatchers.IO) {
-        val runtime = RuntimeEnvironments.current(app)
-        executionUnavailable(runtime)?.let { error(it) }
-        val rawRegistry = runCatching { AcpRegistry.fetchRaw() }.getOrNull()
-        val catalog = rawRegistry?.let { runCatching { AcpRegistry.parseCatalog(it) }.getOrNull() }.orEmpty()
-        val registryLocal = catalog.flatMap { entry ->
-            entry.localCommands.map { cmd -> AcpProvider("", entry.name, cmd, registryId = entry.id) }
-        }
-        val known = AgentKind.entries.mapNotNull { AcpPreferences.builtIn(it) }
-        val presets = AcpRegistry.builtInCliPresets()
-        val candidates = (known + registryLocal + presets).distinctBy { it.command }
-        val found = candidates.mapNotNull { provider ->
-            currentCoroutineContext().ensureActive()
-            val selected = cliRuntime(runtime, provider.directory)
-            if (!selected.supportsStdio) return@mapNotNull null
-            val directory = runCatching { resolveDirectory(provider.directory, selected) }
-                .getOrNull() ?: return@mapNotNull null
-            val config = launchConfig(selected, provider, directory)
-            val executable = runCatching {
-                selected.resolveExecutable(config.command.first(), directory, config.environment)
-            }.getOrNull() ?: return@mapNotNull null
-            provider.copy(
-                command = if (provider.id in setOf("codex", "opencode", "agy") && executable.startsWith("/opt/agclio/"))
-                    listOf(executable.substringAfterLast('/')) + config.command.drop(1)
-                else listOf(executable) + config.command.drop(1),
-                environment = provider.environment,
-                usesAgyAccount = provider.usesManagedAgyAccount,
+    fun cachedCatalog(): List<AcpCatalogEntry>? = AcpRegistry.loadCachedCatalog(app)
+
+    fun cachedDiscovered(runtimeId: String = RuntimeEnvironments.current(app).id): List<AcpProvider>? =
+        discoveredCache[runtimeId]
+
+    suspend fun fetchCatalog(forceRefresh: Boolean = false): CatalogResult = withContext(Dispatchers.IO) {
+        val fetched = runCatching { AcpRegistry.fetchCatalog(app, forceRefresh = forceRefresh) }.getOrNull()
+        if (fetched != null) {
+            CatalogResult(catalog = fetched, registryAvailable = true)
+        } else {
+            CatalogResult(
+                catalog = AcpRegistry.loadCachedCatalog(app).orEmpty(),
+                registryAvailable = false,
             )
-        }.distinctBy { it.command }
-        Discovery(found, rawRegistry != null, catalog)
+        }
+    }
+
+    suspend fun scanLocalProviders(catalog: List<AcpCatalogEntry> = emptyList()): List<AcpProvider> =
+        withContext(Dispatchers.IO) {
+            val runtime = RuntimeEnvironments.current(app)
+            executionUnavailable(runtime)?.let { error(it) }
+            val registryLocal = catalog.flatMap { entry ->
+                entry.localCommands.map { cmd ->
+                    AcpProvider("", entry.name, cmd, registryId = entry.id, iconUrl = entry.iconUrl)
+                }
+            }
+            val known = AgentKind.entries.mapNotNull { AcpPreferences.builtIn(it) }
+            val presets = AcpRegistry.builtInCliPresets()
+            val candidates = (known + registryLocal + presets).distinctBy { it.command }
+
+            val prepared = candidates.mapNotNull { provider ->
+                currentCoroutineContext().ensureActive()
+                val selected = cliRuntime(runtime, provider.directory)
+                if (!selected.supportsStdio) return@mapNotNull null
+                val directory = runCatching { resolveDirectory(provider.directory, selected) }
+                    .getOrNull() ?: return@mapNotNull null
+                val managed = when (provider.id) {
+                    "agy", "opencode" -> RuntimeEnvironments.resolveManagedCli(selected, provider.id)
+                    else -> null
+                }
+                val configured = if (provider.id == "agy") {
+                    listOf(managed ?: "agy", "acp", "--disable-telemetry")
+                } else {
+                    provider.command
+                }
+                val first = configured.firstOrNull().orEmpty()
+                val commandForRuntime = if (first.startsWith("/opt/agclio/") &&
+                    provider.id == "codex" &&
+                    first.substringAfterLast('/') == "codex-acp"
+                ) {
+                    listOf(first.substringAfterLast('/')) + configured.drop(1)
+                } else {
+                    configured
+                }
+                val probeNames = buildList {
+                    if (provider.id == "opencode") {
+                        if (managed != null) add(managed)
+                        else {
+                            add("opencode")
+                            add("${selected.homePath}/.opencode/bin/opencode")
+                        }
+                    } else {
+                        commandForRuntime.firstOrNull()?.takeIf { it.isNotBlank() }?.let { add(it) }
+                    }
+                }
+                if (probeNames.isEmpty()) return@mapNotNull null
+                PreparedCandidate(provider, selected, directory, commandForRuntime, probeNames)
+            }
+
+            fun batchKeyOf(item: PreparedCandidate) = BatchKey(
+                runtimeId = item.selected.id,
+                directory = item.directory,
+                env = if (item.provider.id == "agy") emptyMap() else item.provider.environment,
+            )
+
+            val resolvedByGroup = mutableMapOf<BatchKey, Map<String, String>>()
+            for ((key, items) in prepared.groupBy(::batchKeyOf)) {
+                currentCoroutineContext().ensureActive()
+                val batchRuntime = items.first().selected
+                val names = items.flatMap { it.probeNames }.distinct()
+                resolvedByGroup[key] = runCatching {
+                    batchRuntime.resolveExecutables(names, key.directory, key.env)
+                }.getOrDefault(emptyMap())
+            }
+
+            val found = prepared.mapNotNull { item ->
+                val resolved = resolvedByGroup[batchKeyOf(item)].orEmpty()
+                val executable = item.probeNames.firstNotNullOfOrNull { resolved[it] } ?: return@mapNotNull null
+                val args = if (item.provider.id == "opencode") listOf("acp") else item.configuredCommand.drop(1)
+                item.provider.copy(
+                    command = if (item.provider.id in setOf("codex", "opencode", "agy") && executable.startsWith("/opt/agclio/"))
+                        listOf(executable.substringAfterLast('/')) + args
+                    else listOf(executable) + args,
+                    environment = item.provider.environment,
+                    usesAgyAccount = item.provider.usesManagedAgyAccount,
+                )
+            }.distinctBy { it.command }
+            discoveredCache[runtime.id] = found
+            found
+        }
+
+    suspend fun discover(forceRefresh: Boolean = true): Discovery = coroutineScope {
+        val catalogDeferred = async { fetchCatalog(forceRefresh = forceRefresh) }
+        val catalogResult = catalogDeferred.await()
+        val found = scanLocalProviders(catalogResult.catalog)
+        Discovery(found, catalogResult.registryAvailable, catalogResult.catalog)
     }
 
     /** Authenticates the official CLI in the selected runtime, independently of Hub and Go. */

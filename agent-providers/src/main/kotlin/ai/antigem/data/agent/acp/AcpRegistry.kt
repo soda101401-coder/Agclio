@@ -1,5 +1,7 @@
 package ai.antigem.data.agent.acp
 
+import android.content.Context
+import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -53,20 +55,67 @@ data class AcpCatalogEntry(
 internal object AcpRegistry {
     private const val ENDPOINT = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"
     private const val MAX_BYTES = 2 * 1024 * 1024
+    private const val CACHE_FILE_NAME = "acp_registry_v1.json"
+    private const val MEMORY_TTL_MS = 15 * 60 * 1000L
 
-    fun fetchRaw(): String {
-        val req = okhttp3.Request.Builder()
+    @Volatile
+    private var cachedCatalog: List<AcpCatalogEntry>? = null
+
+    @Volatile
+    private var cachedAtMs: Long = 0L
+
+    fun fetchRaw(bypassHttpCache: Boolean = true): String {
+        val builder = okhttp3.Request.Builder()
             .url(ENDPOINT)
             .header("User-Agent", "Agclio-Android")
-            .header("Cache-Control", "no-cache")
-            .build()
-        return ai.antigem.data.local.GitHubNetworkHelper.metadataClient.newCall(req).execute().use { resp ->
+        if (bypassHttpCache) {
+            builder.header("Cache-Control", "no-cache")
+        }
+        return ai.antigem.data.local.GitHubNetworkHelper.metadataClient.newCall(builder.build()).execute().use { resp ->
             check(resp.isSuccessful) { "ACP Registry request failed (HTTP ${resp.code})" }
             val stream = checkNotNull(resp.body).byteStream()
             val bytes = stream.readNBytes(MAX_BYTES + 1)
             require(bytes.size <= MAX_BYTES) { "ACP Registry response is too large" }
             bytes.decodeToString()
         }
+    }
+
+    fun loadCachedCatalog(context: Context): List<AcpCatalogEntry>? {
+        cachedCatalog?.let { return it }
+        val file = File(context.cacheDir, CACHE_FILE_NAME)
+        if (!file.isFile || file.length() <= 0L || file.length() > MAX_BYTES) return null
+        val parsed = runCatching { parseCatalog(file.readText()) }.getOrNull() ?: return null
+        if (parsed.isNotEmpty()) {
+            cachedCatalog = parsed
+        }
+        return parsed.takeIf { it.isNotEmpty() }
+    }
+
+    fun fetchCatalog(context: Context, forceRefresh: Boolean = false): List<AcpCatalogEntry> {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            val memory = cachedCatalog
+            if (memory != null && cachedAtMs > 0L && now - cachedAtMs < MEMORY_TTL_MS) {
+                return memory
+            }
+        }
+        val raw = fetchRaw(bypassHttpCache = forceRefresh)
+        val parsed = parseCatalog(raw)
+        cachedCatalog = parsed
+        cachedAtMs = System.currentTimeMillis()
+        runCatching {
+            val dir = context.cacheDir
+            if (dir.isDirectory || dir.mkdirs()) {
+                val target = File(dir, CACHE_FILE_NAME)
+                val tmp = File(dir, "$CACHE_FILE_NAME.tmp")
+                tmp.writeText(raw)
+                if (!tmp.renameTo(target)) {
+                    target.writeText(raw)
+                    tmp.delete()
+                }
+            }
+        }
+        return parsed
     }
 
     fun fetch(): List<AcpProvider> = parse(fetchRaw())

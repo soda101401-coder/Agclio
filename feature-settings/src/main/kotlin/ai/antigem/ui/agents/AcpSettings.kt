@@ -97,6 +97,8 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -125,7 +127,16 @@ private fun builtInAcpDownloadInfo(agent: AgentKind): BuiltInAcpDownloadInfo? = 
         url = "https://antigravity.google",
         label = "获取 Antigravity CLI",
     )
-    else -> null
+    AgentKind.CLAUDE -> BuiltInAcpDownloadInfo(
+        binary = "claude-agent-acp",
+        url = "https://github.com/zed-industries/claude-code-acp",
+        label = "安装 Claude Code ACP",
+    )
+    AgentKind.DSH -> BuiltInAcpDownloadInfo(
+        binary = "dsh",
+        url = "https://github.com/deepseek-ai",
+        label = "安装 DeepSeek Harness",
+    )
 }
 
 /** Per-agent transport mode row (Native / ACP) embedded inside each Agent's own settings hub. */
@@ -242,10 +253,14 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         value = withContext(Dispatchers.IO) {
             val ready = currentRuntime.isInstalled && currentRuntime.supportsStdio
             if (!ready) return@withContext Triple(false, false, false)
-            val hasNpm = runCatching { currentRuntime.resolveExecutable("npm", currentRuntime.homePath) }.isSuccess &&
-                runCatching { currentRuntime.resolveExecutable("npx", currentRuntime.homePath) }.isSuccess
-            val hasUv = runCatching { currentRuntime.resolveExecutable("uv", currentRuntime.homePath) }.isSuccess ||
-                runCatching { currentRuntime.resolveExecutable("uvx", currentRuntime.homePath) }.isSuccess
+            val resolved = runCatching {
+                currentRuntime.resolveExecutables(
+                    listOf("npm", "npx", "uv", "uvx"),
+                    currentRuntime.homePath,
+                )
+            }.getOrDefault(emptyMap())
+            val hasNpm = "npm" in resolved && "npx" in resolved
+            val hasUv = "uv" in resolved || "uvx" in resolved
             Triple(true, hasNpm, hasUv)
         }
     }
@@ -261,9 +276,12 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     var editingExpandAdvanced by remember { mutableStateOf(false) }
     var accountTarget by remember { mutableStateOf<AcpProvider?>(null) }
     var deleting by remember { mutableStateOf<AcpProvider?>(null) }
-    var discovered by remember { mutableStateOf<List<AcpProvider>>(emptyList()) }
-    var catalog by remember { mutableStateOf<List<AcpCatalogEntry>>(emptyList()) }
-    var registryLoaded by remember { mutableStateOf(false) }
+    val initialCatalog = remember { backend.cachedCatalog().orEmpty() }
+    var discovered by remember(currentRuntime.id) {
+        mutableStateOf(backend.cachedDiscovered(currentRuntime.id).orEmpty())
+    }
+    var catalog by remember { mutableStateOf(initialCatalog) }
+    var registryLoaded by remember { mutableStateOf(initialCatalog.isNotEmpty()) }
     var registryAvailable by remember { mutableStateOf(true) }
     var status by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
@@ -286,23 +304,54 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (!registryLoaded) {
-            checking = true
-            try {
-                val result = backend.discover()
-                discovered = result.providers
-                catalog = result.catalog
-                registryAvailable = result.registryAvailable
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                registryAvailable = false
-                status = failure.message
-            } finally {
-                registryLoaded = true
-                checking = false
-            }
+    suspend fun syncCatalogAndLocal(forceRefresh: Boolean): String = coroutineScope {
+        val initialKnownCatalog = catalog
+        val catalogDeferred = async {
+            val result = backend.fetchCatalog(forceRefresh = forceRefresh)
+            catalog = result.catalog
+            registryAvailable = result.registryAvailable
+            registryLoaded = true
+            result
+        }
+        suspend fun runLocalScan(entries: List<AcpCatalogEntry>): Result<List<AcpProvider>> = try {
+            val found = backend.scanLocalProviders(entries)
+            discovered = found
+            Result.success(found)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+        val localDeferred = async { runLocalScan(initialKnownCatalog) }
+        val catalogResult = catalogDeferred.await()
+        val initialLocalResult = localDeferred.await()
+        val newLocalCommands = catalogResult.catalog.flatMap { it.localCommands }.toSet() -
+            initialKnownCatalog.flatMap { it.localCommands }.toSet()
+        val finalLocalResult = if (newLocalCommands.isNotEmpty() && initialLocalResult.isSuccess) {
+            runLocalScan(catalogResult.catalog)
+        } else {
+            initialLocalResult
+        }
+        val source = if (catalogResult.registryAvailable) "官方目录 ${catalogResult.catalog.size} 个" else "离线预设"
+        val localSummary = finalLocalResult.fold(
+            onSuccess = { "本机 ${it.size} 个" },
+            onFailure = { "本机未就绪" },
+        )
+        "已刷新：$localSummary · $source"
+    }
+
+    LaunchedEffect(currentRuntime.id) {
+        checking = true
+        try {
+            syncCatalogAndLocal(forceRefresh = false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (catalog.isEmpty()) registryAvailable = false
+            status = failure.message
+        } finally {
+            registryLoaded = true
+            checking = false
         }
     }
 
@@ -370,15 +419,38 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                 size = ai.antigem.ui.components.BrandLogoSizes.Menu,
                                 tone = BrandLogoTone.BrandColor,
                             )
+                            val detectedBuiltIn = builtIn?.let { spec ->
+                                discovered.firstOrNull { found ->
+                                    found.id == spec.id ||
+                                        (spec.registryId != null && found.registryId == spec.registryId) ||
+                                        found.command.firstOrNull()?.substringAfterLast('/') == spec.command.firstOrNull()
+                                }
+                            }
+                            val builtInCmdLabel = builtIn?.command?.joinToString(" ").orEmpty()
+                            val nativeSubtitle = when {
+                                detectedBuiltIn != null -> "$builtInCmdLabel · 本机已检测到"
+                                !registryLoaded || checking -> "$builtInCmdLabel · 检测中…"
+                                else -> "$builtInCmdLabel · 未检测到"
+                            }
                             Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = agent.label(),
-                                style = AntiGemDesign.typography.rowTitle,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = agent.label(),
+                                    style = AntiGemDesign.typography.rowTitle,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (builtInCmdLabel.isNotEmpty()) {
+                                    Text(
+                                        text = nativeSubtitle,
+                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        color = if (detectedBuiltIn != null) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                             Spacer(Modifier.width(8.dp))
                             DsSlidingSelector(
                                 options = options.map { (id, label) -> DsSegmentOption(id, label) },
@@ -456,12 +528,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     onClick = {
                         if (!checking) {
                             runAction {
-                                val result = backend.discover()
-                                discovered = result.providers
-                                catalog = result.catalog
-                                registryAvailable = result.registryAvailable
-                                val source = if (result.registryAvailable) "官方目录 ${catalog.size} 个" else "离线预设"
-                                "已刷新：本机 ${discovered.size} 个 · $source"
+                                syncCatalogAndLocal(forceRefresh = true)
                             }
                         }
                     }
@@ -744,11 +811,18 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         }
     }
 
-    // Section 2: Locally detected CLIs on PATH
+    // Section 2: Locally detected CLIs on PATH (excluding native agents' built-in ACPs when shown above)
+    val enabledBuiltIns = enabledList.mapNotNull { AcpPreferences.builtIn(it) }
     val newCandidates = discovered.filterNot { found ->
-        found.id == "agy" || found.usesAgyAccount || providers.any {
-            it.command == found.command || (found.registryId != null && it.registryId == found.registryId)
-        }
+        found.id == "agy" || found.usesAgyAccount ||
+            enabledBuiltIns.any { spec ->
+                found.id == spec.id ||
+                    (spec.registryId != null && found.registryId == spec.registryId) ||
+                    found.command.firstOrNull()?.substringAfterLast('/') == spec.command.firstOrNull()
+            } ||
+            providers.any {
+                it.command == found.command || (found.registryId != null && it.registryId == found.registryId)
+            }
     }
     if (newCandidates.isNotEmpty()) {
         DsSectionHeader("本机已检测到 (${newCandidates.size})")

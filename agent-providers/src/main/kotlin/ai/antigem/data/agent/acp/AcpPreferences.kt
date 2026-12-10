@@ -128,10 +128,11 @@ class AcpPreferences private constructor(context: Context) {
         fun newId(): String = "provider:${java.util.UUID.randomUUID()}"
 
         fun builtIn(agent: AgentKind): AcpProvider? = when (agent) {
-            AgentKind.AGY -> AcpProvider("agy", "Antigravity", listOf("agy", "acp"))
-            AgentKind.OPENCODE -> AcpProvider("opencode", "OpenCode", listOf("opencode", "acp"))
-            AgentKind.CODEX -> AcpProvider("codex", "Codex", listOf("codex-acp"))
-            else -> null
+            AgentKind.AGY -> AcpProvider("agy", "Antigravity", listOf("agy", "acp"), registryId = "agy")
+            AgentKind.CLAUDE -> AcpProvider("claude", "Claude Code", listOf("claude-agent-acp"), registryId = "claude-acp")
+            AgentKind.OPENCODE -> AcpProvider("opencode", "OpenCode", listOf("opencode", "acp"), registryId = "opencode")
+            AgentKind.CODEX -> AcpProvider("codex", "Codex", listOf("codex-acp"), registryId = "codex-acp")
+            AgentKind.DSH -> AcpProvider("dsh", "DeepSeek Harness", listOf("dsh", "acp"), registryId = "deepseek-harness")
         }
     }
 }

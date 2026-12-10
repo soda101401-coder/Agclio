@@ -8,6 +8,8 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -22,8 +24,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.decode.SvgDecoder
+import coil.request.ImageRequest
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -50,7 +57,13 @@ internal fun AgyNativePluginsScreen() {
     // Official cloud marketplace catalog state
     var browseMarketplace by remember { mutableStateOf(AgyPluginMarketplace.GOOGLE) }
     var searchQuery by remember { mutableStateOf("") }
-    var catalogs by remember { mutableStateOf<Map<AgyPluginMarketplace, List<AgyMarketplacePlugin>>>(emptyMap()) }
+    var catalogs by remember {
+        mutableStateOf(
+            AgyPluginMarketplace.entries.mapNotNull { market ->
+                manager.cachedMarketplaceCatalog(market)?.let { market to it }
+            }.toMap()
+        )
+    }
     var catalogLoading by remember { mutableStateOf(false) }
     var catalogError by remember { mutableStateOf<String?>(null) }
     var catalogRefresh by remember { mutableIntStateOf(0) }
@@ -79,16 +92,17 @@ internal fun AgyNativePluginsScreen() {
     LaunchedEffect(runtime.id) { perform { manager.inspect() } }
 
     LaunchedEffect(browseMarketplace, catalogRefresh) {
-        if (catalogRefresh == 0 && catalogs[browseMarketplace] != null) return@LaunchedEffect
         catalogLoading = true
         catalogError = null
         try {
-            val fetched = manager.fetchMarketplaceCatalog(browseMarketplace)
+            val fetched = manager.fetchMarketplaceCatalog(browseMarketplace, forceRefresh = catalogRefresh > 0)
             catalogs = catalogs + (browseMarketplace to fetched)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            catalogError = failure.message ?: "加载官方插件市场失败。"
+            if (catalogs[browseMarketplace].isNullOrEmpty()) {
+                catalogError = failure.message ?: "加载官方插件市场失败。"
+            }
         } finally {
             catalogLoading = false
         }
@@ -116,9 +130,7 @@ internal fun AgyNativePluginsScreen() {
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(SettingsDesign.PageGutter),
+            .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.GroupSpacing),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         DsSlidingSelector(
@@ -164,9 +176,15 @@ internal fun AgyNativePluginsScreen() {
             val filtered = remember(currentList, query) {
                 if (query.isEmpty()) currentList
                 else currentList.filter { item ->
+                    val zhName = AgentCatalogText.name(item.displayName).lowercase()
+                    val zhDesc = AgentCatalogText.description(item.description).lowercase()
+                    val zhCat = item.category?.let { AgentCatalogText.category(it).lowercase() }.orEmpty()
                     item.displayName.lowercase().contains(query) ||
+                        zhName.contains(query) ||
                         item.name.lowercase().contains(query) ||
                         item.description.lowercase().contains(query) ||
+                        zhDesc.contains(query) ||
+                        zhCat.contains(query) ||
                         (item.author?.lowercase()?.contains(query) == true) ||
                         item.keywords.any { it.lowercase().contains(query) }
                 }
@@ -184,106 +202,129 @@ internal fun AgyNativePluginsScreen() {
                 )
             }
 
-            if (!catalogLoading && catalogError == null && filtered.isEmpty()) {
-                DsEmptyState(
-                    icon = DsRoundedIcons.Skills,
-                    title = if (query.isNotEmpty()) "未找到匹配的插件" else "暂无可用插件",
-                    kind = DsEmptyStateKind.INLINE
-                )
-            }
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp),
+                verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+            ) {
+                if (!catalogLoading && catalogError == null && filtered.isEmpty()) {
+                    item(key = "empty") {
+                        DsEmptyState(
+                            icon = DsRoundedIcons.Skills,
+                            title = if (query.isNotEmpty()) "未找到匹配的插件" else "暂无可用插件",
+                            kind = DsEmptyStateKind.INLINE
+                        )
+                    }
+                }
 
-            filtered.forEach { item ->
-                val installedPlugin = installedByName[item.name]
-                val isInstallingThis = busy && installingPluginName == item.name
-                DsGroupedCard {
-                    Column(
-                        Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                itemsIndexed(
+                    items = filtered,
+                    key = { index, item -> "${browseMarketplace.name}_${item.name}_$index" }
+                ) { _, item ->
+                    val installedPlugin = installedByName[item.name]
+                    val isInstallingThis = busy && installingPluginName == item.name
+                    DsGroupedCard {
+                        Column(
+                            Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            AgyPluginLogo(
-                                displayName = item.displayName,
-                                logoUrl = item.logoUrl
-                            )
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = item.displayName,
-                                    style = AntiGemDesign.typography.rowTitle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                AgyPluginLogo(
+                                    displayName = item.displayName,
+                                    logoUrl = item.logoUrl
                                 )
-                                val subtitle = listOfNotNull(
-                                    item.author,
-                                    item.version?.let { "v$it" },
-                                    item.name.takeIf { it != item.displayName }
-                                ).joinToString(" · ")
-                                if (subtitle.isNotBlank()) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    val localizedTitle = AgentCatalogText.name(item.displayName)
                                     Text(
-                                        text = subtitle,
-                                        style = AntiGemDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        text = localizedTitle,
+                                        style = AntiGemDesign.typography.rowTitle,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    val subtitle = listOfNotNull(
+                                        item.category?.let { AgentCatalogText.category(it) },
+                                        item.author,
+                                        item.version?.let { "v$it" },
+                                        item.name.takeIf { it != localizedTitle && it != item.displayName }
+                                    ).joinToString(" · ")
+                                    if (subtitle.isNotBlank()) {
+                                        Text(
+                                            text = subtitle,
+                                            style = AntiGemDesign.typography.rowSubtitle,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (installedPlugin != null) {
+                                    DsStatusPill(
+                                        label = if (installedPlugin.enabled == false) "已停用" else "已安装",
+                                        tone = if (installedPlugin.enabled == false) DsStatusTone.NEUTRAL else DsStatusTone.SUCCESS
+                                    )
+                                } else {
+                                    DsButton(
+                                        text = if (isInstallingThis) "安装中" else "安装",
+                                        kind = DsButtonKind.SECONDARY,
+                                        size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
+                                        enabled = !busy && (snapshot != null || canRunLocalCli),
+                                        onClick = { confirmMarketplacePlugin = item }
+                                    )
                                 }
                             }
-                            if (installedPlugin != null) {
-                                DsStatusPill(
-                                    label = if (installedPlugin.enabled == false) "已停用" else "已安装",
-                                    tone = if (installedPlugin.enabled == false) DsStatusTone.NEUTRAL else DsStatusTone.SUCCESS
-                                )
-                            } else {
-                                DsButton(
-                                    text = if (isInstallingThis) "安装中" else "安装",
-                                    kind = DsButtonKind.SECONDARY,
-                                    size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                                    enabled = !busy && (snapshot != null || canRunLocalCli),
-                                    onClick = { confirmMarketplacePlugin = item }
+                            if (item.description.isNotBlank()) {
+                                Text(
+                                    text = AgentCatalogText.description(item.description),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
-                        if (item.description.isNotBlank()) {
-                            Text(
-                                text = item.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
+                    }
+                }
+
+                item(key = "actions") {
+                    DsSettingsGroup(3) { index ->
+                        when (index) {
+                            0 -> DsSettingsRow(
+                                title = "从 GitHub / 仓库安装",
+                                subtitle = "自定义插件仓库链接或 owner/repo",
+                                icon = DsRoundedIcons.Add,
+                                enabled = !busy && (snapshot != null || canRunLocalCli),
+                                showChevron = true,
+                                onClick = { installFromGitHub = true }
+                            )
+                            1 -> DsSettingsRow(
+                                title = "按官方名称手动安装",
+                                icon = DsRoundedIcons.Add,
+                                enabled = !busy && (snapshot != null || canRunLocalCli),
+                                showChevron = true,
+                                onClick = { name = ""; marketplace = browseMarketplace; install = true }
+                            )
+                            else -> DsSettingsRow(
+                                title = "查看官方网页目录",
+                                icon = DsRoundedIcons.External,
+                                onClick = { uri.openUri("https://antigravity.google/docs/marketplace/") }
                             )
                         }
                     }
                 }
             }
-
-            DsSettingsGroup(3) { index ->
-                when (index) {
-                    0 -> DsSettingsRow(
-                        title = "从 GitHub / 仓库安装",
-                        subtitle = "自定义插件仓库链接或 owner/repo",
-                        icon = DsRoundedIcons.Add,
-                        enabled = !busy && (snapshot != null || canRunLocalCli),
-                        showChevron = true,
-                        onClick = { installFromGitHub = true }
-                    )
-                    1 -> DsSettingsRow(
-                        title = "按官方名称手动安装",
-                        icon = DsRoundedIcons.Add,
-                        enabled = !busy && (snapshot != null || canRunLocalCli),
-                        showChevron = true,
-                        onClick = { name = ""; marketplace = browseMarketplace; install = true }
-                    )
-                    else -> DsSettingsRow(
-                        title = "查看官方网页目录",
-                        icon = DsRoundedIcons.External,
-                        onClick = { uri.openUri("https://antigravity.google/docs/marketplace/") }
-                    )
-                }
-            }
         } else {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+            ) {
             DsHintBanner(text = "使用 AGY 官方插件管理。插件中的自定义 Agent 可能增加额度消耗；建议优先使用内置 Agent、Rules 和 Skills。")
             DsSettingsGroup(1) {
                 DsSettingsRow(
@@ -302,20 +343,43 @@ internal fun AgyNativePluginsScreen() {
                     title = "未安装插件",
                     kind = DsEmptyStateKind.INLINE
                 )
+                val catalogByName = remember(catalogs) {
+                    catalogs.values.flatten().associateBy { it.name }
+                }
                 plugins.forEach { plugin ->
+                    val meta = catalogByName[plugin.name]
+                    val title = meta?.let { AgentCatalogText.name(it.displayName) } ?: AgentCatalogText.name(plugin.name)
                     DsGroupedCard {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(plugin.name, style = MaterialTheme.typography.titleMedium)
-                            val details = listOfNotNull(plugin.version, plugin.source).joinToString(" · ")
-                            if (details.isNotBlank()) Text(details, style = MaterialTheme.typography.bodySmall)
-                            DsStatusPill(
-                                label = when (plugin.enabled) {
-                                    true -> "已启用"
-                                    false -> "已停用"
-                                    null -> "状态未知"
-                                },
-                                tone = if (plugin.enabled == true) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                AgyPluginLogo(
+                                    displayName = title,
+                                    logoUrl = meta?.logoUrl ?: CatalogLogoResolver.resolve(plugin.name, emptyMap()),
+                                    fallbackSeed = plugin.name
+                                )
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(title, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val details = listOfNotNull(plugin.name.takeIf { it != title }, plugin.version, plugin.source).joinToString(" · ")
+                                    if (details.isNotBlank()) Text(
+                                        details,
+                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                DsStatusPill(
+                                    label = when (plugin.enabled) {
+                                        true -> "已启用"
+                                        false -> "已停用"
+                                        null -> "状态未知"
+                                    },
+                                    tone = if (plugin.enabled == true) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
+                                )
+                            }
                             plugin.components.filterValues { it.isNotEmpty() }.forEach { (kind, names) ->
                                 Text("$kind · ${names.size}", style = MaterialTheme.typography.labelLarge)
                                 Text(names.joinToString("、"), style = MaterialTheme.typography.bodySmall)
@@ -335,12 +399,13 @@ internal fun AgyNativePluginsScreen() {
                 }
             }
             DsHintBanner(text = "本页管理 CLI 已安装插件。独立 Skills、Rules、Hooks 在扩展管理另一页编辑；实际加载和任务面板仍由 AGY CLI 确认。")
+            }
         }
     }
 
     confirmMarketplacePlugin?.let { item ->
         DsConfirmDialog(
-            title = "安装 ${item.displayName}？",
+            title = "安装 ${AgentCatalogText.name(item.displayName)}？",
             message = "将通过官方 CLI 安装 ${item.name}@${item.marketplace.source}。插件可能包含 MCP 服务、Skills、Rules 或 Hooks，请确认来源可信。",
             confirmLabel = "安装",
             dismissLabel = "取消",
@@ -429,31 +494,59 @@ internal fun AgyNativePluginsScreen() {
     }
 }
 
+private val AGY_FALLBACK_PALETTE = listOf(
+    Color(0xFF4285F4),
+    Color(0xFF34A853),
+    Color(0xFFEA4335),
+    Color(0xFFFBBC04),
+    Color(0xFF7C4DFF),
+    Color(0xFF00ACC1),
+    Color(0xFFFF7043),
+    Color(0xFF5C6BC0),
+)
+
+internal fun catalogAccentColor(seed: String): Color =
+    AGY_FALLBACK_PALETTE[(seed.lowercase().hashCode() and Int.MAX_VALUE) % AGY_FALLBACK_PALETTE.size]
+
 @Composable
-private fun AgyPluginLogo(displayName: String, logoUrl: String?) {
+internal fun AgyPluginLogo(displayName: String, logoUrl: String?, fallbackSeed: String = displayName) {
+    val context = LocalContext.current
     val cleanUrl = logoUrl?.trim()?.takeIf { it.isNotEmpty() }
+    val accent = remember(fallbackSeed) { catalogAccentColor(fallbackSeed) }
     var loadFailed by remember(cleanUrl) { mutableStateOf(false) }
+    val bg = if (cleanUrl != null && !loadFailed) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+    } else {
+        accent.copy(alpha = 0.14f)
+    }
     Box(
         modifier = Modifier
             .size(38.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
+            .background(bg),
         contentAlignment = Alignment.Center
     ) {
         if (cleanUrl != null && !loadFailed) {
+            val request = remember(context, cleanUrl) {
+                ImageRequest.Builder(context)
+                    .data(cleanUrl)
+                    .decoderFactory(SvgDecoder.Factory())
+                    .crossfade(false)
+                    .build()
+            }
             AsyncImage(
-                model = cleanUrl,
+                model = request,
                 contentDescription = displayName,
                 contentScale = ContentScale.Fit,
                 onError = { loadFailed = true },
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(26.dp).clip(RoundedCornerShape(6.dp))
             )
         } else {
-            Icon(
-                DsRoundedIcons.Skills,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
+            val initial = displayName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "A"
+            Text(
+                text = initial,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = accent
             )
         }
     }

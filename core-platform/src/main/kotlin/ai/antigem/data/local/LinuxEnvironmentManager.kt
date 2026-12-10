@@ -1165,6 +1165,61 @@ object LinuxEnvironmentManager {
         }
     }
 
+    internal fun resolveGuestExecutables(
+        runtime: RuntimeEnvironment,
+        names: Collection<String>,
+        cwd: String,
+        overrides: Map<String, String>,
+    ): Map<String, String> {
+        val valid = names.asSequence()
+            .filter { it.isNotBlank() && !it.startsWith("-") && '\n' !in it && '\r' !in it && '\t' !in it }
+            .distinct()
+            .toList()
+        if (valid.isEmpty()) return emptyMap()
+        if (valid.size == 1) {
+            val single = valid.single()
+            return runCatching { resolveGuestExecutable(runtime, single, cwd, overrides) }
+                .getOrNull()
+                ?.let { mapOf(single to it) }
+                .orEmpty()
+        }
+        val script = "for n in \"${'$'}@\"; do " +
+            "p=${'$'}(command -v \"${'$'}n\" 2>/dev/null) || continue; " +
+            "printf '%s\\t%s\\n' \"${'$'}n\" \"${'$'}p\"; " +
+            "done"
+        val handle = runtime.start(RuntimeLaunchRequest(
+            listOf("/bin/sh", "-c", script, "sh") + valid, cwd, overrides
+        ))
+        val process = handle.process
+        try {
+            process.outputStream.close()
+            val completed = process.waitFor(15, TimeUnit.SECONDS)
+            if (!completed) return emptyMap()
+            val raw = process.inputStream.readNBytes(64 * 1024).decodeToString()
+            val validSet = valid.toSet()
+            return buildMap {
+                raw.lineSequence().forEach { line ->
+                    val sep = line.indexOf('\t')
+                    if (sep <= 0) return@forEach
+                    val name = line.substring(0, sep)
+                    val path = line.substring(sep + 1).trim()
+                    if (name !in validSet || path.isEmpty()) return@forEach
+                    when {
+                        path.startsWith("/") -> put(name, path)
+                        '/' in path -> put(name, "$cwd/$path")
+                    }
+                }
+            }
+        } finally {
+            try {
+                if (process.isAlive) handle.terminateTree()
+            } finally {
+                process.inputStream.close()
+                process.errorStream.close()
+            }
+        }
+    }
+
     internal fun executorFiles(context: Context, executor: LinuxExecutor): List<File> {
         val native = File(context.applicationInfo.nativeLibraryDir)
         return when (executor) {

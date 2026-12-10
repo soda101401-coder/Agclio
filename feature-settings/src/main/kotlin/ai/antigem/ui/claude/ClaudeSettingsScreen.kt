@@ -38,7 +38,10 @@ import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.SettingsContentCard
-import ai.antigem.ui.settings.PluginMonogramBadge
+import ai.antigem.data.agent.agy.AgyNativePluginManager
+import ai.antigem.ui.settings.AgentCatalogText
+import ai.antigem.ui.settings.AgyPluginLogo
+import ai.antigem.ui.settings.CatalogLogoResolver
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.bouncyVerticalScroll
 import androidx.activity.compose.BackHandler
@@ -657,6 +660,11 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
     var toDelete by remember(target) { mutableStateOf<ai.antigem.data.agent.claude.ClaudeMcpServer?>(null) }
     var expandedTools by remember(target) { mutableStateOf(setOf<String>()) }
     var expandedErrors by remember(target) { mutableStateOf(setOf<String>()) }
+    val pluginManager = remember(context) { AgyNativePluginManager(context) }
+    var officialLogos by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(pluginManager) {
+        officialLogos = runCatching { pluginManager.loadOfficialLogoMap() }.getOrDefault(emptyMap())
+    }
     LaunchedEffect(target) { deps.config.loadMcp(cwd, targetRuntimeId) }
 
     Hint(listOfNotNull(targetRuntimeId ?: "远程 CLI", cwd ?: "默认工作区").joinToString(" · "))
@@ -680,7 +688,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
     ops.filterKeys { name -> servers.none { it.name == name } }.forEach { (name, op) ->
         SettingsContentCard {
             Text(name, style = AntiGemDesign.typography.rowTitle)
-            DsLoadingRow(label = if (op.startsWith("Connecting"))
+            DsLoadingRow(label = if (op == "正在连接…" || op.startsWith("Connecting"))
                 stringResource(R.string.claude_settings_screen_added_checking_that_it_starts_and_listing) else op)
         }
     }
@@ -718,12 +726,26 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
         val transport = cfgStr("type") ?: if (cfgStr("url") != null) "http" else "stdio"
         val target = cfgStr("url") ?: listOfNotNull(cfgStr("command"),
             (cfg?.get("args") as? kotlinx.serialization.json.JsonArray)?.joinToString(" ") { (it as? JsonPrimitive)?.content.orEmpty() }).joinToString(" ").trim()
+        val serverLogoUrl = remember(srv.name, target, officialLogos) {
+            CatalogLogoResolver.resolve(
+                name = srv.name,
+                officialLogos = officialLogos,
+                extraUrl = cfgStr("url")
+            )
+        }
         DsGroupedCard {
             DsSettingsRow(
-                title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = statusColor) },
+                title = srv.name,
+                leading = {
+                    AgyPluginLogo(
+                        displayName = srv.name,
+                        logoUrl = serverLogoUrl,
+                        fallbackSeed = srv.name
+                    )
+                },
                 subtitle = listOfNotNull(transport, statusLabel, (srv.scope ?: srv.source)?.let { scopeLabel(it) }).joinToString(" · "),
                 trailing = { when {
-                    op != null -> Unit
+                    op != null -> DsActivityIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     srv.scope in setOf("user", "project", "local") -> DsIconButton(
                         icon = DsRoundedIcons.Delete,
                         label = stringResource(R.string.browser_screen_remove),
@@ -732,7 +754,8 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
                     )
                 } }
             )
-            Column(Modifier.padding(horizontal = SettingsDesign.PageGutter, vertical = AntiGemDesign.spacing.sm)) {
+            if (target.isNotBlank() || !srv.error.isNullOrBlank() || srv.tools.isNotEmpty()) {
+            Column(Modifier.padding(start = SettingsDesign.PageGutter, end = SettingsDesign.PageGutter, bottom = AntiGemDesign.spacing.sm)) {
             if (target.isNotBlank()) {
                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
                     Text(if (transport == "stdio") "> $target" else stringResource(R.string.claude_settings_screen_url, target.toString()), style = AntiGemDesign.typography.codeInline,
@@ -769,6 +792,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
                         }
                     }
                 }
+            }
             }
             }
         }
@@ -931,6 +955,12 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
     // a repository Claude couldn't add as a marketplace: offer the "Set up with AI" request (the CLI's error is a toast)
     var aiSetup by remember { mutableStateOf<String?>(null) }
     var lastFailed by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val pluginManager = remember(context) { AgyNativePluginManager(context) }
+    var officialLogos by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(pluginManager) {
+        officialLogos = runCatching { pluginManager.loadOfficialLogoMap() }.getOrDefault(emptyMap())
+    }
     LaunchedEffect(Unit) { deps.config.loadPlugins() }
     // the field empties once the marketplace add has finished, and the marketplace just added opens with its
     // plugins (the list is reloaded before the action ends), so they can be installed right there
@@ -949,7 +979,14 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
 
     // the catalog has thousands of plugins: search once typing pauses, off the main thread
     val available = data?.plugins?.available.orEmpty()
-    val searchIndex = remember(available) { available.map { p -> "${p.name}\n${p.description}\n${p.category.orEmpty()}".lowercase() } }
+    val searchIndex = remember(available) {
+        available.map { p ->
+            val zhName = AgentCatalogText.name(p.name)
+            val zhDesc = AgentCatalogText.description(p.description)
+            val zhCat = p.category?.let { AgentCatalogText.category(it) }.orEmpty()
+            "${p.name}\n$zhName\n${p.description}\n$zhDesc\n${p.category.orEmpty()}\n$zhCat".lowercase()
+        }
+    }
     var results by remember { mutableStateOf(available) }
     var searching by remember { mutableStateOf(false) }
     LaunchedEffect(query, available) {
@@ -1026,15 +1063,32 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                     items(d.plugins.installed.size, key = { "i_${d.plugins.installed[it].key}_${d.plugins.installed[it].scope}_$it" }) { i ->
                         val p = d.plugins.installed[i]
                         val op = ops[p.key]
+                        val rawName = p.name.ifBlank { p.key }
+                        val displayName = AgentCatalogText.name(rawName)
+                        val marketLabel = p.key.substringAfter('@', "").takeIf { it.isNotBlank() }?.let { AgentCatalogText.name(it) }
+                        val logoUrl = remember(p.key, rawName, officialLogos) {
+                            CatalogLogoResolver.resolve(name = rawName, officialLogos = officialLogos, extraCandidates = listOf(p.key))
+                        }
                         SettingsContentCard {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                PluginMonogramBadge(name = p.name.ifBlank { p.key }, seed = p.key)
-                                Column(Modifier.weight(1f)) {
-                                    Text(p.name.ifBlank { p.key }, style = AntiGemDesign.typography.rowTitle)
-                                    Hint(listOfNotNull(p.version?.let { "v$it" }, p.scope, p.key.substringAfter('@', "").takeIf { it.isNotBlank() }).joinToString(" · "))
+                                AgyPluginLogo(displayName = displayName, logoUrl = logoUrl, fallbackSeed = p.key)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(displayName, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val sub = listOfNotNull(
+                                        p.version?.let { "v$it" },
+                                        p.scope?.let { scopeLabel(it) },
+                                        marketLabel
+                                    ).joinToString(" · ")
+                                    if (sub.isNotBlank()) Text(
+                                        text = sub,
+                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                                 val pEnabled = p.enabled
                                 if (op != null) PluginProgress(op)
@@ -1043,8 +1097,16 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     onCheckedChange = { deps.config.pluginAction(if (it) "enable" else "disable", ClaudePluginAction(plugin = p.key, scope = p.scope)) }
                                 )
                             }
-                            if (p.description.isNotBlank()) Text(p.description, style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (p.description.isNotBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = AgentCatalogText.description(p.description),
+                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
@@ -1084,15 +1146,30 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                     items(results.size, key = { "a_" + results[it].key }) { i ->
                         val p = results[i]
                         val op = ops[p.key]
+                        val displayName = AgentCatalogText.name(p.name)
+                        val marketLabel = p.key.substringAfter('@', "").takeIf { it.isNotBlank() }?.let { AgentCatalogText.name(it) }
+                        val logoUrl = remember(p.key, p.name, officialLogos) {
+                            CatalogLogoResolver.resolve(name = p.name, officialLogos = officialLogos, extraCandidates = listOf(p.key))
+                        }
                         SettingsContentCard {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                PluginMonogramBadge(name = p.name, seed = p.key)
-                                Column(Modifier.weight(1f)) {
-                                    Text(p.name, style = AntiGemDesign.typography.rowTitle)
-                                    Hint(listOfNotNull(p.category, p.key.substringAfter('@', "").takeIf { it.isNotBlank() }).joinToString(" · "))
+                                AgyPluginLogo(displayName = displayName, logoUrl = logoUrl, fallbackSeed = p.key)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(displayName, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val sub = listOfNotNull(
+                                        p.category?.let { AgentCatalogText.category(it) },
+                                        marketLabel
+                                    ).joinToString(" · ")
+                                    if (sub.isNotBlank()) Text(
+                                        text = sub,
+                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                                 when {
                                     op != null -> PluginProgress(op)
@@ -1104,8 +1181,16 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     )
                                 }
                             }
-                            if (p.description.isNotBlank()) Text(p.description, style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (p.description.isNotBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = AgentCatalogText.description(p.description),
+                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -1147,9 +1232,15 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                         Modifier.weight(1f).clickable { expandedMarket = if (open) null else m.name; marketQuery = "" },
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(m.name, style = AntiGemDesign.typography.rowTitle)
-                                            Hint(listOfNotNull("${plugins.size} 个插件", listOfNotNull(m.repo, m.url, m.source).firstOrNull()).joinToString(" · "))
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(AgentCatalogText.name(m.name), style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                text = listOfNotNull("${plugins.size} 个插件", listOfNotNull(m.repo, m.url, m.source).firstOrNull()).joinToString(" · "),
+                                                style = AntiGemDesign.typography.rowSubtitle,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                         Icon(if (open) DsRoundedIcons.Up else DsRoundedIcons.Down, if (open) stringResource(R.string.claude_settings_screen_hide_plugins) else stringResource(R.string.claude_settings_screen_show_plugins))
                                     }
@@ -1182,22 +1273,36 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                 )
                             }
                             val q = marketQuery.trim().lowercase()
-                            val shown = if (q.isEmpty()) plugins else plugins.filter { "${it.name}\n${it.description}\n${it.category.orEmpty()}".lowercase().contains(q) }
+                            val shown = if (q.isEmpty()) plugins else plugins.filter {
+                                "${it.name}\n${AgentCatalogText.name(it.name)}\n${it.description}\n${AgentCatalogText.description(it.description)}\n${it.category.orEmpty()}\n${it.category?.let { c -> AgentCatalogText.category(c) }.orEmpty()}".lowercase().contains(q)
+                            }
                             if (plugins.isEmpty()) item(key = "me_" + m.name) {
                                 Box(Modifier.padding(start = 12.dp)) { Hint(stringResource(R.string.claude_settings_screen_no_plugins_in_this_marketplace_yet_refresh)) }
                             }
                             items(shown.size, key = { "mp_" + m.name + "_" + shown[it].key }) { j ->
                                 val p = shown[j]
                                 val pop = ops[p.key]
+                                val displayName = AgentCatalogText.name(p.name)
+                                val logoUrl = remember(p.key, p.name, officialLogos) {
+                                    CatalogLogoResolver.resolve(name = p.name, officialLogos = officialLogos, extraCandidates = listOf(p.key))
+                                }
                                 SettingsContentCard(Modifier.padding(start = 12.dp)) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        PluginMonogramBadge(name = p.name, seed = p.key)
-                                        Column(Modifier.weight(1f)) {
-                                            Text(p.name, style = AntiGemDesign.typography.rowTitle)
-                                            p.category?.let { Hint(it) }
+                                        AgyPluginLogo(displayName = displayName, logoUrl = logoUrl, fallbackSeed = p.key)
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(displayName, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            p.category?.let {
+                                                Text(
+                                                    text = AgentCatalogText.category(it),
+                                                    style = AntiGemDesign.typography.rowSubtitle,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                         when {
                                             pop != null -> PluginProgress(pop)
@@ -1209,8 +1314,16 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                             )
                                         }
                                     }
-                                    if (p.description.isNotBlank()) Text(p.description, style = AntiGemDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (p.description.isNotBlank()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            text = AgentCatalogText.description(p.description),
+                                            style = AntiGemDesign.typography.rowSubtitle,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }

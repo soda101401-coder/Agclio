@@ -73,6 +73,20 @@ sealed class RuntimeEnvironment {
         overrides: Map<String, String> = emptyMap()
     ): String = unsupported()
 
+    /** Batch-resolves executable names; runtimes with container startup overhead override this. */
+    open fun resolveExecutables(
+        names: Collection<String>,
+        workingDir: String,
+        overrides: Map<String, String> = emptyMap(),
+    ): Map<String, String> = buildMap {
+        for (name in names.distinct()) {
+            if (name.isBlank() || name.startsWith("-")) continue
+            runCatching { resolveExecutable(name, workingDir, overrides) }
+                .getOrNull()
+                ?.let { put(name, it) }
+        }
+    }
+
     open fun startStdioProcess(
         argv: List<String>,
         workingDir: String,
@@ -344,6 +358,11 @@ sealed class RuntimeEnvironment {
         }
         override fun resolveExecutable(name: String, workingDir: String, overrides: Map<String, String>): String =
             LinuxEnvironmentManager.resolveGuestExecutable(this, name, workingDir, overrides)
+        override fun resolveExecutables(
+            names: Collection<String>,
+            workingDir: String,
+            overrides: Map<String, String>,
+        ): Map<String, String> = LinuxEnvironmentManager.resolveGuestExecutables(this, names, workingDir, overrides)
         override fun plan(request: RuntimeLaunchRequest): LocalPtyLaunch {
             require(request.workspace == null || workspace == null || request.workspace == workspace) {
                 "This runtime is bound to another workspace"

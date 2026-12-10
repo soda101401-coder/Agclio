@@ -12,8 +12,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import ai.antigem.data.agent.agy.AgyNativePluginManager
 import ai.antigem.data.remote.dto.AvailableCascadePluginDto
 import ai.antigem.domain.model.McpServerState
 import ai.antigem.theme.*
@@ -42,6 +46,9 @@ fun CascadeMcpCatalogDialog(
     onInstallPlugin: (AvailableCascadePluginDto) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val pluginManager = remember(context) { AgyNativePluginManager(context) }
+    var officialLogos by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedReadmeUrl by remember { mutableStateOf<Pair<String, String>?>(null) }
     var selectedPlugin by remember { mutableStateOf<AvailableCascadePluginDto?>(null) }
@@ -51,6 +58,9 @@ fun CascadeMcpCatalogDialog(
 
     LaunchedEffect(Unit) {
         onSearch("")
+    }
+    LaunchedEffect(pluginManager) {
+        officialLogos = runCatching { pluginManager.loadOfficialLogoMap() }.getOrDefault(emptyMap())
     }
 
     SettingsSubPage(title = stringResource(R.string.agclio_mcp_catalog_title), onBack = onDismiss, scrollContent = false) {
@@ -69,21 +79,36 @@ fun CascadeMcpCatalogDialog(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(SettingsDesign.ItemSpacing)
             ) {
-                itemsIndexed(availablePlugins, key = { _, plugin -> plugin.id.ifBlank { plugin.title } }) { index, plugin ->
+                itemsIndexed(availablePlugins, key = { index, plugin -> "${plugin.id.ifBlank { plugin.title }}_$index" }) { index, plugin ->
                     val isInstalled = installed(plugin)
                     val isInstalling = installingPluginId == plugin.id
+                    val displayTitle = AgentCatalogText.name(plugin.title.ifBlank { plugin.id })
+                    val logoUrl = remember(plugin.id, plugin.title, plugin.link, plugin.remote?.template?.serverUrl, officialLogos) {
+                        resolveCascadeMcpLogoUrl(plugin, officialLogos)
+                    }
                     Surface(shape = SettingsDesign.groupShape(index, availablePlugins.size),
                         color = dsGroupedCardColor(), modifier = Modifier.fillMaxWidth()) {
-                        DsSettingsRow(title = plugin.title.ifBlank { plugin.id },
-                            subtitle = listOfNotNull(plugin.id.takeIf { it.isNotBlank() },
-                                if (plugin.remote?.template != null) stringResource(R.string.agclio_mcp_catalog_remote) else "Stdio").joinToString(" · "),
-                            icon = DsRoundedIcons.Mcp, showChevron = true,
+                        DsSettingsRow(
+                            title = displayTitle,
+                            subtitle = listOfNotNull(
+                                plugin.id.takeIf { it.isNotBlank() },
+                                if (plugin.remote?.template != null) stringResource(R.string.agclio_mcp_catalog_remote) else "Stdio"
+                            ).joinToString(" · "),
+                            leading = {
+                                AgyPluginLogo(
+                                    displayName = displayTitle,
+                                    logoUrl = logoUrl,
+                                    fallbackSeed = plugin.id.ifBlank { plugin.title }
+                                )
+                            },
+                            showChevron = true,
                             trailingText = when {
                                 isInstalled -> stringResource(R.string.agclio_ui_runtime_installed)
                                 isInstalling -> stringResource(R.string.full_screen_local_tools_installer_installing)
                                 else -> null
                             },
-                            onClick = { selectedPlugin = plugin })
+                            onClick = { selectedPlugin = plugin }
+                        )
                     }
                 }
             }
@@ -91,10 +116,20 @@ fun CascadeMcpCatalogDialog(
     }
 
     selectedPlugin?.let { plugin ->
-        SettingsSubPage(title = plugin.title.ifBlank { plugin.id }, onBack = { selectedPlugin = null }) {
-            CascadePluginCard(plugin = plugin, isInstalled = installed(plugin), isInstalling = installingPluginId == plugin.id,
+        val displayTitle = AgentCatalogText.name(plugin.title.ifBlank { plugin.id })
+        val logoUrl = remember(plugin.id, plugin.title, plugin.link, plugin.remote?.template?.serverUrl, officialLogos) {
+            resolveCascadeMcpLogoUrl(plugin, officialLogos)
+        }
+        SettingsSubPage(title = displayTitle, onBack = { selectedPlugin = null }) {
+            CascadePluginCard(
+                plugin = plugin,
+                displayTitle = displayTitle,
+                logoUrl = logoUrl,
+                isInstalled = installed(plugin),
+                isInstalling = installingPluginId == plugin.id,
                 onInstall = { onInstallPlugin(plugin) },
-                onViewReadme = { selectedReadmeUrl = plugin.title to plugin.readme })
+                onViewReadme = { selectedReadmeUrl = displayTitle to plugin.readme }
+            )
         }
     }
 
@@ -108,9 +143,54 @@ fun CascadeMcpCatalogDialog(
     }
 }
 
+private val GOOGLE_CLOUD_OFFICIAL_LOGO =
+    "https://www.gstatic.com/antigravity/plugins/google-cloud-developer/assets/logo.svg?v=a32f73299138"
+private val GENERIC_FAVICON_HOSTS = setOf(
+    "github.com", "www.github.com", "raw.githubusercontent.com",
+    "npmjs.com", "www.npmjs.com", "pypi.org", "localhost", "127.0.0.1"
+)
+
+private fun resolveCascadeMcpLogoUrl(
+    plugin: AvailableCascadePluginDto,
+    officialLogos: Map<String, String>,
+): String? {
+    val rawCandidates = listOf(
+        plugin.id,
+        plugin.title,
+        plugin.title.substringBefore(" ("),
+        plugin.id.removePrefix("google-cloud-").removeSuffix("-mcp"),
+    )
+    for (raw in rawCandidates) {
+        val key = AgyNativePluginManager.normalizeCatalogKey(raw)
+        if (key.isEmpty()) continue
+        officialLogos[key]?.let { return it }
+    }
+    val idLower = plugin.id.lowercase()
+    val titleLower = plugin.title.lowercase()
+    if (idLower.startsWith("google-cloud-") || idLower in setOf("cloudrun", "cloud-run", "bigquery", "gke", "gcloud") ||
+        titleLower.startsWith("cloud ") || titleLower.startsWith("google cloud")) {
+        return officialLogos["googleclouddeveloper"] ?: GOOGLE_CLOUD_OFFICIAL_LOGO
+    }
+    val candidateUrls = listOfNotNull(
+        plugin.link.takeIf { it.isNotBlank() },
+        plugin.remote?.template?.serverUrl?.takeIf { it.isNotBlank() }
+    )
+    for (rawUrl in candidateUrls) {
+        val host = runCatching { URL(rawUrl).host.lowercase() }.getOrNull() ?: continue
+        if (host.isBlank() || host in GENERIC_FAVICON_HOSTS) continue
+        val rootDomain = host.removePrefix("mcp.").removePrefix("api.").removePrefix("docs.").removePrefix("www.")
+        if (rootDomain.isNotBlank()) {
+            return "https://www.google.com/s2/favicons?domain=$rootDomain&sz=128"
+        }
+    }
+    return null
+}
+
 @Composable
 private fun CascadePluginCard(
     plugin: AvailableCascadePluginDto,
+    displayTitle: String,
+    logoUrl: String?,
     isInstalled: Boolean,
     isInstalling: Boolean,
     onInstall: () -> Unit,
@@ -118,31 +198,61 @@ private fun CascadePluginCard(
 ) {
     SettingsGroupCard {
         Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
-            if (plugin.id.isNotBlank() && plugin.id != plugin.title)
-                Text(plugin.id, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (plugin.trustLevel.isNotBlank()) Text(stringResource(R.string.agclio_mcp_catalog_trust, plugin.trustLevel), style = MaterialTheme.typography.bodySmall)
-            if (plugin.description.isNotBlank()) Text(plugin.description, style = MaterialTheme.typography.bodyMedium)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AgyPluginLogo(
+                    displayName = displayTitle,
+                    logoUrl = logoUrl,
+                    fallbackSeed = plugin.id.ifBlank { plugin.title }
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(displayTitle, style = AntiGemDesign.typography.rowTitle)
+                    if (plugin.id.isNotBlank() && plugin.id != displayTitle) {
+                        Text(plugin.id, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            if (plugin.trustLevel.isNotBlank()) {
+                Text(
+                    stringResource(R.string.agclio_mcp_catalog_trust, AgentCatalogText.trustLevel(plugin.trustLevel)),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            if (plugin.description.isNotBlank()) {
+                Text(AgentCatalogText.description(plugin.description), style = MaterialTheme.typography.bodyMedium)
+            }
             if (isInstalled) DsStatusPill(label = stringResource(R.string.agclio_ui_runtime_installed), tone = DsStatusTone.SUCCESS)
             else DsButton(text = stringResource(R.string.agclio_mcp_catalog_install), onClick = onInstall, kind = DsButtonKind.PRIMARY,
                 enabled = !isInstalling, loading = isInstalling, modifier = Modifier.fillMaxWidth())
         }
     }
-    SettingsGroupCard {
-        Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-            val localPlugin = plugin.local
-            val remoteTemplate = plugin.remote?.template
-            if (localPlugin != null && localPlugin.commands.isNotEmpty()) {
-                val cmd = localPlugin.commands.values.firstOrNull()?.template
-                Text("Stdio", style = AntiGemDesign.typography.rowTitle)
-                Text(listOfNotNull(cmd?.command, cmd?.args?.joinToString(" ")).joinToString(" "),
-                    style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+    val localPlugin = plugin.local
+    val remoteTemplate = plugin.remote?.template
+    val hasCommandOrRemote = (localPlugin != null && localPlugin.commands.isNotEmpty()) || remoteTemplate != null
+    if (hasCommandOrRemote || plugin.readme.isNotBlank()) {
+        SettingsGroupCard {
+            if (hasCommandOrRemote) {
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    if (localPlugin != null && localPlugin.commands.isNotEmpty()) {
+                        val cmd = localPlugin.commands.values.firstOrNull()?.template
+                        Text("Stdio", style = AntiGemDesign.typography.rowTitle)
+                        Text(listOfNotNull(cmd?.command, cmd?.args?.joinToString(" ")).joinToString(" "),
+                            style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                    }
+                    if (remoteTemplate != null) {
+                        Text(stringResource(R.string.agclio_mcp_catalog_remote), style = AntiGemDesign.typography.rowTitle)
+                        Text(remoteTemplate.serverUrl.toString(), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                    }
+                }
             }
-            if (remoteTemplate != null) {
-                Text(stringResource(R.string.agclio_mcp_catalog_remote), style = AntiGemDesign.typography.rowTitle)
-                Text(remoteTemplate.serverUrl.toString(), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            if (hasCommandOrRemote && plugin.readme.isNotBlank()) {
+                ai.antigem.ui.designsystem.DsHairlineDivider()
             }
-            if (plugin.readme.isNotBlank()) DsSettingsRow(title = "README", icon = DsRoundedIcons.File,
-                showChevron = true, onClick = onViewReadme)
+            if (plugin.readme.isNotBlank()) {
+                DsSettingsRow(title = "README", icon = DsRoundedIcons.File, showChevron = true, onClick = onViewReadme)
+            }
         }
     }
 }
