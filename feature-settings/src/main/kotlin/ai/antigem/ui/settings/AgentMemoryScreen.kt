@@ -38,6 +38,7 @@ import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -216,7 +217,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                     }
                     Spacer(Modifier.height(10.dp))
                     DsButton(
-                        text = "预览记忆注入内容",
+                        text = stringResource(R.string.agent_memory_screen_preview_title),
                         kind = DsButtonKind.SECONDARY,
                         minHeight = 36.dp,
                         onClick = {
@@ -234,7 +235,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                                 ).onSuccess {
                                     previewContext = it
                                 }.onFailure {
-                                    previewError = it.message ?: "无法加载注入预览"
+                                    previewError = it.message ?: context.getString(R.string.agent_memory_screen_preview_error)
                                 }
                                 previewLoading = false
                             }
@@ -684,37 +685,52 @@ private fun AgentMemoryScopedScreen(storageScope: String,
     }
 
     if (showPreview) {
-        AlertDialog(
-            onDismissRequest = { showPreview = false },
-            title = { Text("记忆注入预览") },
-            text = {
-                Column(Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+        val ctx = previewContext
+        val error = previewError
+        DsContentDialog(onDismiss = { showPreview = false }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+            ) {
+                Text(stringResource(R.string.agent_memory_screen_preview_title), style = MaterialTheme.typography.titleLarge)
+                Column(
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                        .heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                ) {
+                    Text(
+                        stringResource(R.string.agent_memory_screen_preview_scope),
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = muted
+                    )
                     when {
-                        previewLoading -> DsLoadingRow("正在生成注入预览…")
-                        previewError != null -> ErrorText(previewError!!)
-                        previewContext == null || previewContext!!.text.isBlank() -> {
-                            Text("当前没有会在新对话中注入的记忆。", style = AntiGemDesign.typography.rowSubtitle, color = muted)
-                        }
+                        previewLoading -> DsLoadingRow(stringResource(R.string.agent_memory_screen_preview_loading))
+                        error != null -> ErrorText(error)
+                        ctx == null || ctx.text.isBlank() -> Text(
+                            stringResource(R.string.agent_memory_screen_preview_empty),
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = muted
+                        )
                         else -> {
-                            val ctx = previewContext!!
-                            val extra = if (ctx.more > 0) "（另有 ${ctx.more} 条未列出）" else ""
+                            val more = if (ctx.more > 0) {
+                                stringResource(R.string.agent_memory_screen_preview_more, ctx.more)
+                            } else ""
                             Text(
-                                "常驻 ${ctx.always} 条 · 索引 ${ctx.listed} 条$extra · 约 ${ctx.text.length} 字",
+                                stringResource(R.string.agent_memory_screen_preview_summary, ctx.always, ctx.listed, ctx.text.length, more),
                                 style = AntiGemDesign.typography.rowSubtitle,
                                 color = muted
                             )
-                            Spacer(Modifier.height(8.dp))
                             Text(ctx.text, style = AntiGemDesign.typography.codeBlock)
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showPreview = false }) {
-                    Text("关闭")
-                }
+                DsButton(
+                    text = stringResource(R.string.accounts_ui_close),
+                    onClick = { showPreview = false },
+                    modifier = Modifier.align(Alignment.End)
+                )
             }
-        )
+        }
     }
 
     editing?.let { m ->

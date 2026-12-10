@@ -49,6 +49,13 @@
     <string name="agent_memory_screen_mcp_address">Local Memory MCP address</string>
     <string name="agent_memory_screen_mcp_copy">Copy</string>
     <string name="agent_memory_screen_mcp_copied">Copied</string>
+    <string name="agent_memory_screen_preview_title">"Memory injection preview"</string>
+    <string name="agent_memory_screen_preview_scope">"This is a general preview. What a conversation receives depends on the agent permissions, the project, and the message."</string>
+    <string name="agent_memory_screen_preview_loading">"Preparing memory preview…"</string>
+    <string name="agent_memory_screen_preview_error">"Could not load the memory preview."</string>
+    <string name="agent_memory_screen_preview_empty">"No memories to show in this preview."</string>
+    <string name="agent_memory_screen_preview_more">" · %1$d more not shown"</string>
+    <string name="agent_memory_screen_preview_summary">"Pinned: %1$d · Indexed: %2$d · About %3$d characters%4$s"</string>
     <string name="agent_memory_screen_saved_chats">"Saved chats"</string>
     <string name="agent_memory_screen_memories">"Memories"</string>
     <string name="agent_memory_screen_search_memories_and_past_chats">"Search memories"</string>
