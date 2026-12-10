@@ -41,6 +41,7 @@ internal object TermuxProcessEnvironment {
             put("CLAUDE_CONFIG_DIR", AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.CLAUDE, profile).absolutePath)
             put("DSH_HOME", AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.DSH, profile).absolutePath)
             put("PASEO_HOME", AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.PASEO, profile).absolutePath)
+            put("GH_CONFIG_DIR", AgentPersistentStorage.hostGhConfigDir(context, profile).absolutePath)
         }
     }
 

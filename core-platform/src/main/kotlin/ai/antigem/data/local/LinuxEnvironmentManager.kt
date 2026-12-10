@@ -2012,6 +2012,7 @@ object LinuxEnvironmentManager {
                 "CLAUDE_CONFIG_DIR" to "$profileRoot/claude",
                 "DSH_HOME" to "$profileRoot/dsh",
                 "PASEO_HOME" to "$profileRoot/paseo",
+                "GH_CONFIG_DIR" to "$profileRoot/xdg/config/gh",
             )
         } else emptyMap()
         val guestEnv = buildMap {

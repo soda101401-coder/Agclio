@@ -374,9 +374,51 @@ object SharedTools {
         }
     }
 
-    /** GitHub settings use the same native package transaction and exclusive task group. */
+    /** GitHub settings prefer the shared Rust component store so `gh` downloads once and imports cleanly across environments. */
     suspend fun installNativeGitHubCli(context: Context, runtime: RuntimeEnvironment,
         onLine: (String) -> Unit): String {
+        val app = context.applicationContext
+        val env = if (supported(app)) withContext(Dispatchers.IO) { installedEnvironment(app, runtime.id) } else null
+        if (env != null) {
+            val id = "cli:${runtime.id}:gh"
+            val completed = CompletableDeferred<String>()
+            var result = ""
+            val started = ComponentTasks.start(
+                id = id,
+                exclusiveGroup = "native-packages:${runtime.id}",
+                onStart = {},
+                onComplete = { failure ->
+                    if (failure == null) completed.complete(result)
+                    else completed.completeExceptionally(failure)
+                }
+            ) {
+                RuntimeEnvironments.withUse(runtime) {
+                    val outcome = deployCli(
+                        context = app,
+                        toolId = "gh",
+                        env = env,
+                        requestedVersion = null,
+                        action = "install",
+                        targetRuntime = runtime,
+                        preserveExisting = false,
+                        verifyExecution = true,
+                        onOutput = { line ->
+                            if (ComponentTasks.downloadProgress(line) == null && line.isNotBlank()) {
+                                onLine(line)
+                            }
+                        },
+                    )
+                    check(outcome.success) { outcome.message }
+                    result = outcome.message
+                }
+            }
+            check(started) { "Another native package operation is running in this environment" }
+            try {
+                return completed.await()
+            } finally {
+                if (!completed.isCompleted) ComponentTasks.cancel(id)
+            }
+        }
         val id = "github-cli:${runtime.id}"
         val completed = CompletableDeferred<String>()
         var result = ""
@@ -389,7 +431,7 @@ object SharedTools {
                 else completed.completeExceptionally(failure)
             }
         ) {
-            result = NativeToolPackages.installGitHubCli(context.applicationContext, runtime, onLine)
+            result = NativeToolPackages.installGitHubCli(app, runtime, onLine)
         }
         check(started) { "Another native package operation is running in this environment" }
         try {
@@ -835,6 +877,7 @@ object SharedTools {
         CliToolDescriptor("opencode", "OpenCode CLI", "opencode.ai"),
         CliToolDescriptor("claude", "Claude Code CLI", "Anthropic"),
         CliToolDescriptor("dsh", "DeepSeek Harness (dsh)", "deepseek-ai/deepseek-harness"),
+        CliToolDescriptor("gh", "GitHub CLI (gh)", "cli/cli"),
     )
 
     internal val cliToolIds: Set<String> = cliTools.map { it.id }.toSet()
@@ -1079,7 +1122,7 @@ object SharedTools {
     }
 
     internal fun parseCliVersionOutput(output: String): String? {
-        val pattern = Regex("""^\s*(?:(?:agy|antigravity|codex(?:-cli)?|opencode|claude(?: code)?|(?:@deepseek-ai/)?dsh|deepseek-harness)\s+(?:version\s+)?)?v?(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)(?:\s+\(Claude Code\))?\s*$""", RegexOption.IGNORE_CASE)
+        val pattern = Regex("""^\s*(?:(?:agy|antigravity|codex(?:-cli)?|opencode|claude(?: code)?|(?:@deepseek-ai/)?dsh|deepseek-harness|gh)\s+(?:version\s+)?)?v?(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)(?:\s+\((?:Claude Code|\d{4}-\d{2}-\d{2})\))?\s*$""", RegexOption.IGNORE_CASE)
         return output.lineSequence().mapNotNull { pattern.matchEntire(it)?.groupValues?.get(1) }.firstOrNull()
     }
 

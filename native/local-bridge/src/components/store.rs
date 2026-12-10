@@ -83,7 +83,7 @@ pub fn is_sdk_package(name: &str) -> bool {
 }
 
 pub fn is_cli_tool(name: &str) -> bool {
-    matches!(name, "opencode" | "claude" | "codex" | "agy" | "dsh")
+    matches!(name, "opencode" | "claude" | "codex" | "agy" | "dsh" | "gh")
 }
 
 pub fn entrypoint(name: &str) -> &'static str {
@@ -113,6 +113,7 @@ pub fn entrypoint(name: &str) -> &'static str {
         "claude" => "claude",
         "agy" => "agy",
         "dsh" => "bin/dsh",
+        "gh" => "gh",
         _ => "",
     }
 }

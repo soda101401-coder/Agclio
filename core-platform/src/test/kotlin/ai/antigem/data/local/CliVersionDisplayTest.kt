@@ -26,6 +26,8 @@ class CliVersionDisplayTest {
         assertEquals("1.5.18", SharedTools.parseCliVersionOutput("agy version 1.5.18"))
         assertEquals("2.1.10", SharedTools.parseCliVersionOutput("2.1.10 (Claude Code)"))
         assertEquals("1.2.3-beta.1", SharedTools.parseCliVersionOutput("v1.2.3-beta.1"))
+        assertEquals("2.67.0", SharedTools.parseCliVersionOutput("gh version 2.67.0 (2025-02-11)\nhttps://github.com/cli/cli/releases/tag/v2.67.0\n"))
+        assertEquals(0, SharedTools.compareCliVersions("v2.67.0", "2.67.0"))
         assertNull(SharedTools.parseCliVersionOutput("error: expected version 1.2.3"))
     }
 }

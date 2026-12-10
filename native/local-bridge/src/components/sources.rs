@@ -436,7 +436,17 @@ pub async fn cli_release(client: &Client, name: &str, target: &str) -> Result<To
             let pattern = format!(r"^codex-package-{}\.tar\.gz$", regex::escape(codex_target));
             let body = tool_text(client, &format!("https://api.github.com/repos/{repo}/releases/latest")).await?;
             parse_github_tool_release(name, repo, &pattern, &body)
-        },
+        }
+        "gh" => {
+            let repo = "cli/cli";
+            let arch = if target == X64_CLI_TARGET { "amd64" } else { "arm64" };
+            let pattern = format!(r"^gh_[0-9.]+_linux_{arch}\.tar\.gz$");
+            let body = tool_text(client, &format!("https://api.github.com/repos/{repo}/releases/latest")).await?;
+            if let Ok(rel) = parse_github_tool_release(name, repo, &pattern, &body) {
+                return Ok(rel);
+            }
+            gh_release_via_checksums(client, repo, &pattern, &body).await
+        }
         "claude" => {
             const BASE: &str = "https://downloads.claude.ai/claude-code-releases";
             let version = tool_text(client, &format!("{BASE}/latest"))
@@ -538,6 +548,78 @@ pub async fn cli_release(client: &Client, name: &str, target: &str) -> Result<To
     }
 }
 
+async fn gh_release_via_checksums(
+    client: &Client,
+    repo: &str,
+    pattern: &str,
+    body: &str,
+) -> Result<ToolRelease, String> {
+    #[derive(Deserialize)]
+    struct GhAsset {
+        name: String,
+        browser_download_url: String,
+    }
+    #[derive(Deserialize)]
+    struct GhRelease {
+        tag_name: String,
+        assets: Vec<GhAsset>,
+    }
+    let release: GhRelease =
+        serde_json::from_str(body).map_err(|e| format!("invalid GitHub release JSON: {e}"))?;
+    if !is_valid_segment(&release.tag_name) {
+        return Err("invalid release tag".to_owned());
+    }
+    let re = Regex::new(pattern).map_err(|e| e.to_string())?;
+    let expected_prefix = format!(
+        "https://github.com/{}/releases/download/",
+        repo.to_ascii_lowercase()
+    );
+    let version_num = release.tag_name.strip_prefix('v').unwrap_or(&release.tag_name);
+    let checksum_name = format!("gh_{version_num}_checksums.txt");
+    let archive_asset = release
+        .assets
+        .iter()
+        .find(|a| {
+            re.is_match(&a.name)
+                && a.browser_download_url
+                    .to_ascii_lowercase()
+                    .starts_with(&expected_prefix)
+        })
+        .ok_or_else(|| "no matching GitHub CLI archive asset".to_owned())?;
+    let checksum_asset = release
+        .assets
+        .iter()
+        .find(|a| {
+            a.name == checksum_name
+                && a.browser_download_url
+                    .to_ascii_lowercase()
+                    .starts_with(&expected_prefix)
+        })
+        .ok_or_else(|| format!("missing {checksum_name} in GitHub CLI release"))?;
+    let checksums = tool_text(client, &checksum_asset.browser_download_url).await?;
+    let sha = checksums
+        .lines()
+        .find_map(|line| {
+            let mut parts = line.split_whitespace();
+            let digest = parts.next()?.to_ascii_lowercase();
+            let file = parts.next()?;
+            (file == archive_asset.name && is_valid_sha256(&digest)).then_some(digest)
+        })
+        .ok_or_else(|| format!("missing checksum for {}", archive_asset.name))?;
+    let url = archive_asset.browser_download_url.clone();
+    let prefix = archive_asset
+        .name
+        .strip_suffix(".tar.gz")
+        .unwrap_or(&archive_asset.name)
+        .to_owned();
+    Ok(ToolRelease {
+        version: release.tag_name,
+        url,
+        sha,
+        prefix,
+    })
+}
+
 /// The same standalone package contract applies to downloaded and locally captured Codex.
 pub(super) fn require_codex_package(root: &Path, expected_version: Option<&str>, expected_target: &str) -> io::Result<()> {
     #[derive(Deserialize)]
@@ -584,11 +666,17 @@ pub fn extract_cli(name: &str, rel: &ToolRelease, archive: &Path, stage: &Path, 
             let mut input = File::open(archive)?;
             write_bounded_executable(&mut input, &stage.join(name), MAX_TOOL_EXPANDED)?;
         }
-        "opencode" | "agy" => {
-            let expected_entry = if name == "agy" {
-                "antigravity"
-            } else {
-                "package/bin/opencode"
+        "opencode" | "agy" | "gh" => {
+            let expected_entry = match name {
+                "agy" => "antigravity".to_owned(),
+                "gh" => {
+                    if rel.prefix.is_empty() {
+                        "bin/gh".to_owned()
+                    } else {
+                        format!("{}/bin/gh", rel.prefix)
+                    }
+                }
+                _ => "package/bin/opencode".to_owned(),
             };
             let file = File::open(archive)?;
             let gz = GzDecoder::new(file);
@@ -598,7 +686,7 @@ pub fn extract_cli(name: &str, rel: &ToolRelease, archive: &Path, stage: &Path, 
                 let mut entry = entry_res?;
                 let raw_name = entry.path()?.to_string_lossy().into_owned();
                 let trimmed = raw_name.strip_prefix("./").unwrap_or(&raw_name);
-                if trimmed != expected_entry {
+                if trimmed != expected_entry.as_str() {
                     continue;
                 }
                 let size = entry.header().size()?;

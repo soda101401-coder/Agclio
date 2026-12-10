@@ -2,6 +2,7 @@ package ai.antigem.data.github
 
 import android.content.Context
 import android.util.Log
+import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.LocalCommandResult
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironment
@@ -234,6 +235,7 @@ object GitHubManager {
         } else {
             val runtime = checkNotNull(target.runtime)
             check(runtime.isInstalled) { "Selected runtime is not installed" }
+            AgentPersistentStorage.ensureMigrated(appContext, runtime)
             if (RuntimeEnvironments.independentDistro(runtime) != null) {
                 if (stdin != null) {
                     val input = stdin.toByteArray(Charsets.UTF_8)

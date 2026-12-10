@@ -64,7 +64,7 @@ pub const ALL_SHARED_TOOLS: &[&str] = &[
     "android-ndk-28",
 ];
 
-pub const ALL_CLI_TOOLS: &[&str] = &["codex", "claude", "opencode", "agy", "dsh"];
+pub const ALL_CLI_TOOLS: &[&str] = &["codex", "claude", "opencode", "agy", "dsh", "gh"];
 
 pub fn known_tool(name: &str) -> bool {
     name == "codex-acp"

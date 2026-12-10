@@ -137,6 +137,9 @@ object AgentPersistentStorage {
     fun hostOpenCodeConfigDir(context: Context, profile: String = activeProfile(context)): File =
         ensurePrivateDir(File(hostXdgConfigDir(context, profile), OPENCODE_CONFIG_SUBDIR))
 
+    fun hostGhConfigDir(context: Context, profile: String = activeProfile(context)): File =
+        ensurePrivateDir(File(hostXdgConfigDir(context, profile), "gh"))
+
     fun hostDshNodeCompileCacheDir(context: Context): File =
         ensurePrivateDir(File(hostCacheRoot(context), DSH_NODE_CACHE_SUBDIR))
 
@@ -191,6 +194,15 @@ object AgentPersistentStorage {
         return "${guestXdgConfigDir(context, runtime, profile)}/$OPENCODE_CONFIG_SUBDIR/opencode.json"
     }
 
+    fun guestGhConfigDir(
+        context: Context,
+        runtime: RuntimeEnvironment,
+        profile: String = activeProfile(context),
+    ): String {
+        hostGhConfigDir(context, profile)
+        return "${guestXdgConfigDir(context, runtime, profile)}/gh"
+    }
+
     fun guestDshNodeCompileCacheDir(context: Context, runtime: RuntimeEnvironment): String {
         hostDshNodeCompileCacheDir(context)
         return "${guestXdgCacheDir(context, runtime)}/$DSH_NODE_CACHE_SUBDIR"
@@ -218,6 +230,7 @@ object AgentPersistentStorage {
         "CLAUDE_CONFIG_DIR" to guestAgentDir(context, runtime, AgentScope.CLAUDE, profile),
         "DSH_HOME" to guestAgentDir(context, runtime, AgentScope.DSH, profile),
         "PASEO_HOME" to guestAgentDir(context, runtime, AgentScope.PASEO, profile),
+        "GH_CONFIG_DIR" to guestGhConfigDir(context, runtime, profile),
     )
 
     /**
@@ -240,15 +253,18 @@ object AgentPersistentStorage {
         hostXdgDataDir(context, norm)
         hostXdgStateDir(context, norm)
         hostOpenCodeConfigDir(context, norm)
+        hostGhConfigDir(context, norm)
 
         val runtimeKey = "linux:${distro.container}"
+        val rootfs = LinuxEnvironmentManager.rootfs(context, distro)
+        val legacyHome = File(rootfs, "root")
+        if (legacyHome.isDirectory) {
+            migrateGhConfigIfNeeded(context, legacyHome, runtimeKey, norm)
+        }
         val migrationsDir = ensurePrivateDir(File(dataRoot, "migrations"))
         if (isRuntimeMigrationDone(migrationsDir, runtimeKey, norm)) {
             return dataRoot to cacheRoot
         }
-
-        val rootfs = LinuxEnvironmentManager.rootfs(context, distro)
-        val legacyHome = File(rootfs, "root")
         var allOk = true
         if (legacyHome.isDirectory) {
             allOk = migrateLegacyHome(context, legacyHome, runtimeKey, norm) && allOk
@@ -282,14 +298,16 @@ object AgentPersistentStorage {
             is RuntimeEnvironment.Termux -> "termux"
             else -> return
         }
-        val migrationsDir = ensurePrivateDir(File(hostRoot(context), "migrations"))
-        if (isRuntimeMigrationDone(migrationsDir, runtimeKey, norm)) return
-
         val legacyHome = when (runtime) {
             is RuntimeEnvironment.IndependentLinux -> File(LinuxEnvironmentManager.rootfs(context, runtime.distro), "root")
             is RuntimeEnvironment.Termux -> File(runtime.homePath)
             else -> return
         }
+        if (legacyHome.isDirectory) {
+            migrateGhConfigIfNeeded(context, legacyHome, runtimeKey, norm)
+        }
+        val migrationsDir = ensurePrivateDir(File(hostRoot(context), "migrations"))
+        if (isRuntimeMigrationDone(migrationsDir, runtimeKey, norm)) return
         if (!legacyHome.isDirectory) {
             if (runtime is RuntimeEnvironment.Termux) markRuntimeMigrationDone(migrationsDir, runtimeKey, norm)
             return
@@ -301,6 +319,22 @@ object AgentPersistentStorage {
         } else {
             migrateScopeFromHome(context, legacyHome, runtimeKey, scope, norm)
         }
+    }
+
+    private fun migrateGhConfigIfNeeded(
+        context: Context,
+        legacyHome: File,
+        runtimeKey: String,
+        profile: String,
+    ): Boolean {
+        val legacyGh = File(legacyHome, ".config/gh")
+        if (!legacyGh.isDirectory || Files.isSymbolicLink(legacyGh.toPath())) return true
+        return migrateDirectoryNonDestructive(
+            context = context,
+            sourceDir = legacyGh,
+            targetDir = hostGhConfigDir(context, profile),
+            sourceKey = "$runtimeKey:gh-config:$profile",
+        )?.verified != false
     }
 
     private fun migrateLegacyHome(context: Context, legacyHome: File, runtimeKey: String, profile: String): Boolean {
