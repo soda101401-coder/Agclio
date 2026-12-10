@@ -647,6 +647,13 @@ class DshBackendService(
                 client.selectModel(created.sessionId, provider = provider, model = model, reasoningEffort = effort)
             }.onFailure { Log.w(TAG, "apply initial model $desiredModel failed: ${it.message}") }
         }
+        val defaultPerm = preferences.defaultPermissionPreset.value.trim()
+        if (defaultPerm.isNotEmpty()) {
+            runCatching {
+                val effective = client.setPermissionPreset(created.sessionId, defaultPerm)
+                _activePermissionPreset.value = effective
+            }.onFailure { Log.w(TAG, "apply default permission preset $defaultPerm failed: ${it.message}") }
+        }
         selectSession(created.sessionId, initialCwd = effectiveCwd)
         scope.launch { refreshCatalogAndSessions() }
         created.sessionId
@@ -781,6 +788,43 @@ class DshBackendService(
     suspend fun deleteQueued(itemId: String): Result<Unit> = withRpc { client ->
         val sessionId = _currentConversation.value?.id ?: throw IllegalStateException("无活动 DSH 会话")
         client.updateQueue(sessionId = sessionId, itemId = itemId, remove = true)
+    }
+
+    val defaultPermissionPreset: StateFlow<String> get() = preferences.defaultPermissionPreset
+
+    /**
+     * Permanently saves the default DSH permission preset in local preferences, syncs it to
+     * DSH's official `permission.defaultPreset` host setting when connected, and immediately
+     * switches the currently open live session (if any) so the change takes effect right away.
+     */
+    suspend fun setDefaultPermissionPreset(preset: String): Result<Unit> {
+        val trimmed = preset.trim()
+        preferences.setDefaultPermissionPreset(trimmed)
+        val client = rpc ?: return Result.success(Unit)
+        return runCatching {
+            if (trimmed.isNotEmpty()) {
+                // Sync to official DSH host settings (`permission.defaultPreset`) when supported.
+                runCatching {
+                    val permNs = client.describeSettings().firstOrNull { it.ns == "permission" }
+                    if (permNs != null) {
+                        client.mutateSettings(
+                            ns = "permission",
+                            ops = listOf(DshSettingsOp.Set(listOf("defaultPreset"), JsonPrimitive(trimmed))),
+                            expectedRevision = permNs.revision
+                        )
+                    }
+                }.onFailure { Log.w(TAG, "sync permission.defaultPreset=$trimmed failed: ${it.message}") }
+
+                // Apply immediately to the currently focused live session as well.
+                val activeSid = _currentConversation.value?.id
+                if (!activeSid.isNullOrBlank()) {
+                    val effective = client.setPermissionPreset(activeSid, trimmed)
+                    _activePermissionPreset.value = effective
+                    activeTranscript?.setLocalPermissionPreset(effective)
+                }
+            }
+            Unit
+        }
     }
 
     suspend fun setPermissionPreset(preset: String): Result<Unit> = withRpc { client ->

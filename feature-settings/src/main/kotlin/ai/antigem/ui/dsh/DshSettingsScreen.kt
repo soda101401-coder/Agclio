@@ -90,6 +90,7 @@ fun DshSettingsGroup(
     val mcpServers by backend.mcpServers.collectAsState()
     val runtimeSkills by backend.runtimeSkills.collectAsState()
     val schedules by backend.schedules.collectAsState()
+    val defaultPerm by backend.defaultPermissionPreset.collectAsState()
 
     LaunchedEffect(backend) {
         backend.refreshAccountInfo()
@@ -153,7 +154,16 @@ fun DshSettingsGroup(
                 row(DshSettingsPage.ACCOUNT, DsRoundedIcons.Account, accountValue, accountColor),
                 row(DshSettingsPage.SERVER, DsRoundedIcons.Server, engineValue, engineColor),
                 row(DshSettingsPage.MODELS, DsRoundedIcons.Model),
-                row(DshSettingsPage.ENGINE, DsRoundedIcons.Runtime)
+                row(
+                    DshSettingsPage.ENGINE,
+                    DsRoundedIcons.Runtime,
+                    value = when (defaultPerm.lowercase()) {
+                        "danger-full-access" -> "默认：完全访问"
+                        "workspace-write" -> "默认：工作区可写"
+                        "read-only" -> "默认：只读"
+                        else -> null
+                    }
+                )
             ),
             listOf(
                 row(

@@ -89,10 +89,12 @@ internal fun dshApprovalItems(
             described.isBlank() && req.rawPayload.isNotEmpty() -> req.rawPayload.toString().take(240)
             else -> null
         }
+        val hasAutoPreset = backend.permissionPresets.value.any { it.id.equals("auto", ignoreCase = true) }
+        val autoTargetPreset = if (hasAutoPreset) "auto" else "danger-full-access"
         val alwaysChoices = if (canOfferAuto) {
             listOf(
-                ApprovalChoice("本次会话自动允许") {
-                    backend.approveAndEnableAutoPreset(req.eventId, req.sessionId, preset = "auto")
+                ApprovalChoice(if (hasAutoPreset) "本次会话自动允许" else "本次会话完全访问") {
+                    backend.approveAndEnableAutoPreset(req.eventId, req.sessionId, preset = autoTargetPreset)
                 }
             )
         } else {

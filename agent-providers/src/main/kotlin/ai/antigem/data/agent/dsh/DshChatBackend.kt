@@ -115,6 +115,10 @@ class DshChatBackend(
     val queuedMessages: StateFlow<List<QueuedMessage>> get() = service.queuedMessages
     val permissionPresets: StateFlow<List<DshPermissionPreset>> get() = service.permissionPresets
     val activePermissionPreset: StateFlow<String> get() = service.activePermissionPreset
+    val defaultPermissionPreset: StateFlow<String> get() = service.defaultPermissionPreset
+
+    suspend fun setDefaultPermissionPreset(preset: String): Result<Unit> =
+        service.setDefaultPermissionPreset(preset)
     val agentPresets: StateFlow<List<DshAgentPreset>> get() = service.agentPresets
     val activeAgentPreset: StateFlow<String> get() = service.activeAgentPreset
     val planModeActive: StateFlow<Boolean> get() = service.planModeActive

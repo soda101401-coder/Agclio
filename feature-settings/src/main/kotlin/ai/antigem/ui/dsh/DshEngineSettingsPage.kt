@@ -116,6 +116,7 @@ fun DshEngineSettingsPage(
 ) {
     val connected by backend.connected.collectAsState()
     val modelCatalog by backend.modelCatalog.collectAsState()
+    val defaultPermissionPreset by backend.defaultPermissionPreset.collectAsState()
     val scope = rememberCoroutineScope()
 
     var namespaces by remember { mutableStateOf<Map<String, DshSettingsNamespace>>(emptyMap()) }
@@ -162,10 +163,46 @@ fun DshEngineSettingsPage(
             .padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
+        // 0. Permanent default permission preset (saved locally + synced to DSH host & live session)
+        DefaultPermissionPresetCard(
+            selectedPreset = defaultPermissionPreset,
+            connected = connected,
+            saving = savingSection == "permission_default",
+            onSelect = { preset, label ->
+                scope.launch {
+                    savingSection = "permission_default"
+                    feedback = null
+                    backend.setDefaultPermissionPreset(preset)
+                        .onSuccess {
+                            feedback = (if (preset.isBlank()) {
+                                "已恢复跟随 DSH 宿主默认权限"
+                            } else if (connected) {
+                                "已永久设为「$label」，当前及后续新建会话将自动生效"
+                            } else {
+                                "已保存默认权限「$label」，连接并新建会话后将自动生效"
+                            }) to true
+                        }
+                        .onFailure { err ->
+                            feedback = ("本地已保存，但同步到当前会话失败：${err.message ?: "未知错误"}") to false
+                        }
+                    savingSection = null
+                }
+            }
+        )
+
         if (!connected) {
+            feedback?.let { (msg, ok) ->
+                DsHintBanner(
+                    text = msg,
+                    icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
+                    tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
+                    actionLabel = "关闭",
+                    onAction = { feedback = null }
+                )
+            }
             DshNotConnectedCard(
                 backend = backend,
-                subtitle = "引擎与运行参数需要连接到本地或远程 DSH 引擎后才能读取和修改。"
+                subtitle = "其余引擎运行参数需要连接到本地或远程 DSH 引擎后才能读取和修改。"
             )
             return@Column
         }
@@ -1422,5 +1459,69 @@ private fun JsonObject?.routeListField(key: String): List<SubagentModelRoute> {
         val provider = obj.stringField("provider")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
         val model = obj.stringField("model")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
         SubagentModelRoute(provider = provider, model = model)
+    }
+}
+
+
+@Composable
+private fun DefaultPermissionPresetCard(
+    selectedPreset: String,
+    connected: Boolean,
+    saving: Boolean,
+    onSelect: (preset: String, label: String) -> Unit
+) {
+    val options = listOf(
+        Triple("danger-full-access", "完全访问（永久免审批）", "放开沙箱且执行命令与改文件不再弹窗确认，适合免打扰使用"),
+        Triple("workspace-write", "工作区可写", "工作区内允许写入，越界或提权命令仍需确认"),
+        Triple("read-only", "只读", "仅允许读取文件，所有修改与命令都需要确认"),
+        Triple("", "跟随 DSH 默认", "不覆盖 DSH 宿主自身配置的默认权限")
+    )
+    DsCard {
+        SectionHeader(
+            icon = DsRoundedIcons.Security,
+            title = "默认权限模式",
+            subtitle = if (connected) "一次性配置，自动同步到当前会话及后续所有新建 DSH 会话。"
+            else "本地永久保存，连接并新建 DSH 会话时自动应用。",
+            badge = when (selectedPreset.lowercase()) {
+                "danger-full-access" -> "免审批" to DsStatusTone.WARNING
+                "workspace-write" -> "工作区可写" to DsStatusTone.NEUTRAL
+                "read-only" -> "只读" to DsStatusTone.NEUTRAL
+                else -> null
+            }
+        )
+
+        DsHairlineDivider()
+
+        options.forEachIndexed { idx, (presetId, title, desc) ->
+            if (idx > 0) DsHairlineDivider()
+            val selected = selectedPreset.equals(presetId, ignoreCase = true)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !saving) { onSelect(presetId, title) }
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DsRadioButton(
+                    selected = selected,
+                    onClick = { if (!saving) onSelect(presetId, title) }
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = AntiGemDesign.typography.rowTitle
+                    )
+                    Text(
+                        text = desc,
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }

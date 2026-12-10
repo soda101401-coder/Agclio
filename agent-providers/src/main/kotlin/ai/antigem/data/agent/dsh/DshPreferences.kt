@@ -27,6 +27,10 @@ class DshPreferences(context: Context) {
     private val _remoteHostHeader = MutableStateFlow(prefs.getString(KEY_REMOTE_HOST, "").orEmpty())
     val remoteHostHeader: StateFlow<String> = _remoteHostHeader.asStateFlow()
 
+    private val _defaultPermissionPreset = MutableStateFlow(prefs.getString(KEY_DEFAULT_PERMISSION_PRESET, "").orEmpty())
+    /** Permanent default permission preset applied to new sessions and synced to DSH host settings (blank = host default). */
+    val defaultPermissionPreset: StateFlow<String> = _defaultPermissionPreset.asStateFlow()
+
     fun setSelectedModel(compositeId: String) {
         prefs.edit().putString(KEY_MODEL, compositeId).apply()
         _selectedModel.value = compositeId
@@ -35,6 +39,12 @@ class DshPreferences(context: Context) {
     fun setReasoningEffort(effort: String) {
         prefs.edit().putString(KEY_REASONING_EFFORT, effort).apply()
         _reasoningEffort.value = effort
+    }
+
+    fun setDefaultPermissionPreset(preset: String) {
+        val clean = preset.trim()
+        prefs.edit().putString(KEY_DEFAULT_PERMISSION_PRESET, clean).apply()
+        _defaultPermissionPreset.value = clean
     }
 
     fun setRemoteEndpoint(baseUrl: String, hostHeader: String = "") {
@@ -83,5 +93,6 @@ class DshPreferences(context: Context) {
         private const val KEY_REASONING_EFFORT = "reasoning_effort"
         private const val KEY_REMOTE_URL = "remote_base_url"
         private const val KEY_REMOTE_HOST = "remote_host_header"
+        private const val KEY_DEFAULT_PERMISSION_PRESET = "default_permission_preset"
     }
 }
