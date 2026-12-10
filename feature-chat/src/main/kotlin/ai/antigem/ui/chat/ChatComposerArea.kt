@@ -475,7 +475,6 @@ internal fun ChatComposerArea(
                 val dshGoal by viewModel.dshBackend.goalState.collectAsStateWithLifecycle()
                 val dshTeam by viewModel.dshBackend.agentTeamState.collectAsStateWithLifecycle()
                 val dshJobs by viewModel.dshBackend.backgroundJobs.collectAsStateWithLifecycle()
-                val dshTrajectory by viewModel.dshBackend.trajectory.collectAsStateWithLifecycle()
                 DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && dshGoal?.isVisible == true) {
                     dshGoal?.let { g ->
                         ai.antigem.ui.dsh.DshGoalBar(
@@ -487,18 +486,12 @@ internal fun ChatComposerArea(
                         )
                     }
                 }
-                DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat) {
+                val hasDshLiveStrip = dshJobs.isNotEmpty() || dshTeam?.tasks.orEmpty().isNotEmpty() || dshTeam?.enabled == true
+                DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && hasDshLiveStrip) {
                     ai.antigem.ui.dsh.DshSessionToolsStrip(
                         backend = viewModel.dshBackend,
                         jobs = dshJobs,
-                        teamState = dshTeam,
-                        trajectory = dshTrajectory,
-                        onInsertMention = { mention ->
-                            inputState.edit {
-                                val prefix = if (length > 0 && !asCharSequence().endsWith(" ")) " " else ""
-                                append("$prefix$mention ")
-                            }
-                        }
+                        teamState = dshTeam
                     )
                 }
 

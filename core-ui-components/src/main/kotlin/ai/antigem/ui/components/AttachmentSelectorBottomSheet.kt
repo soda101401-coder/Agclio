@@ -60,6 +60,8 @@ fun AttachmentSelectorBottomSheet(
     paseoFoldLabel: String? = null,
     onTogglePaseoFold: (() -> Unit)? = null,
     onDelegatePaseoTask: (() -> Unit)? = null,
+    onOpenDshSessionRef: (() -> Unit)? = null,
+    onOpenDshTrajectory: (() -> Unit)? = null,
     anchor: IntRect? = null
 ) {
     val menuPadding = AntiGemDesign.spacing.sm
@@ -90,7 +92,8 @@ fun AttachmentSelectorBottomSheet(
                     if (showWorkspace) AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
                     if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null ||
                         onOpenCodexGoal != null || onOpenCodexBackgroundTerminals != null ||
-                        (paseoFoldLabel != null && onTogglePaseoFold != null) || onDelegatePaseoTask != null) {
+                        (paseoFoldLabel != null && onTogglePaseoFold != null) || onDelegatePaseoTask != null ||
+                        onOpenDshSessionRef != null || onOpenDshTrajectory != null) {
                         DsHairlineDivider(modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs))
                     }
                     if (onOpenSkills != null) {
@@ -113,6 +116,12 @@ fun AttachmentSelectorBottomSheet(
                     }
                     if (onDelegatePaseoTask != null) {
                         AttachmentAction(stringResource(R.string.paseo_composer_delegate), DsRoundedIcons.Hub, afterClose == null) { close { onDelegatePaseoTask() } }
+                    }
+                    if (onOpenDshSessionRef != null) {
+                        AttachmentAction("@引用会话", DsRoundedIcons.Link, afterClose == null) { close { onOpenDshSessionRef() } }
+                    }
+                    if (onOpenDshTrajectory != null) {
+                        AttachmentAction("轨迹账本", DsRoundedIcons.Bolt, afterClose == null) { close { onOpenDshTrajectory() } }
                     }
                     if (onOpenNativeCli != null) {
                         AttachmentAction(stringResource(R.string.agclio_session_native_cli), DsRoundedIcons.Terminal, afterClose == null) {

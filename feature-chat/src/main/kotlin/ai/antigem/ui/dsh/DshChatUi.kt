@@ -418,27 +418,27 @@ internal fun DshGoalBar(
 }
 
 /**
- * Compact DSH session tools strip above the composer:
+ * Compact DSH live status strip above the composer (shown only when active):
  * - Background jobs (`ui-jobs`) with live streaming output & kill control
  * - Shared agent team task board (`ui-agent-team`) & teamwork toggle
- * - `@session` reference picker (`ui-reference`)
+ *
+ * Secondary tools (`@引用会话`, `轨迹账本`) live inside the composer `+` menu.
  */
 @Composable
 internal fun DshSessionToolsStrip(
     backend: DshChatBackend,
     jobs: List<DshBackgroundJob>,
     teamState: DshAgentTeamState?,
-    trajectory: DshTrajectorySnapshot = DshTrajectorySnapshot(),
-    onInsertMention: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val teamTasks = teamState?.tasks.orEmpty()
+    val hasLiveContent = jobs.isNotEmpty() || teamTasks.isNotEmpty() || teamState?.enabled == true
+    if (!hasLiveContent) return
+
     var showJobsDialog by remember { mutableStateOf(false) }
     var showTeamDialog by remember { mutableStateOf(false) }
-    var showSessionRefDialog by remember { mutableStateOf(false) }
-    var showTrajectoryDialog by remember { mutableStateOf(false) }
 
     val liveJobCount = remember(jobs) { jobs.count { it.isLive } }
-    val teamTasks = teamState?.tasks.orEmpty()
     val teamDoneCount = remember(teamTasks) { teamTasks.count { it.status == "completed" } }
 
     Row(
@@ -465,23 +465,6 @@ internal fun DshSessionToolsStrip(
                 onClick = { showTeamDialog = true }
             )
         }
-        if (!trajectory.isEmpty) {
-            val durLabel = if (trajectory.totalActiveDurationMs > 0L) {
-                " · ${formatDurationCompact(trajectory.totalActiveDurationMs)}"
-            } else ""
-            DshDockChip(
-                icon = DsRoundedIcons.Bolt,
-                label = "轨迹账本 (${trajectory.records.size})$durLabel",
-                accent = false,
-                onClick = { showTrajectoryDialog = true }
-            )
-        }
-        DshDockChip(
-            icon = DsRoundedIcons.Link,
-            label = "@引用会话",
-            accent = false,
-            onClick = { showSessionRefDialog = true }
-        )
     }
 
     if (showJobsDialog) {
@@ -496,22 +479,6 @@ internal fun DshSessionToolsStrip(
             backend = backend,
             teamState = teamState ?: DshAgentTeamState(),
             onDismiss = { showTeamDialog = false }
-        )
-    }
-    if (showSessionRefDialog) {
-        DshSessionRefPickerDialog(
-            backend = backend,
-            onSelect = { mention ->
-                showSessionRefDialog = false
-                onInsertMention(mention)
-            },
-            onDismiss = { showSessionRefDialog = false }
-        )
-    }
-    if (showTrajectoryDialog) {
-        DshTrajectoryDialog(
-            snapshot = trajectory,
-            onDismiss = { showTrajectoryDialog = false }
         )
     }
 }
@@ -760,7 +727,7 @@ private fun DshTeamBoardDialog(
 }
 
 @Composable
-private fun DshSessionRefPickerDialog(
+internal fun DshSessionRefPickerDialog(
     backend: DshChatBackend,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit

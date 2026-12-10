@@ -1960,6 +1960,9 @@ fun ChatScreen(
     var showCodexGoal by remember(currentConv?.id) { mutableStateOf(false) }
     var showCodexBackgroundTerminals by remember(currentConv?.id) { mutableStateOf(false) }
     var showAttachmentSelector by remember(currentConv?.id) { mutableStateOf(false) }
+    var showDshSessionRefDialog by remember(currentConv?.id) { mutableStateOf(false) }
+    var showDshTrajectoryDialog by remember(currentConv?.id) { mutableStateOf(false) }
+    val dshTrajectory by viewModel.dshBackend.trajectory.collectAsStateWithLifecycle()
     var attachmentAnchor by remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
     var showAttachFromFiles by remember(currentConv?.id) { mutableStateOf(false) }
     var showStopConfirmDialog by remember(currentConv?.id) { mutableStateOf(false) }
@@ -2887,6 +2890,12 @@ fun ChatScreen(
                 }?.let { delegateId ->
                     { paseoDelegateParent = delegateId }
                 },
+                onOpenDshSessionRef = if (mode.isDsh && !isReadOnlyChat) {
+                    { showDshSessionRefDialog = true }
+                } else null,
+                onOpenDshTrajectory = if (mode.isDsh && !isReadOnlyChat && !dshTrajectory.isEmpty) {
+                    { showDshTrajectoryDialog = true }
+                } else null,
                 showAttachFromFiles = showAttachFromFiles,
                 onOpenAttachFromFiles = { showAttachFromFiles = true },
                 onDismissAttachFromFiles = { showAttachFromFiles = false },
@@ -2919,6 +2928,25 @@ fun ChatScreen(
                 onNavigateToTerminal = onNavigateToTerminal,
                 onNavigateToFiles = onNavigateToFiles
             )
+            if (showDshSessionRefDialog && mode.isDsh) {
+                ai.antigem.ui.dsh.DshSessionRefPickerDialog(
+                    backend = viewModel.dshBackend,
+                    onSelect = { mention ->
+                        showDshSessionRefDialog = false
+                        draftState.inputState.edit {
+                            val prefix = if (length > 0 && !asCharSequence().endsWith(" ")) " " else ""
+                            append("$prefix$mention ")
+                        }
+                    },
+                    onDismiss = { showDshSessionRefDialog = false }
+                )
+            }
+            if (showDshTrajectoryDialog && mode.isDsh) {
+                ai.antigem.ui.dsh.DshTrajectoryDialog(
+                    snapshot = dshTrajectory,
+                    onDismiss = { showDshTrajectoryDialog = false }
+                )
+            }
         }
     }
 } // End of fun ChatScreen
