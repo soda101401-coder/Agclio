@@ -307,7 +307,6 @@ internal fun ChatComposerArea(
                             onAction = { viewModel.selectConversation(request.sessionId) }
                         )
                     }
-                    ai.antigem.ui.opencode.OpenCodeInboxPanel(openCodeBackend, currentConv?.id)
                     ai.antigem.ui.opencode.OpenCodeNativeRevertPanel(openCodeBackend, currentConv?.id, isActivelyRunning)
                 }
 

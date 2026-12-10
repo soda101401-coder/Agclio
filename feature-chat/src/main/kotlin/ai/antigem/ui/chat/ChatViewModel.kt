@@ -1730,7 +1730,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         AgentKind.AGY -> agyBackend.queuedMessages
         AgentKind.CLAUDE -> claudeBackend.queuedMessages
         AgentKind.DSH -> dshBackend.queuedMessages
-        AgentKind.OPENCODE -> flowOf(emptyList<ai.antigem.domain.model.QueuedMessage>())
+        AgentKind.OPENCODE -> openCodeBackend.queuedMessages
         AgentKind.CODEX -> codexBackend.queuedMessages
     } }, paseoBackend.queuedMessages, acpFallback = emptyList())
     fun sendQueuedNow(conversationId: String?, id: String) {
@@ -1745,7 +1745,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             AgentKind.CLAUDE -> claudeBackend.sendQueuedNow(id)
             AgentKind.AGY -> agyBackend.sendQueuedNow(id)
             AgentKind.DSH -> dshBackend.sendQueuedNow(id)
-            AgentKind.OPENCODE -> Unit
+            AgentKind.OPENCODE -> openCodeBackend.sendQueuedNow(id)
         }
     }
 
@@ -1761,7 +1761,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             AgentKind.AGY -> agyBackend.deleteQueued(id)
             AgentKind.DSH -> dshBackend.deleteQueued(id)
             AgentKind.CLAUDE -> claudeBackend.deleteQueued(id)
-            AgentKind.OPENCODE -> Unit
+            AgentKind.OPENCODE -> openCodeBackend.deleteQueued(id)
         }
     }
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) {

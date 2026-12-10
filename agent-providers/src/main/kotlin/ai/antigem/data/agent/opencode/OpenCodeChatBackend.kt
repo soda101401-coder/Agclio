@@ -407,6 +407,75 @@ class OpenCodeChatBackend(
         val unavailable: Boolean = false, val busyId: String? = null)
     private val _nativeInbox = MutableStateFlow(NativeInboxState())
     val nativeInbox = _nativeInbox.asStateFlow()
+    private val _pendingQueued = MutableStateFlow<Pair<String, List<ai.antigem.domain.model.QueuedMessage>>?>(null)
+    private val _queuedMessages = MutableStateFlow<List<ai.antigem.domain.model.QueuedMessage>>(emptyList())
+    val queuedMessages: StateFlow<List<ai.antigem.domain.model.QueuedMessage>> = _queuedMessages.asStateFlow()
+
+    private fun publishQueuedMessages() {
+        val activeId = attachedId ?: store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }?.id
+        if (activeId == null) {
+            _queuedMessages.value = emptyList()
+            return
+        }
+        val state = _nativeInbox.value
+        val serverItems = if (state.sessionId == activeId) {
+            state.items.map { item ->
+                val isUser = item.type == "user"
+                val enabled = isUser && !state.unavailable && state.busyId == null
+                ai.antigem.domain.model.QueuedMessage(
+                    id = item.id,
+                    text = item.text.ifBlank {
+                        when (item.type) {
+                            "compaction" -> "上下文压缩"
+                            "move" -> "工作区移动"
+                            "synthetic" -> "后台通知"
+                            else -> "待处理内容"
+                        }
+                    },
+                    canSendNow = enabled && item.delivery == "queue",
+                    canDelete = enabled,
+                    isPending = state.busyId == item.id,
+                    interruptsCurrentTurn = false
+                )
+            }
+        } else emptyList()
+        val serverIds = serverItems.mapTo(HashSet()) { it.id }
+        val localPending = _pendingQueued.value
+            ?.takeIf { it.first == activeId }
+            ?.second
+            ?.filter { it.id !in serverIds }
+            .orEmpty()
+        _queuedMessages.value = serverItems + localPending
+    }
+
+    private fun addPendingQueued(sessionId: String, id: String, text: String, attachmentCount: Int) {
+        val current = _pendingQueued.value?.takeIf { it.first == sessionId }?.second.orEmpty()
+        val entry = ai.antigem.domain.model.QueuedMessage(
+            id = id,
+            text = text,
+            attachmentCount = attachmentCount,
+            canSendNow = false,
+            canDelete = false,
+            isPending = true,
+            interruptsCurrentTurn = false
+        )
+        _pendingQueued.value = sessionId to (current.filterNot { it.id == id } + entry)
+        publishQueuedMessages()
+    }
+
+    private fun removePendingQueued(sessionId: String, id: String) {
+        val current = _pendingQueued.value ?: return
+        if (current.first != sessionId) return
+        val remaining = current.second.filterNot { it.id == id }
+        _pendingQueued.value = if (remaining.isEmpty()) null else sessionId to remaining
+        publishQueuedMessages()
+    }
+
+    private fun clearNativeInbox() {
+        _nativeInbox.value = NativeInboxState()
+        _pendingQueued.value = null
+        _queuedMessages.value = emptyList()
+    }
     private var permissionScope: OpenCodeBridgeClient.McpLocation? = null
     private var formScope: OpenCodeBridgeClient.McpLocation? = null
     private val pendingInteractionRequests = HashSet<Pair<String, String>>()
@@ -424,8 +493,10 @@ class OpenCodeChatBackend(
         val data = result.getOrNull().obj().a("data")
         if (data == null) {
             // A read error is not proof that queued work has been delivered.
-            if (_nativeInbox.value.sessionId == id)
+            if (_nativeInbox.value.sessionId == id) {
                 _nativeInbox.value = _nativeInbox.value.copy(unavailable = true)
+                publishQueuedMessages()
+            }
             return
         }
         val items = data.mapNotNull { element ->
@@ -447,6 +518,7 @@ class OpenCodeChatBackend(
         _nativeInbox.value = NativeInboxState(id, items, busyId = _nativeInbox.value.busyId.takeIf {
             _nativeInbox.value.sessionId == id
         })
+        publishQueuedMessages()
     }
 
     private fun scheduleInboxRefresh(id: String, scope: OpenCodeBridgeClient.McpLocation? = null) {
@@ -467,15 +539,29 @@ class OpenCodeChatBackend(
             val itemSegment = java.net.URLEncoder.encode(itemId, "UTF-8").replace("+", "%20")
             val route = "/session/$sessionId/inbox/$itemSegment"
             _nativeInbox.value = snapshot.copy(busyId = itemId)
+            publishQueuedMessages()
             try {
                 val result = if (delivery == null) client.api("DELETE", route, location = scope)
                     else client.api("PATCH", route, buildJsonObject { put("delivery", delivery) }, scope)
                 result.onFailure { _toasts.tryEmit("无法修改待处理消息：${it.message}") }
                 if (attachedId == sessionId) refreshNativeInbox(sessionId, scope)
             } finally {
-                if (_nativeInbox.value.sessionId == sessionId) _nativeInbox.value = _nativeInbox.value.copy(busyId = null)
+                if (_nativeInbox.value.sessionId == sessionId) {
+                    _nativeInbox.value = _nativeInbox.value.copy(busyId = null)
+                    publishQueuedMessages()
+                }
             }
         }
+    }
+
+    fun sendQueuedNow(id: String) {
+        val sessionId = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }?.id ?: return
+        changeNativeInbox(sessionId, id, "steer")
+    }
+
+    fun deleteQueued(id: String) {
+        val sessionId = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }?.id ?: return
+        changeNativeInbox(sessionId, id, null)
     }
 
     data class NativeContextEntry(val type: String, val preview: String)
@@ -940,7 +1026,7 @@ class OpenCodeChatBackend(
     /** Leaves the chat on screen (another agent's chat opens). */
     override fun detach() {
         childInteractionRefresh.cancel()
-        _nativeInbox.value = NativeInboxState()
+        clearNativeInbox()
         _nativeRevert.value = null
         _childInteractions.value = emptyList()
         _isStreaming.value = false
@@ -1653,7 +1739,7 @@ class OpenCodeChatBackend(
     override fun startNewChat() {
         childInteractionRefresh.cancel()
         _childInteractions.value = emptyList()
-        _nativeInbox.value = NativeInboxState()
+        clearNativeInbox()
         _nativeRevert.value = null
         restoreCachedModelsIfEmpty(currentCatalogOrigin())
         val id = newId("ses", descending = true)
@@ -1709,7 +1795,7 @@ class OpenCodeChatBackend(
     override fun selectConversation(id: String) {
         childInteractionRefresh.cancel()
         _childInteractions.value = emptyList()
-        _nativeInbox.value = NativeInboxState()
+        clearNativeInbox()
         _nativeRevert.value = null
         val conv = _conversations.value.find { it.id == id }
             ?: Conversation(id = id, title = "OpenCode 聊天", sessionId = id, agent = AgentKind.OPENCODE)
@@ -1929,11 +2015,16 @@ class OpenCodeChatBackend(
             // images show as previews, other files sent by the app by name; files by path come from the text's list
             val inline = atts.filter { !it.base64.isNullOrBlank() }
             ai.antigem.data.files.AttachedFiles.rememberMessage(application, conv.id, "opencode", msgId, atts)
-            transcript.addLocalPrompt(msgId, text, atts.filter { !it.reference && it !in inline }.map { it.name }, inline)
-            turnStartedAt = System.nanoTime()
-            lastActivityAt = System.currentTimeMillis()
-            startWatchdog()
-            emitNow()
+            if (busy) {
+                // Keep queued messages in the unified queued-messages card until OpenCode consumes them into the transcript.
+                addPendingQueued(conv.id, msgId, text, atts.size)
+            } else {
+                transcript.addLocalPrompt(msgId, text, atts.filter { !it.reference && it !in inline }.map { it.name }, inline)
+                turnStartedAt = System.nanoTime()
+                lastActivityAt = System.currentTimeMillis()
+                startWatchdog()
+                emitNow()
+            }
             if (conv.id !in created) {
                 conversationCatalog.localRows[conv.id] = updated
                 running.add(conv.id)
@@ -1985,11 +2076,20 @@ class OpenCodeChatBackend(
                     put("text", (listOf(args) + notes).filter { it.isNotBlank() }.joinToString("\n\n"))
                     if (files.isNotEmpty()) put("files", JsonArray(files))
                 }, slashLocation)
-                if (r.isFailure) fail(msgId, "OpenCode 没能执行 /$slashName", r.exceptionOrNull())
-                else {
+                if (r.isFailure) {
+                    if (busy) {
+                        removePendingQueued(conv.id, msgId)
+                        _toasts.tryEmit("OpenCode 没能执行 /$slashName：${r.exceptionOrNull()?.message ?: "未知错误"}")
+                    } else {
+                        fail(msgId, "OpenCode 没能执行 /$slashName", r.exceptionOrNull())
+                    }
+                } else if (busy) {
+                    if (attachedId == conv.id) refreshNativeInbox(conv.id, slashLocation)
+                    removePendingQueued(conv.id, msgId)
+                } else {
                     transcript.dropLocal(msgId)
                     emitNow()
-                    if (!busy) onAccepted(conv.id)
+                    onAccepted(conv.id)
                 }
                 return@launch
             }
@@ -1999,8 +2099,19 @@ class OpenCodeChatBackend(
                 if (files.isNotEmpty()) put("files", JsonArray(files))
                 if (slashName != null && inventory?.skillIds?.contains(slashName) == true) put("skills", buildJsonArray { add(buildJsonObject { put("id", slashName) }) })
             }, slashLocation)
-            if (r.isFailure) fail(msgId, "OpenCode 没有接收这条消息", r.exceptionOrNull())
-            else if (!busy) onAccepted(conv.id)
+            if (r.isFailure) {
+                if (busy) {
+                    removePendingQueued(conv.id, msgId)
+                    _toasts.tryEmit("OpenCode 没有接收这条消息：${r.exceptionOrNull()?.message ?: "未知错误"}")
+                } else {
+                    fail(msgId, "OpenCode 没有接收这条消息", r.exceptionOrNull())
+                }
+            } else if (busy) {
+                if (attachedId == conv.id) refreshNativeInbox(conv.id, slashLocation)
+                removePendingQueued(conv.id, msgId)
+            } else {
+                onAccepted(conv.id)
+            }
         }
         return true
     }

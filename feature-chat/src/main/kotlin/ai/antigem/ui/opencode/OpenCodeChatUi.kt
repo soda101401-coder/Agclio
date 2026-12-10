@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.dp
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -77,41 +76,6 @@ private fun permissionTitle(action: String): Pair<ImageVector, String> = when (a
     "skill" -> DsRoundedIcons.Extensions to "要使用技能吗？"
     else -> DsRoundedIcons.Security to "允许 $action？"
 }
-
-/** Native server inbox, separate from the app's unsent draft queue. */
-@Composable
-fun OpenCodeInboxPanel(backend: OpenCodeChatBackend, sessionId: String?) {
-    val state by backend.nativeInbox.collectAsState()
-    if (sessionId == null || state.sessionId != sessionId || state.items.isEmpty()) return
-    DsGroupedCard {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text("待处理消息 · ${state.items.size}" + if (state.unavailable) " · 状态待同步" else "",
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
-                state.items.forEachIndexed { index, item ->
-                    if (index > 0) DsHairlineDivider()
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                            Text(item.text.ifBlank {
-                                when (item.type) { "compaction" -> "上下文压缩"; "move" -> "工作区移动"; "synthetic" -> "后台通知"; else -> "待处理内容" }
-                            }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                            Text(when (item.delivery) { "steer" -> "下一次模型调用"; "queue" -> "当前任务结束后"; else -> "等待处理" },
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (item.type == "user") {
-                            val enabled = !state.unavailable && state.busyId == null
-                            if (item.delivery == "queue") DsButton(text = "提前发送", kind = DsButtonKind.TEXT,
-                                contentColor = chatContentColors().interaction, enabled = enabled, onClick = { backend.changeNativeInbox(sessionId, item.id, "steer") })
-                            DsButton(text = "取消", kind = DsButtonKind.TEXT, enabled = enabled,
-                                loading = state.busyId == item.id, onClick = { backend.changeNativeInbox(sessionId, item.id, null) })
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 
 /** A reversible boundary is already staged in OpenCode, possibly by another client.
  * This is a review of the actual staged changes, never an instruction to stage files. */
