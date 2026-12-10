@@ -3,7 +3,11 @@ package ai.antigem.data.agent
 import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.data.agent.paseo.PaseoChatBackend
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.Conversation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Owns multi-backend lifecycle routing inside `data.agent` so [ai.antigem.ui.chat.ChatViewModel]
@@ -20,6 +24,11 @@ class AgentBackendRegistry(
     private val dsh: AgentChatBackend? = null
 ) {
     private val legacyBackends: List<AgentChatBackend> = listOfNotNull(agy, claude, openCode, codex, dsh)
+
+    /** Combines run states across every registered native backend without hardcoding agent kinds. */
+    fun nativeRunStates(): Flow<List<AgentRunSnapshot>> =
+        if (legacyBackends.isEmpty()) flowOf(emptyList())
+        else combine(legacyBackends.map { it.runState }) { it.toList() }
 
     enum class Owner { NATIVE, PASEO, ACP }
 

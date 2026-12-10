@@ -84,12 +84,16 @@ class ChatRunNotification(private val app: Application) {
     }
 
     private fun content(conversation: Conversation, detail: RunNotificationDetails?, phase: RunNotificationPhase): NotificationContent {
-        val agent = if (conversation.paseo) "Paseo" else when (conversation.agent) {
-            AgentKind.AGY -> "Antigravity"
-            AgentKind.CLAUDE -> "Claude Code"
-            AgentKind.OPENCODE -> "OpenCode"
-            AgentKind.CODEX -> "Codex"
-            AgentKind.DSH -> "DeepSeek DSH"
+        val agent = when {
+            !conversation.acpProviderName.isNullOrBlank() -> conversation.acpProviderName!!
+            conversation.paseo -> conversation.paseoProvider?.takeIf { it.isNotBlank() } ?: "Paseo"
+            else -> when (conversation.agent) {
+                AgentKind.AGY -> "Antigravity"
+                AgentKind.CLAUDE -> "Claude Code"
+                AgentKind.OPENCODE -> "OpenCode"
+                AgentKind.CODEX -> "Codex"
+                AgentKind.DSH -> "DeepSeek DSH"
+            }
         }
         return NotificationContent(
             agent = agent,

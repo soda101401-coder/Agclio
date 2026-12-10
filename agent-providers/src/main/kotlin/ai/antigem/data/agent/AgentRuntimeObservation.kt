@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 private val EmptyRunStates: StateFlow<Map<String, AgentRunSnapshot>> =
     MutableStateFlow<Map<String, AgentRunSnapshot>>(emptyMap()).asStateFlow()
+private val EmptyDisplayName: StateFlow<String> = MutableStateFlow("").asStateFlow()
+private val NotStreaming: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()
 
 /**
  * Minimal read-only runtime observation contract consumed by background observers
@@ -22,6 +24,10 @@ interface AgentRuntimeObservation {
     val systemConnectionState: StateFlow<SystemConnectionState>
     /** Unified real-time run snapshots keyed by conversationId for monitor & Live Updates. */
     val activeRunStates: StateFlow<Map<String, AgentRunSnapshot>> get() = EmptyRunStates
+    /** Human-readable model or provider name currently shown in the foreground chat screen. */
+    val currentModelDisplayName: StateFlow<String> get() = EmptyDisplayName
+    /** Whether the foreground chat screen is currently streaming a turn. */
+    val isCurrentChatStreaming: StateFlow<Boolean> get() = NotStreaming
     suspend fun loadClaudeMessages(conversationId: String): List<ChatMessage>
     suspend fun loadOpenCodeMessages(conversationId: String): List<ChatMessage>
     suspend fun loadCodexMessages(conversationId: String): List<ChatMessage>

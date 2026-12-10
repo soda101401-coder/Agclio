@@ -225,7 +225,8 @@ internal object AgentLiveUpdateNotification {
         agent: AgentKind,
         phase: AgentRunPhase,
         conversationId: String,
-        taskStartedAtMs: Long?
+        taskStartedAtMs: Long?,
+        displayName: String = ""
     ) {
         if (!phase.isTerminal) return
         val elapsed = taskStartedAtMs?.takeIf { it > 0L }?.let {
@@ -248,7 +249,7 @@ internal object AgentLiveUpdateNotification {
             val builder = Notification.Builder(app, CHANNEL_ID)
                 .setSmallIcon(actionIconOf(phase))
                 .setColor(badgeColorOf(resolveIslandPalette(app), phase))
-                .setSubText(listOfNotNull(agentShortLabel(agent), elapsed).joinToString(" · "))
+                .setSubText(listOfNotNull(displayName.ifBlank { agentShortLabel(agent) }, elapsed).joinToString(" · "))
                 .setContentTitle(buildSemanticContent(phase, phaseLabel))
                 .setContentText(finishedText)
                 .setShortCriticalText(phaseLabel)
@@ -360,13 +361,14 @@ internal object AgentLiveUpdateNotification {
         val snap = active.singleOrNull()
         if (snap != null) {
             val agent = if (conversation?.paseo == true) "Paseo" else agentShortLabel(snap.agent)
+            val source = snap.displayName.ifBlank { agent }
             val model = conversation?.modelId?.trim()?.takeIf { it.isNotEmpty() }
-            if (model != null) return "$agent · $model"
+            if (model != null && snap.displayName.isBlank()) return "$agent · $model"
             val ops = buildCompactOperationsText(app, snap, maxItems = 1)
-            return if (ops.isNotBlank()) "$agent · $ops" else agent
+            return if (ops.isNotBlank()) "$source · $ops" else source
         }
         return active.take(2).joinToString(" · ") {
-            "${agentShortLabel(it.agent)}: ${it.phase.compactLabel()}"
+            "${it.displayName.ifBlank { agentShortLabel(it.agent) }}: ${it.phase.compactLabel()}"
         }
     }
 

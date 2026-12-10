@@ -126,6 +126,8 @@ data class OperationSummaryCount(
 data class AgentRunSnapshot(
     val conversationId: String = "",
     val agent: AgentKind = AgentKind.AGY,
+    /** Frontend-resolved model or provider display name for Live Updates / status surfaces. */
+    val displayName: String = "",
     val phase: AgentRunPhase = AgentRunPhase.IDLE,
     val label: String = "",
     val targetObject: String? = null,

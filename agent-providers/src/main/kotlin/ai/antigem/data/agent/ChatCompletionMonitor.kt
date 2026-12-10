@@ -8,7 +8,13 @@ import android.os.Vibrator
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.OperationSummaryCount
+import ai.antigem.domain.model.ToolCall
+import ai.antigem.domain.model.ToolSemanticCategory
+import ai.antigem.domain.model.ToolType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,7 +34,8 @@ import kotlinx.coroutines.launch
 /**
  * Notices when a chat stops working: it was shown as running in the sidebar or active run state and no longer is
  * (for a short settle time, so a flicker between steps does not count). Gives a subtle vibration, publishes completion
- * events, and exposes [liveRunStates] so notifications and Android Live Updates share a single consistent source of truth.
+ * events, and exposes [liveRunStates] so notifications and Android Live Updates share a single consistent source of truth
+ * driven by the unified frontend chat state (works uniformly across Native, ACP, Paseo, and future agents).
  */
 object ChatCompletionMonitor {
     // one thread: the monitor's state is only touched from here
@@ -47,7 +54,7 @@ object ChatCompletionMonitor {
     val events: SharedFlow<Conversation> = _events.asSharedFlow()
 
     private val _liveRunStates = MutableStateFlow<Map<String, AgentRunSnapshot>>(emptyMap())
-    /** Unified live run snapshots combining backend [AgentRuntimeObservation.activeRunStates] and conversation running flags. */
+    /** Unified live run snapshots combining frontend chat state, backend run states, and conversation running flags. */
     val liveRunStates: StateFlow<Map<String, AgentRunSnapshot>> = _liveRunStates.asStateFlow()
 
     fun setVibrate(on: Boolean) {
@@ -72,6 +79,13 @@ object ChatCompletionMonitor {
      */
     private fun settleMs(c: Conversation): Long = if (c.agent != AgentKind.AGY) 300L else 1200L
 
+    private data class FrontendChatObservation(
+        val conversation: Conversation?,
+        val messages: List<ChatMessage>,
+        val modelDisplayName: String,
+        val isStreaming: Boolean
+    )
+
     private suspend fun loop(source: AgentRuntimeObservation) {
         // all on one thread (see [scope]), so the maps need no locking
         val busyState = HashMap<String, Boolean>()
@@ -91,32 +105,61 @@ object ChatCompletionMonitor {
             return byId.values.toList()
         }
 
-        // reacts the moment the running state or activeRunStates changes, instead of polling
+        val frontendFlow = combine(
+            source.currentConversation,
+            source.messages,
+            source.currentModelDisplayName,
+            source.isCurrentChatStreaming
+        ) { currentConv, msgs, modelName, streaming ->
+            FrontendChatObservation(currentConv, msgs, modelName, streaming)
+        }
+
+        // reacts the moment the frontend chat state, running flag, or activeRunStates changes
         combine(
             source.allConversations,
             source.systemConnectionState.map { it.isHubOnline }.distinctUntilChanged(),
-            source.activeRunStates
-        ) { convs, hubOnline, runStates ->
-            Triple(convs, hubOnline, runStates)
-        }.collect { (convs, hubOnline, runStates) ->
+            source.activeRunStates,
+            frontendFlow
+        ) { convs, hubOnline, runStates, frontend ->
+            Quad(convs, hubOnline, runStates, frontend)
+        }.collect { (convs, hubOnline, runStates, frontend) ->
             val seen = HashSet<String>()
             val mergedStates = LinkedHashMap<String, AgentRunSnapshot>()
+            val convById = convs.associateBy { it.id }
+
+            val frontendConv = frontend.conversation
+            val frontendSnapshot = frontendConv?.let { conv ->
+                deriveFrontendSnapshot(
+                    conversation = conv,
+                    messages = frontend.messages,
+                    isStreaming = frontend.isStreaming,
+                    displayName = resolveDisplayName(conv, frontend.modelDisplayName)
+                )
+            }
 
             for (c in convs) {
                 seen += c.id
-                val snapshot = runStates[c.id]
-                // the same signal the sidebar's running dot uses, unified with backend activeRunStates
+                val displayName = resolveDisplayName(
+                    conversation = c,
+                    foregroundModelName = if (c.id == frontendConv?.id) frontend.modelDisplayName else ""
+                )
+                val backendSnapshot = runStates[c.id]
+                val uiSnapshot = if (c.id == frontendConv?.id) frontendSnapshot else null
+                val merged = mergeSnapshots(c, backendSnapshot, uiSnapshot, displayName)
+
+                // the same signal the sidebar's running dot uses, unified with frontend & backend states
                 val convBusy = (c.isRunning && (hubOnline || c.agent != AgentKind.AGY)) ||
                     (c.agent == AgentKind.AGY && hubOnline && c.notFullyIdle)
-                val busy = if (snapshot != null && snapshot.phase != AgentRunPhase.IDLE) snapshot.isActive else convBusy
+                val busy = if (merged != null && merged.phase != AgentRunPhase.IDLE) merged.isActive else convBusy
 
-                if (snapshot != null && (snapshot.isActive || snapshot.phase != AgentRunPhase.IDLE)) {
-                    mergedStates[c.id] = snapshot
+                if (merged != null && (merged.isActive || merged.phase != AgentRunPhase.IDLE)) {
+                    mergedStates[c.id] = merged
                 } else if (convBusy) {
                     val phase = if (c.runPhase.isActive) c.runPhase else AgentRunPhase.GENERATING
                     mergedStates[c.id] = AgentRunSnapshot(
                         conversationId = c.id,
                         agent = c.agent,
+                        displayName = displayName,
                         phase = phase,
                         label = c.runSummary.orEmpty(),
                         updatedAtMs = c.updatedAt
@@ -138,7 +181,7 @@ object ChatCompletionMonitor {
                             onFinished(c)
                             val remaining = activeSnapshotsForLiveUpdate()
                             if (remaining.isEmpty()) {
-                                val phase = snapshot?.phase?.takeIf { it.isTerminal }
+                                val phase = merged?.phase?.takeIf { it.isTerminal }
                                     ?: if (c.runStatus.contains("FAIL", ignoreCase = true) || c.runStatus.contains("ERROR", ignoreCase = true)) {
                                         AgentRunPhase.FAILED
                                     } else {
@@ -149,7 +192,8 @@ object ChatCompletionMonitor {
                                     agent = c.agent,
                                     phase = phase,
                                     conversationId = c.id,
-                                    taskStartedAtMs = finishedSnapshot?.startedAtMs
+                                    taskStartedAtMs = finishedSnapshot?.startedAtMs,
+                                    displayName = finishedSnapshot?.displayName?.ifBlank { displayName } ?: displayName
                                 )
                             } else {
                                 AgentLiveUpdateNotification.update(app, remaining, source.allConversations.value)
@@ -160,11 +204,25 @@ object ChatCompletionMonitor {
                 }
             }
 
+            // Preserve any active foreground chat not yet listed in allConversations (e.g., brand-new draft turn)
+            if (frontendConv != null && frontendConv.id !in mergedStates && frontendSnapshot?.isActive == true) {
+                seen += frontendConv.id
+                mergedStates[frontendConv.id] = frontendSnapshot
+                lastActiveSnapshot[frontendConv.id] = frontendSnapshot
+            }
+
             // Preserve any active backend run snapshots not yet reflected in allConversations
             for ((id, snapshot) in runStates) {
                 if (id !in mergedStates && snapshot.isActive) {
-                    mergedStates[id] = snapshot
-                    lastActiveSnapshot[id] = snapshot
+                    val conv = convById[id] ?: frontendConv?.takeIf { it.id == id }
+                    val displayName = conv?.let {
+                        resolveDisplayName(it, if (it.id == frontendConv?.id) frontend.modelDisplayName else "")
+                    }.orEmpty()
+                    val enriched = if (displayName.isNotBlank() && snapshot.displayName.isBlank()) {
+                        snapshot.copy(displayName = displayName)
+                    } else snapshot
+                    mergedStates[id] = enriched
+                    lastActiveSnapshot[id] = enriched
                 }
             }
 
@@ -177,6 +235,120 @@ object ChatCompletionMonitor {
                 AgentLiveUpdateNotification.update(app, activeNow, convs)
             }
         }
+    }
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+    private fun resolveDisplayName(conversation: Conversation, foregroundModelName: String): String {
+        if (foregroundModelName.isNotBlank()) return foregroundModelName
+        val provider = conversation.acpProviderName?.takeIf { it.isNotBlank() }
+            ?: conversation.paseoProvider?.takeIf { it.isNotBlank() }
+        val model = conversation.modelId.takeIf { it.isNotBlank() }?.substringAfterLast(':')
+        return when {
+            provider != null && model != null && !model.contains(provider, ignoreCase = true) -> "$provider · $model"
+            model != null -> model
+            provider != null -> provider
+            else -> ""
+        }
+    }
+
+    private fun mergeSnapshots(
+        conversation: Conversation,
+        backend: AgentRunSnapshot?,
+        frontend: AgentRunSnapshot?,
+        displayName: String
+    ): AgentRunSnapshot? {
+        if (backend == null && frontend == null) return null
+        val base = when {
+            backend == null -> frontend!!
+            frontend == null -> backend
+            // Prefer backend attention/plan/tool phases, but let frontend enrich generic IDLE/GENERATING
+            backend.phase == AgentRunPhase.IDLE && frontend.isActive -> frontend
+            backend.phase == AgentRunPhase.GENERATING && frontend.phase.isActive &&
+                frontend.phase != AgentRunPhase.GENERATING && frontend.phase != AgentRunPhase.WAITING_MODEL ->
+                backend.copy(
+                    phase = frontend.phase,
+                    targetObject = backend.targetObject ?: frontend.targetObject,
+                    operationCounts = backend.operationCounts.ifEmpty { frontend.operationCounts }
+                )
+            else -> backend.copy(
+                operationCounts = backend.operationCounts.ifEmpty { frontend.operationCounts },
+                targetObject = backend.targetObject ?: frontend.targetObject
+            )
+        }
+        val effectiveName = displayName.ifBlank { base.displayName }
+        return if (base.displayName != effectiveName) base.copy(displayName = effectiveName) else base
+    }
+
+    /**
+     * Derives a backend-agnostic [AgentRunSnapshot] directly from the unified frontend chat message list,
+     * so every model/provider (including arbitrary ACP CLIs and future agents) gets Live Update feedback
+     * without per-backend adapter code.
+     */
+    private fun deriveFrontendSnapshot(
+        conversation: Conversation,
+        messages: List<ChatMessage>,
+        isStreaming: Boolean,
+        displayName: String
+    ): AgentRunSnapshot? {
+        val convMessages = messages.filter { it.conversationId == conversation.id }
+        val lastUserIdx = convMessages.indexOfLast { it.role == MessageRole.USER }
+        val turnMessages = if (lastUserIdx >= 0) convMessages.subList(lastUserIdx + 1, convMessages.size) else convMessages
+        val assistantMessages = turnMessages.filter { it.role == MessageRole.ASSISTANT }
+        val allTools = assistantMessages.flatMap { it.toolCalls }
+
+        val pendingApproval = allTools.lastOrNull {
+            it.status.equals("PENDING", ignoreCase = true) || it.status.equals("AWAITING_APPROVAL", ignoreCase = true)
+        }
+        val pendingQuestion = allTools.lastOrNull {
+            it.toolType == ToolType.ASK_CHOICE && it.status.equals("RUNNING", ignoreCase = true)
+        }
+        val runningTool = allTools.lastOrNull { it.status.equals("RUNNING", ignoreCase = true) }
+        val streamingMsg = assistantMessages.lastOrNull { it.isStreaming }
+
+        val active = isStreaming || streamingMsg != null || pendingApproval != null || pendingQuestion != null || runningTool != null
+        if (!active) return null
+
+        val phase = when {
+            pendingApproval != null -> AgentRunPhase.WAITING_APPROVAL
+            pendingQuestion != null -> AgentRunPhase.WAITING_INPUT
+            runningTool != null -> AgentRunPhase.fromToolCategory(toolSemanticCategory(runningTool))
+            streamingMsg != null && !streamingMsg.thoughtText.isNullOrBlank() && streamingMsg.content.isBlank() ->
+                AgentRunPhase.THINKING
+            streamingMsg != null && streamingMsg.content.isNotBlank() -> AgentRunPhase.GENERATING
+            else -> AgentRunPhase.WAITING_MODEL
+        }
+        val counts = allTools
+            .groupingBy(::toolSemanticCategory)
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { OperationSummaryCount(it.key, it.value) }
+        val startedAt = assistantMessages.firstOrNull()?.createdAt?.takeIf { it > 0L }
+            ?: convMessages.getOrNull(lastUserIdx)?.createdAt?.takeIf { it > 0L }
+
+        return AgentRunSnapshot(
+            conversationId = conversation.id,
+            agent = conversation.agent,
+            displayName = displayName,
+            phase = phase,
+            targetObject = runningTool?.name?.takeIf { it.isNotBlank() },
+            startedAtMs = startedAt,
+            updatedAtMs = System.currentTimeMillis(),
+            operationCounts = counts
+        )
+    }
+
+    private fun toolSemanticCategory(tool: ToolCall): ToolSemanticCategory = when (tool.toolType) {
+        ToolType.VIEW_FILE, ToolType.LIST_DIR -> ToolSemanticCategory.READ_FILE
+        ToolType.GREP_SEARCH, ToolType.FIND -> ToolSemanticCategory.SEARCH
+        ToolType.SEARCH_WEB, ToolType.READ_URL -> ToolSemanticCategory.WEB
+        ToolType.EDIT_FILE -> ToolSemanticCategory.EDIT_FILE
+        ToolType.BASH -> ToolSemanticCategory.RUN_COMMAND
+        ToolType.MCP -> ToolSemanticCategory.MCP
+        ToolType.ASK_CHOICE -> ToolSemanticCategory.INTERACTION
+        ToolType.GENERATE_IMAGE -> ToolSemanticCategory.IMAGE
+        else -> ToolSemanticCategory.OTHER
     }
 
     private fun onFinished(c: Conversation) {

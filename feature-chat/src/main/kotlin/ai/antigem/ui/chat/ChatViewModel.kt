@@ -418,9 +418,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     override val activeRunStates: StateFlow<Map<String, ai.antigem.domain.model.AgentRunSnapshot>> =
         combine(
-            combine(agyBackend.runState, claudeBackend.runState, openCodeBackend.runState, codexBackend.runState, dshBackend.runState) { agy, claude, openCode, codex, dsh ->
-                listOf(agy, claude, openCode, codex, dsh)
-            },
+            backendRegistry.nativeRunStates(),
             acpRunSnapshots,
             paseoBackend.runStates,
         ) { native, acp, paseo ->
@@ -458,6 +456,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val isRefreshingModels = routed({ if (it.kind == AgentKind.OPENCODE) openCodeBackend.chatIsRefreshingModels else it.isRefreshingModels },
         acpFallback = true, paseoFallback = false, acp = { it.connecting })
     val selectedModelId = routed(AgentChatBackend::selectedModelId, acpFallback = "", acpControls = { it.modelId })
+    override val currentModelDisplayName: StateFlow<String> = combine(
+        availableModels,
+        selectedModelId,
+        store.currentConversation
+    ) { models, selectedId, conv ->
+        val matched = models.firstOrNull { it.id == selectedId }
+            ?: conv?.modelId?.takeIf { it.isNotBlank() }?.let { mid -> models.firstOrNull { it.id == mid } }
+        val modelLabel = matched?.name?.takeIf { it.isNotBlank() }
+            ?: selectedId.takeIf { it.isNotBlank() }?.substringAfterLast(':')
+            ?: conv?.modelId?.takeIf { it.isNotBlank() }?.substringAfterLast(':')
+            ?: ""
+        val providerLabel = conv?.acpProviderName?.takeIf { it.isNotBlank() }
+            ?: conv?.paseoProvider?.takeIf { it.isNotBlank() }
+        when {
+            modelLabel.isNotBlank() && providerLabel != null && !modelLabel.contains(providerLabel, ignoreCase = true) ->
+                "$providerLabel · $modelLabel"
+            modelLabel.isNotBlank() -> modelLabel
+            providerLabel != null -> providerLabel
+            else -> ""
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, "")
     val preferredModelName = agyBackend.preferredModelName
     /**
      * Claude's plan limits as the model pill's quota: the 5-hour limit, or the weekly one (the user's choice in the
@@ -733,6 +752,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         AgentKind.CLAUDE -> claudeBackend.isCurrentChatActivelyRunning
         AgentKind.OPENCODE, AgentKind.CODEX, AgentKind.DSH -> backend.isStreaming
     } }, paseoBackend.isStreaming, acpFallback = false, acp = { it.busy && !it.connecting })
+    override val isCurrentChatStreaming: StateFlow<Boolean> get() = isCurrentChatActivelyRunning
     val isCurrentChatBackgroundActive = routed({ if (it.kind == AgentKind.AGY) agyBackend.isCurrentChatBackgroundActive else flowOf(false) }, acpFallback = false)
     fun terminateInstance(conversationId: String) {
         val conversation = conversationFor(conversationId)
