@@ -616,44 +616,20 @@ internal fun managedCliVersion(agent: String, runtimeId: String, inventoryRevisi
 @Composable
 internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?, log: String,
     agent: String? = null, local: LocalCliJobs.JobState? = null) {
-    val action = local?.kind ?: kind ?: return
     val active = local?.running ?: running
+    val action = local?.kind ?: kind ?: if (active) "install" else return
     val result = if (local != null) local.exitCode else exitCode
     val output = local?.log ?: log
     var expanded by remember(action) { mutableStateOf(false) }
-    val context = LocalContext.current
     val title = stringResource(if (action == "update") R.string.agclio_cli_update else R.string.agclio_cli_install)
     Column(Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.sm)) {
         if (active) {
-            val downloaded = local?.downloadedBytes
-            val total = local?.totalBytes
-            val extracting = local?.extracting == true
-            val fraction = if (downloaded != null && total != null && total > 0L && !extracting) {
-                (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-            } else null
-            when {
-                extracting -> DsIndeterminateProgress("正在校验并解压…")
-                fraction != null && downloaded != null && total != null -> {
-                    ai.antigem.ui.designsystem.DsProgress(
-                        progress = fraction,
-                        label = stringResource(R.string.agclio_cli_running, title),
-                        showPercent = true
-                    )
-                    Text(
-                        "${android.text.format.Formatter.formatFileSize(context, downloaded)} / ${android.text.format.Formatter.formatFileSize(context, total)}",
-                        style = AntiGemDesign.typography.rowSubtitle
-                    )
-                }
-                else -> {
-                    DsIndeterminateProgress(stringResource(R.string.agclio_cli_running, title))
-                    if (downloaded != null) {
-                        Text(
-                            "已下载 ${android.text.format.Formatter.formatFileSize(context, downloaded)}",
-                            style = AntiGemDesign.typography.rowSubtitle
-                        )
-                    }
-                }
-            }
+            ComponentTransferProgress(
+                label = stringResource(R.string.agclio_cli_running, title),
+                downloaded = local?.downloadedBytes,
+                total = local?.totalBytes,
+                processingLabel = if (local?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null
+            )
             if (local != null && agent != null) {
                 DsButton(text = stringResource(R.string.accounts_ui_cancel), kind = DsButtonKind.TEXT,
                     onClick = { local.runtimeId?.let { LocalCliJobs.cancel(it, agent) } })

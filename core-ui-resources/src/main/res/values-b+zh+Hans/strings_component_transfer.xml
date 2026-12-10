@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="component_transfer_bytes">正在下载 · %1$s / %2$s</string>
+    <string name="component_transfer_received">已下载 %1$s</string>
+    <string name="component_transfer_unpacking">正在校验并解压…</string>
+    <string name="component_transfer_batch">正在向目标环境导入组件…</string>
+    <string name="component_transfer_dsh">正在安装 DeepSeek Harness…</string>
+    <string name="component_transfer_waiting_packages">正在等待包管理器返回安装信息…</string>
+    <string name="component_transfer_adb">正在安装 Android 平台工具…</string>
+    <string name="component_transfer_gh">正在安装 GitHub CLI…</string>
+    <string name="component_transfer_gh_processing">正在校验并安装 GitHub CLI…</string>
+</resources>

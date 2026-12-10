@@ -244,7 +244,13 @@ private fun InstallCard(state: GitHubManager.State, cardBg: Color) {
                 kind = DsButtonKind.PRIMARY
             )
         } else {
-            DsLoadingRow(label = state.installLog.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))
+            ComponentTransferProgress(
+                label = stringResource(R.string.component_transfer_gh),
+                downloaded = state.installDownloadedBytes,
+                total = state.installTotalBytes,
+                processingLabel = if (state.installProcessing)
+                    stringResource(R.string.component_transfer_gh_processing) else null
+            )
         }
         if (state.installLog.isNotEmpty()) DevToolLog(state.installLog)
         state.installError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }

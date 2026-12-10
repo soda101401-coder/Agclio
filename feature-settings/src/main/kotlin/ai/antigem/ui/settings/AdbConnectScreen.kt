@@ -231,7 +231,7 @@ fun AdbConnectScreen(cardBg: Color) {
                 }
             }
             if (state.installing) {
-                DsLoadingRow(state.installLog.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))
+                ComponentTransferProgress(label = stringResource(R.string.component_transfer_adb))
             }
             if (state.installLog.isNotEmpty()) DevToolLog(state.installLog)
             state.installError?.let {

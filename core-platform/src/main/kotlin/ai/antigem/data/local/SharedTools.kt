@@ -375,8 +375,12 @@ object SharedTools {
     }
 
     /** GitHub settings prefer the shared Rust component store so `gh` downloads once and imports cleanly across environments. */
-    suspend fun installNativeGitHubCli(context: Context, runtime: RuntimeEnvironment,
-        onLine: (String) -> Unit): String {
+    suspend fun installNativeGitHubCli(
+        context: Context,
+        runtime: RuntimeEnvironment,
+        onTransfer: (downloaded: Long?, total: Long?, processing: Boolean) -> Unit,
+        onLine: (String) -> Unit,
+    ): String {
         val app = context.applicationContext
         val env = if (supported(app)) withContext(Dispatchers.IO) { installedEnvironment(app, runtime.id) } else null
         if (env != null) {
@@ -403,10 +407,15 @@ object SharedTools {
                         preserveExisting = false,
                         verifyExecution = true,
                         onOutput = { line ->
-                            if (ComponentTasks.downloadProgress(line) == null && line.isNotBlank()) {
+                            val progress = ComponentTasks.downloadProgress(line)
+                            if (progress != null) {
+                                onTransfer(progress.downloadedBytes, progress.totalBytes, false)
+                            } else if (line.isNotBlank()) {
+                                if (line.contains("extracting", ignoreCase = true)) onTransfer(null, null, true)
                                 onLine(line)
                             }
                         },
+                        onImported = { onTransfer(null, null, true) },
                     )
                     check(outcome.success) { outcome.message }
                     result = outcome.message

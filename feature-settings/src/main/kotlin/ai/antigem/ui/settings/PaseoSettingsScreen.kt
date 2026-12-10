@@ -300,7 +300,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 onClick = backend::reconnect
             )
         }
-        if (localService.installing) DsLoadingRow(stringResource(R.string.paseo_local_service_installing))
+        if (localService.installing) ComponentTransferProgress(label = stringResource(R.string.paseo_local_service_installing))
         localService.error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         (startupError ?: error)?.takeIf(String::isNotBlank)?.let {
             DsHintBanner(text = it, tone = DsStatusTone.DANGER)

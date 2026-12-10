@@ -101,6 +101,9 @@ object GitHubManager {
         val refreshing: Boolean = false,
         val installing: Boolean = false,
         val installLog: List<String> = emptyList(),
+        val installDownloadedBytes: Long? = null,
+        val installTotalBytes: Long? = null,
+        val installProcessing: Boolean = false,
         val installError: String? = null,
         /** gh has a token for github.com (works offline; [account] needs the network). */
         val signedIn: Boolean = false,
@@ -496,10 +499,29 @@ object GitHubManager {
         val target = selectTarget()
         if (installJob?.isActive == true || target.remote) return
         installJob = launchBound {
-            _state.update { it.copy(installing = true, installLog = emptyList(), installError = null) }
+            _state.update {
+                it.copy(
+                    installing = true, installLog = emptyList(), installError = null,
+                    installDownloadedBytes = null, installTotalBytes = null, installProcessing = false
+                )
+            }
             val runtime = checkNotNull(boundTarget().runtime)
             val failure = try {
-                val result = SharedTools.installNativeGitHubCli(appContext, runtime) { line ->
+                val result = SharedTools.installNativeGitHubCli(
+                    context = appContext,
+                    runtime = runtime,
+                    onTransfer = { downloaded, total, processing ->
+                        if (selectedTarget === target && target.jobs.isActive) {
+                            _state.update {
+                                it.copy(
+                                    installDownloadedBytes = downloaded,
+                                    installTotalBytes = total,
+                                    installProcessing = processing
+                                )
+                            }
+                        }
+                    }
+                ) { line ->
                     if (selectedTarget === target && target.jobs.isActive && line.isNotBlank()) appendInstallLog(line)
                 }
                 boundTarget()

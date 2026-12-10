@@ -5,9 +5,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 
-import ai.antigem.ui.designsystem.DsIndeterminateProgress
 import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsProgress
 
 import ai.antigem.ui.designsystem.DsStatusTone
 
@@ -264,9 +262,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                     val downloadedBytes = state?.downloadedBytes
                     val totalBytes = state?.totalBytes
                     val extracting = state?.extracting == true
-                    val downloadFraction = if (downloadedBytes != null && totalBytes != null && totalBytes > 0L && !extracting) {
-                        (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                    } else null
+                    val downloadFraction = if (extracting) null else componentTransferFraction(downloadedBytes, totalBytes)
                     val envTool = currentEnvDevTools[tool]
                     val readyInEnv = envTool?.installed == true && envTool.compatible
                     val needsEnvImport = !tool.sdkData && tool != SharedTool.ANDROID_BUILD_TOOLS &&
@@ -515,17 +511,15 @@ internal fun SharedToolsScreen(cardBg: Color) {
 
                         if (busy) {
                             val barModifier = Modifier.fillMaxWidth().padding(top = AntiGemDesign.spacing.sm)
-                            when {
-                                extracting -> DsIndeterminateProgress("正在校验并解压…", modifier = barModifier)
-                                downloadFraction != null && downloadedBytes != null && totalBytes != null ->
-                                    DsProgress(
-                                        progress = downloadFraction,
-                                        label = "${Formatter.formatFileSize(context, downloadedBytes)} / ${Formatter.formatFileSize(context, totalBytes)}",
-                                        modifier = barModifier,
-                                        showPercent = true
-                                    )
-                                else -> DsIndeterminateProgress(status, modifier = barModifier)
-                            }
+                            ComponentTransferProgress(
+                                label = status,
+                                modifier = barModifier,
+                                downloaded = downloadedBytes,
+                                total = totalBytes,
+                                processingLabel = if (extracting)
+                                    state?.message?.takeIf { it.isNotBlank() } ?: stringResource(R.string.component_transfer_unpacking)
+                                else null
+                            )
                         }
 
                         val checkError = checkResult?.exceptionOrNull()?.message
@@ -641,9 +635,7 @@ private fun CliRepositoryImportSection(
         val downloaded = job?.downloadedBytes
         val total = job?.totalBytes
         val extracting = job?.extracting == true
-        val cliFraction = if (downloaded != null && total != null && total > 0L && !extracting) {
-            (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-        } else null
+        val cliFraction = if (extracting) null else componentTransferFraction(downloaded, total)
         val installed = currentStatuses[tool.id]
         val check = rememberComponentUpdateCheck(runtime.identity to tool.id, installed?.version,
             Triple(job?.inventoryRevision, refreshTick, refreshRevision), running)
@@ -733,11 +725,13 @@ private fun CliRepositoryImportSection(
                 val barModifier = Modifier.fillMaxWidth()
                     .padding(horizontal = SettingsDesign.PageGutter)
                     .padding(bottom = AntiGemDesign.spacing.sm)
-                if (cliFraction != null) {
-                    DsProgress(progress = cliFraction, label = subtitle, modifier = barModifier, showPercent = true)
-                } else {
-                    DsIndeterminateProgress(subtitle, modifier = barModifier)
-                }
+                ComponentTransferProgress(
+                    label = subtitle,
+                    modifier = barModifier,
+                    downloaded = downloaded,
+                    total = total,
+                    processingLabel = if (extracting) stringResource(R.string.component_transfer_unpacking) else null
+                )
             }
         }
     }
@@ -770,7 +764,7 @@ private fun CliRepositoryImportSection(
     }
 
     if (importBusy) {
-        DsLoadingRow("正在离线导入组件到目标环境…")
+        ComponentTransferProgress(label = stringResource(R.string.component_transfer_batch))
     }
     if (importFeedback.isNotEmpty()) {
         val failed = importFeedback.filterNot { it.success }

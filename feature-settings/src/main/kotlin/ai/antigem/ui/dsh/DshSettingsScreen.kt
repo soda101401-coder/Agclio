@@ -1,4 +1,7 @@
 package ai.antigem.ui.dsh
+import ai.antigem.core.resources.R
+import ai.antigem.ui.settings.ComponentTransferProgress
+import androidx.compose.ui.res.stringResource
 
 import ai.antigem.data.agent.dsh.DshAccountManager
 import ai.antigem.data.agent.dsh.DshChatBackend
@@ -290,19 +293,10 @@ private fun DshAccountPage(backend: DshChatBackend) {
             when {
                 engineBusy -> {
                     val installing = runtimeStatus.phase == DshLocalRuntime.Phase.INSTALLING
-                    DsLoadingRow(
-                        label = if (installing)
-                            "正在安装 DeepSeek Harness (@deepseek-ai/dsh)…"
-                        else
-                            "正在启动本地 dsh 引擎…"
-                    )
                     if (installing) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "首次安装需下载约 200 个依赖包（~260 MB），已优先尝试 pnpm 并发下载；下方实时显示下载进度。",
-                            style = AntiGemDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        ComponentTransferProgress(label = stringResource(R.string.component_transfer_dsh))
+                    } else {
+                        DsLoadingRow(label = "正在启动本地 dsh 引擎…")
                     }
                     val tailLogs = runtimeStatus.recentLogs.takeLast(6)
                     if (tailLogs.isNotEmpty()) {
@@ -679,12 +673,16 @@ private fun DshServerPage(backend: DshChatBackend) {
 
             if (busy) {
                 Spacer(Modifier.height(10.dp))
-                DsLoadingRow(label = if (installing) "正在安装 ${DshLocalRuntime.NPM_PACKAGE}…" else "正在启动本地引擎…")
+                if (installing) {
+                    ComponentTransferProgress(label = stringResource(R.string.component_transfer_dsh))
+                } else {
+                    DsLoadingRow(label = "正在启动本地引擎…")
+                }
                 if (installing) {
                     Spacer(Modifier.height(6.dp))
                     Text(
                         runtimeStatus.recentLogs.lastOrNull()
-                            ?: "首次安装需下载约 200 个依赖包（~260 MB），已优先尝试 pnpm 并发下载…",
+                            ?: stringResource(R.string.component_transfer_waiting_packages),
                         style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,

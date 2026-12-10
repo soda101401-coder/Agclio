@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="component_transfer_bytes">Downloading · %1$s of %2$s</string>
+    <string name="component_transfer_received">Downloaded %1$s</string>
+    <string name="component_transfer_unpacking">Verifying and unpacking…</string>
+    <string name="component_transfer_batch">Importing components into the target environments…</string>
+    <string name="component_transfer_dsh">Installing DeepSeek Harness…</string>
+    <string name="component_transfer_waiting_packages">Waiting for the package manager to report progress…</string>
+    <string name="component_transfer_adb">Installing Android platform tools…</string>
+    <string name="component_transfer_gh">Installing GitHub CLI…</string>
+    <string name="component_transfer_gh_processing">Verifying and installing GitHub CLI…</string>
+</resources>
