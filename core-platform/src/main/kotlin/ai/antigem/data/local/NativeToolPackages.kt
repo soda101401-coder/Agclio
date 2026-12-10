@@ -290,8 +290,7 @@ internal object NativeToolPackages {
                     ChrootManager.runCtl(context, args, onLine = onLine, timeoutMs = 15 * 60_000L)
                 }
                 currentCoroutineContext().ensureActive()
-                return LocalCommandResult(result.exitCode, (result.out + result.err).joinToString("
-"), 0)
+                return LocalCommandResult(result.exitCode, (result.out + result.err).joinToString("\n"), 0)
             }
             val env = if (termux) "$prefix/bin/env" else "/usr/bin/env"
             val clean = listOf(env, "-u", "GIT_EXEC_PATH", "-u", "GIT_TEMPLATE_DIR", "-u", "GIT_SSL_CAINFO")

@@ -23,7 +23,7 @@ import java.util.UUID
 /**
  * Pure Kotlin wire protocol definitions and JSON codecs for official
  * DeepSeek Harness (`@deepseek-ai/dsh`, `dsh web`) HTTP RPC, `/api/remote.mux`
- * WebSocket multiplexing, and host-owned `account/*` OAuth sign-in.
+ * WebSocket multiplexing, and host-owned `account/` methods OAuth sign-in.
  */
 object DshProtocol {
     const val REMOTE_MUX_PATH = "/api/remote.mux"

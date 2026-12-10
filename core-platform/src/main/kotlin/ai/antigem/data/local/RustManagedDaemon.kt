@@ -333,7 +333,7 @@ internal class RustManagedDaemon(
                 lastInstallLogPublishMs = 0L
                 appendLog("准备在 ${runtime.id} 中安装 ${spec.npmPackage}...")
                 publishState(_state.value.copy(phase = Phase.INSTALLING, runtimeId = runtime.id, error = null, recentLogs = snapshotLogs()))
-                binary = installInRuntime(runtime) { publishInstallLogLine(it) }.getOrElse { failure ->
+                binary = installInRuntime(context, runtime) { publishInstallLogLine(it) }.getOrElse { failure ->
                     if (failure is CancellationException) throw failure
                     val msg = failure.message ?: "安装 ${spec.npmPackage} 失败"
                     failInstall(msg)
