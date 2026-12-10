@@ -5,9 +5,9 @@
     <string name="linux_independent_unavailable">此 APK 缺少所需的 ARM64 原生执行器。</string>
     <string name="linux_independent_open">已安装 · 打开终端</string>
     <string name="linux_independent_install">下载并安装</string>
-    <string name="linux_independent_downloading">当前镜像层下载中 %1$d%% · 点击取消</string>
-    <string name="linux_independent_extracting">解压中 · 点击取消</string>
-    <string name="linux_independent_failed">失败：%1$s · 点击重试</string>
+    <string name="linux_independent_downloading">当前镜像层下载中 %1$d%%</string>
+    <string name="linux_independent_extracting">解压中</string>
+    <string name="linux_independent_failed">失败：%1$s</string>
     <string name="linux_independent_cancelled">已取消 · 点击重试</string>
     <string name="linux_independent_no_root">ARM64 · 无需 Root</string>
     <string name="linux_independent_setup_description">安装 Ubuntu，供终端和兼容的 Agent 作为本地运行环境使用。</string>

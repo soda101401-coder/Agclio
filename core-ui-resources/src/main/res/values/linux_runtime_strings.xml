@@ -5,9 +5,9 @@
     <string name="linux_independent_unavailable">This APK does not contain the required ARM64 native executors.</string>
     <string name="linux_independent_open">Installed · Open terminal</string>
     <string name="linux_independent_install">Download and install</string>
-    <string name="linux_independent_downloading">Downloading current image layer %1$d%% · Tap to cancel</string>
-    <string name="linux_independent_extracting">Extracting · Tap to cancel</string>
-    <string name="linux_independent_failed">Failed: %1$s · Tap to retry</string>
+    <string name="linux_independent_downloading">Downloading current image layer %1$d%%</string>
+    <string name="linux_independent_extracting">Extracting</string>
+    <string name="linux_independent_failed">Failed: %1$s</string>
     <string name="linux_independent_cancelled">Cancelled · Tap to retry</string>
     <string name="linux_independent_no_root">ARM64 · No root</string>
     <string name="linux_independent_setup_description">Install Ubuntu as the local environment for the terminal and compatible agents.</string>
