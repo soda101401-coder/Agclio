@@ -366,20 +366,35 @@ class DshRpcClient(
         return runCatching { Base64.decode(data, Base64.DEFAULT) }.getOrNull()
     }
 
-    /** Switches a session's permission preset through the official `/permission` host command. */
-    suspend fun setPermissionPreset(sessionId: String, preset: String): JsonElement {
+    /**
+     * Switches a session's permission preset.
+     *
+     * Prefers the official `/permission <preset>` host command (which also emits the model-visible
+     * policy notice through `ctx.approval.setPolicy`), strictly verifies `result.kind == "success"`,
+     * and falls back to the typed `permissionPresets/set` Remote if the command path is unavailable
+     * or returns a non-success result. Returns the effective preset name confirmed by the host.
+     */
+    suspend fun setPermissionPreset(sessionId: String, preset: String): String {
         val trimmed = preset.trim()
-        return runCatching {
+        val commandObj = runCatching {
             executeCommand(sessionId, "/permission $trimmed")
-        }.getOrElse {
-            call(
-                "permissionPresets/set",
-                requestArgs {
-                    put("sessionId", JsonPrimitive(sessionId))
-                    put("preset", JsonPrimitive(trimmed))
-                }
-            )
+        }.getOrNull() as? JsonObject
+        val resultObj = commandObj?.get("result") as? JsonObject
+        if (resultObj?.str("kind") == "success") {
+            return trimmed
         }
+        val res = call(
+            "permissionPresets/set",
+            requestArgs {
+                put("sessionId", JsonPrimitive(sessionId))
+                put("preset", JsonPrimitive(trimmed))
+            }
+        ) as? JsonObject
+        val effective = res?.str("currentValue")?.takeIf { it.isNotBlank() }
+        if (effective != null) return effective
+        val cmdErr = resultObj?.takeIf { it.str("kind") == "error" }?.str("text")
+        if (!cmdErr.isNullOrBlank()) throw IllegalStateException(cmdErr)
+        return trimmed
     }
 
     /**
@@ -886,7 +901,7 @@ class DshRpcClient(
             "commands/execute",
             buildJsonObject {
                 put("agentId", JsonPrimitive(sessionId))
-                put("input", JsonPrimitive(commandLine))
+                put("line", JsonPrimitive(commandLine))
             }
         )
 

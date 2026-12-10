@@ -86,6 +86,12 @@ class DshTranscript(
     val isRunning: Boolean get() = running
     val sessionTitle: String? get() = title
     val currentPermissionPreset: String? get() = permissionPreset
+
+    /** Mirrors a confirmed host permission-preset switch until the follow event lands. */
+    fun setLocalPermissionPreset(preset: String) {
+        val trimmed = preset.trim()
+        if (trimmed.isNotEmpty()) permissionPreset = trimmed
+    }
     val currentAgentPreset: String? get() = agentPreset
     val isPlanModeActive: Boolean get() = planModeActive
     val currentGoal: DshGoalState? get() = goalState
@@ -109,9 +115,7 @@ class DshTranscript(
         val values = (rawProjections?.get("values") as? JsonObject) ?: rawProjections
         values?.str("title")?.takeIf { it.isNotBlank() }?.let { title = it }
         values?.str("agentPreset")?.takeIf { it.isNotBlank() }?.let { agentPreset = it }
-        (values?.get("permissions") as? JsonObject)?.str("currentValue")?.takeIf { it.isNotBlank() }?.let {
-            permissionPreset = it
-        }
+        permissionPreset = (values?.get("permissions") as? JsonObject)?.str("currentValue")?.takeIf { it.isNotBlank() }
         (values?.get("plan") as? JsonObject)?.let { planObj ->
             val active = planObj.bool("active") == true
             val pending = planObj.bool("pending") == true
@@ -188,8 +192,12 @@ class DshTranscript(
             "assistant/message" -> clearDraft()
             "session/title" -> (data.str("title") ?: event.str("title"))?.takeIf { it.isNotBlank() }?.let { title = it }
             "agent/inbox/spliced" -> if (fresh) applyInboxSplice(data)
+            "permission/preset" -> {
+                val preset = data.str("preset") ?: event.str("preset")
+                if (!preset.isNullOrBlank()) permissionPreset = preset
+            }
             "approval/policy" -> {
-                val preset = data.str("preset") ?: data.str("currentValue") ?: data.str("value")
+                val preset = data.str("preset") ?: data.str("currentValue")
                 if (!preset.isNullOrBlank()) permissionPreset = preset
             }
             "plan-mode/entered", "plan/enter" -> planModeActive = true

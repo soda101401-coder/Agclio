@@ -787,8 +787,11 @@ class DshBackendService(
         val trimmed = preset.trim()
         if (trimmed.isEmpty()) return@withRpc
         val sessionId = _currentConversation.value?.id ?: createAndSelectSession().getOrThrow()
-        client.setPermissionPreset(sessionId = sessionId, preset = trimmed)
-        _activePermissionPreset.value = trimmed
+        val effective = client.setPermissionPreset(sessionId = sessionId, preset = trimmed)
+        _activePermissionPreset.value = effective
+        if (_currentConversation.value?.id == sessionId) {
+            activeTranscript?.setLocalPermissionPreset(effective)
+        }
     }
 
     suspend fun selectAgentPreset(presetId: String): Result<Unit> = withRpc { client ->
@@ -944,8 +947,11 @@ class DshBackendService(
         val sid = sessionId.ifBlank { _currentConversation.value?.id.orEmpty() }
         if (sid.isNotBlank()) {
             runCatching {
-                client.setPermissionPreset(sid, preset)
-                _activePermissionPreset.value = preset
+                val effective = client.setPermissionPreset(sid, preset)
+                _activePermissionPreset.value = effective
+                if (_currentConversation.value?.id == sid) {
+                    activeTranscript?.setLocalPermissionPreset(effective)
+                }
             }.onFailure { Log.w(TAG, "setPermissionPreset($preset) failed: ${it.message}") }
         }
     }

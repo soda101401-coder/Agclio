@@ -487,7 +487,9 @@ class DshChatBackend(
                 }
             }
             "permission_preset" -> scope.launch {
-                service.setPermissionPreset(choiceId)
+                service.setPermissionPreset(choiceId).onFailure { err ->
+                    android.util.Log.w("DshChatBackend", "setPermissionPreset($choiceId) failed: ${err.message}")
+                }
             }
             "agent_preset" -> scope.launch {
                 service.selectAgentPreset(choiceId)
