@@ -397,9 +397,9 @@ class DshChatBackend(
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
         combine(
             combine(modelCatalog, reasoningEffort) { a, b -> a to b },
-            combine(permissionPresets, activePermissionPreset, connected) { a, b, c -> Triple(a, b, c) },
+            combine(permissionPresets, activePermissionPreset) { a, b -> a to b },
             combine(agentPresets, activeAgentPreset) { a, b -> a to b }
-        ) { (catalog, selectedEffort), (permPresets, activePerm, isConnected), (aPresets, activeAgent) ->
+        ) { (catalog, selectedEffort), (permPresets, activePerm), (aPresets, activeAgent) ->
             val controls = ArrayList<AgentControl>(3)
             val allModels = catalog.providers.asSequence().flatMap { it.models.asSequence() }
             val spec = allModels.firstOrNull { it.compositeId.equals(modelId, ignoreCase = true) }
@@ -408,8 +408,10 @@ class DshChatBackend(
                     allModels.firstOrNull { it.compositeId.equals(defId, ignoreCase = true) }
                 }
             val efforts = spec?.reasoningEfforts.orEmpty()
-            if (efforts.isNotEmpty()) {
-                val active = selectedEffort.takeIf { it in efforts } ?: efforts.firstOrNull()
+            if (efforts.size > 1) {
+                val active = selectedEffort.takeIf { it in efforts }
+                    ?: spec?.defaultReasoningEffort?.takeIf { it in efforts }
+                    ?: efforts.firstOrNull()
                 controls += AgentControl(
                     id = "reasoning",
                     label = "推理",
@@ -430,16 +432,13 @@ class DshChatBackend(
                     category = "thought_level"
                 )
             }
-            val effectivePermPresets = permPresets.ifEmpty {
-                if (isConnected) DEFAULT_PERMISSION_PRESETS else emptyList()
-            }
-            if (effectivePermPresets.isNotEmpty()) {
-                val active = activePerm.takeIf { id -> effectivePermPresets.any { it.id == id } }
+            if (permPresets.isNotEmpty()) {
+                val active = activePerm.takeIf { id -> permPresets.any { it.id == id } }
                 controls += AgentControl(
                     id = "permission_preset",
                     label = "权限",
                     selectedId = active,
-                    choices = effectivePermPresets.map { preset ->
+                    choices = permPresets.map { preset ->
                         AgentControlChoice(
                             id = preset.id,
                             label = permissionPresetLabel(preset),
@@ -467,15 +466,6 @@ class DshChatBackend(
             }
             controls
         }
-
-    private companion object {
-        val DEFAULT_PERMISSION_PRESETS = listOf(
-            DshPermissionPreset(id = "read-only", label = "只读"),
-            DshPermissionPreset(id = "workspace-write", label = "工作区可写"),
-            DshPermissionPreset(id = "auto", label = "自动允许"),
-            DshPermissionPreset(id = "danger-full-access", label = "完全访问")
-        )
-    }
 
     private fun permissionPresetLabel(preset: DshPermissionPreset): String = when (preset.id.lowercase()) {
         "read-only" -> "只读"

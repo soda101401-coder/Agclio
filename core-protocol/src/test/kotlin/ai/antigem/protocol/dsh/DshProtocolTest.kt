@@ -85,4 +85,61 @@ class DshProtocolTest {
         assertEquals("c-42", ready.clientId)
         assertEquals("/root", ready.hostHome)
     }
+
+    @Test
+    fun decodeModelCatalogHandlesOfficialGroupsAndNestedReasoning() {
+        val raw = DshProtocol.json.parseToJsonElement(
+            """{
+              "default": {"provider": "deepseek-account", "model": "deepseek-flash", "reasoningEffort": "medium"},
+              "groups": [
+                {
+                  "id": "deepseek-account",
+                  "name": "DeepSeek 账号",
+                  "models": [
+                    {
+                      "id": "deepseek-flash",
+                      "name": "DeepSeek-V4.1-Flash",
+                      "contextWindow": 1048576,
+                      "maxOutputTokens": 393216,
+                      "inputModalities": ["text", "image"],
+                      "reasoning": {"efforts": ["off", "low", "medium", "high"], "defaultEffort": "medium"}
+                    },
+                    {
+                      "id": "deepseek-v4-pro",
+                      "name": "DeepSeek-V4-Pro",
+                      "reasoning": {"efforts": ["off", "low", "medium", "high"]}
+                    }
+                  ]
+                }
+              ]
+            }"""
+        )
+        val catalog = DshProtocol.decodeModelCatalog(raw)
+        assertEquals(1, catalog.providers.size)
+        val models = catalog.providers.first().models
+        assertEquals(2, models.size)
+        assertEquals("deepseek-account:deepseek-flash", models[0].compositeId)
+        assertEquals("DeepSeek-V4.1-Flash", models[0].displayName)
+        assertEquals(listOf("off", "low", "medium", "high"), models[0].reasoningEfforts)
+        assertEquals("medium", models[0].defaultReasoningEffort)
+        assertTrue(models[0].supportsImages)
+        assertEquals("DeepSeek-V4-Pro", models[1].displayName)
+    }
+
+    @Test
+    fun decodePermissionPresetsHandlesOfficialCatalogOptions() {
+        val raw = DshProtocol.json.parseToJsonElement(
+            """{
+              "options": [
+                {"value": "workspace-write", "name": "workspace-write", "description": "Write inside workspace"},
+                {"value": "danger-full-access", "name": "danger-full-access", "description": "Full access"}
+              ],
+              "defaultPreset": "workspace-write"
+            }"""
+        )
+        val presets = DshExtensionsProtocol.decodePermissionPresets(raw)
+        assertEquals(2, presets.size)
+        assertEquals("workspace-write", presets[0].id)
+        assertEquals("danger-full-access", presets[1].id)
+    }
 }

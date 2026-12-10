@@ -154,7 +154,12 @@ private fun chatDisplayModel(
         }
         mode.isClaude || mode.isOpenCode || mode.isCodex || mode.isDsh -> {
             val models = if (mode.isClaude) availableModels else enabledModels
-            models.find { it.id == selectedModelId } ?: run {
+            val matchedModel = models.find { it.id == selectedModelId }
+                ?: if (mode.isDsh && selectedModelId.isNotBlank()) {
+                    val bareSelected = selectedModelId.substringAfter(':', selectedModelId)
+                    models.find { it.id.substringAfter(':', it.id).equals(bareSelected, ignoreCase = true) }
+                } else null
+            matchedModel ?: run {
                 val failed = when {
                     mode.isClaude -> claudeModelsFailed
                     mode.isOpenCode -> openCodeModelsFailed

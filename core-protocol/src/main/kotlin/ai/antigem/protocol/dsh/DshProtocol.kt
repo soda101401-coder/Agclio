@@ -364,27 +364,31 @@ object DshProtocol {
 
     fun decodeModelCatalog(element: JsonElement): DshModelCatalog {
         val obj = element as? JsonObject ?: return DshModelCatalog()
-        val defaultSelection = (obj["default"] as? JsonObject)?.let { defaultObj ->
+        val defaultSelection = ((obj["default"] as? JsonObject) ?: (obj["defaultModel"] as? JsonObject))?.let { defaultObj ->
             val provider = defaultObj.str("provider")
             val model = defaultObj.str("model")
             if (!provider.isNullOrBlank() && !model.isNullOrBlank()) {
                 DshModelSelection(
                     provider = provider,
                     model = model,
-                    reasoningEffort = defaultObj.str("reasoningEffort")
+                    reasoningEffort = defaultObj.str("reasoningEffort") ?: defaultObj.str("reasoning_effort")
                 )
             } else null
         }
 
-        val providers = (obj["providers"] as? JsonArray).orEmpty().mapNotNull { pEl ->
+        val rawGroups = (obj["groups"] as? JsonArray) ?: (obj["providers"] as? JsonArray)
+        val providers = rawGroups.orEmpty().mapNotNull { pEl ->
             val pObj = pEl as? JsonObject ?: return@mapNotNull null
-            val providerId = pObj.str("id") ?: return@mapNotNull null
-            val providerName = pObj.str("name") ?: providerId
+            val providerId = pObj.str("id") ?: pObj.str("provider") ?: return@mapNotNull null
+            val providerName = pObj.str("name") ?: pObj.str("displayName") ?: providerId
             val available = pObj.bool("available") ?: true
             val models = (pObj["models"] as? JsonArray).orEmpty().mapNotNull { mEl ->
                 val mObj = mEl as? JsonObject ?: return@mapNotNull null
                 val modelId = mObj.str("id") ?: return@mapNotNull null
-                val rawEfforts = (mObj["reasoningEfforts"] as? JsonArray)
+                val reasoningObj = mObj["reasoning"] as? JsonObject
+                val rawEfforts = (reasoningObj?.get("efforts") as? JsonArray)
+                    ?: (reasoningObj?.get("levels") as? JsonArray)
+                    ?: (mObj["reasoningEfforts"] as? JsonArray)
                     ?: (mObj["reasoning_efforts"] as? JsonArray)
                     ?: (mObj["thinkingLevels"] as? JsonArray)
                     ?: (mObj["effortLevels"] as? JsonArray)
@@ -395,23 +399,26 @@ object DshProtocol {
                         else -> null
                     }
                 }
-                val efforts = if (parsedEfforts.isNotEmpty()) {
-                    parsedEfforts
-                } else if (mObj.bool("reasoning") == true || mObj.bool("supportsReasoning") == true || mObj.bool("thinking") == true) {
-                    listOf("off", "low", "medium", "high")
-                } else {
-                    emptyList()
-                }
-                val inputs = (mObj["input"] as? JsonArray).orEmpty()
+                val defaultEffort = reasoningObj?.str("defaultEffort")?.trim()?.takeIf { it.isNotBlank() }
+                    ?: reasoningObj?.str("default_effort")?.trim()?.takeIf { it.isNotBlank() }
+                val rawInputs = (mObj["inputModalities"] as? JsonArray)
+                    ?: (mObj["input_modalities"] as? JsonArray)
+                    ?: (mObj["input"] as? JsonArray)
+                val inputs = rawInputs.orEmpty()
                     .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                val displayName = (mObj.str("name") ?: mObj.str("displayName") ?: mObj.str("label"))
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: modelId
                 DshModelSpec(
                     providerId = providerId,
                     providerName = providerName,
                     modelId = modelId,
-                    displayName = mObj.str("name") ?: modelId,
-                    contextWindow = mObj.int("contextWindow"),
-                    maxOutputTokens = mObj.int("maxTokens"),
-                    reasoningEfforts = efforts,
+                    displayName = displayName,
+                    contextWindow = mObj.int("contextWindow") ?: mObj.int("context_window"),
+                    maxOutputTokens = mObj.int("maxOutputTokens") ?: mObj.int("max_output_tokens") ?: mObj.int("maxTokens"),
+                    reasoningEfforts = parsedEfforts,
+                    defaultReasoningEffort = defaultEffort,
                     supportsImages = inputs.contains("image")
                 )
             }
@@ -670,6 +677,7 @@ data class DshModelSpec(
     val contextWindow: Int? = null,
     val maxOutputTokens: Int? = null,
     val reasoningEfforts: List<String> = emptyList(),
+    val defaultReasoningEffort: String? = null,
     val supportsImages: Boolean = false
 ) {
     val compositeId: String get() = "$providerId:$modelId"

@@ -367,8 +367,20 @@ class DshRpcClient(
     }
 
     /** Switches a session's permission preset through the official `/permission` host command. */
-    suspend fun setPermissionPreset(sessionId: String, preset: String): JsonElement =
-        executeCommand(sessionId, "/permission ${preset.trim()}")
+    suspend fun setPermissionPreset(sessionId: String, preset: String): JsonElement {
+        val trimmed = preset.trim()
+        return runCatching {
+            executeCommand(sessionId, "/permission $trimmed")
+        }.getOrElse {
+            call(
+                "permissionPresets/set",
+                requestArgs {
+                    put("sessionId", JsonPrimitive(sessionId))
+                    put("preset", JsonPrimitive(trimmed))
+                }
+            )
+        }
+    }
 
     /**
      * Opens `session/follow` on `/api/remote.mux` for [sessionId].
@@ -404,8 +416,24 @@ class DshRpcClient(
 
     // ── Models & Optional API-Key Credentials ───────────────────────────────
 
-    suspend fun listModels(): DshModelCatalog =
-        DshProtocol.decodeModelCatalog(call("session/modelCatalog"))
+    @Volatile
+    private var preferredModelCatalogMethod: String? = null
+
+    suspend fun listModels(): DshModelCatalog {
+        val primary = preferredModelCatalogMethod ?: "session/modelCatalog"
+        val secondary = if (primary == "session/modelCatalog") "models/catalog" else "session/modelCatalog"
+        val first = runCatching { DshProtocol.decodeModelCatalog(call(primary)) }
+        if (first.isSuccess && first.getOrThrow().providers.isNotEmpty()) {
+            preferredModelCatalogMethod = primary
+            return first.getOrThrow()
+        }
+        val second = runCatching { DshProtocol.decodeModelCatalog(call(secondary)) }
+        if (second.isSuccess && second.getOrThrow().providers.isNotEmpty()) {
+            preferredModelCatalogMethod = secondary
+            return second.getOrThrow()
+        }
+        return first.getOrElse { second.getOrThrow() }
+    }
 
     suspend fun selectModel(
         sessionId: String,
