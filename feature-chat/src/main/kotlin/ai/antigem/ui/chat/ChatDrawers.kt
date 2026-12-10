@@ -313,7 +313,14 @@ internal fun ChatHistoryDrawerHost(
                                 }
                             }
                         },
-                        markUnread = { id -> viewModel.dshBackend.markSessionUnread(id) }
+                        markUnread = { id ->
+                            scope.launch {
+                                viewModel.dshBackend.markSessionUnread(id).onFailure { failure ->
+                                    if (failure is kotlinx.coroutines.CancellationException) throw failure
+                                    AppToastHelper.showToast(failure.message ?: "无法标记为未读。", ChatToastType.ERROR)
+                                }
+                            }
+                        }
                     )
                 }
             )

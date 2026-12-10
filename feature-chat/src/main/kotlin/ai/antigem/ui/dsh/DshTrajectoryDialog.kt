@@ -271,7 +271,7 @@ private fun TrajectoryMiniTimelineBar(records: List<DshTrajectoryRecord>) {
             timed.forEach { rec ->
                 val weight = ((rec.durationMs ?: 1L).toFloat() / totalMs.toFloat()).coerceAtLeast(0.02f)
                 val color = when {
-                    rec.isError -> AppColors.error
+                    rec.isError -> AppColors.danger
                     rec.kind == DshTrajectoryKind.TOOL -> AppColors.warning
                     rec.kind == DshTrajectoryKind.ASSISTANT -> AppColors.primary
                     else -> MaterialTheme.colorScheme.outline
@@ -287,7 +287,7 @@ private fun TrajectoryMiniTimelineBar(records: List<DshTrajectoryRecord>) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TimelineLegendDot(AppColors.primary, "模型")
             TimelineLegendDot(AppColors.warning, "工具")
-            TimelineLegendDot(AppColors.error, "异常")
+            TimelineLegendDot(AppColors.danger, "异常")
         }
     }
 }
@@ -389,14 +389,14 @@ private fun TrajectoryRecordCard(
             }
 
             if (expanded) {
-                if (!record.thinking.isNullOrBlank()) {
+                record.thinking?.takeIf { it.isNotBlank() }?.let { thinking ->
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLowest,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "思考过程：\n${record.thinking.take(1200)}",
+                            text = "思考过程：\n${thinking.take(1200)}",
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
                             fontFamily = FontFamily.Monospace,
@@ -692,7 +692,7 @@ private fun ToolTimingCard(row: DshToolTimingRow) {
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = FontFamily.Monospace,
-                color = if (row.errorCount > 0) AppColors.error else AppColors.warning
+                color = if (row.errorCount > 0) AppColors.danger else AppColors.warning
             )
         }
     }

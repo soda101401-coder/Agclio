@@ -288,7 +288,7 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                         Text(
                             err,
                             style = AntiGemDesign.typography.rowSubtitle,
-                            color = AppColors.error
+                            color = AppColors.danger
                         )
                     }
 
@@ -304,7 +304,7 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                         Text(
                             text,
                             style = AntiGemDesign.typography.rowSubtitle,
-                            color = if (p.ok) AppColors.success else AppColors.error
+                            color = if (p.ok) AppColors.success else AppColors.danger
                         )
                     }
 
@@ -567,7 +567,7 @@ private fun DshAddMcpDialog(
                     )
                 }
                 validationError?.let {
-                    Text(it, style = AntiGemDesign.typography.rowSubtitle, color = AppColors.error)
+                    Text(it, style = AntiGemDesign.typography.rowSubtitle, color = AppColors.danger)
                 }
     }
 }
@@ -1050,7 +1050,7 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                                         Text(
                                             diagnostic,
                                             style = AntiGemDesign.typography.rowSubtitle,
-                                            color = AppColors.error
+                                            color = AppColors.danger
                                         )
                                     }
                                 }
@@ -1332,7 +1332,7 @@ private fun DshBundleCard(
                         "missing-dependency" -> "缺少运行依赖"
                         else -> err
                     }
-                    Text(readableErr, style = AntiGemDesign.typography.rowSubtitle, color = AppColors.error)
+                    Text(readableErr, style = AntiGemDesign.typography.rowSubtitle, color = AppColors.danger)
                 }
             }
             DsSwitch(
@@ -1384,7 +1384,7 @@ private fun DshBundleCard(
                     Text(
                         failure,
                         style = AntiGemDesign.typography.rowSubtitle,
-                        color = AppColors.error
+                        color = AppColors.danger
                     )
                 }
                 if (account.buttons.isNotEmpty()) {
@@ -1625,8 +1625,7 @@ internal fun DshNotConnectedCard(
             text = when {
                 isInstalling -> "正在本地运行环境中安装 @deepseek-ai/dsh，完成后将自动连接。"
                 isStarting -> "本地 DSH 引擎正在后台预热加载，就绪后会自动连接并刷新此页面。"
-                !runtimeStatus.error.isNullOrBlank() -> "$subtitle
-最近错误：${runtimeStatus.error}"
+                !runtimeStatus.error.isNullOrBlank() -> "$subtitle\n最近错误：${runtimeStatus.error}"
                 else -> subtitle
             },
             style = AntiGemDesign.typography.rowSubtitle,

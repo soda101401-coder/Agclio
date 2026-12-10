@@ -93,7 +93,7 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
         } else if (selected != null && actual?.profileId != null && actual.profileId != selected) {
             DsHintBanner(
                 text = "已切换为「${codexNativeProfileLabel(selected)}」，将在发送下一条消息时生效。",
-                tone = DsStatusTone.INFO
+                tone = DsStatusTone.NEUTRAL
             )
         }
 

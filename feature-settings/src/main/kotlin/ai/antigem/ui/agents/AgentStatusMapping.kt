@@ -362,7 +362,7 @@ fun dshStatusEntry(
         runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.ERROR || !error.isNullOrBlank() -> AgentStatusEntry(
             agent = AgentKind.DSH,
             label = stringResource(R.string.markdown_content_error),
-            color = AppColors.error,
+            color = AppColors.danger,
             detail = error ?: runtimeStatus.error ?: "DSH 引擎连接失败",
             action = AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry),
             secondaryAction = settingsAction

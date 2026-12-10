@@ -135,9 +135,7 @@ internal fun dshQuestionToQuestionnaire(request: DshUserQuestionRequest): Choice
             val desc = buildList {
                 q.header?.takeIf { it.isNotBlank() }?.let(::add)
                 q.detail?.takeIf { it.isNotBlank() }?.let(::add)
-            }.joinToString("
-
-").takeIf { it.isNotBlank() }
+            }.joinToString("\n\n").takeIf { it.isNotBlank() }
             ChoiceQuestion(
                 id = q.id.ifBlank { request.callId.ifBlank { request.eventId } },
                 prompt = q.question.ifBlank { "请选择或输入回复以继续当前任务。" },
@@ -564,9 +562,7 @@ private fun DshJobsDialog(
         val sb = StringBuilder()
         try {
             flow.collect { frame ->
-                if (frame.droppedGap) sb.append("
-……较早的输出已截断……
-")
+                if (frame.droppedGap) sb.append("\n……较早的输出已截断……\n")
                 if (frame.text.isNotEmpty()) {
                     sb.append(frame.text)
                     outputText = sb.toString().takeLast(24_000)

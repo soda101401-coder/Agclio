@@ -295,7 +295,7 @@ class AgyNativePluginManager(context: Context) {
     }
 }
 
-private val ANSI_ESCAPE_REGEX = Regex("\u001B\[[0-?]*[ -/]*[@-~]")
+private val ANSI_ESCAPE_REGEX = Regex("\u001B\\[[0-?]*[ -/]*[@-~]")
 
 private fun stripAnsi(text: String): String = ANSI_ESCAPE_REGEX.replace(text, "")
 

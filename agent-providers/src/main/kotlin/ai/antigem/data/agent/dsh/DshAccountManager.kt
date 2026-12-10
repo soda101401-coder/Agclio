@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Manages DeepSeek Official Account OAuth sign-in (`account/*` namespace) on the
+ * Manages DeepSeek Official Account OAuth sign-in (`account/` methods namespace) on the
  * on-device `dsh web` host.
  *
  * Flow (zero external API key required — supports WeChat, Phone/SMS, and Password

@@ -923,7 +923,7 @@ private fun SubagentSettingsCard(
                     Text(
                         "保存前请至少选择一个模型。",
                         style = AntiGemDesign.typography.rowSubtitle,
-                        color = AppColors.error
+                        color = AppColors.danger
                     )
                 }
             }

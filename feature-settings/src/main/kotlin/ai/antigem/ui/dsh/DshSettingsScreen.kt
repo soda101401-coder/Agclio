@@ -116,7 +116,7 @@ fun DshSettingsGroup(
     }
     val engineColor: Color? = when (runtimeStatus.phase) {
         DshLocalRuntime.Phase.RUNNING -> QuotaGreen
-        DshLocalRuntime.Phase.ERROR -> AppColors.error
+        DshLocalRuntime.Phase.ERROR -> AppColors.danger
         DshLocalRuntime.Phase.INSTALLING, DshLocalRuntime.Phase.STARTING -> AppColors.warning
         DshLocalRuntime.Phase.STOPPED -> null
     }
@@ -643,7 +643,7 @@ private fun DshServerPage(backend: DshChatBackend) {
                         style = AntiGemDesign.typography.rowSubtitle,
                         color = when (runtimeStatus.phase) {
                             DshLocalRuntime.Phase.RUNNING -> QuotaGreen
-                            DshLocalRuntime.Phase.ERROR -> AppColors.error
+                            DshLocalRuntime.Phase.ERROR -> AppColors.danger
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )

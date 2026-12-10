@@ -163,7 +163,7 @@ internal fun ComposerQuickModelPopover(
                                             if (mark != null) {
                                                 BrandLogo(
                                                     spec = mark,
-                                                    size = BrandLogoSizes.Row,
+                                                    size = BrandLogoSizes.Menu,
                                                     tone = BrandLogoTone.BrandColor
                                                 )
                                             } else {
@@ -175,7 +175,7 @@ internal fun ComposerQuickModelPopover(
                                                 )
                                             }
                                         },
-                                        leadingIconSize = BrandLogoSizes.Row,
+                                        leadingIconSize = BrandLogoSizes.Menu,
                                         trailingIcon = {
                                             if (entry.isMore) {
                                                 Icon(

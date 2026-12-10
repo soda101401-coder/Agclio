@@ -70,6 +70,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -433,21 +434,15 @@ class DshBackendService(
         coroutineScope {
             launch {
                 runCatching {
-                    val catalog = client.listPermissionPresets()
-                    _permissionPresets.value = catalog.options
-                    if (_activePermissionPreset.value.isBlank() && catalog.defaultPreset.isNotBlank()) {
-                        _activePermissionPreset.value = catalog.defaultPreset
-                    }
+                    _permissionPresets.value = client.listPermissionPresets()
                 }.onFailure { Log.w(TAG, "permissionPresets/catalog failed: ${it.message}") }
             }
             launch {
                 runCatching {
                     val presets = client.listAgentPresets()
                     _agentPresets.value = presets
-                    val selected = presets.firstOrNull { it.selected }?.id
-                        ?: presets.firstOrNull()?.id
-                    if (!selected.isNullOrBlank()) {
-                        _activeAgentPreset.value = selected
+                    if (_activeAgentPreset.value.isBlank()) {
+                        presets.firstOrNull { it.isDefault }?.let { _activeAgentPreset.value = it.id }
                     }
                 }.onFailure { Log.w(TAG, "agentPresets/list failed: ${it.message}") }
             }
@@ -958,6 +953,8 @@ class DshBackendService(
         expectedRevision: Int? = null
     ): Result<DshSettingsNamespace> = withRpc { client ->
         client.mutateSettings(ns = ns, ops = ops, expectedRevision = expectedRevision)
+        client.describeSettings().firstOrNull { it.ns == ns }
+            ?: error("DSH 未返回已更新的设置命名空间。")
     }
 
     suspend fun listProviders(): Result<List<DshProviderInfo>> = withRpc { it.listProviders() }
@@ -1051,7 +1048,7 @@ class DshBackendService(
     }
 
     suspend fun refreshModelCatalog(): Result<DshModelCatalog> = withRpc { client ->
-        val catalog = client.modelCatalog()
+        val catalog = client.listModels()
         applyModelCatalog(catalog)
         catalog
     }
@@ -1638,8 +1635,8 @@ class DshBackendService(
             totalCacheWrite += u.cacheCreationTokens
             totalDur += u.durationMs
             totalReq += if (u.requestCount > 0) u.requestCount else 1
-            if (u.costUsd != null) {
-                costSum += u.costUsd
+            u.costUsd?.let { cost ->
+                costSum += cost
                 hasCost = true
                 if (costCurrency == null && !u.costCurrency.isNullOrBlank()) {
                     costCurrency = u.costCurrency

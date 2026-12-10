@@ -74,7 +74,7 @@ fun DshModelSheet(
                             add(if (tokens >= 1000) "${tokens / 1000}K 上下文" else "$tokens 上下文")
                         }
                         if (model.supportsThinking) add("支持推理")
-                        if (model.supportsImages) add("图像")
+                        if (model.supportsImages == true) add("图像")
                         if (model.isDefault) add("默认")
                     }.joinToString(" · ")
                     ModelChoiceRow(
@@ -103,14 +103,16 @@ fun DshModelSheet(
             }
         }
         if (first && error.isNullOrBlank()) {
-            val emptyMessage = when {
-                query.isNotEmpty() -> noMatches
-                !connected -> "DSH 引擎尚未连接，请先启动本地引擎或检查连接"
-                accountState.phase == DshAccountManager.Phase.SIGNED_OUT ->
-                    "尚未登录 DeepSeek 官方账号，登录后即可加载可用模型"
-                else -> stringResource(R.string.main_ui_no_models_loaded)
+            item("empty") {
+                val emptyMessage = when {
+                    query.isNotEmpty() -> noMatches
+                    !connected -> "DSH 引擎尚未连接，请先启动本地引擎或检查连接"
+                    accountState.phase == DshAccountManager.Phase.SIGNED_OUT ->
+                        "尚未登录 DeepSeek 官方账号，登录后即可加载可用模型"
+                    else -> stringResource(R.string.main_ui_no_models_loaded)
+                }
+                ModelChoiceMessage(emptyMessage)
             }
-            item("empty") { ModelChoiceMessage(emptyMessage) }
         }
         item("dsh_settings") {
             val actionLabel = if (accountState.phase == DshAccountManager.Phase.SIGNED_OUT) {

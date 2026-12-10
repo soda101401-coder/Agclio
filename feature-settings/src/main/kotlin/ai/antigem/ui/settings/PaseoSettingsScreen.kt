@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.components.openAgentSignInBrowser
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.Alignment
 import ai.antigem.ui.designsystem.DsButton

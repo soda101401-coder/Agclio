@@ -605,7 +605,7 @@ private fun AddProviderCard(
                 ),
                 selected = mode,
                 onSelect = onModeChange,
-                style = DsSlidingSelectorStyle.SUBTLE,
+                style = DsSlidingSelectorStyle.Soft,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -826,7 +826,7 @@ private fun AddProviderCard(
                 options = SUPPORTED_PROTOCOLS.map { (id, label) -> DsSegmentOption(id, label) },
                 selected = protocol,
                 onSelect = { protocol = it },
-                style = DsSlidingSelectorStyle.SUBTLE,
+                style = DsSlidingSelectorStyle.Soft,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -1010,7 +1010,7 @@ private fun EditProviderCard(
                 options = SUPPORTED_PROTOCOLS.map { (id, label) -> DsSegmentOption(id, label) },
                 selected = protocolDraft,
                 onSelect = { protocolDraft = it },
-                style = DsSlidingSelectorStyle.SUBTLE,
+                style = DsSlidingSelectorStyle.Soft,
                 modifier = Modifier.fillMaxWidth()
             )
         }

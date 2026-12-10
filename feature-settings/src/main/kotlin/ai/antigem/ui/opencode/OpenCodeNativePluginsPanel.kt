@@ -1,5 +1,7 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.daemon.IdeDaemonManager

@@ -20,6 +20,7 @@ import ai.antigem.ui.settings.AgentMcpPresets
 import ai.antigem.ui.settings.AgentMcpPresetUi
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsActivityIndicator
 
 import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.AgentCliPath

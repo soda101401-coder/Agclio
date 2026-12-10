@@ -705,7 +705,7 @@ class DshTranscript(
                     val outcome = data.str("outcome") ?: data.str("status") ?: "completed"
                     val state = when (outcome.lowercase()) {
                         "completed", "ok", "success" -> ExecutionState.SUCCESS
-                        "cancelled", "interrupted" -> ExecutionState.CANCELLED
+                        "cancelled", "interrupted" -> ExecutionState.CANCELED
                         else -> ExecutionState.FAILED
                     }
                     members[key]?.status = state
@@ -714,7 +714,7 @@ class DshTranscript(
                     val reason = data.str("stopReason") ?: data.str("status") ?: "completed"
                     val fallback = when (reason.lowercase()) {
                         "completed", "ok", "success" -> ExecutionState.SUCCESS
-                        "cancelled", "interrupted" -> ExecutionState.CANCELLED
+                        "cancelled", "interrupted" -> ExecutionState.CANCELED
                         else -> ExecutionState.FAILED
                     }
                     members.values.filter { it.runId == runId && it.status == ExecutionState.RUNNING }
@@ -1011,14 +1011,12 @@ class DshTranscript(
                         parsedCard = parseActionCardJson(fenceBuf.toString(), cardId, turn)
                     }
                 } else {
-                    if (fenceBuf.isNotEmpty()) fenceBuf.append('
-')
+                    if (fenceBuf.isNotEmpty()) fenceBuf.append('\n')
                     fenceBuf.append(line)
                 }
             }
         }
-        return keptLines.joinToString("
-").trimEnd() to parsedCard
+        return keptLines.joinToString("\n").trimEnd() to parsedCard
     }
 
     private fun parseActionCardJson(raw: String, cardId: String, turn: Int): DshActionCard? {
@@ -1215,11 +1213,11 @@ class DshTranscript(
                         durationMs = durationMs,
                         ttftMs = ttftMs,
                         decodeTokPerSec = decodeTps,
-                        inputTokens = usage?.promptTokens,
-                        cacheReadTokens = usage?.cachedTokens,
-                        cacheWriteTokens = usage?.cacheCreationTokens,
-                        outputTokens = usage?.outputTokens,
-                        reasoningTokens = usage?.reasoningTokens,
+                        inputTokens = usage?.promptTokens?.toLong(),
+                        cacheReadTokens = usage?.cachedTokens?.toLong(),
+                        cacheWriteTokens = usage?.cacheCreationTokens?.toLong(),
+                        outputTokens = usage?.outputTokens?.toLong(),
+                        reasoningTokens = usage?.reasoningTokens?.toLong(),
                         isError = hasFailure
                     )
                     if (ts != null) lastStepStartMs = ts

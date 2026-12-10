@@ -57,6 +57,7 @@ import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsTextFieldColors
 import ai.antigem.ui.settings.AutoOpenAgentSignIn
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.settings.SettingsSwitch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -270,7 +271,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     val hasNode = envInfo.second
     val hasUv = envInfo.third
     val isMusl = currentRuntime.capabilities.libc == RuntimeLibc.MUSL
-    val runtimeLabel = (currentRuntime as? RuntimeEnvironment.IndependentLinux)?.distro?.title
+    val runtimeLabel = RuntimeEnvironments.independentDistro(currentRuntime)?.title
         ?: currentRuntime.id.substringAfterLast(':')
     val scope = rememberCoroutineScope()
 

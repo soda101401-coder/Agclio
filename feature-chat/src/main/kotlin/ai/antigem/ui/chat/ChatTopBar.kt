@@ -1273,7 +1273,7 @@ private fun TopBarWorkspaceDropdownPopover(
 }
 
 private fun nativeAgentForCustomAcp(provider: ai.antigem.data.agent.acp.AcpProvider): ai.antigem.domain.model.AgentKind? {
-    val registry = provider.registryId.trim().lowercase()
+    val registry = provider.registryId.orEmpty().trim().lowercase()
     val id = provider.id.trim().lowercase()
     val cmd = provider.command.firstOrNull()?.substringAfterLast('/')?.trim()?.lowercase().orEmpty()
     return when {

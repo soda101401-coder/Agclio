@@ -64,9 +64,9 @@ import java.util.UUID
 /**
  * Typed client over [DshConnection] (unary RPC) and [DshMuxClient] (multiplexed WS streams)
  * covering official `@deepseek-ai/dsh` endpoints:
- * - Official DeepSeek Account OAuth (`account/*`)
- * - Sessions & Prompting (`session/*`, `workspace/*`)
- * - Models & Credentials (`session/modelCatalog`, `session/selectModel`, `credentials/*`)
+ * - Official DeepSeek Account OAuth (`account/` methods)
+ * - Sessions & Prompting (`session/` methods, `workspace/` methods)
+ * - Models & Credentials (`session/modelCatalog`, `session/selectModel`, `credentials/` methods)
  * - Approvals & User Questions (`$events/result`, `userQuestions/answer`)
  */
 class DshRpcClient(

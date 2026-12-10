@@ -425,15 +425,14 @@ class DshChatBackend(
                 )
             }
             if (permPresets.isNotEmpty()) {
-                val active = activePerm.takeIf { id -> permPresets.any { it.value == id } }
-                    ?: permPresets.firstOrNull()?.value
+                val active = activePerm.takeIf { id -> permPresets.any { it.id == id } }
                 controls += AgentControl(
                     id = "permission_preset",
                     label = "权限",
                     selectedId = active,
                     choices = permPresets.map { preset ->
                         AgentControlChoice(
-                            id = preset.value,
+                            id = preset.id,
                             label = permissionPresetLabel(preset),
                             description = preset.description.orEmpty()
                         )
@@ -443,8 +442,6 @@ class DshChatBackend(
             }
             if (aPresets.size > 1) {
                 val active = activeAgent.takeIf { id -> aPresets.any { it.id == id } }
-                    ?: aPresets.firstOrNull { it.selected }?.id
-                    ?: aPresets.firstOrNull()?.id
                 controls += AgentControl(
                     id = "agent_preset",
                     label = "预设",
@@ -462,12 +459,12 @@ class DshChatBackend(
             controls
         }
 
-    private fun permissionPresetLabel(preset: DshPermissionPreset): String = when (preset.value.lowercase()) {
+    private fun permissionPresetLabel(preset: DshPermissionPreset): String = when (preset.id.lowercase()) {
         "read-only" -> "只读"
         "workspace-write" -> "工作区可写"
         "auto" -> "自动允许"
         "danger-full-access" -> "完全访问"
-        else -> preset.name.ifBlank { preset.value }
+        else -> preset.label.ifBlank { preset.id }
     }
 
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {

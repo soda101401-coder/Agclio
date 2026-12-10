@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsEmptyState
 import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -197,7 +198,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
         if (pendingImportTools.isNotEmpty()) {
             DsSettingsGroup(1, containerColor = cardBg) {
                 DsSettingsRow(
-                    title = "一键离线导入到 ${(runtime as? ai.antigem.data.local.RuntimeEnvironment.IndependentLinux)?.distro?.title ?: runtime.id}",
+                    title = "一键离线导入到 ${ai.antigem.data.local.RuntimeEnvironments.independentDistro(runtime)?.title ?: runtime.id}",
                     subtitle = "${pendingImportTools.size} 个工具已在公共仓库就绪，可直接导入当前环境，无需重新下载",
                     enabled = !anyImportBusy,
                     onClick = { SharedTools.importAllStoreToolsToCurrentEnvironment(context) }

@@ -29,7 +29,6 @@ import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform

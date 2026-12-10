@@ -745,13 +745,15 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
             totalCacheWrite += u.cacheCreationTokens
             totalRequests += if (u.requestCount > 0) u.requestCount else 1
             totalDurationMs += u.durationMs
-            if (u.costUsd != null && u.costUsd > 0.0) {
-                turnCostSum += u.costUsd
+            val turnCost = u.costUsd
+            if (turnCost != null && turnCost > 0.0) {
+                turnCostSum += turnCost
                 hasTurnCost = true
             }
             val modelId = t.model?.takeIf { it.isNotBlank() } ?: sessionModel?.takeIf { it.isNotBlank() }
             if (modelId != null) {
                 val prev = byModel[modelId]
+                val previousCost = prev?.costUsd
                 byModel[modelId] = ModelUsageRecord(
                     modelId = modelId,
                     requestCount = (prev?.requestCount ?: 0) + (if (u.requestCount > 0) u.requestCount else 1),
@@ -760,9 +762,8 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
                     cacheReadTokens = (prev?.cacheReadTokens ?: 0) + u.cachedTokens,
                     cacheWriteTokens = (prev?.cacheWriteTokens ?: 0) + u.cacheCreationTokens,
                     costUsd = when {
-                        prev?.costUsd != null && u.costUsd != null -> prev.costUsd + u.costUsd
-                        prev?.costUsd != null -> prev.costUsd
-                        else -> u.costUsd
+                        previousCost != null && turnCost != null -> previousCost + turnCost
+                        else -> previousCost ?: turnCost
                     }
                 )
             }

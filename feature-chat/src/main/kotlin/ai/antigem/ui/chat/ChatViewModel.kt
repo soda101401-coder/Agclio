@@ -480,7 +480,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     ) { models, selectedId, conv ->
         val matched = models.firstOrNull { it.id == selectedId }
             ?: conv?.modelId?.takeIf { it.isNotBlank() }?.let { mid -> models.firstOrNull { it.id == mid } }
-        val modelLabel = matched?.name?.takeIf { it.isNotBlank() }
+        val modelLabel = matched?.displayName?.takeIf { it.isNotBlank() }
             ?: selectedId.takeIf { it.isNotBlank() }?.substringAfterLast(':')
             ?: conv?.modelId?.takeIf { it.isNotBlank() }?.substringAfterLast(':')
             ?: ""

@@ -187,7 +187,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                 },
                 onClick = { AgentMemory.setEnabled(!memEnabled) }
             )
-            DsExpandableContent(visible = memEnabled) {
+            DsExpandableContent(expanded = memEnabled) {
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
                     Text("各 Agent 权限（点击切换：读写 / 只读 / 关）", style = AntiGemDesign.typography.rowSubtitle, color = muted)
                     Spacer(Modifier.height(6.dp))
@@ -345,7 +345,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                 onToggle = { showAdvanced = !showAdvanced },
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
-            DsExpandableContent(visible = showAdvanced) {
+            DsExpandableContent(expanded = showAdvanced) {
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
                     // --- Background Auto-Extraction (OpenCode / Cloud / Local) ---
                     Text("后台自动提炼模式", style = AntiGemDesign.typography.rowTitle)
@@ -379,7 +379,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                         )
                     }
 
-                    DsExpandableContent(visible = extractMode == "off") {
+                    DsExpandableContent(expanded = extractMode == "off") {
                         Box(Modifier.padding(top = 8.dp)) {
                             DsHintBanner(
                                 text = "当前不调用额外提炼模型，零额外费用与耗电；仍保留首条注入、回复记忆块和 MCP 读写。",
@@ -388,7 +388,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                         }
                     }
 
-                    DsExpandableContent(visible = extractMode == "opencode") {
+                    DsExpandableContent(expanded = extractMode == "opencode") {
                         Column(Modifier.padding(top = 10.dp)) {
                             Text("免填 API Key，直接复用内置 OpenCode CLI 免费模型", style = AntiGemDesign.typography.rowSubtitle, color = muted)
                             Spacer(Modifier.height(8.dp))
@@ -455,7 +455,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                         }
                     }
 
-                    DsExpandableContent(visible = extractMode == "local") {
+                    DsExpandableContent(expanded = extractMode == "local") {
                         Box(Modifier.padding(top = 8.dp)) {
                             DsHintBanner(
                                 text = "端侧 GPU 本地模型接口已预留（后续可按需接入 LiteRT-LM）。当前自动回退至基础记忆模式。",
@@ -464,7 +464,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                         }
                     }
 
-                    DsExpandableContent(visible = extractMode == "cloud") {
+                    DsExpandableContent(expanded = extractMode == "cloud") {
                         Column(Modifier.padding(top = 10.dp)) {
                             Text("选择一个免费或低价预设，填好 API Key 即可使用", style = AntiGemDesign.typography.rowSubtitle, color = muted)
                             Spacer(Modifier.height(6.dp))
@@ -518,7 +518,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                                 onToggle = { showCustomCloudEndpoint = !showCustomCloudEndpoint },
                                 compact = true
                             )
-                            DsExpandableContent(visible = showCustomCloudEndpoint) {
+                            DsExpandableContent(expanded = showCustomCloudEndpoint) {
                                 Column(Modifier.padding(top = 6.dp)) {
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         ai.antigem.ui.designsystem.DsPresetChip(

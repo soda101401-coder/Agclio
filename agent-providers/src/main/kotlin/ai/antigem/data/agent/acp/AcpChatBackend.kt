@@ -53,6 +53,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -2530,7 +2531,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
             }
             verify()
-            val result = client.forkSession(nativeId, cwd, effectiveMcpServers(record.provider, client))
+            val mcpServers = effectiveMcpServers(record.provider, client, runtime.id)
+            verify()
+            val result = client.forkSession(nativeId, cwd, mcpServers)
             val forkId = result.str("sessionId")?.takeIf { it.isNotBlank() && it != nativeId }
                 ?: error("ACP 未返回独立原生分叉标识。")
             check(mutableSessions.value.values.none { it.transcript.provider.id == record.provider.id &&
