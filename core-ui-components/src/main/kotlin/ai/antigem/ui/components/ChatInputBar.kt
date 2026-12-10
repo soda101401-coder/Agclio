@@ -169,7 +169,7 @@ fun ChatInputBar(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 2.dp)
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
             QueuedMessagesCard(
                 messages = queuedMessages,
@@ -240,7 +240,7 @@ fun ChatInputBar(
                                 start = 12.dp,
                                 end = 12.dp,
                                 top = 8.dp,
-                                bottom = 2.dp
+                                bottom = 8.dp
                             )
                     ) {
                         // 1. Text Field Area on Top (Foundation BasicTextField avoids M3's forced 56dp minHeight
@@ -667,7 +667,7 @@ fun ChatInputBar(
                                 start = 2.dp,
                                 end = 2.dp,
                                 top = 4.dp,
-                                bottom = 0.dp
+                                bottom = 4.dp
                             ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
