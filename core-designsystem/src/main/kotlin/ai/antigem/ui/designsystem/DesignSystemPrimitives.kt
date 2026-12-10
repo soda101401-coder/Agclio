@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -574,6 +575,7 @@ fun DsFloatingPopover(
     cornerRadius: Dp = AntiGemDesign.radii.popover,
     shadowElevation: Dp? = null,
     backdrop: Boolean = false,
+    animateSizeChanges: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
@@ -610,8 +612,15 @@ fun DsFloatingPopover(
         shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
+        // Animate the measured content inside Surface so its shape, border and shadow resize together.
+        val sizeModifier = if (animateSizeChanges) {
+            Modifier.animateContentSize(
+                animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+                alignment = Alignment.TopStart
+            )
+        } else Modifier
         Column(
-            modifier = Modifier.padding(contentPadding),
+            modifier = sizeModifier.padding(contentPadding),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             content = content
         )

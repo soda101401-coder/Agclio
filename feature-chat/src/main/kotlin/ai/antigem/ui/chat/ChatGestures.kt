@@ -18,8 +18,6 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.*
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
@@ -359,7 +357,6 @@ internal fun MessageAnchorScrubber(
     }
     val latestOpenPanel by rememberUpdatedState(openPanel)
     val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
-    val density = LocalDensity.current
     var previewHeightPx by remember(listState) { mutableIntStateOf(0) }
     BoxWithConstraints(
         modifier = modifier.padding(end = maxOf(6.dp, safeEnd)).fillMaxHeight(),
@@ -528,37 +525,31 @@ internal fun MessageAnchorScrubber(
             }
         }
         if (dragging && !panelOpen) {
-            val centerOffset = with(density) {
-                val halfHeight = maxHeight.toPx() / 2
-                val cardHalf = (previewHeightPx.takeIf { it > 0 }?.toFloat() ?: 76.dp.toPx()) / 2
-                val limit = (halfHeight - cardHalf - 4.dp.toPx()).coerceAtLeast(0f)
-                (thumbY.toPx() - railHeight.toPx() / 2).coerceIn(-limit, limit).roundToInt()
-            }
+            // Follow the selected tick with a fixed top anchor; only clamp near viewport edges.
+            val preferredTop = (maxHeight - railHeight) / 2 + thumbY - 38.dp
+            val viewportHeight = maxHeight
             DsFloatingPopover(
-                modifier = Modifier.align(Alignment.CenterEnd)
-                    .offset { IntOffset(0, centerOffset) }
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .offset {
+                        val edge = 4.dp.toPx()
+                        val cardHeight = previewHeightPx.takeIf { it > 0 }?.toFloat() ?: 76.dp.toPx()
+                        val maxTop = (viewportHeight.toPx() - cardHeight - edge).coerceAtLeast(edge)
+                        IntOffset(0, preferredTop.toPx().coerceIn(edge, maxTop).roundToInt())
+                    }
                     .padding(end = railWidth + 4.dp)
                     .width(previewWidth)
-                    .onSizeChanged { previewHeightPx = it.height }
-                    .animateContentSize(
-                        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
-                        alignment = Alignment.Center
-                    ),
+                    .onSizeChanged { previewHeightPx = it.height },
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp),
                 cornerRadius = 22.dp,
-                backdrop = true
+                backdrop = true,
+                animateSizeChanges = true
             ) {
                 Text(stringResource(R.string.agclio_gesture_prompt_number, selected + 1, displayedAnchors.size),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(4.dp))
-                Crossfade(
-                    targetState = displayedAnchors[selected].text.ifBlank { description },
-                    animationSpec = AppMotion.standardTween(AppMotion.Durations.MICRO, reduced),
-                    label = "message_anchor_preview"
-                ) { summary ->
-                    Text(summary, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium)
-                }
+                Text(displayedAnchors[selected].text.ifBlank { description },
+                    maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
