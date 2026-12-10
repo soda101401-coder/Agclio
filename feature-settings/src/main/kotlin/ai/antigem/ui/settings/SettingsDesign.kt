@@ -397,6 +397,71 @@ internal fun SettingsGroupCard(
     DsGroupedCard(containerColor = color, content = content)
 }
 
+/** Consistent brand and state for CLI account, engine and installation pages. */
+@Composable
+internal fun AgentSettingsStatusHeader(
+    agent: ai.antigem.domain.model.AgentKind,
+    title: String,
+    status: String? = null,
+    statusColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ai.antigem.ui.components.AgentBrandLogo(
+            agent = agent,
+            size = ai.antigem.ui.components.BrandLogoSizes.Detail,
+            tone = ai.antigem.ui.components.BrandLogoTone.BrandColor,
+            contentDescription = null
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+        ) {
+            Text(title, style = AntiGemDesign.typography.rowTitle)
+            if (!status.isNullOrBlank()) {
+                Text(status, style = AntiGemDesign.typography.rowSubtitle, color = statusColor)
+            }
+        }
+    }
+}
+
+/** Secondary details and short forms stay off the main action path. */
+@Composable
+internal fun AgentSettingsDetails(
+    title: String,
+    icon: ImageVector,
+    subtitle: String? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    DsSettingsGroup(1) {
+        DsSettingsRow(title = title, icon = icon, subtitle = subtitle, showChevron = true, onClick = { open = true })
+    }
+    if (open) ai.antigem.ui.designsystem.DsContentDialog(onDismiss = { open = false }) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        ) {
+            Text(title, style = AntiGemDesign.typography.pageTitle)
+            Column(
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                    .heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+                content = content
+            )
+            DsButton(
+                text = stringResource(R.string.accounts_ui_close),
+                onClick = { open = false },
+                kind = DsButtonKind.TEXT,
+                modifier = Modifier.align(Alignment.End)
+            )
+        }
+    }
+}
+
 /** Common agent controls. Backends retain ownership of install, update and restart. */
 @Composable
 internal fun AgentSettingAction(title: String, icon: ImageVector, enabled: Boolean = true,
@@ -407,8 +472,20 @@ internal fun AgentSettingAction(title: String, icon: ImageVector, enabled: Boole
 }
 
 @Composable
-internal fun AgentCliPath(path: String?, title: String = stringResource(R.string.agclio_agent_cli_details)) {
+internal fun AgentCliPath(
+    path: String?,
+    title: String = stringResource(R.string.agclio_agent_cli_details),
+    popup: Boolean = false
+) {
     if (path.isNullOrBlank()) return
+    if (popup) {
+        AgentSettingsDetails(title, DsRoundedIcons.Terminal) {
+            SelectionContainer {
+                Text(path, style = AntiGemDesign.typography.codeInline)
+            }
+        }
+        return
+    }
     var expanded by remember(path) { mutableStateOf(false) }
     DsDisclosureHeader(title = title, expanded = expanded, onToggle = { expanded = !expanded },
         leading = { Icon(DsRoundedIcons.Terminal, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) })

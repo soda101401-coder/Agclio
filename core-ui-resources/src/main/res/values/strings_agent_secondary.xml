@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_secondary_account">Account</string>
+    <string name="agent_secondary_signed_in">Signed in</string>
+    <string name="agent_secondary_signed_out">Not signed in</string>
+    <string name="agent_secondary_running">Running</string>
+    <string name="agent_secondary_service_actions">Service and installation</string>
+    <string name="agent_secondary_advanced">Advanced settings</string>
+    <string name="agent_secondary_shared_server">Shared App Server (experimental)</string>
+    <string name="agent_secondary_shared_server_detail">Share a service with the official TUI. Restart Codex to apply.</string>
+    <string name="agent_secondary_shared_off">Turn off shared mode</string>
+    <string name="agent_secondary_shared_on">Turn on shared mode</string>
+    <string name="agent_secondary_shared_confirm">Saves the setting for the next start without interrupting tasks. Turn it off if your CLI does not support the official socket or proxy.</string>
+    <string name="agent_secondary_dsh_account">DeepSeek account</string>
+    <string name="agent_secondary_dsh_waiting">Waiting for browser authorization…</string>
+    <string name="agent_secondary_dsh_unsupported">This endpoint does not support browser sign-in.</string>
+    <string name="agent_secondary_dsh_first_login">The first sign-in installs and starts the local engine.</string>
+    <string name="agent_secondary_dsh_auto_connect">Sign-in connects to the local engine automatically.</string>
+    <string name="agent_secondary_dsh_key">DeepSeek API key</string>
+    <string name="agent_secondary_dsh_key_optional">Optional if you sign in with a DeepSeek account.</string>
+    <string name="agent_secondary_dsh_key_connect">Connect to the DSH engine before saving a key.</string>
+    <string name="agent_secondary_dsh_engine">Local DeepSeek engine</string>
+    <string name="agent_secondary_dsh_connected">Running · connected</string>
+    <string name="agent_secondary_dsh_waiting_connection">Running · waiting for connection</string>
+    <string name="agent_secondary_dsh_starting">Starting the local engine…</string>
+    <string name="agent_secondary_dsh_error">Engine error</string>
+    <string name="agent_secondary_dsh_stopped">Installed · stopped</string>
+    <string name="agent_secondary_not_installed">Not installed</string>
+    <string name="agent_secondary_dsh_fast_boot">Fast startup</string>
+    <string name="agent_secondary_dsh_fast_boot_detail">On by default. Skips the built-in browser UI; restart the local engine to apply.</string>
+    <string name="agent_secondary_dsh_modules">Built-in tools</string>
+    <string name="agent_secondary_dsh_modules_all">All optional modules enabled</string>
+    <string name="agent_secondary_dsh_modules_disabled">%1$d optional modules disabled</string>
+</resources>

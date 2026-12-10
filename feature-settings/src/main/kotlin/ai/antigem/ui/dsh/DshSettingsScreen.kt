@@ -1,4 +1,8 @@
 package ai.antigem.ui.dsh
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.settings.AgentSettingsDetails
+import ai.antigem.ui.settings.AgentSettingsStatusHeader
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.ComponentTransferProgress
 import androidx.compose.ui.res.stringResource
@@ -25,6 +29,7 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
@@ -46,8 +51,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.clickable
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,7 +65,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -257,36 +259,22 @@ private fun DshAccountPage(backend: DshChatBackend) {
     ) {
         // 1. Official DeepSeek Account OAuth Card
         SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AgentBrandLogo(
-                    agent = AgentKind.DSH,
-                    size = BrandLogoSizes.Detail,
-                    tone = BrandLogoTone.BrandColor,
-                    contentDescription = "DeepSeek DSH"
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("DeepSeek 官方账号", style = AntiGemDesign.typography.rowTitle)
-                    val subtitle = when {
-                        accountState.signedIn -> listOfNotNull(
-                            accountState.profile?.displayName,
-                            accountState.profile?.contact?.takeIf { it != accountState.profile?.displayName }
-                        ).joinToString(" · ").ifBlank { "已通过官方 OAuth 登录" }
-                        accountState.signingIn -> "正在等待浏览器完成官方登录…"
-                        accountState.phase == DshAccountManager.Phase.UNSUPPORTED -> "当前端点不支持官方 OAuth，请使用下方 API Key"
-                        !connected && !runtimeStatus.installed -> "首次登录将自动安装并启动本地 dsh 引擎"
-                        !connected -> "点击登录将自动连接本地 dsh 引擎"
-                        else -> "支持微信、手机号或密码登录，无需手动配置 API Key"
-                    }
-                    Text(
-                        subtitle,
-                        style = AntiGemDesign.typography.rowSubtitle,
-                        color = if (accountState.signedIn) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            AgentSettingsStatusHeader(
+                agent = AgentKind.DSH,
+                title = stringResource(R.string.agent_secondary_dsh_account),
+                status = when {
+                    accountState.signedIn -> listOfNotNull(
+                        accountState.profile?.displayName,
+                        accountState.profile?.contact?.takeIf { it != accountState.profile?.displayName }
+                    ).joinToString(" · ").ifBlank { stringResource(R.string.agent_secondary_signed_in) }
+                    accountState.signingIn -> stringResource(R.string.agent_secondary_dsh_waiting)
+                    accountState.phase == DshAccountManager.Phase.UNSUPPORTED -> stringResource(R.string.agent_secondary_dsh_unsupported)
+                    !connected && !runtimeStatus.installed -> stringResource(R.string.agent_secondary_dsh_first_login)
+                    !connected -> stringResource(R.string.agent_secondary_dsh_auto_connect)
+                    else -> stringResource(R.string.agent_secondary_signed_out)
+                },
+                statusColor = if (accountState.signedIn) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             Spacer(Modifier.height(14.dp))
 
@@ -432,7 +420,9 @@ private fun DshAccountPage(backend: DshChatBackend) {
                 }
             }
 
-            val errorText = accountState.error ?: serviceError
+            val errorText = accountState.error ?: serviceError.takeIf {
+                runtimeStatus.installed || runtimeStatus.phase == DshLocalRuntime.Phase.ERROR
+            }
             if (!errorText.isNullOrBlank() && !engineBusy) {
                 Spacer(Modifier.height(12.dp))
                 DsHintBanner(text = errorText, tone = DsStatusTone.DANGER)
@@ -497,27 +487,21 @@ private fun DshAccountPage(backend: DshChatBackend) {
             }
         }
 
-        // 2. Optional Manual API Key Fallback Card
-        SettingsContentCard {
-            Text("手动配置 DeepSeek API Key（可选）", style = AntiGemDesign.typography.rowTitle)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "通常无需填写；如需使用自有 API Key 或连接远程端点，可在此写入 DSH 凭据库。",
-                style = AntiGemDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(12.dp))
-            DsTextField(
+        AgentSettingsDetails(
+            title = stringResource(R.string.agent_secondary_dsh_key),
+            subtitle = stringResource(if (connected) R.string.agent_secondary_dsh_key_optional else R.string.agent_secondary_dsh_key_connect),
+            icon = DsRoundedIcons.Key
+        ) {
+            DsPasswordField(
                 value = apiKeyInput,
                 onValueChange = {
                     apiKeyInput = it
                     apiKeyFeedback = null
                 },
                 label = "DEEPSEEK_API_KEY",
-                placeholder = "sk-...",
-                singleLine = true,
                 enabled = !apiKeyBusy,
-                visualTransformation = PasswordVisualTransformation()
+                showDescription = stringResource(R.string.memory_manage_api_key_show),
+                hideDescription = stringResource(R.string.memory_manage_api_key_hide)
             )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -562,7 +546,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
             if (!connected) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "请先启动并连接 DSH 引擎后再保存 API Key。",
+                    stringResource(R.string.agent_secondary_dsh_key_connect),
                     style = AntiGemDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -604,7 +588,6 @@ private fun DshServerPage(backend: DshChatBackend) {
     var remoteHostInput by remember(remoteHostHeader) { mutableStateOf(remoteHostHeader) }
     var headlessFastBoot by remember { mutableStateOf(DshLocalRuntime.isHeadlessFastBootEnabled(context)) }
     var disabledModules by remember { mutableStateOf(DshLocalRuntime.disabledOptionalModules(context)) }
-    var showModuleTrimming by remember { mutableStateOf(disabledModules.isNotEmpty()) }
     var startupOptionsDirty by remember { mutableStateOf(false) }
 
     LaunchedEffect(backend) {
@@ -625,51 +608,26 @@ private fun DshServerPage(backend: DshChatBackend) {
     ) {
         // 1. Local Engine Status Card
         SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AgentBrandLogo(
-                    agent = AgentKind.DSH,
-                    size = BrandLogoSizes.Detail,
-                    tone = BrandLogoTone.BrandColor,
-                    contentDescription = "DeepSeek DSH"
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("本机 DeepSeek Harness 引擎", style = AntiGemDesign.typography.rowTitle)
-                    val statusLabel = when (runtimeStatus.phase) {
-                        DshLocalRuntime.Phase.RUNNING -> if (connected) "运行中 · 已连接" else "运行中 · 等待连接"
-                        DshLocalRuntime.Phase.INSTALLING -> "正在安装 @deepseek-ai/dsh…"
-                        DshLocalRuntime.Phase.STARTING -> "正在启动 dsh web…"
-                        DshLocalRuntime.Phase.ERROR -> "运行异常"
-                        DshLocalRuntime.Phase.STOPPED -> if (runtimeStatus.installed) "已安装 · 未运行" else "尚未安装"
-                    }
-                    Text(
-                        statusLabel,
-                        style = AntiGemDesign.typography.rowSubtitle,
-                        color = when (runtimeStatus.phase) {
-                            DshLocalRuntime.Phase.RUNNING -> QuotaGreen
-                            DshLocalRuntime.Phase.ERROR -> AppColors.danger
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+            AgentSettingsStatusHeader(
+                agent = AgentKind.DSH,
+                title = stringResource(R.string.agent_secondary_dsh_engine),
+                status = when (runtimeStatus.phase) {
+                    DshLocalRuntime.Phase.RUNNING -> stringResource(
+                        if (connected) R.string.agent_secondary_dsh_connected else R.string.agent_secondary_dsh_waiting_connection
                     )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            val metaLines = buildList {
-                runtimeStatus.runtimeId?.let { add("运行环境：$it") }
-                runtimeStatus.binaryPath?.let { add("可执行文件：$it") }
-                runtimeStatus.baseUrl?.let { add("回环地址：$it") }
-                if (models.isNotEmpty()) add("可用模型：${models.size} 个")
-            }
-            if (metaLines.isNotEmpty()) {
-                SelectionContainer {
-                    Text(
-                        metaLines.joinToString("\n"),
-                        style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    DshLocalRuntime.Phase.INSTALLING -> stringResource(R.string.component_transfer_dsh)
+                    DshLocalRuntime.Phase.STARTING -> stringResource(R.string.agent_secondary_dsh_starting)
+                    DshLocalRuntime.Phase.ERROR -> stringResource(R.string.agent_secondary_dsh_error)
+                    DshLocalRuntime.Phase.STOPPED -> stringResource(
+                        if (runtimeStatus.installed) R.string.agent_secondary_dsh_stopped else R.string.agent_secondary_not_installed
                     )
+                },
+                statusColor = when (runtimeStatus.phase) {
+                    DshLocalRuntime.Phase.RUNNING -> if (connected) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                    DshLocalRuntime.Phase.ERROR -> AppColors.danger
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
-            }
+            )
 
             if (busy) {
                 Spacer(Modifier.height(10.dp))
@@ -698,7 +656,7 @@ private fun DshServerPage(backend: DshChatBackend) {
             }
         }
 
-        // 2. Engine Lifecycle Controls
+        DsSectionHeader(stringResource(R.string.agent_secondary_service_actions))
         DsSettingsGroup(count = 4) { index ->
             when (index) {
                 0 -> AgentSettingAction(
@@ -740,99 +698,65 @@ private fun DshServerPage(backend: DshChatBackend) {
             }
         }
 
-        // 2.5 Optional Startup Acceleration & Built-in Module Trimming (default OFF)
-        SettingsContentCard {
-            Text("启动加速与模块裁剪（可选）", style = AntiGemDesign.typography.rowTitle)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "默认保留完整官方功能。按需开启以下优化可在启动时跳过对应模块，缩短冷启动耗时并降低内存占用。",
-                style = AntiGemDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("无头加速启动（跳过 Web 界面插件）", style = AntiGemDesign.typography.rowTitle)
-                    Text(
-                        "禁用浏览器页面、500ms 热更新轮询与桌面弹窗探测。不影响 Agclio 原生功能，但无法直接在浏览器访问 127.0.0.1:3080。",
-                        style = AntiGemDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+        val metaLines = buildList {
+            runtimeStatus.runtimeId?.let { add("运行环境：$it") }
+            runtimeStatus.binaryPath?.let { add("可执行文件：$it") }
+            runtimeStatus.baseUrl?.let { add("回环地址：$it") }
+            if (models.isNotEmpty()) add("可用模型：${models.size} 个")
+        }
+        if (metaLines.isNotEmpty()) {
+            AgentSettingsDetails(stringResource(R.string.agclio_agent_cli_details), DsRoundedIcons.Terminal) {
+                SelectionContainer {
+                    Text(metaLines.joinToString("\n"), style = AntiGemDesign.typography.codeInline)
                 }
-                DsSwitch(
-                    checked = headlessFastBoot,
-                    onCheckedChange = { enabled ->
-                        headlessFastBoot = enabled
-                        DshLocalRuntime.setHeadlessFastBootEnabled(context, enabled)
-                        if (runtimeStatus.isRunning || connected) startupOptionsDirty = true
-                    }
-                )
             }
+        }
 
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            Spacer(Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showModuleTrimming = !showModuleTrimming }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("内置工具裁剪", style = AntiGemDesign.typography.rowTitle)
-                    Text(
-                        if (disabledModules.isEmpty()) "当前全部启用（点击按需关闭用不到的模块）"
-                        else "已关闭 ${disabledModules.size} 个可选模块，核心 Shell / 文件 / 技能工具始终保留",
-                        style = AntiGemDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text(
-                    text = if (showModuleTrimming) "收起" else "展开",
-                    style = AntiGemDesign.typography.rowSubtitle,
-                    color = AppColors.primary
-                )
-            }
-
-            if (showModuleTrimming) {
-                Spacer(Modifier.height(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (module in DshLocalRuntime.OptionalModule.entries) {
-                        val isEnabled = module !in disabledModules
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(module.label, style = AntiGemDesign.typography.rowTitle)
-                                Text(
-                                    module.description,
-                                    style = AntiGemDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            DsSwitch(
-                                checked = isEnabled,
-                                onCheckedChange = { enabled ->
-                                    DshLocalRuntime.setOptionalModuleDisabled(context, module, disabled = !enabled)
-                                    disabledModules = DshLocalRuntime.disabledOptionalModules(context)
-                                    if (runtimeStatus.isRunning || connected) startupOptionsDirty = true
-                                }
-                            )
+        DsSectionHeader(stringResource(R.string.agent_secondary_advanced))
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = stringResource(R.string.agent_secondary_dsh_fast_boot),
+                subtitle = stringResource(R.string.agent_secondary_dsh_fast_boot_detail),
+                trailing = {
+                    DsSwitch(
+                        checked = headlessFastBoot,
+                        onCheckedChange = { enabled ->
+                            headlessFastBoot = enabled
+                            DshLocalRuntime.setHeadlessFastBootEnabled(context, enabled)
+                            if (runtimeStatus.isRunning || connected) startupOptionsDirty = true
                         }
-                    }
+                    )
                 }
+            )
+        }
+        AgentSettingsDetails(
+            title = stringResource(R.string.agent_secondary_dsh_modules),
+            subtitle = if (disabledModules.isEmpty()) stringResource(R.string.agent_secondary_dsh_modules_all)
+                else stringResource(R.string.agent_secondary_dsh_modules_disabled, disabledModules.size),
+            icon = DsRoundedIcons.Extensions
+        ) {
+            val modules = DshLocalRuntime.OptionalModule.entries
+            DsSettingsGroup(modules.size) { index ->
+                val module = modules[index]
+                DsSettingsRow(
+                    title = module.label,
+                    subtitle = module.description,
+                    trailing = {
+                        DsSwitch(
+                            checked = module !in disabledModules,
+                            onCheckedChange = { enabled ->
+                                DshLocalRuntime.setOptionalModuleDisabled(context, module, disabled = !enabled)
+                                disabledModules = DshLocalRuntime.disabledOptionalModules(context)
+                                if (runtimeStatus.isRunning || connected) startupOptionsDirty = true
+                            }
+                        )
+                    }
+                )
             }
+        }
 
-            if (startupOptionsDirty && (runtimeStatus.isRunning || connected)) {
+        if (startupOptionsDirty && (runtimeStatus.isRunning || connected)) {
+            SettingsContentCard {
                 Spacer(Modifier.height(12.dp))
                 DsHintBanner(
                     text = "启动裁剪配置已更新，重启本地 DSH 引擎后生效。",
@@ -851,6 +775,7 @@ private fun DshServerPage(backend: DshChatBackend) {
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+
         }
 
         // 3. Optional Remote dsh web Endpoint

@@ -1,5 +1,6 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.ui.settings.AgentSettingsStatusHeader
 import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.cloud.OnAppResume
@@ -267,21 +268,15 @@ fun CodexSettingsScreen(
     ) {
         // ---- account
         if (page == CodexSettingsPage.ACCOUNT) SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CODEX, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Codex")
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Codex", style = AntiGemDesign.typography.rowTitle)
-                    Text(
-                        when {
-                            state == CodexState.READY && account != null -> listOfNotNull(account?.email, account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" }).joinToString(" · ").ifBlank { "已登录" }
-                            else -> state.label
-                        },
-                        style = AntiGemDesign.typography.rowSubtitle,
-                        color = agentStatusColor(state)
-                    )
-                }
-            }
+            AgentSettingsStatusHeader(
+                agent = ai.antigem.domain.model.AgentKind.CODEX,
+                title = stringResource(R.string.agent_secondary_account),
+                status = if (state == CodexState.READY && account != null) {
+                    listOfNotNull(account?.email, account?.plan?.replaceFirstChar { it.uppercase() }).joinToString(" · ")
+                        .ifBlank { stringResource(R.string.agent_secondary_signed_in) }
+                } else state.label,
+                statusColor = agentStatusColor(state)
+            )
             val l = login
             when {
                 l != null -> {
@@ -440,102 +435,102 @@ fun CodexSettingsScreen(
         }
 
         // ---- server
-        if (page == CodexSettingsPage.SERVER) SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CODEX, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Codex")
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Codex", style = AntiGemDesign.typography.rowTitle)
-                    Text(listOfNotNull(status?.version, if (status?.running == true) "运行中" else state.label).joinToString(" · "),
-                        style = AntiGemDesign.typography.rowSubtitle, color = agentStatusColor(state))
+        if (page == CodexSettingsPage.SERVER) {
+            SettingsContentCard {
+                AgentSettingsStatusHeader(
+                    agent = ai.antigem.domain.model.AgentKind.CODEX,
+                    title = "Codex",
+                    status = listOfNotNull(
+                        if (status?.running == true) stringResource(R.string.agent_secondary_running) else state.label,
+                        status?.version
+                    ).joinToString(" · "),
+                    statusColor = agentStatusColor(state)
+                )
+            }
+            ai.antigem.ui.designsystem.DsSectionHeader(stringResource(R.string.agent_secondary_service_actions))
+            SettingsContentCard {
+                if (state == CodexState.NOT_INSTALLED) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (status?.termux_package == true) stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_this_phone)
+                        else stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_the_server),
+                        style = AntiGemDesign.typography.rowSubtitle
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                var confirmRestart by remember { mutableStateOf(false) }
+                val managedVersion = if (nativeJobsAvailable) ai.antigem.ui.settings.managedCliVersion("codex", runtime.id,
+                    nativeJob?.inventoryRevision ?: 0L) else null
+                val installed = status?.installed == true || managedVersion != null
+                if (nativeJobsAvailable || status?.installed == true || (!installed && state == CodexState.NOT_INSTALLED)) {
+                    if (installed) {
+                        ai.antigem.ui.settings.AgentCliUpdateAction("codex", runtime, managedVersion?.takeUnless { it == "已安装" } ?: status?.version,
+                            enabled = !jobRunning && !restarting, busy = jobRunning, revision = nativeJob?.inventoryRevision ?: job?.exit_code) {
+                            backend.startCliJob("update")
+                        }
+                    } else {
+                        AgentSettingAction(stringResource(R.string.codex_settings_screen_install_codex), DsRoundedIcons.Download,
+                            enabled = !jobRunning && !restarting, busy = jobRunning) {
+                            backend.startCliJob("install")
+                        }
+                    }
+                    if (status?.installed == true) {
+                        AgentSettingAction(stringResource(R.string.codex_settings_screen_restart), DsRoundedIcons.Refresh,
+                            enabled = !restarting && !jobRunning, busy = restarting) { confirmRestart = true }
+                    }
+                }
+                if (confirmRestart) DsConfirmDialog(
+                    title = stringResource(R.string.codex_settings_screen_restart),
+                    message = stringResource(R.string.codex_settings_screen_restarting_ends_replies_that_are_running_codex),
+                    confirmLabel = stringResource(R.string.codex_settings_screen_restart),
+                    dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                    onDismiss = { confirmRestart = false },
+                    onConfirm = {
+                        confirmRestart = false
+                        restarting = true
+                        backend.restartServer { err ->
+                            restarting = false
+                            ai.antigem.ui.components.AppToastHelper.showToast(
+                                err?.let { "无法重启：$it" } ?: "Codex 已重启",
+                                if (err == null) ai.antigem.ui.components.ChatToastType.SUCCESS else ai.antigem.ui.components.ChatToastType.ERROR)
+                        }
+                    })
+                ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "codex", local = nativeJob)
+                status?.error?.takeIf { state != CodexState.READY }?.let {
+                    Spacer(Modifier.height(6.dp))
+                    DsHintBanner(text = it, tone = DsStatusTone.DANGER)
                 }
             }
-            AgentCliPath(status?.binary)
+            AgentCliPath(status?.binary, popup = true)
             if (managedLocal) {
                 var sharedRequested by remember { mutableStateOf(RustCodexRuntime.sharedTuiRequested(context)) }
                 var confirmShared by remember { mutableStateOf(false) }
-                ai.antigem.ui.designsystem.DsHairlineDivider()
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("共享 App Server（实验）", style = AntiGemDesign.typography.rowTitle)
-                        Text(
-                            "官方 TUI 与图形界面连接同一服务，修改后须手动重启 Codex。",
-                            style = AntiGemDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    ai.antigem.ui.designsystem.DsSwitch(
-                        checked = sharedRequested,
-                        enabled = !restarting && !jobRunning,
-                        onCheckedChange = { confirmShared = true }
+                ai.antigem.ui.designsystem.DsSettingsGroup(1) {
+                    ai.antigem.ui.designsystem.DsSettingsRow(
+                        title = stringResource(R.string.agent_secondary_shared_server),
+                        subtitle = stringResource(R.string.agent_secondary_shared_server_detail),
+                        trailing = {
+                            ai.antigem.ui.designsystem.DsSwitch(
+                                checked = sharedRequested,
+                                enabled = !restarting && !jobRunning,
+                                onCheckedChange = { confirmShared = true }
+                            )
+                        }
                     )
                 }
                 if (confirmShared) DsConfirmDialog(
-                    title = if (sharedRequested) "关闭共享模式" else "启用共享模式",
-                    message = "仅保存下次启动的配置，不会立即重启或终止任务。若当前 CLI 不支持官方 Socket / Proxy，请关闭此模式。",
-                    confirmLabel = "保存", dismissLabel = "取消",
+                    title = stringResource(if (sharedRequested) R.string.agent_secondary_shared_off else R.string.agent_secondary_shared_on),
+                    message = stringResource(R.string.agent_secondary_shared_confirm),
+                    confirmLabel = stringResource(R.string.claude_providers_page_save),
+                    dismissLabel = stringResource(R.string.accounts_ui_cancel),
                     onDismiss = { confirmShared = false },
                     onConfirm = {
                         confirmShared = false
                         val next = !sharedRequested
                         RustCodexRuntime.setSharedTuiRequested(context, next)
                         sharedRequested = next
-                    })
-            }
-            if (state == CodexState.NOT_INSTALLED) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    if (status?.termux_package == true) stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_this_phone)
-                    else stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_the_server),
-                    style = AntiGemDesign.typography.rowSubtitle
+                    }
                 )
-            }
-            Spacer(Modifier.height(10.dp))
-            var confirmRestart by remember { mutableStateOf(false) }
-            val managedVersion = if (nativeJobsAvailable) ai.antigem.ui.settings.managedCliVersion("codex", runtime.id,
-                nativeJob?.inventoryRevision ?: 0L) else null
-            val installed = status?.installed == true || managedVersion != null
-            if (nativeJobsAvailable || status?.installed == true || (!installed && state == CodexState.NOT_INSTALLED)) {
-                if (installed) {
-                    ai.antigem.ui.settings.AgentCliUpdateAction("codex", runtime, managedVersion?.takeUnless { it == "已安装" } ?: status?.version,
-                        enabled = !jobRunning && !restarting, busy = jobRunning, revision = nativeJob?.inventoryRevision ?: job?.exit_code) {
-                        backend.startCliJob("update")
-                    }
-                } else {
-                    AgentSettingAction(stringResource(R.string.codex_settings_screen_install_codex), DsRoundedIcons.Download,
-                        enabled = !jobRunning && !restarting, busy = jobRunning) {
-                        backend.startCliJob("install")
-                    }
-                }
-                if (status?.installed == true) {
-                    AgentSettingAction(stringResource(R.string.codex_settings_screen_restart), DsRoundedIcons.Refresh,
-                        enabled = !restarting && !jobRunning, busy = restarting) { confirmRestart = true }
-                }
-            }
-            if (confirmRestart) DsConfirmDialog(
-                title = stringResource(R.string.codex_settings_screen_restart),
-                message = stringResource(R.string.codex_settings_screen_restarting_ends_replies_that_are_running_codex),
-                confirmLabel = stringResource(R.string.codex_settings_screen_restart),
-                dismissLabel = stringResource(R.string.accounts_ui_cancel),
-                onDismiss = { confirmRestart = false },
-                onConfirm = {
-                    confirmRestart = false
-                    restarting = true
-                    backend.restartServer { err ->
-                        restarting = false
-                        ai.antigem.ui.components.AppToastHelper.showToast(
-                            err?.let { "无法重启：$it" } ?: "Codex 已重启",
-                            if (err == null) ai.antigem.ui.components.ChatToastType.SUCCESS else ai.antigem.ui.components.ChatToastType.ERROR)
-                    }
-                })
-            ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "codex", local = nativeJob)
-            status?.error?.takeIf { state != CodexState.READY }?.let {
-                Spacer(Modifier.height(6.dp))
-                DsHintBanner(text = it, tone = DsStatusTone.DANGER)
             }
         }
     }

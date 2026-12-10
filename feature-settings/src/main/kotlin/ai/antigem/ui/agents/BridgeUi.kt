@@ -130,7 +130,6 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
     val remoteJob by BridgeInfo.job.collectAsState()
     val remote = AuthPreferences.currentRemoteMode
     val subtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-    var showDetails by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
@@ -141,26 +140,21 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
 
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.AGY, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Antigravity")
-                Spacer(Modifier.width(12.dp))
-                Text("Antigravity CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-            }
             val running = nativeJob?.running ?: (job?.running == true)
             val managed = ai.antigem.data.local.LocalCliJobs.available(context)
-            when {
-                error != null -> DsHintBanner(text = error!!, tone = DsStatusTone.DANGER)
-                cli == null -> DsLoadingRow(stringResource(R.string.bridge_ui_checking))
-                cli!!.installed -> {
-                    Text(cli!!.version.ifBlank { stringResource(R.string.main_ui_installed_version_unknown) }, style = AntiGemDesign.typography.rowSubtitle, color = subtle)
-                }
-                else -> {
-                    Text(
-                        stringResource(R.string.bridge_ui_agy_is_not_installed_on, (if (remote) stringResource(R.string.main_ui_the_server) else stringResource(R.string.main_ui_this_device)).toString()),
-                        style = AntiGemDesign.typography.rowSubtitle, color = subtle
+            ai.antigem.ui.settings.AgentSettingsStatusHeader(
+                agent = ai.antigem.domain.model.AgentKind.AGY,
+                title = "Antigravity CLI",
+                status = when {
+                    cli == null -> stringResource(R.string.bridge_ui_checking)
+                    cli?.installed == true -> cli?.version.orEmpty().ifBlank { stringResource(R.string.main_ui_installed_version_unknown) }
+                    else -> stringResource(
+                        R.string.bridge_ui_agy_is_not_installed_on,
+                        stringResource(if (remote) R.string.main_ui_the_server else R.string.main_ui_this_device)
                     )
                 }
-            }
+            )
+            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             val installed = cli?.installed == true
             if (!installed && (managed || (cli?.installed == false && error == null))) {
                 Spacer(Modifier.height(8.dp))
@@ -187,25 +181,24 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
             }
             ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, running, job?.exitCode,
                 job?.log.orEmpty(), agent = "agy", local = nativeJob)
-            DsSettingsRow(title = stringResource(R.string.agclio_agent_cli_details), showChevron = true,
-                onClick = { showDetails = !showDetails })
-            DsExpandableContent(expanded = showDetails) {
-                Column(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.sm)) {
-                    cli?.takeIf { it.installed && it.deployed != null }?.let {
-                        val state = when {
-                            it.executionVerified == true -> "已验证 Hub 运行"
-                            it.deployed == true -> "已绑定当前环境"
-                            else -> "已安装到组件库"
-                        }
-                        Text(state, style = AntiGemDesign.typography.rowSubtitle, color = subtle)
+            ai.antigem.ui.settings.AgentSettingsDetails(
+                title = stringResource(R.string.agclio_agent_cli_details),
+                icon = DsRoundedIcons.Terminal
+            ) {
+                cli?.takeIf { it.installed && it.deployed != null }?.let {
+                    val state = when {
+                        it.executionVerified == true -> "已验证 Hub 运行"
+                        it.deployed == true -> "已绑定当前环境"
+                        else -> "已安装到组件库"
                     }
-                    cli?.path?.takeIf { it.isNotBlank() }?.let { Text(it, style = AntiGemDesign.typography.codeInline, color = subtle) }
-                    Text(
-                        if (!remote && ai.antigem.data.preferences.AppBuildConfig.targetAbi == "x86_64") stringResource(R.string.upgrade_201_agy_x64_install_note)
-                        else stringResource(R.string.main_ui_installed_with_google_s_official_installer_antigravity, if (remote) stringResource(R.string.main_ui_the_server) else stringResource(R.string.main_ui_this_device)),
-                        style = AntiGemDesign.typography.rowSubtitle, color = subtle
-                    )
+                    Text(state, style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                 }
+                cli?.path?.takeIf { it.isNotBlank() }?.let { Text(it, style = AntiGemDesign.typography.codeInline, color = subtle) }
+                Text(
+                    if (!remote && ai.antigem.data.preferences.AppBuildConfig.targetAbi == "x86_64") stringResource(R.string.upgrade_201_agy_x64_install_note)
+                    else stringResource(R.string.main_ui_installed_with_google_s_official_installer_antigravity, if (remote) stringResource(R.string.main_ui_the_server) else stringResource(R.string.main_ui_this_device)),
+                    style = AntiGemDesign.typography.rowSubtitle, color = subtle
+                )
             }
         }
     }

@@ -1,5 +1,6 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.settings.AgentSettingsStatusHeader
 import ai.antigem.data.preferences.AuthPreferences
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
@@ -353,23 +354,13 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
     }
 
     SettingsContentCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CLAUDE, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Claude Code")
-            Spacer(Modifier.width(12.dp))
-            Text("Claude Code CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-        }
-        when (state) {
-            ClaudeStatus.CHECKING -> DsLoadingRow(stringResource(R.string.bridge_ui_checking))
-            ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.BRIDGE_OUTDATED, ClaudeStatus.ERROR -> {
-                Text(state.label, color = agentStatusColor(state), style = AntiGemDesign.typography.rowTitle)
-                statusError?.let { Hint(it) }
-            }
-            ClaudeStatus.NOT_INSTALLED -> Text(stringResource(R.string.claude_settings_screen_claude_code_not_found_on_this_device), style = AntiGemDesign.typography.rowSubtitle, color = agentStatusColor(state))
-            else -> {
-                Text(status?.version ?: stringResource(R.string.claude_settings_screen_installed), style = AntiGemDesign.typography.rowSubtitle)
-                AgentCliPath(status?.bin_path)
-            }
-        }
+        AgentSettingsStatusHeader(
+            agent = ai.antigem.domain.model.AgentKind.CLAUDE,
+            title = "Claude Code CLI",
+            status = listOfNotNull(state.label, status?.version).joinToString(" · "),
+            statusColor = agentStatusColor(state)
+        )
+        statusError?.takeIf { state in setOf(ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.BRIDGE_OUTDATED, ClaudeStatus.ERROR) }?.let { Hint(it) }
         Spacer(Modifier.height(8.dp))
         val managed = ai.antigem.data.local.LocalCliJobs.available(context)
         val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "claude") }.collectAsState(initial = null)
@@ -393,6 +384,8 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         }
         ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, running, job?.exit_code, job?.log.orEmpty(), agent = "claude", local = nativeJob)
     }
+
+    AgentCliPath(status?.bin_path, popup = true)
 
     SettingsContentCard {
         Text(stringResource(R.string.claude_settings_screen_account), fontWeight = FontWeight.Bold)
