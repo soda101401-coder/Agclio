@@ -57,26 +57,32 @@ internal object LinuxExecutorSelector {
     }
 
     fun acceptsFormat(metadata: String, owner: LinuxExecutor?, executor: LinuxExecutor): Boolean = when (executor) {
-        // Burrow has no accepted runtime evidence for consuming existing PRoot
-        // chains yet. A clean rootfs is safe because no format is claimed or
-        // converted on this path.
-        LinuxExecutor.BURROW -> owner == null && metadata == "CLEAR"
-        LinuxExecutor.CREST -> (owner == null || owner == executor) &&
-            (metadata == "CLEAR" || metadata == "CREST")
-        LinuxExecutor.PROOT -> (owner == null || owner == executor) &&
-            (metadata == "CLEAR" || metadata == "PROOT")
+        // CLEAR is format-neutral: an old owner marker alone must not block a
+        // stopped environment from being claimed by another executor. A
+        // non-empty Burrow store remains Burrow-only until compatibility is
+        // verified; it is never treated as PRoot metadata.
+        LinuxExecutor.BURROW -> metadata == "CLEAR" ||
+            (owner == LinuxExecutor.BURROW && metadata == "BURROW")
+        LinuxExecutor.CREST -> metadata == "CLEAR" ||
+            ((owner == null || owner == executor) && metadata == "CREST")
+        LinuxExecutor.PROOT -> metadata == "CLEAR" ||
+            ((owner == null || owner == executor) && metadata == "PROOT")
+    }
+
+    fun candidates(preference: LinuxExecutorPreference, owner: LinuxExecutor?): List<LinuxExecutor> = when {
+        preference == LinuxExecutorPreference.AUTO ->
+            owner?.takeIf { it != LinuxExecutor.BURROW }?.let(::listOf)
+                ?: listOf(LinuxExecutor.CREST, LinuxExecutor.PROOT)
+        preference == LinuxExecutorPreference.CREST -> listOf(LinuxExecutor.CREST)
+        preference == LinuxExecutorPreference.PROOT -> listOf(LinuxExecutor.PROOT)
+        preference == LinuxExecutorPreference.BURROW -> listOf(LinuxExecutor.BURROW)
+        else -> error("Unsupported Linux executor preference: $preference")
     }
 
     /** Preflight only; no user argv or execution handle enters selection. */
     fun select(availability: LinuxExecutorAvailability, preference: LinuxExecutorPreference,
         requirements: LinuxExecutorRequirements, preflight: (LinuxExecutor) -> LinuxExecutorAttempt): LinuxExecutorSelection {
-        val order = when (preference) {
-            LinuxExecutorPreference.AUTO -> availability.executorOwner?.let { listOf(it) }
-                ?: listOf(LinuxExecutor.CREST, LinuxExecutor.PROOT)
-            LinuxExecutorPreference.CREST -> listOf(LinuxExecutor.CREST)
-            LinuxExecutorPreference.PROOT -> listOf(LinuxExecutor.PROOT)
-            LinuxExecutorPreference.BURROW -> listOf(LinuxExecutor.BURROW)
-        }
+        val order = candidates(preference, availability.executorOwner)
         val attempts = mutableListOf<LinuxExecutorAttempt>()
         for (executor in order) {
             val failure = when {

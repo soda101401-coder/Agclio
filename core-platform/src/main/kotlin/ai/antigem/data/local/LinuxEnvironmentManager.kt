@@ -130,11 +130,10 @@ object LinuxEnvironmentManager {
                             "This Linux filesystem already uses a different hardlink format"
                         }
                         LinuxSystemBindings.deleteEmptyL2sStore(root)
-                        // Burrow has no accepted shared-format evidence yet;
-                        // never persist it as a new or PRoot owner format.
-                        if (requested != LinuxExecutor.BURROW) {
-                            LinuxSystemBindings.writeExecutorOwner(root, requested)
-                        }
+                        // Keep Burrow explicitly owned; its .l2s format is not
+                        // interchangeable with PRoot until bidirectional
+                        // compatibility has been verified.
+                        LinuxSystemBindings.writeExecutorOwner(root, requested)
                     }
                 } else if (convert) {
                     Files.deleteIfExists(LinuxSystemBindings.executorOwnerFile(root).toPath())
@@ -244,21 +243,13 @@ object LinuxEnvironmentManager {
         val root = rootfs(context, distro)
         val metadata = LinuxSystemBindings.hardlinkMetadata(root).name
         val owner = runCatching { LinuxSystemBindings.executorOwner(root) }.getOrNull()
-        return LinuxExecutor.entries.any { executor ->
-            (preference == LinuxExecutorPreference.AUTO || preference == LinuxExecutorSelector.preference(LinuxExecutorSelector.policy(executor))) &&
+        return LinuxExecutorSelector.candidates(preference, owner).any { executor ->
                 LinuxExecutorSelector.acceptsFormat(metadata, owner, executor) &&
                 canExecute(context, LinuxExecutorSelector.policy(executor))
         }
     }
 
     private fun claimExecutorFormat(context: Context, distro: LinuxTerminalRuntime, root: File, executor: LinuxExecutor) {
-        if (executor == LinuxExecutor.BURROW) {
-            require(LinuxSystemBindings.executorOwner(root) == null &&
-                LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
-                "Burrow requires a clean, unclaimed Linux filesystem until hardlink compatibility is verified"
-            }
-            return
-        }
         val metadata = LinuxSystemBindings.hardlinkMetadata(root).name
         val crestStoreReady = executor != LinuxExecutor.CREST ||
             !Files.notExists(File(root, ".l2s").toPath(), NOFOLLOW_LINKS)
@@ -1101,6 +1092,7 @@ object LinuxEnvironmentManager {
                             LinuxSystemBindings.HardlinkMetadata.CLEAR,
                             LinuxSystemBindings.HardlinkMetadata.CREST,
                             LinuxSystemBindings.HardlinkMetadata.PROOT,
+                            LinuxSystemBindings.HardlinkMetadata.BURROW,
                         )
                     }?.let { "Hardlink metadata: $it" }
             val provenance = if (image != null) runCatching {

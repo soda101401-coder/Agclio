@@ -123,7 +123,7 @@ internal object LinuxSystemBindings {
         Files.createTempDirectory(dir.toPath(), "probe-").toFile().canonicalFile
     }
 
-    enum class HardlinkMetadata { CLEAR, CREST, PROOT, LEGACY, MANAGED, UNKNOWN }
+    enum class HardlinkMetadata { CLEAR, CREST, PROOT, BURROW, LEGACY, MANAGED, UNKNOWN }
 
     internal fun executorOwnerFile(root: File) = File(requireNotNull(root.parentFile), "executor-format-v1")
 
@@ -197,6 +197,7 @@ internal object LinuxSystemBindings {
             return@runCatching when {
                 owner == LinuxExecutor.CREST && legacyPresent -> HardlinkMetadata.CREST
                 owner == LinuxExecutor.PROOT && legacyPresent -> HardlinkMetadata.PROOT
+                owner == LinuxExecutor.BURROW && legacyPresent -> HardlinkMetadata.BURROW
                 legacyPresent -> HardlinkMetadata.LEGACY
                 else -> HardlinkMetadata.CLEAR
             }

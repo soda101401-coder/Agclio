@@ -235,6 +235,32 @@ class LinuxSystemBindingsTest {
         }
     }
 
+    @Test fun burrowOwnedL2sStoreIsRecognizedOnRestartWithoutBecomingProot() {
+        val parent = Files.createTempDirectory("agclio-burrow-restart").toFile().canonicalFile
+        try {
+            val root = parent.resolve("rootfs").apply { mkdir() }
+            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.BURROW)
+            val store = LinuxSystemBindings.ensureProotL2sStore(root)
+            store.resolve(".l2s.0001").writeText("installed package")
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.BURROW, LinuxSystemBindings.hardlinkMetadata(root))
+            assertEquals(LinuxExecutor.BURROW, LinuxSystemBindings.executorOwner(root))
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.BURROW, LinuxSystemBindings.hardlinkMetadata(root))
+        } finally { parent.deleteRecursively() }
+    }
+
+    @Test fun clearL2sStoreWithStaleOwnerRemainsSwitchable() {
+        val parent = Files.createTempDirectory("agclio-clear-owner").toFile().canonicalFile
+        try {
+            val root = parent.resolve("rootfs").apply { mkdir() }
+            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
+            LinuxSystemBindings.ensureProotL2sStore(root)
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.hardlinkMetadata(root))
+            assertTrue(LinuxExecutorSelector.acceptsFormat("CLEAR", LinuxExecutor.PROOT, LinuxExecutor.CREST))
+            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.CREST)
+            assertEquals(LinuxExecutor.CREST, LinuxSystemBindings.executorOwner(root))
+        } finally { parent.deleteRecursively() }
+    }
+
     @Test fun failedHardlinkMigrationPreservesBackingAndOriginalLinks() {
         val parent = Files.createTempDirectory("agclio-demat-failed").toFile().canonicalFile
         try {

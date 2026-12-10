@@ -47,6 +47,16 @@ class LinuxExecutorSelectionTest {
         }
     }
 
+    @Test fun automaticSelectionIgnoresBurrowOwner() {
+        val burrowOwned = availability(crest = false, proot = false).copy(executorOwner = LinuxExecutor.BURROW)
+        assertEquals(listOf(LinuxExecutor.CREST, LinuxExecutor.PROOT),
+            LinuxExecutorSelector.candidates(LinuxExecutorPreference.AUTO, LinuxExecutor.BURROW))
+        val result = LinuxExecutorSelector.select(burrowOwned, LinuxExecutorPreference.AUTO,
+            LinuxExecutorRequirements()) { error("AUTO must not probe experimental Burrow") }
+        assertNull(result.executor)
+        assertTrue(result.attempts.none { it.executor == LinuxExecutor.BURROW })
+    }
+
     @Test fun explicitBurrowHasItsOwnPolicyAndDoesNotProbeOtherExecutors() {
         val seen = mutableListOf<LinuxExecutor>()
         val result = LinuxExecutorSelector.select(availability(), LinuxExecutorPreference.BURROW,
@@ -102,6 +112,25 @@ class LinuxExecutorSelectionTest {
         assertEquals(LinuxExecutorFailure.HARDLINK_METADATA, result.attempts.single().failure)
         assertFalse(LinuxExecutorSelector.acceptsFormat("PROOT", LinuxExecutor.PROOT, LinuxExecutor.BURROW))
         assertTrue(LinuxExecutorSelector.acceptsFormat("CLEAR", null, LinuxExecutor.BURROW))
+    }
+
+    @Test fun burrowOwnedRootfsRestartsAfterCreatingItsL2sStore() {
+        val fresh = availability(metadata = "CLEAR")
+        assertEquals(LinuxExecutor.BURROW,
+            LinuxExecutorSelector.select(fresh, LinuxExecutorPreference.BURROW,
+                LinuxExecutorRequirements(), ::success).executor)
+        val burrowOwned = availability(metadata = "BURROW").copy(executorOwner = LinuxExecutor.BURROW)
+        val selected = LinuxExecutorSelector.select(burrowOwned, LinuxExecutorPreference.BURROW,
+            LinuxExecutorRequirements(), ::success)
+        assertEquals(LinuxExecutor.BURROW, selected.executor)
+        assertFalse(LinuxExecutorSelector.acceptsFormat("BURROW", LinuxExecutor.BURROW, LinuxExecutor.PROOT))
+        assertFalse(LinuxExecutorSelector.acceptsFormat("BURROW", LinuxExecutor.BURROW, LinuxExecutor.CREST))
+    }
+
+    @Test fun clearRootfsCanReplaceStaleExecutorOwner() {
+        assertTrue(LinuxExecutorSelector.acceptsFormat("CLEAR", LinuxExecutor.PROOT, LinuxExecutor.CREST))
+        assertTrue(LinuxExecutorSelector.acceptsFormat("CLEAR", LinuxExecutor.CREST, LinuxExecutor.PROOT))
+        assertTrue(LinuxExecutorSelector.acceptsFormat("CLEAR", LinuxExecutor.PROOT, LinuxExecutor.BURROW))
     }
 
     @Test fun crestOwnedRootfsRestartsAndCannotFallBackToProot() {
