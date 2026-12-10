@@ -4,7 +4,7 @@ How AntiGem's chat draws these blocks. Each one is a fenced code block with the 
 
 | Block | Library (exact version) | Best for |
 |---|---|---|
-| ```` ```a2ui ```` | built-in (A2UI v1.0) | KPI cards, status lists, progress bars, bar charts |
+| ```` ```a2ui ```` | built-in (Native Compose Card / A2UI subset) | KPI cards, status lists, progress bars, bar charts |
 | `\ce{...}` in `$...$` | built-in (mhchem syntax) | reactions, formulas, ions, equilibria |
 | ```` ```smiles ```` | SmilesDrawer 2.4.1 | organic structures |
 | ```` ```functionplot ```` | function-plot 1.26.0 | calculus graphs |
@@ -17,50 +17,33 @@ Files of the bundle: `{{BUNDLE_DIR}}`
 
 ---
 
-## 0. A2UI Structured UI: ```` ```a2ui ````
+## 0. Official Google A2UI v1.0: ```` ```a2ui ````
 
-Rendered natively in Compose (works offline, no bundle download required). Supports both A2UI v1.0 (`components` + `dataModel` with `{"path":"/key"}` bindings) and compact card JSON (`title`, `subtitle`, `blocks`).
+Follows the official Google A2UI v1.0 protocol (`agent_to_renderer` envelopes, `createSurface`, `updateDataModel`, `updateComponents`, `{"@path":"/key"}` bindings, and `${/key}` interpolation). Rendered offline by whichever engine the user selects in Settings (**Native Compose** or **WebUI**).
 
 ```a2ui
-{
-  "title": "Agent 任务概览",
-  "subtitle": "示例数据",
-  "blocks": [
-    {
-      "type": "metrics",
-      "items": [
-        { "label": "总任务", "value": "24" },
-        { "label": "已完成", "value": "18", "tone": "success" },
-        { "label": "执行中", "value": "6", "tone": "info" }
-      ]
-    },
-    {
-      "type": "progress",
-      "items": [
-        { "label": "Codex", "value": 8, "max": 10, "tone": "success" },
-        { "label": "Antigravity", "value": 6, "max": 8, "tone": "success" },
-        { "label": "OpenCode", "value": 4, "max": 6, "tone": "info" }
-      ]
-    },
-    { "type": "divider" },
-    {
-      "type": "status",
-      "items": [
-        { "status": "ok", "title": "zsh 5.9", "detail": "/usr/bin/zsh 可直接调用", "badge": "已装" },
-        { "status": "error", "title": "fish / pwsh", "detail": "当前环境未安装", "badge": "未装" },
-        { "status": "info", "title": "~/.zshrc", "detail": "文件不存在，使用默认提示符" }
-      ]
-    },
-    { "type": "divider" },
-    {
-      "type": "bar_chart",
-      "categories": ["Codex", "Antigravity", "OpenCode"],
-      "series": ["已完成", "执行中"],
-      "values": [[8, 6, 4], [2, 2, 2]]
-    }
-  ]
-}
+{"agent_to_renderer":{"createSurface":{"surfaceId":"deploy_cfg","title":"发布参数确认"}}}
+{"agent_to_renderer":{"updateDataModel":{"surfaceId":"deploy_cfg","path":"/cfg","value":{"branch":"main","env":"staging","canary":20,"notify":true}}}}
+{"agent_to_renderer":{"updateComponents":{"surfaceId":"deploy_cfg","components":[
+  {"id":"root","component":"Column","children":["h1","desc","div1","f_branch","p_env","s_canary","c_notify","row_btn"]},
+  {"id":"h1","component":"Text","text":"目标分支：${/cfg/branch}","variant":"h3"},
+  {"id":"desc","component":"Text","text":"确认以下发布参数后点击提交，系统将回传标准 renderer_to_agent 事件。","variant":"caption"},
+  {"id":"div1","component":"Divider"},
+  {"id":"f_branch","component":"TextField","label":"分支名称","value":{"@path":"/cfg/branch"}},
+  {"id":"p_env","component":"ChoicePicker","label":"目标环境","maxAllowedSelections":1,"selections":{"@path":"/cfg/env"},"options":[{"label":"Staging","value":"staging"},{"label":"Production","value":"production"}]},
+  {"id":"s_canary","component":"Slider","label":"灰度比例 (%)","min":0,"max":100,"step":10,"value":{"@path":"/cfg/canary"}},
+  {"id":"c_notify","component":"CheckBox","label":"完成后发送通知","value":{"@path":"/cfg/notify"}},
+  {"id":"row_btn","component":"Row","children":["btn_ok","btn_cancel"]},
+  {"id":"btn_ok","component":"Button","label":"确认发布","primary":true,"action":{"name":"confirm_deploy"}},
+  {"id":"btn_cancel","component":"Button","label":"取消","action":{"name":"cancel_deploy"}}
+]}}}
 ```
+
+Supported official A2UI v1.0 Basic Catalog components (both Native Compose & WebUI):
+- Layout: `Column`, `Row`, `Card`, `List`, `Tabs`, `Divider`
+- Display: `Text` (`variant`: `h1`, `h2`, `h3`, `body`, `caption`), `Image`
+- Interactive: `Button` (`primary`, `action`), `TextField` (`label`, `value`, `placeholder`), `CheckBox` (`label`, `value`), `ChoicePicker` (`label`, `options`, `selections`, `maxAllowedSelections`), `Slider` (`label`, `min`, `max`, `step`, `value`)
+- Bindings: `{"@path": "/a/b"}` (v1.0) or `{"path": "/a/b"}` (v0.9 compat), `{"literalString": "..."}`, and `${/a/b}` string interpolation.
 
 ---
 

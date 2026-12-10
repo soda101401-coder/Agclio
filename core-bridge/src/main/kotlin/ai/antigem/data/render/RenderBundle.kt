@@ -40,7 +40,7 @@ enum class RenderComponent(
     val version: String,
     val fromBundle: Boolean
 ) {
-    A2UI("a2ui", "A2UI structured UI", "```a2ui blocks: native KPI cards, status lists, progress bars and bar charts", "A2UI v1.0", "built in", false),
+    A2UI("a2ui", "A2UI v1.0", "```a2ui blocks: official A2UI v1.0 protocol (switchable between Native Compose and WebUI)", "A2UI v1.0", "1.0", false),
     CHEM("chem", "Chemical equations", "\\ce{…} reactions and formulas inside \$…\$, drawn natively", "mhchem syntax", "built in", false),
     SMILES("smiles", "Molecule structures", "```smiles blocks: 2D structures from SMILES strings", "SmilesDrawer", "2.4.1", true),
     FUNCTION_PLOT("functionplot", "Function plots", "```functionplot blocks: graphs, derivatives, tangents, areas", "function-plot", "1.26.0", true),
@@ -54,6 +54,18 @@ enum class RenderComponent(
  * Settings → STEM & diagrams: one zip from the app's GitHub release (like the bootstrap), extracted into the app's
  * private storage, and served offline to the chat's WebViews on https://appassets.androidplatform.net/render/.
  */
+/** Selectable renderer engine for official A2UI v1.0 blocks (for side-by-side comparison). */
+enum class A2UiRendererMode(val id: String) {
+    /** Official A2UI v1.0 rendered natively in Jetpack Compose. */
+    NATIVE("native"),
+    /** Official A2UI v1.0 rendered in the app’s offline WebView. */
+    WEBUI("webui");
+
+    companion object {
+        fun fromId(id: String?): A2UiRendererMode = entries.firstOrNull { it.id == id } ?: NATIVE
+    }
+}
+
 object RenderBundle {
 
     // ------------------------------------------------------------------ the pinned bundle
@@ -108,6 +120,10 @@ object RenderBundle {
     /** Tell agents in the first message which of these blocks this chat renders. */
     val tellAgents: StateFlow<Boolean> = _tellAgents.asStateFlow()
 
+    private val _a2uiRendererMode = MutableStateFlow(A2UiRendererMode.NATIVE)
+    /** Active renderer for `a2ui` blocks: Native Compose or WebUI (both follow official A2UI v1.0). */
+    val a2uiRendererMode: StateFlow<A2UiRendererMode> = _a2uiRendererMode.asStateFlow()
+
     fun init(context: Context) {
         if (sp != null) return
         val app = context.applicationContext
@@ -116,10 +132,11 @@ object RenderBundle {
         // everything starts off: the user switches on what they want (bundle parts only once it's downloaded)
         _enabled.value = RenderComponent.entries.filter { p.getBoolean("on_${it.id}", false) }.toSet()
         _tellAgents.value = p.getBoolean("tell_agents", true)
+        _a2uiRendererMode.value = A2UiRendererMode.fromId(p.getString("a2ui_renderer_mode", A2UiRendererMode.NATIVE.id))
         _installed.value = File(bundleDir(), ".complete").isFile
         sp = p
         recompute()
-        if (_installed.value) scope.launch { runCatching { writeGuide(app) } }
+        scope.launch { runCatching { writeGuide(app) } }
     }
 
     fun isActive(c: RenderComponent): Boolean = c in _active.value
@@ -136,6 +153,11 @@ object RenderBundle {
         sp?.edit()?.putBoolean("tell_agents", on)?.apply()
     }
 
+    fun setA2UiRendererMode(mode: A2UiRendererMode) {
+        _a2uiRendererMode.value = mode
+        sp?.edit()?.putString("a2ui_renderer_mode", mode.id)?.apply()
+    }
+
     private fun recompute() {
         _active.value = _enabled.value.filter { !it.fromBundle || _installed.value }.toSet()
     }
@@ -145,8 +167,8 @@ object RenderBundle {
     fun bundleDir(): File = File(root(), BUNDLE_TAG)
     /** Compiled TikZ pictures (SVG), kept across bundle updates until cleared. */
     fun tikzCacheDir(): File = File(root(), "cache/tikz").also { it.mkdirs() }
-    /** The full syntax guide agents can read (written when the bundle is installed). */
-    fun guideFile(): File = File(bundleDir(), "GUIDE.md")
+    /** The full syntax guide agents can read (always available for native blocks even before bundle download). */
+    fun guideFile(): File = File(root(), "GUIDE.md")
 
     fun cacheSizeBytes(): Long = File(root(), "cache").walkBottomUp().filter { it.isFile }.sumOf { it.length() }
     fun clearCache() { File(root(), "cache").deleteRecursively() }
@@ -169,7 +191,7 @@ object RenderBundle {
         cancel()
         _installed.value = false
         recompute()
-        root().listFiles()?.forEach { it.deleteRecursively() }
+        root().listFiles()?.filter { it.name != "GUIDE.md" }?.forEach { it.deleteRecursively() }
     }
 
     private val http by lazy {
@@ -256,7 +278,7 @@ object RenderBundle {
         val text = app.assets.open("render/GUIDE.md").bufferedReader().use { it.readText() }
             .replace("{{BUNDLE_DIR}}", bundleDir().absolutePath)
         val f = guideFile()
-        if (!f.parentFile!!.isDirectory) return
+        f.parentFile?.mkdirs()
         if (!f.isFile || f.readText() != text) f.writeText(text)
     }
 
@@ -335,14 +357,13 @@ object RenderBundle {
         if (on.isEmpty()) return null
         val lines = mutableListOf<String>()
         if (RenderComponent.A2UI in on) lines += """
-            - ```a2ui: Native A2UI structured UI card (JSON). Use for status checks (instead of raw ✅/❌/ℹ️ emoji lists), task/KPI overviews, progress bars, and bar charts. Supports both A2UI v1.0 (`components` + `dataModel` with `{"path":"/key"}` bindings) and compact card JSON:
-              `{"title":"...","subtitle":"...","blocks":[...]}` where each block has `type`:
-              - `metrics`: `{"type":"metrics","items":[{"label":"Total","value":"24","tone":"default|success|info|warning|error"}]}`
-              - `status`: `{"type":"status","items":[{"status":"ok|error|warning|info","title":"...","detail":"...","badge":"..."}]}`
-              - `progress`: `{"type":"progress","items":[{"label":"Codex","value":8,"max":10,"tone":"success|info|warning|error"}]}`
-              - `bar_chart`: `{"type":"bar_chart","categories":["A","B"],"series":["Done","Active"],"values":[[8,6],[2,2]]}`
-              - `callout`: `{"type":"callout","tone":"info|success|warning|error","title":"...","text":"..."}`
-              - `kv`: `{"type":"kv","items":[{"key":"...","value":"..."}]}` | `text` | `divider`
+            - ```a2ui: Official Google A2UI v1.0 protocol (JSONL or JSON array; rendered by user-selected Native Compose or WebUI engine).
+              Use standard `agent_to_renderer` messages (`createSurface`, `updateDataModel`, `updateComponents`) with flat component list (`id:"root"`), `{"@path":"/key"}` data bindings (or `${'$'}{/key}`), and Basic Catalog components:
+              `Column`, `Row`, `Card`, `Text` (`variant`: `h1|h2|h3|body|caption`), `Divider`, `Button` (`primary`, `action`), `TextField`, `CheckBox`, `ChoicePicker`, `Slider`, `Tabs`, `List`, `Image`.
+              Example:
+              `{"agent_to_renderer":{"createSurface":{"surfaceId":"s1","title":"Check"}}}`
+              `{"agent_to_renderer":{"updateDataModel":{"surfaceId":"s1","path":"/cfg","value":{"env":"prod","retry":true}}}}`
+              `{"agent_to_renderer":{"updateComponents":{"surfaceId":"s1","components":[{"id":"root","component":"Column","children":["t1","c1","b1"]},{"id":"t1","component":"Text","text":"Env: ${'$'}{/cfg/env}","variant":"h3"},{"id":"c1","component":"CheckBox","label":"Auto retry","value":{"@path":"/cfg/retry"}},{"id":"b1","component":"Button","label":"Confirm","primary":true,"action":{"name":"confirm"}}]}}}`
         """.trimIndent()
         if (RenderComponent.CHEM in on) lines += "- Chemistry: `\\ce{...}` (mhchem syntax) inside `\$...\$` or `\$\$...\$\$`, e.g. `\$\\ce{N2 + 3H2 <=>[Fe][450 °C] 2NH3}\$`, `\$\\ce{SO4^2-}\$`, `\$\\ce{CuSO4*5H2O}\$`; units: `\\pu{25 kJ/mol}`"
         if (RenderComponent.SMILES in on) lines += "- ```smiles: one molecule per line: a SMILES string, then an optional caption (SmilesDrawer ${RenderComponent.SMILES.version})"
@@ -355,7 +376,7 @@ object RenderBundle {
         return buildString {
             append("## Extra blocks this chat renders (Agclio $BUNDLE_TAG)\n")
             append(lines.joinToString("\n"))
-            if (canReadFiles && _installed.value && guideFile().isFile) {
+            if (canReadFiles && guideFile().isFile) {
                 append("\nFull syntax, examples and limits: ${guideFile().absolutePath} (read it before writing a block you are unsure of).")
             }
         }

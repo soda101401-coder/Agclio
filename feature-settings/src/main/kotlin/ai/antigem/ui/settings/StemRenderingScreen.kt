@@ -30,8 +30,12 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.ui.designsystem.DsModalDialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.context.GlobalContext
+import ai.antigem.data.render.A2UiRendererMode
 import ai.antigem.data.render.RenderBundle
 import ai.antigem.data.render.RenderComponent
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.MarkdownBlockView
 import ai.antigem.ui.components.bouncyVerticalScroll
@@ -64,6 +68,7 @@ fun StemRenderingScreen() {
     val status by RenderBundle.status.collectAsState()
     val active by RenderBundle.active.collectAsState()
     val tellAgents by RenderBundle.tellAgents.collectAsState()
+    val a2uiMode by RenderBundle.a2uiRendererMode.collectAsState()
     var confirmRemove by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var showPrompt by remember { mutableStateOf(false) }
@@ -135,6 +140,20 @@ fun StemRenderingScreen() {
                 title = stringResource(c.zhTitleRes),
                 enabled = available,
                 trailing = { DsSwitch(c in active, { RenderBundle.setEnabled(c, it) }, enabled = available) }
+            )
+        }
+        if (RenderComponent.A2UI in active) {
+            DsSectionHeader(stringResource(R.string.agclio_a2ui_renderer_title))
+            DsSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(A2UiRendererMode.NATIVE, stringResource(R.string.agclio_a2ui_renderer_native)),
+                    DsSegmentOption(A2UiRendererMode.WEBUI, stringResource(R.string.agclio_a2ui_renderer_web)),
+                ),
+                selected = a2uiMode,
+                onSelect = { RenderBundle.setA2UiRendererMode(it) },
+                equalWidth = true,
+                style = DsSlidingSelectorStyle.HighContrast,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         if (!installed) Text(stringResource(R.string.agclio_chat_render_requires_bundle),

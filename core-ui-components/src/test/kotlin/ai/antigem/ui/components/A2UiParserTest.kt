@@ -129,4 +129,195 @@ class A2UiParserTest {
         val a2ui = blocks[0] as MarkdownBlock.A2Ui
         assertTrue(a2ui.complete)
     }
+
+    @Test
+    fun parsesBarChartObjectSeriesAndValuesByCategoryAndAutoTransposesCategoryMajor() {
+        val objectSeriesRaw = """
+            {
+              "title": "周报",
+              "blocks": [
+                {
+                  "type": "bar_chart",
+                  "categories": ["周一", "周二", "周三"],
+                  "series": [
+                    { "name": "已完成", "values": [8, 6, 4], "tone": "success" },
+                    { "name": "进行中", "values": [2, 2, 1], "tone": "info" }
+                  ]
+                },
+                {
+                  "type": "bar_chart",
+                  "categories": ["周一", "周二", "周三", "周四", "周五"],
+                  "series": ["已完成", "进行中"],
+                  "values": [[8, 2], [6, 2], [4, 1], [5, 3], [7, 0]]
+                },
+                {
+                  "type": "bar_chart",
+                  "categories": ["周一", "周二"],
+                  "series": ["已完成", "进行中"],
+                  "valuesByCategory": [[8, 2], [6, 3]]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val doc = parseA2UiDocument(objectSeriesRaw)
+        assertNotNull(doc)
+        assertEquals(3, doc!!.blocks.size)
+
+        val chartA = doc.blocks[0] as A2UiNode.BarChart
+        assertEquals(2, chartA.series.size)
+        assertEquals(listOf(8.0, 6.0, 4.0), chartA.series[0].values)
+        assertEquals(A2UiTone.SUCCESS, chartA.series[0].tone)
+
+        val chartTransposed = doc.blocks[1] as A2UiNode.BarChart
+        assertEquals(2, chartTransposed.series.size)
+        assertEquals("已完成", chartTransposed.series[0].name)
+        assertEquals(listOf(8.0, 6.0, 4.0, 5.0, 7.0), chartTransposed.series[0].values)
+        assertEquals("进行中", chartTransposed.series[1].name)
+        assertEquals(listOf(2.0, 2.0, 1.0, 3.0, 0.0), chartTransposed.series[1].values)
+
+        val chartByCategory = doc.blocks[2] as A2UiNode.BarChart
+        assertEquals(listOf(8.0, 6.0), chartByCategory.series[0].values)
+        assertEquals(listOf(2.0, 3.0), chartByCategory.series[1].values)
+    }
+
+    @Test
+    fun parsesA2UiV1AtPathAndAgentToRendererEnvelope() {
+        val raw = """
+            [
+            {"agent_to_renderer":{"createSurface":{"surfaceId":"s1","title":"V1 兼容"}}},
+            {"agent_to_renderer":{"updateDataModel":{"surfaceId":"s1","path":"/kpi","value":{"done":"12"}}}},
+            {"agent_to_renderer":{"updateComponents":{"surfaceId":"s1","components":[
+              {"id":"root","component":"Column","children":["m1"]},
+              {"id":"m1","component":"Metric","label":"已完成","value":{"@path":"/kpi/done"},"tone":"success"}
+            ]}}}
+            ]
+        """.trimIndent()
+
+        val doc = parseA2UiDocument(raw)
+        assertNotNull(doc)
+        assertEquals("V1 兼容", doc!!.title)
+        val metrics = doc.blocks[0] as A2UiNode.Metrics
+        assertEquals("12", metrics.items[0].value)
+    }
+
+    @Test
+    fun detailedParserReturnsDiagnosticReasonOnFailure() {
+        val syntaxErr = parseA2UiDocumentDetailed("{ bad json")
+        assertNull(syntaxErr.document)
+        assertNotNull(syntaxErr.error)
+        assertTrue(syntaxErr.error!!.contains("JSON 语法错误"))
+
+        val emptyBlocks = parseA2UiDocumentDetailed("""{"blocks":[]}""")
+        assertNull(emptyBlocks.document)
+        assertNotNull(emptyBlocks.error)
+    }
+
+    @Test
+    fun hybridRoutingKeepsCompactCardsNativeAndRoutesInteractiveA2UiV1ToWebUi() {
+        val compactCard = """
+            {"title":"概览","blocks":[{"type":"metrics","items":[{"label":"总数","value":"10"}]}]}
+        """.trimIndent()
+        assertEquals(false, requiresA2UiWebRenderer(compactCard))
+
+        val readOnlyComponents = """
+            [
+            {"createSurface":{"surfaceId":"s1","title":"只读"}},
+            {"updateComponents":{"surfaceId":"s1","components":[
+              {"id":"root","component":"Column","children":["m1"]},
+              {"id":"m1","component":"Metric","label":"完成","value":"8"}
+            ]}}
+            ]
+        """.trimIndent()
+        assertEquals(false, requiresA2UiWebRenderer(readOnlyComponents))
+
+        val interactiveV1 = """
+            [
+            {"agent_to_renderer":{"createSurface":{"surfaceId":"form1","title":"参数配置"}}},
+            {"agent_to_renderer":{"updateDataModel":{"surfaceId":"form1","path":"/cfg","value":{"model":"gpt","temp":0.7}}}},
+            {"agent_to_renderer":{"updateComponents":{"surfaceId":"form1","components":[
+              {"id":"root","component":"Column","children":["f1","s1","b1"]},
+              {"id":"f1","component":"TextField","label":"模型名称","value":{"@path":"/cfg/model"}},
+              {"id":"s1","component":"Slider","label":"温度","min":0,"max":1,"step":0.1,"value":{"@path":"/cfg/temp"}},
+              {"id":"b1","component":"Button","label":"保存配置","primary":true,"action":{"name":"save_config"}}
+            ]}}}
+            ]
+        """.trimIndent()
+        assertEquals(true, requiresA2UiWebRenderer(interactiveV1))
+    }
+
+    @Test
+    fun parsesOfficialA2UiV1BasicCatalogForNativeCompose() {
+        val raw = """
+            [
+            {"agent_to_renderer":{"createSurface":{"surfaceId":"deploy_cfg","title":"发布参数确认"}}},
+            {"agent_to_renderer":{"updateDataModel":{"surfaceId":"deploy_cfg","path":"/cfg","value":{"branch":"main","env":"staging","canary":20,"notify":true}}}},
+            {"agent_to_renderer":{"updateComponents":{"surfaceId":"deploy_cfg","components":[
+              {"id":"root","component":"Column","children":["h1","f_branch","p_env","s_canary","c_notify","row_btn"]},
+              {"id":"h1","component":"Text","text":"目标分支：${'$'}{/cfg/branch}","variant":"body"},
+              {"id":"f_branch","component":"TextField","label":"分支名称","value":{"@path":"/cfg/branch"}},
+              {"id":"p_env","component":"ChoicePicker","label":"目标环境","maxAllowedSelections":1,"selections":{"@path":"/cfg/env"},"options":[{"label":"Staging","value":"staging"},{"label":"Production","value":"production"}]},
+              {"id":"s_canary","component":"Slider","label":"灰度比例","min":0,"max":100,"value":{"@path":"/cfg/canary"}},
+              {"id":"c_notify","component":"CheckBox","label":"完成后发送通知","value":{"@path":"/cfg/notify"}},
+              {"id":"row_btn","component":"Row","children":["btn_ok","btn_cancel"]},
+              {"id":"btn_ok","component":"Button","label":"确认发布","primary":true,"action":{"name":"confirm_deploy"}},
+              {"id":"btn_cancel","component":"Button","label":"取消","action":{"name":"cancel_deploy"}}
+            ]}}}
+            ]
+        """.trimIndent()
+
+        val doc = parseA2UiDocument(raw)
+        assertNotNull(doc)
+        assertEquals("deploy_cfg", doc!!.surfaceId)
+        assertEquals("发布参数确认", doc.title)
+        assertEquals(6, doc.blocks.size)
+
+        val text = doc.blocks[0] as A2UiNode.TextBlock
+        assertEquals("目标分支：main", text.text)
+
+        val field = doc.blocks[1] as A2UiNode.TextFieldBlock
+        assertEquals("main", field.initialValue)
+        assertEquals("/cfg/branch", field.bindPath)
+
+        val picker = doc.blocks[2] as A2UiNode.ChoicePickerBlock
+        assertEquals(listOf("staging"), picker.initialSelections)
+        assertEquals(false, picker.multiSelect)
+
+        val slider = doc.blocks[3] as A2UiNode.SliderBlock
+        assertEquals(20.0, slider.initialValue, 0.001)
+
+        val check = doc.blocks[4] as A2UiNode.CheckBoxBlock
+        assertEquals(true, check.initialChecked)
+
+        val row = doc.blocks[5] as A2UiNode.RowGroup
+        assertEquals(2, row.children.size)
+        val okBtn = row.children[0] as A2UiNode.ButtonBlock
+        assertEquals("confirm_deploy", okBtn.actionName)
+        assertEquals(true, okBtn.primary)
+    }
+
+    @Test
+    fun webPageKeepsModelTextInDataAndDisablesNetwork() {
+        val payload = """{"createSurface":{"surfaceId":"sample","title":"中文 & rendered as data"}}"""
+        val html = buildA2UiV1WebHtml(payload, isDark = false)
+        val encoded = Regex("""atob\("([A-Za-z0-9+/=]+)"\)""").find(html)?.groupValues?.get(1)
+        assertNotNull(encoded)
+        assertEquals(payload, java.util.Base64.getDecoder().decode(requireNotNull(encoded)).toString(Charsets.UTF_8))
+        assertEquals(false, html.contains(payload))
+        assertEquals(true, html.contains("connect-src 'none'"))
+        assertEquals(true, html.contains("default-src 'none'"))
+    }
+
+
+    @Test
+    fun missingChartValuesDoNotMoveLaterCategories() {
+        val raw = """{"blocks":[{"type":"bar_chart","categories":["A","B","C"],"values":[2,null,9]}]}"""
+        val chart = requireNotNull(parseA2UiDocument(raw)).blocks.single() as A2UiNode.BarChart
+        assertEquals(listOf("A", "B", "C"), chart.categories)
+        val values = chart.series.single().values
+        assertEquals(3, values.size)
+        assertTrue(values[1].isNaN())
+        assertEquals(9.0, values[2], 0.001)
+    }
+
 }
