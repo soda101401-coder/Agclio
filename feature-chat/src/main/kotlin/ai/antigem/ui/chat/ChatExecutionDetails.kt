@@ -40,9 +40,13 @@ internal fun executionRecordRenderer(
 ): @Composable (ChatFeedItem, ExecutionDetailTab?) -> Unit {
     val currentConv = state.currentConv
     val conversations = state.conversations
+    val isOpenCodeChat = state.isOpenCodeChat
+    val isCodexChat = state.isCodexChat
+    val isReadOnlyChat = state.isReadOnlyChat
+    val showToolResults = state.showToolResults
     val fileLinkHandler = LocalFileLinkHandler.current
-    val nativeChildren = if (state.currentConv?.acpProvider != null) {
-        val id = state.currentConv.id
+    val nativeChildren = if (currentConv?.acpProvider != null) {
+        val id = currentConv.id
         val nativeChildrenFlow = remember(viewModel, id) {
             viewModel.activeAcp.map { session ->
                 session?.takeIf { it.transcript.conversation.id == id }?.nativeChildren.orEmpty()
@@ -52,7 +56,20 @@ internal fun executionRecordRenderer(
             nativeChildrenFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
         }
     } else emptyList()
-    return { record, tab ->
+    return remember(
+        viewModel,
+        callbacks,
+        beforeOpenChild,
+        currentConv,
+        conversations,
+        isOpenCodeChat,
+        isCodexChat,
+        isReadOnlyChat,
+        showToolResults,
+        fileLinkHandler,
+        nativeChildren
+    ) {
+        @Composable { record, tab ->
         when (record) {
             is ChatFeedItem.AssistantThinking -> ThinkingAccordion(
                 thoughtText = record.thoughtText, durationMs = record.durationMs, isStreaming = record.isStreaming
@@ -61,7 +78,7 @@ internal fun executionRecordRenderer(
                 LocalWebViewSlot provides record.key,
                 LocalChatVisualStyle provides null,
                 LocalChatContentMuted provides true,
-                LocalAgentQuoteHandler provides if (state.isReadOnlyChat) null else callbacks.onQuote
+                LocalAgentQuoteHandler provides if (isReadOnlyChat) null else callbacks.onQuote
             ) {
                 MarkdownBlockView(
                     block = record.block,
@@ -86,10 +103,10 @@ internal fun executionRecordRenderer(
                     is ai.antigem.domain.model.StructuredBlock.PlanProgress ->
                         ai.antigem.ui.components.PlanProgressCard(sb, animateProgress = false)
                     is ai.antigem.domain.model.StructuredBlock.SubagentActivity -> {
-                        val acp = state.currentConv?.acpProvider != null
+                        val acp = currentConv?.acpProvider != null
                         val child = nativeChildren.firstOrNull { it.sessionId == sb.childConversationId }
                         val live = child?.toActivity()
-                        val openCodeChild = if (state.isOpenCodeChat && !acp)
+                        val openCodeChild = if (isOpenCodeChat && !acp)
                             conversations.firstOrNull {
                                 it.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
                                     it.id == sb.childConversationId && it.parentConversationId == currentConv?.id
@@ -101,18 +118,18 @@ internal fun executionRecordRenderer(
                                 status = live.status,
                                 role = live.role.ifBlank { sb.role },
                                 agentType = live.agentType.ifBlank { sb.agentType },
-                                resultSummary = if (state.showToolResults)
+                                resultSummary = if (showToolResults)
                                     live.resultSummary.ifBlank { sb.resultSummary } else sb.resultSummary)
                             else -> sb
                         }
                         ai.antigem.ui.components.SubagentActivityCard(
                             block = display,
                             onOpenChild = when {
-                                state.isOpenCodeChat && !acp && currentConv != null ->
+                                isOpenCodeChat && !acp && currentConv != null ->
                                     { childId -> beforeOpenChild(); viewModel.openOpenCodeChild(currentConv.id, childId) }
-                                state.isCodexChat && !acp -> { childId -> beforeOpenChild(); callbacks.onOpenCodexNativeChild(childId) }
+                                isCodexChat && !acp -> { childId -> beforeOpenChild(); callbacks.onOpenCodexNativeChild(childId) }
                                 !acp -> { childId -> beforeOpenChild(); viewModel.selectConversation(childId) }
-                                child != null && !state.isReadOnlyChat -> { childId -> beforeOpenChild(); callbacks.onOpenAgyNativeChild(childId) }
+                                child != null && !isReadOnlyChat -> { childId -> beforeOpenChild(); callbacks.onOpenAgyNativeChild(childId) }
                                 else -> null
                             }
                         )
@@ -135,6 +152,7 @@ internal fun executionRecordRenderer(
                 }
             }
             else -> Unit
+        }
         }
     }
 }
@@ -203,20 +221,29 @@ internal fun ExecutionRecordDetails(
                     planContent?.invoke()
                 }
             } else {
-                val rawVisible = if (tab == ExecutionDetailTab.STEPS) records.filterNot { it.isTechnicalLogOnly() }
-                    else records.filter { tab in it.executionDetailTabs() }
-                val visible = remember(tab, rawVisible) {
+                val visible = remember(records, tab) {
+                    val rawVisible = if (tab == ExecutionDetailTab.STEPS) records.filterNot { it.isTechnicalLogOnly() }
+                        else records.filter { tab in it.executionDetailTabs() }
                     if (tab == ExecutionDetailTab.DIFF) mergeTurnFileDiffs(rawVisible) else rawVisible
                 }
                 if (visible.isEmpty()) {
                     Text(stringResource(R.string.agclio_execution_no_records),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else if (bounded) {
+                } else if (bounded && visible.size > 8) {
                     key(tab) {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
                             items(visible, key = { it.key }, contentType = { it.contentType }) { record ->
                                 renderRecord(record, tab)
                             }
+                        }
+                    }
+                } else if (bounded) {
+                    key(tab) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                        ) {
+                            visible.forEach { record -> key(record.key) { renderRecord(record, tab) } }
                         }
                     }
                 } else {

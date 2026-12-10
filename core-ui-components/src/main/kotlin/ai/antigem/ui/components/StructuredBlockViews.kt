@@ -704,99 +704,89 @@ fun TurnExecutionSummaryCard(
     val statusColor = if (failureCount > 0) contentColors.error else phaseColor
     val chevronRotation by AppMotion.disclosureRotation(expanded && content != null)
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .animateContentSize(
-                animationSpec = AppMotion.standardTween(
-                    AppMotion.Durations.NORMAL,
-                    AntiGemDesign.reducedMotion
-                )
-            )
+    AgentExecutionSurface(
+        active = isRunning,
+        modifier = modifier.fillMaxWidth(),
+        showSurface = true,
+        cornerRadius = AntiGemDesign.radii.lg,
+        accentBorderColor = accentBorderColor
     ) {
-        AgentExecutionSurface(
-            active = isRunning,
-            modifier = Modifier.fillMaxWidth(),
-            showSurface = true,
-            cornerRadius = AntiGemDesign.radii.lg,
-            accentBorderColor = accentBorderColor
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle)
+                .heightIn(min = 40.dp)
+                .padding(horizontal = AntiGemDesign.spacing.md, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
         ) {
+            if (isRunning) {
+                AgentWorkingGlyph(runPhase = activePhase)
+            } else {
+                Icon(
+                    imageVector = if (stepCount > 0) DsRoundedIcons.ExecutionTrace else DsRoundedIcons.Agent,
+                    contentDescription = null,
+                    tint = if (failureCount > 0) contentColors.error else scheme.onSurfaceVariant,
+                    modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)
+                )
+            }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggle)
-                    .heightIn(min = 40.dp)
-                    .padding(horizontal = AntiGemDesign.spacing.md, vertical = 6.dp),
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
             ) {
-                if (isRunning) {
-                    AgentWorkingGlyph(runPhase = activePhase)
-                } else {
-                    Icon(
-                        imageVector = if (stepCount > 0) DsRoundedIcons.ExecutionTrace else DsRoundedIcons.Agent,
-                        contentDescription = null,
-                        tint = if (failureCount > 0) contentColors.error else scheme.onSurfaceVariant,
-                        modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)
+                Text(
+                    text = primaryTitle,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isRunning) phaseColor else scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!secondaryCount.isNullOrBlank()) {
+                    Text(
+                        text = "· $secondaryCount",
+                        fontSize = 12.5.sp,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
-                ) {
+                if (!statusSuffix.isNullOrBlank()) {
                     Text(
-                        text = primaryTitle,
-                        fontSize = 13.sp,
+                        text = "· $statusSuffix",
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (isRunning) phaseColor else scheme.onSurface,
+                        color = statusColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!secondaryCount.isNullOrBlank()) {
-                        Text(
-                            text = "· $secondaryCount",
-                            fontSize = 12.5.sp,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
-                    if (!statusSuffix.isNullOrBlank()) {
-                        Text(
-                            text = "· $statusSuffix",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = statusColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
-                Icon(
-                    imageVector = DsRoundedIcons.Right,
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(AntiGemDesign.iconSizes.md)
-                        .rotate(chevronRotation)
-                )
             }
-            if (expanded && content != null) {
-                DsHairlineDivider(
-                    color = scheme.outlineVariant.copy(alpha = if (dark) 0.45f else 0.55f)
-                )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = AntiGemDesign.spacing.sm,
-                            end = AntiGemDesign.spacing.sm,
-                            top = AntiGemDesign.spacing.sm,
-                            bottom = AntiGemDesign.spacing.sm
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs),
-                    content = content
-                )
+            Icon(
+                imageVector = DsRoundedIcons.Right,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(AntiGemDesign.iconSizes.md)
+                    .rotate(chevronRotation)
+            )
+        }
+        DsExpandableContent(expanded = expanded && content != null) {
+            DsHairlineDivider(
+                color = scheme.outlineVariant.copy(alpha = if (dark) 0.45f else 0.55f)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = AntiGemDesign.spacing.sm,
+                        end = AntiGemDesign.spacing.sm,
+                        top = AntiGemDesign.spacing.sm,
+                        bottom = AntiGemDesign.spacing.sm
+                    ),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+            ) {
+                content?.invoke(this)
             }
         }
     }

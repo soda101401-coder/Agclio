@@ -385,6 +385,7 @@ internal fun ChatTimeline(
                                             }
                                         }
                                         is ChatFeedItem.CompletedTools -> {
+                                            val isExpanded = feedItem.expanded || feedItem.firstBlockKey in expandedToolRuns
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -397,12 +398,12 @@ internal fun ChatTimeline(
                                                     thinkingCount = feedItem.thinkingCount,
                                                     noticeCount = feedItem.noticeCount,
                                                     failureCount = feedItem.failureCount,
-                                                    expanded = feedItem.expanded,
+                                                    expanded = isExpanded,
                                                     isRunning = feedItem.isRunning,
                                                     activePhase = state.visibleRunSnapshot?.phase?.takeIf { feedItem.key == activeExecutionGroupKey },
                                                     onToggle = {
                                                         callbacks.onSetExpandedToolRuns(
-                                                            if (feedItem.expanded) expandedToolRuns - feedItem.firstBlockKey
+                                                            if (isExpanded) expandedToolRuns - feedItem.firstBlockKey
                                                             else expandedToolRuns + feedItem.firstBlockKey
                                                         )
                                                     }

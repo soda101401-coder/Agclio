@@ -257,7 +257,6 @@ private data class FeedInput(
     val model: String,
     val names: (String) -> String,
     val policy: ai.antigem.domain.model.ChatDisplayPolicy,
-    val expanded: Set<String>,
     val minimum: Int,
     val planInComposer: Boolean,
 )
@@ -285,7 +284,7 @@ private fun rememberChatFeedItems(convKey: String, input: FeedInput): State<List
                     parser.applyDisplayPolicy(
                         items = items,
                         policy = input.policy,
-                        expandedKeys = input.expanded,
+                        expandedKeys = emptySet(),
                         foldMinimum = input.minimum
                     ).let { displayed ->
                         if (input.planInComposer) withoutCurrentTurnPlans(displayed) else displayed
@@ -2095,7 +2094,7 @@ fun ChatScreen(
     val foldMinimum = if (defaultFoldMinimum <= 0) 0 else defaultFoldMinimum
     var expandedToolRuns by remember(convKey) { mutableStateOf(emptySet<String>()) }
     val feedItems by rememberChatFeedItems(
-        convKey, FeedInput(messages, selectedModelId, modelNameOf, chatDisplayPolicy, expandedToolRuns, foldMinimum,
+        convKey, FeedInput(messages, selectedModelId, modelNameOf, chatDisplayPolicy, foldMinimum,
             planInComposer = currentConv != null && !isReadOnlyChat)
     )
     val scrollState = rememberChatListScrollState(convKey, feedItems)
