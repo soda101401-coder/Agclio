@@ -1351,9 +1351,10 @@ private fun AcpAccountDialog(
             } else {
                 probe?.let { info ->
                     val isAuthed = info.authState.equals("authenticated", ignoreCase = true)
+                    val isUnauthed = info.authState.equals("unauthenticated", ignoreCase = true)
                     val stateText = when {
                         isAuthed -> listOfNotNull("已登录", info.accountLabel).joinToString(" · ")
-                        info.authState.equals("unauthenticated", ignoreCase = true) -> "未登录"
+                        isUnauthed -> "未登录"
                         info.offersLogin -> "支持账号登录（状态待确认）"
                         else -> "已就绪（或通过 API Key 环境变量认证）"
                     }
@@ -1361,18 +1362,22 @@ private fun AcpAccountDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        if (isAuthed) {
+                        if (isAuthed || isUnauthed) {
                             Box(
                                 Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(QuotaGreen)
+                                    .background(if (isAuthed) QuotaGreen else MaterialTheme.colorScheme.error)
                             )
                         }
                         Text(
                             text = stateText,
                             style = AntiGemDesign.typography.rowSubtitle,
-                            color = if (isAuthed) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = when {
+                                isAuthed -> QuotaGreen
+                                isUnauthed -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     }
 

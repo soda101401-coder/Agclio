@@ -640,5 +640,29 @@ class AcpConnectionTest {
         }
     }
 
+    @Test
+    fun authenticateRejectsMetaTerminalAuthMethods() = runBlocking {
+        val process = shell("""
+            while IFS= read -r line; do
+                case "${'$'}line" in
+                    *'"method":"initialize"'*)
+                        printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[{"id":"term-meta","name":"Terminal","_meta":{"terminal-auth":{"command":"claude","args":["/login"]}}},{"id":"term-type","name":"Terminal2","type":"terminal-auth"}]}}
+'
+                        ;;
+                esac
+            done
+        """)
+        val connection = connectionFor(process)
+        try {
+            val client = AcpClient.initialize(connection, supportsTerminalAuth = true)
+            val err1 = runCatching { client.authenticate("term-meta") }.exceptionOrNull()
+            assertEquals(true, err1 is IllegalArgumentException)
+            val err2 = runCatching { client.authenticate("term-type") }.exceptionOrNull()
+            assertEquals(true, err2 is IllegalArgumentException)
+        } finally {
+            connection.close()
+        }
+    }
+
     private fun shell(script: String): Process = ProcessBuilder("sh", "-c", script.trimIndent()).start()
 }

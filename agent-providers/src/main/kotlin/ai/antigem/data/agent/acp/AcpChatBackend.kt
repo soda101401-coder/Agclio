@@ -832,10 +832,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
             listOf(executable) + config.command.drop(1)
         }
-        val environment = if (provider.id == "agy" && !applyPermissionMode &&
+        val environment = if ((accountMutation || (provider.id == "agy" && !applyPermissionMode)) &&
             selected.identity.type == RuntimeEnvironmentType.TERMUX) {
-            val opener = runCatching { selected.resolveExecutable("termux-open-url", directory, config.environment) }.getOrNull()
-            if (opener != null) config.environment + ("BROWSER" to opener) else config.environment
+            AcpCliAuthProbe.withTermuxBrowserIfAvailable(selected, directory, config.environment)
         } else config.environment
         val socket = RustAcpSocket.open(app, selected, RuntimeLaunchRequest(command, directory,
             environment + if (provider.id == "agy") feedbackEnvironment else emptyMap()), accountMutation, sharedWorkspace)
@@ -1218,8 +1217,18 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         onDiagnostic: (String) -> Unit = {}): JsonObject {
         val transport = launch(runtime, provider, selection, applyPermissionMode = applyPermissionMode,
             accountMutation = action == "login" || action == "logout")
-        val connection = AcpConnection(transport, onNotification = {}, onPermission = { permissionResult(null) },
-            onDiagnostic = onDiagnostic)
+        var pushedAuthStatus: JsonObject? = null
+        val connection = AcpConnection(
+            transport,
+            onNotification = { envelope ->
+                val method = envelope.str("method")
+                if (method == "auth/status_update" || method == "_auth/status_update") {
+                    envelope.obj("params")?.let { pushedAuthStatus = it }
+                }
+            },
+            onPermission = { permissionResult(null) },
+            onDiagnostic = onDiagnostic,
+        )
         try {
             val client = AcpClient.initialize(
                 connection,
@@ -1231,16 +1240,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
             var statusError: JsonElement? = null
             val auth = try {
-                client.authenticationStatus()
+                client.authenticationStatus() ?: pushedAuthStatus
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: AcpRpcException) {
                 if (action != "probe" && rpcCode(failure) != -32601) statusError = failure.error
-                null
+                pushedAuthStatus
             } catch (failure: Exception) {
                 if (action == "probe") throw failure
                 statusError = JsonPrimitive(failure.message ?: "ACP 账户状态不可用")
-                null
+                pushedAuthStatus
             }
             return buildJsonObject {
                 put("initialization", client.initialization)
@@ -1299,6 +1308,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val type: String = "agent",
         val args: List<String> = emptyList(),
         val env: Map<String, String> = emptyMap(),
+        val command: List<String> = emptyList(),
     )
 
     data class Probe(
@@ -1338,46 +1348,87 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         else -> emptyMap()
     }
 
-    private fun parseProbeResult(result: JsonObject): Probe {
+    private fun parseProbeResult(
+        result: JsonObject,
+        cliFallback: AcpCliAuthProbe.CliAuthStatus? = null,
+    ): Probe {
         val init = checkNotNull(result.obj("initialization")) { "ACP 未返回原生初始化结果" }
         val auth = result.obj("authentication")
         val methods = (init["authMethods"] as? JsonArray).orEmpty().mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
             val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: id
+            val metaTerminal = obj.obj("_meta")?.obj("terminal-auth")
+            val rawType = obj.str("type")?.takeIf { it.isNotBlank() }
+            val type = when {
+                rawType == "terminal" || rawType == "terminal-auth" -> "terminal"
+                rawType == null && metaTerminal != null -> "terminal"
+                else -> rawType ?: "agent"
+            }
+            val name = obj.str("name")?.takeIf { it.isNotBlank() }
+                ?: metaTerminal?.str("label")?.takeIf { it.isNotBlank() }
+                ?: id
             val desc = obj.str("description").orEmpty()
-            val type = obj.str("type")?.takeIf { it.isNotBlank() } ?: "agent"
-            val args = (obj["args"] as? JsonArray).orEmpty().mapNotNull { item ->
+            val argsSource = (obj["args"] as? JsonArray) ?: (metaTerminal?.get("args") as? JsonArray)
+            val args = argsSource.orEmpty().mapNotNull { item ->
                 (item as? JsonPrimitive)?.takeIf { it.isString }?.content
             }
-            val env = parseAuthMethodEnv(obj["env"])
-            AuthMethod(id = id, name = name, description = desc, type = type, args = args, env = env)
+            val env = parseAuthMethodEnv(obj["env"] ?: metaTerminal?.get("env"))
+            val command = metaTerminal?.str("command")?.takeIf { it.isNotBlank() }?.let { listOf(it) }.orEmpty()
+            AuthMethod(
+                id = id,
+                name = name,
+                description = desc,
+                type = type,
+                args = args,
+                env = env,
+                command = command,
+            )
         }
         val canLogout = init.obj("agentCapabilities")?.obj("auth")?.obj("logout") != null
+        val protocolState = auth?.str("state")
+        val effectiveState = protocolState ?: cliFallback?.state
+        val effectiveLabel = auth?.let { accountIdentity(it, legacyEmail = true) }
+            ?: cliFallback?.accountLabel?.takeIf { effectiveState.equals("authenticated", ignoreCase = true) }
         return Probe(
             protocol = init["protocolVersion"].toString(),
             version = init.obj("agentInfo")?.str("version"),
-            authState = auth?.str("state"),
+            authState = effectiveState,
             offersLogin = methods.isNotEmpty(),
             authMethods = methods,
             canLogout = canLogout,
-            accountLabel = auth?.let { accountIdentity(it, legacyEmail = true) },
+            accountLabel = effectiveLabel,
         )
     }
 
     private fun extractSignInUrl(line: String): String? {
-        val pattern = Regex("""https://[^\s"'<>\u001b\])}]+""")
+        val pattern = Regex("""https?://[^\s"'<>\u001b\])}]+""")
         return pattern.findAll(line).map { it.value.trimEnd('.', ',', ';') }.firstOrNull { url ->
             val uri = runCatching { java.net.URI(url) }.getOrNull()
-            uri?.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null
+            val scheme = uri?.scheme
+            val host = uri?.host
+            uri != null && uri.userInfo == null && !host.isNullOrBlank() &&
+                (scheme == "https" || (scheme == "http" && host in setOf("127.0.0.1", "localhost")))
         }
+    }
+
+    private suspend fun resolveCliFallback(
+        runtime: RuntimeEnvironment,
+        provider: AcpProvider,
+        result: JsonObject,
+    ): AcpCliAuthProbe.CliAuthStatus? {
+        if (result.obj("authentication")?.str("state") != null) return null
+        val directory = runCatching { resolveDirectory(provider.directory, runtime) }.getOrDefault(runtime.homePath)
+        val mergedEnv = runCatching { launchConfig(runtime, provider, directory, applyPermissionMode = false).environment }
+            .getOrDefault(provider.environment)
+        return AcpCliAuthProbe.probeStatus(runtime, provider, mergedEnv)
     }
 
     suspend fun probe(provider: AcpProvider): Probe = withContext(Dispatchers.IO) {
         val runtime = RuntimeEnvironments.current(app)
         executionUnavailable(runtime)?.let { error(it) }
         val result = nativeAccountOperation(runtime, provider, provider.directory, "probe")
-        cacheProbe(runtime.id, provider.id, parseProbeResult(result))
+        val fallback = resolveCliFallback(runtime, provider, result)
+        cacheProbe(runtime.id, provider.id, parseProbeResult(result, fallback))
     }
 
     suspend fun signInProvider(
@@ -1403,7 +1454,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
             }
         }
-        cacheProbe(runtime.id, provider.id, parseProbeResult(result))
+        val fallback = resolveCliFallback(runtime, provider, result)
+        cacheProbe(runtime.id, provider.id, parseProbeResult(result, fallback))
     }
 
     suspend fun signOutProvider(provider: AcpProvider): Probe = withContext(Dispatchers.IO) {
@@ -1416,7 +1468,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             action = "logout",
             applyPermissionMode = false,
         )
-        cacheProbe(runtime.id, provider.id, parseProbeResult(result))
+        val fallback = resolveCliFallback(runtime, provider, result)
+        cacheProbe(runtime.id, provider.id, parseProbeResult(result, fallback))
     }
 
     /**
@@ -1431,27 +1484,42 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     ): String = withContext(Dispatchers.IO) {
         fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
         val envNameRegex = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
-        val mergedEnv = buildMap {
+        val workdir = runCatching { resolveDirectory(provider.directory, runtime) }.getOrDefault(runtime.homePath)
+        val baseEnv = buildMap {
             provider.environment.forEach { (k, v) -> if (envNameRegex.matches(k)) put(k, v) }
             method?.env?.forEach { (k, v) -> if (envNameRegex.matches(k)) put(k, v) }
         }
+        val mergedEnv = AcpCliAuthProbe.withTermuxBrowserIfAvailable(runtime, workdir, baseEnv)
         val exports = mergedEnv.entries.joinToString("; ") { (k, v) -> "export $k=${shellQuote(v)}" }
-        val workdir = provider.directory.takeIf { it.startsWith("/") } ?: runtime.homePath
-        if (method != null && provider.command.isNotEmpty()) {
-            val rawBin = provider.command.first()
-            val resolvedBin = runCatching { runtime.resolveExecutable(rawBin, workdir) }.getOrDefault(rawBin)
-            val fullArgs = provider.command.drop(1) + method.args
-            val execCmd = RuntimeEnvironments.nativeCliPtyCommand(runtime, resolvedBin, fullArgs)
+        fun wrapKeepOpenOnFailure(execCmd: String): String {
+            val runCmd = execCmd.removePrefix("exec ")
+            val errNotice = shellQuote("\n[Agclio] 登录命令已退出，已保留终端以便查看报错或手动操作。\n\n")
+            return "$runCmd; __st=\$?; if [ \"\$__st\" -ne 0 ]; then printf '%s' $errNotice; exec \"\${SHELL:-/bin/sh}\" -i; fi"
+        }
+        if (method != null && (method.command.isNotEmpty() || provider.command.isNotEmpty())) {
+            val targetCommand = if (method.command.isNotEmpty()) method.command else provider.command
+            val rawBin = targetCommand.first()
+            val resolvedBin = runCatching { runtime.resolveExecutable(rawBin, workdir, mergedEnv) }.getOrDefault(rawBin)
+            val fullArgs = targetCommand.drop(1) + method.args
+            val execCmd = wrapKeepOpenOnFailure(RuntimeEnvironments.nativeCliPtyCommand(runtime, resolvedBin, fullArgs))
             if (exports.isNotBlank()) "$exports; $execCmd" else execCmd
         } else {
-            val cliHint = provider.command.firstOrNull()?.substringAfterLast('/').orEmpty()
-            val message = if (cliHint.isNotBlank()) {
-                "\n[Agclio] 已进入 ${provider.name} 登录终端（命令：$cliHint）。完成登录后点击下方按钮返回验证。\n\n"
+            val loginSpec = AcpCliAuthProbe.resolveTerminalLoginSpec(runtime, provider, workdir, mergedEnv)
+            if (loginSpec != null && loginSpec.command.isNotEmpty()) {
+                val execCmd = wrapKeepOpenOnFailure(
+                    RuntimeEnvironments.nativeCliPtyCommand(
+                        runtime,
+                        loginSpec.command.first(),
+                        loginSpec.command.drop(1),
+                    )
+                )
+                val banner = loginSpec.hint?.let { "printf '%s' ${shellQuote(it)}" }
+                listOfNotNull(exports.takeIf { it.isNotBlank() }, banner, execCmd).joinToString("; ")
             } else {
-                "\n[Agclio] 已进入 ${provider.name} 登录终端。完成登录后点击下方按钮返回验证。\n\n"
+                val message = AcpCliAuthProbe.manualTerminalHint(provider)
+                val banner = "printf '%s' ${shellQuote(message)}"
+                listOf(exports, banner, "exec \"\${SHELL:-/bin/sh}\" -i").filter { it.isNotBlank() }.joinToString("; ")
             }
-            val banner = "printf '%s' ${shellQuote(message)}"
-            listOf(exports, banner, "exec \"\${SHELL:-sh}\" -i").filter { it.isNotBlank() }.joinToString("; ")
         }
     }
     fun create(agent: AgentKind, provider: AcpProvider, workspace: String): Conversation {

@@ -64,8 +64,10 @@ class AcpClient private constructor(
     suspend fun authenticate(methodId: String) {
         require((initialization["authMethods"] as? JsonArray)?.any { method ->
             val entry = method as? JsonObject ?: return@any false
-            entry["id"] == JsonPrimitive(methodId) &&
-                (entry["type"] == null || entry["type"] == JsonPrimitive("agent"))
+            val type = (entry["type"] as? JsonPrimitive)?.contentOrNull
+            val hasMetaTerminal = (entry["_meta"] as? JsonObject)?.get("terminal-auth") is JsonObject
+            val isTerminal = type == "terminal" || type == "terminal-auth" || (type == null && hasMetaTerminal)
+            entry["id"] == JsonPrimitive(methodId) && !isTerminal && (type == null || type == "agent")
         } == true) { "ACP agent does not advertise $methodId" }
         connection.request("authenticate", buildJsonObject { put("methodId", methodId) }, timeoutMillis = null)
     }

@@ -150,6 +150,7 @@ internal object AcpRegistry {
         AcpProvider("", "Qwen Code", listOf("qwen", "--acp"), registryId = "qwen-code"),
         AcpProvider("", "Kimi CLI", listOf("kimi", "acp"), registryId = "kimi"),
         AcpProvider("", "DeepSeek Harness", listOf("dsh", "acp"), registryId = "deepseek-harness"),
+        AcpProvider("", "CodeBuddy", listOf("codebuddy", "--acp"), registryId = "codebuddy"),
         AcpProvider("", "Cursor CLI", listOf("cursor-agent", "acp"), registryId = "cursor"),
         AcpProvider("", "GitHub Copilot CLI", listOf("copilot", "--acp", "--stdio"), registryId = "github-copilot"),
         AcpProvider("", "Kiro CLI", listOf("kiro-cli", "acp"), registryId = "kiro"),
