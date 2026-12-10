@@ -190,7 +190,8 @@ impl Registration {
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW)
             .open(directory.join("lease"))?;
-        if !lock(&lease, libc::LOCK_EX)? || directory.join("status.json").try_exists()? {
+        if !lock(&lease, libc::LOCK_EX)? || directory.join("status.json").try_exists()?
+            || directory.join("retired").try_exists()? {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
                 "execution ID already claimed",
@@ -252,10 +253,15 @@ pub fn confirm_owned_cleanup(directory: &Path, code: i32) -> io::Result<()> {
         .custom_flags(libc::O_NOFOLLOW)
         .open(directory.join("status.json"))?;
     let mut snapshot: Snapshot = serde_json::from_reader(status)?;
-    if snapshot.id != id || snapshot.exit_code != Some(code)
-        || !matches!(snapshot.phase, Phase::Exited | Phase::Cancelled)
-        || code == 125 {
-        return Ok(());
+    if snapshot.id != id || !(0..=255).contains(&code) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "cleanup identity mismatch"));
+    }
+    // The outer supervisor has reaped every descendant, regardless of outcome.
+    if snapshot.exit_code != Some(code) ||
+        !matches!(snapshot.phase, Phase::Exited | Phase::Cancelled | Phase::Failed) {
+        snapshot.phase = Phase::Failed;
+        snapshot.exit_code = Some(code);
+        snapshot.terminal_at_ms = Some(now_ms());
     }
     snapshot.cleanup_confirmed = true;
     snapshot.revision = snapshot.revision.saturating_add(1);
@@ -352,6 +358,27 @@ pub fn seal_unstarted(directory: &Path, mode: &str) -> io::Result<()> {
         exit_code: Some(143), registered_at_ms: None, terminal_at_ms: Some(now_ms()),
         cleanup_confirmed: true, lease_inactive: false,
     }, true)
+}
+
+/// Explicit historical retirement, not a cleanup attestation.
+pub fn retire_inactive(directory: &Path) -> io::Result<()> {
+    directory_id(directory)?;
+    let lease = OpenOptions::new().read(true).write(true).create(true).truncate(false)
+        .mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(directory.join("lease"))?;
+    let meta = lease.metadata()?;
+    if !meta.is_file() || meta.uid() != unsafe { libc::geteuid() } || meta.nlink() != 1 ||
+        !lock(&lease, libc::LOCK_EX)? {
+        return Err(io::Error::new(io::ErrorKind::WouldBlock, "execution is still active"));
+    }
+    let marker = OpenOptions::new().write(true).create(true).truncate(false)
+        .mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(directory.join("retired"))?;
+    if !marker.metadata()?.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid retirement marker"));
+    }
+    marker.sync_all()?;
+    File::open(directory)?.sync_all()
 }
 
 pub fn query(directory: &Path) -> io::Result<Snapshot> {
@@ -543,6 +570,31 @@ mod tests {
         assert!(receipt.cleanup_confirmed && receipt.lease_inactive);
         assert!(receipt.phase == Phase::Cancelled && receipt.exit_code == Some(143));
         assert!(Registration::claim(&f.record, "stdio-v1").is_err());
+    }
+
+    #[test]
+    fn failed_worker_with_reaped_descendants_has_cleanup_receipt() {
+        let f = Fixture::new();
+        seal_unstarted(&f.record, "stdio-v1").unwrap();
+        confirm_owned_cleanup(&f.record, 125).unwrap();
+        let receipt = query(&f.record).unwrap();
+        assert!(receipt.cleanup_confirmed && receipt.lease_inactive);
+        assert!(receipt.phase == Phase::Failed && receipt.exit_code == Some(125));
+    }
+
+    #[test]
+    fn retirement_preserves_evidence_and_blocks_delayed_claims() {
+        let f = Fixture::new();
+        let lease = OpenOptions::new().read(true).write(true).create_new(true)
+            .mode(0o600).open(f.record.join("lease")).unwrap();
+        assert!(lock(&lease, libc::LOCK_EX).unwrap());
+        assert!(retire_inactive(&f.record).is_err());
+        drop(lease);
+        fs::write(f.record.join("status.tmp"), b"partial evidence").unwrap();
+        retire_inactive(&f.record).unwrap();
+        assert_eq!(fs::read(f.record.join("status.tmp")).unwrap(), b"partial evidence");
+        assert!(Registration::claim(&f.record, "stdio-v1").is_err());
+        assert!(!f.record.join("status.json").exists());
     }
 
     #[test]

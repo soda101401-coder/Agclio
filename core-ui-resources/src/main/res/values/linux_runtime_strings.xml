@@ -42,12 +42,13 @@
     <string name="linux_maintenance_image">Installed: %1$s\nCatalog: %2$s</string>
     <string name="linux_maintenance_cancelled">Maintenance cancelled</string>
     <string name="linux_maintenance_cancel">Cancel maintenance</string>
-    <string name="linux_maintenance_recover">Recover interrupted transaction</string>
+    <string name="linux_maintenance_recover">Recover environment records</string>
     <string name="linux_maintenance_repair">Repair managed files</string>
     <string name="linux_maintenance_reset">Reset environment</string>
     <string name="linux_maintenance_delete">Delete environment</string>
     <string name="linux_maintenance_confirm_destructive">%1$s: removes its Rootfs, guest HOME, packages, guest configuration, component projections, resolver files and this environment’s DNS policy. Shared projects, shared components, other distributions and global accounts are retained. Reset prepares a verified new image first and retains reusable image cache. Continue?</string>
     <string name="linux_maintenance_confirm_safe">%1$s: only known managed paths and recorded transactions are handled. Unconfirmed executions or unsafe paths prevent maintenance.</string>
+    <string name="linux_maintenance_confirm_recovery">%1$s: recover interrupted maintenance and archive historical execution records when no managed process is active. Linux files and packages are retained. Confirm that any manually detached processes have stopped; restart the device first if unsure.</string>
     <string name="linux_backup_title">Environment backups</string>
     <string name="linux_backup_create">Create offline backup</string>
     <string name="linux_backup_import">Import native backup</string>
@@ -144,7 +145,7 @@
     <string name="linux_executor_in_use_title">Environment is in use</string>
     <string name="linux_executor_in_use_message">Stop sessions in %1$s and switch to %2$s? Other environments remain running.</string>
     <string name="linux_executor_stop_confirm">Stop and switch</string>
-    <string name="linux_executor_cleanup_unconfirmed">Previous executions in this environment could not be confirmed stopped. Check execution records under Maintenance and retry.</string>
+    <string name="linux_executor_cleanup_unconfirmed">Recover historical records under Maintenance and retry. Active executions still prevent filesystem conversion.</string>
     <string name="linux_executor_busy_after_release">This environment still has active processes. The executor has not changed. Close its running tasks and retry.</string>
     <string name="linux_executor_switching">Switching executor…</string>
 </resources>

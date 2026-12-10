@@ -14,7 +14,9 @@ class RuntimeCleanupAttestationTest {
     }
 
     @Test fun ambiguousOrUnattestedExitCannotReleaseEnvironment() {
-        assertFalse(record.copy(exitCode = 125).confirmsCleanup(record.id, 125, true))
+        val failed = record.copy(phase = RuntimeExecutionPhase.FAILED, exitCode = 125)
+        assertTrue(failed.confirmsCleanup(record.id, 125, true))
+        assertFalse(failed.copy(cleanupConfirmed = false).confirmsCleanup(record.id, 125, true))
         assertFalse(record.copy(cleanupConfirmed = false).confirmsCleanup(record.id, 130, true))
         assertFalse(record.copy(leaseInactive = false).confirmsCleanup(record.id, 130, true))
         assertFalse(record.copy(revision = 2).confirmsCleanup(record.id, 130, true))

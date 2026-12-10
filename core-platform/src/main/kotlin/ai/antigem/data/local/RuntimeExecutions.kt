@@ -47,12 +47,13 @@ data class PersistedRuntimeExecution(
     val terminalAtMs: Long? = null
 ) {
     /** Outer-supervisor cleanup proof is independent of the guest exit result.
-     * Code 125 remains reserved until the native protocol can distinguish it. */
+     * A failed command can be released only with an actual cleanup receipt. */
     internal fun confirmsCleanup(expectedId: String?, code: Int?, stdio: Boolean): Boolean =
         expectedId != null && id == expectedId && code != null && exitCode == code &&
-            code in 0..255 && code != 125 && cleanupConfirmed && leaseInactive && revision >= 3 &&
+            code in 0..255 && cleanupConfirmed && leaseInactive && revision >= 3 &&
             (if (stdio) transport == "stdio-v1" else transport in setOf("terminal-v1", "pty-v1")) &&
-            (phase == RuntimeExecutionPhase.EXITED || phase == RuntimeExecutionPhase.CANCELLED && code == 143)
+            (phase == RuntimeExecutionPhase.EXITED || phase == RuntimeExecutionPhase.FAILED ||
+                phase == RuntimeExecutionPhase.CANCELLED && code == 143)
 }
 
 class RuntimeExecutionHandle internal constructor(

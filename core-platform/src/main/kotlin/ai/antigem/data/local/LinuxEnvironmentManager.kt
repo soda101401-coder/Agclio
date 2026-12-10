@@ -464,7 +464,8 @@ object LinuxEnvironmentManager {
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     // Reap old execution receipts only when maintenance was requested.
-                    if (!automatic) LinuxEnvironmentLease.recoverTickets(app, distro)
+                    if (!automatic) LinuxEnvironmentLease.recoverTickets(app, distro,
+                        retireHistorical = operation == LinuxMaintenanceOperation.RECOVER)
                     LinuxEnvironmentLease.maintenance(app, distro).use {
                         if (expectedIdentity != null)
                             require(LinuxMaintenanceTransaction.environmentIdentity(app, distro) == expectedIdentity) {

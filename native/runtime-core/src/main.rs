@@ -132,6 +132,10 @@ fn run() -> io::Result<i32> {
             session::recover_tmux_socket(Path::new(directory))?;
             return Ok(0);
         }
+        if query == "session-retire-inactive-v1" {
+            session::retire_inactive(Path::new(directory))?;
+            return Ok(0);
+        }
         if query == "session-status-v1" {
             println!(
                 "{}",

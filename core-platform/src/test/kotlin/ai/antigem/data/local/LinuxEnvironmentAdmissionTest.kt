@@ -73,6 +73,26 @@ class LinuxEnvironmentAdmissionTest {
         assertEquals(setOf(uncertain.ticket, invalid.name), LinuxEnvironmentLease.admissionDirectory(dir).tickets.toSet())
     }
 
+    @Test fun explicitRecoveryArchivesHistoricalTicketsButNotActiveExecutions() {
+        val root = temporary.newFolder("no_backup")
+        val dir = File(root, "linux-environment-leases-v1/ubuntu").apply { mkdirs() }
+        val lease = LinuxEnvironmentLease.useDirectory(dir)
+        lease.arm("stdio", "8".repeat(32), "proot")
+        val archive: (File) -> Unit = { LinuxEnvironmentLease.archiveHistoricalTicket(dir, it) }
+        try {
+            assertTrue(runCatching {
+                LinuxEnvironmentLease.withRecoveredMaintenanceDirectory(dir, { _, _ -> false }, archive) {}
+            }.exceptionOrNull() is LinuxEnvironmentBusyException)
+        } finally { lease.close() }
+        val evidence = File(dir, lease.ticket).readText()
+        LinuxEnvironmentLease.withRecoveredMaintenanceDirectory(dir, { _, _ -> false }, archive) {
+            assertEquals("MAINTENANCE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+        }
+        assertEquals("IDLE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+        val history = File(root, "linux-environment-lease-history-v1/ubuntu")
+        assertEquals(evidence, history.walkTopDown().single { it.name == lease.ticket }.readText())
+    }
+
     @Test fun activeExecutionIsReportedBeforeAttemptingTicketRecovery() {
         val dir = temporary.newFolder("lease")
         LinuxEnvironmentLease.useDirectory(dir).use { lease ->

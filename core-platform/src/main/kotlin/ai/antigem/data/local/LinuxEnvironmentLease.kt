@@ -237,7 +237,7 @@ internal object LinuxEnvironmentLease {
         }
 
         /** Only call after the Rust supervisor has exited and its terminal
-         * status matches. A 125 exit is reserved/ambiguous and not proof. */
+         * status matches. Exit code alone is not proof of cleanup. */
         fun complete(confirmed: Boolean) = synchronized(useLock) {
             synchronized(lock) { completeLocked(confirmed) }
         }
@@ -460,19 +460,40 @@ internal object LinuxEnvironmentLease {
 
     /** Explicit recovery takes the same exclusive owner/use locks and the DNS
      * writer gate. Only native outer-cleanup proof plus an inactive lease admits
-     * deletion of that exact ticket. Unconfirmed records remain. */
-    fun recoverTickets(context: Context, distro: LinuxTerminalRuntime) =
-        withRecoveredMaintenance(context, distro) {}
+     * deletion of that exact ticket. Explicit historical recovery may archive inactive records. */
+    fun recoverTickets(context: Context, distro: LinuxTerminalRuntime, retireHistorical: Boolean = false) {
+        val dir = directory(context, distro)
+        val archive: ((File) -> Unit)? = if (retireHistorical) { file ->
+            // Both current environment locks are exclusive. Retire an existing
+            // native record under its own lock before releasing historical admission.
+            val ticket = runCatching { readTicket(file.toPath()) }.getOrNull()
+            if (ticket != null && !RustTerminalRuntime.retireInactive(context, ticket.id, ticket.transport == "stdio"))
+                throw LinuxEnvironmentBusyException("Historical execution is still active or cannot be retired: " + ticket.id)
+            archiveHistoricalTicket(dir, file)
+        } else null
+        withRecoveredMaintenanceDirectory(dir, cleanupAttestation(context), archive) {}
+    }
+
+    internal fun archiveHistoricalTicket(dir: File, file: File) {
+        synchronized(lock) { check(holders[dir]?.exclusive == true) }
+        require(file.parentFile == dir && file.name in outstanding(dir))
+        val root = File(checkNotNull(dir.parentFile?.parentFile), "linux-environment-lease-history-v1")
+        val target = File(root, dir.name)
+        Files.createDirectories(target.toPath())
+        require(target.canonicalFile == target.absoluteFile)
+        val batch = Files.createTempDirectory(target.toPath(), "retired-")
+        Files.move(file.toPath(), batch.resolve(file.name), ATOMIC_MOVE)
+    }
 
     internal fun <T> withRecoveredMaintenance(context: Context, distro: LinuxTerminalRuntime,
         action: () -> T): T =
-        withRecoveredMaintenanceDirectory(directory(context, distro), cleanupAttestation(context), action)
+        withRecoveredMaintenanceDirectory(directory(context, distro), cleanupAttestation(context), action = action)
 
     internal fun <T> withRecoveredMaintenanceDirectory(dir: File, confirmsCleanup: (String, Boolean) -> Boolean,
-        action: () -> T): T =
+        archiveUnconfirmed: ((File) -> Unit)? = null, action: () -> T): T =
         acquireMaintenanceDirectory(dir, allowTickets = true).use {
             dnsWriteDirectory(dir).use {
-                recoverDirectoryTickets(dir, confirmsCleanup)
+                recoverDirectoryTickets(dir, confirmsCleanup, archiveUnconfirmed)
                 action()
             }
         }
@@ -485,7 +506,8 @@ internal object LinuxEnvironmentLease {
     }
 
     /** Called with exclusive owner/use locks held. */
-    private fun recoverDirectoryTickets(dir: File, confirmsCleanup: (String, Boolean) -> Boolean) {
+    private fun recoverDirectoryTickets(dir: File, confirmsCleanup: (String, Boolean) -> Boolean,
+        archiveUnconfirmed: ((File) -> Unit)? = null) {
         // Check native evidence even when many historical tickets have accumulated.
         for (name in outstanding(dir)) {
             val path = File(dir, name).toPath()
@@ -495,6 +517,11 @@ internal object LinuxEnvironmentLease {
                     Files.delete(path)
                 }
             }
+        }
+        // Normal maintenance remains strict. Only explicit recovery archives
+        // historical evidence; current environment locks remain mandatory.
+        if (archiveUnconfirmed != null) outstanding(dir).sorted().forEach { name ->
+            archiveUnconfirmed(File(dir, name))
         }
         if (outstanding(dir).isNotEmpty()) throw LinuxEnvironmentUnconfirmedException()
     }
@@ -547,7 +574,7 @@ internal object LinuxEnvironmentLease {
     }
 
     fun confirmed(context: Context, id: String, code: Int, stdio: Boolean): Boolean =
-        if (code == 125) false else runCatching {
+        runCatching {
             val record = if (stdio) RustTerminalRuntime.inspectStdio(context, id) else RustTerminalRuntime.inspect(context, id)
             record?.confirmsCleanup(id, code, stdio) == true
         }.getOrDefault(false)

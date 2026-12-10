@@ -89,9 +89,7 @@ internal object RustTerminalRuntime {
         snapshot != null && snapshot.id == id &&
             snapshot.cleanupConfirmed && snapshot.leaseInactive && snapshot.revision >= 3 &&
             snapshot.transport?.let { it in setOf("stdio-v1", "pty-v1", "terminal-v1") } == true &&
-            snapshot.exitCode?.let { it in 0..255 && it != 125 &&
-                (snapshot.phase == RuntimeExecutionPhase.EXITED ||
-                    snapshot.phase == RuntimeExecutionPhase.CANCELLED && it == 143) } == true
+            snapshot.confirmsCleanup(id, snapshot.exitCode, snapshot.transport == "stdio-v1")
 
     internal fun validRecord(directory: File): Boolean =
         idPattern.matches(directory.name) &&
@@ -317,6 +315,28 @@ internal object RustTerminalRuntime {
             if (!process.waitFor(2, TimeUnit.SECONDS) || process.exitValue() != 0) return false
             val receipt = inspectIn(context, root, id)
             return receipt?.confirmsCleanup(id, 143, stdio) == true
+        } finally {
+            if (process.isAlive) process.destroy()
+            process.inputStream.close()
+            process.errorStream.close()
+            process.outputStream.close()
+        }
+    }
+
+    /** Retire a historical ID under the native registration lock without
+     * forging a cleanup receipt. Called only by explicit idle recovery. */
+    internal fun retireInactive(context: Context, id: String, stdio: Boolean): Boolean {
+        require(idPattern.matches(id))
+        val root = File(context.filesDir.canonicalFile, if (stdio) "runtime-stdio" else "runtime-pty")
+        val directory = File(root, id)
+        if (Files.notExists(directory.toPath(), NOFOLLOW_LINKS)) return true
+        if (root.canonicalFile != root || directory.canonicalFile != directory ||
+            !Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS)) return false
+        val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute) ?: return false
+        val process = ProcessBuilder(binary.absolutePath, "session-retire-inactive-v1", directory.absolutePath)
+            .redirectErrorStream(true).apply { environment().clear() }.start()
+        try {
+            return process.waitFor(2, TimeUnit.SECONDS) && process.exitValue() == 0
         } finally {
             if (process.isAlive) process.destroy()
             process.inputStream.close()

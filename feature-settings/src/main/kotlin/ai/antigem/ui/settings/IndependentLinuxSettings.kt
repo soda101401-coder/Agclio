@@ -583,8 +583,11 @@ private fun IndependentLinuxDetail(
             }
             val destructive = operation == LinuxMaintenanceOperation.RESET || operation == LinuxMaintenanceOperation.DELETE
             val message = stringResource(
-                if (destructive) R.string.linux_maintenance_confirm_destructive
-                else R.string.linux_maintenance_confirm_safe, distro.title)
+                when {
+                    destructive -> R.string.linux_maintenance_confirm_destructive
+                    operation == LinuxMaintenanceOperation.RECOVER -> R.string.linux_maintenance_confirm_recovery
+                    else -> R.string.linux_maintenance_confirm_safe
+                }, distro.title)
             DsConfirmDialog(title = title, message = message, confirmLabel = title,
                 dismissLabel = stringResource(R.string.accounts_ui_cancel), destructive = destructive,
                 onConfirm = {
