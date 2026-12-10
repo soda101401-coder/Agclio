@@ -310,6 +310,7 @@ private fun IndependentLinuxDetail(
         DsSectionHeader(stringResource(R.string.linux_executor_title))
         DsSettingsGroup(LinuxExecutorPreference.entries.size, modifier = Modifier.selectableGroup(), containerColor = cardBg) { index ->
             val choice = LinuxExecutorPreference.entries[index]
+            val resolvedAutoPolicy = openPolicy
             val packaged = LinuxEnvironmentManager.canExecute(context, choice)
             val available = LinuxEnvironmentManager.canSelectExecutor(context, selected, choice)
             val requiresMigration = !available && LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, choice)
@@ -328,9 +329,9 @@ private fun IndependentLinuxDetail(
                     !packaged -> stringResource(R.string.linux_executor_not_available)
                     requiresMigration -> stringResource(R.string.linux_executor_migration_hint)
                     !available -> stringResource(R.string.linux_executor_format_incompatible)
-                    choice == LinuxExecutorPreference.AUTO -> if (preference == choice && openPolicy != null)
+                    choice == LinuxExecutorPreference.AUTO -> if (preference == choice && resolvedAutoPolicy != null)
                         stringResource(R.string.linux_executor_auto_resolved,
-                            when (openPolicy) {
+                            when (resolvedAutoPolicy) {
                                 LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
                                 LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
                                 LinuxExecPolicy.DEFAULT -> "Crest"
