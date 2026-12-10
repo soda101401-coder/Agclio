@@ -65,8 +65,6 @@ internal fun ReplyUsageLink(
     if (nativeCounters == null && usage == null && responseDurationMs == null) return
     var showDetails by remember(message.id) { mutableStateOf(false) }
     val duration = responseDurationMs?.let { formatTelemetryDuration(it) }.orEmpty()
-    val consumption = replyConsumptionLabel(usage)
-    val summary = listOfNotNull(duration.takeIf(String::isNotBlank), consumption).joinToString(" · ")
     val tint = DsRoundedIcons.foreground().copy(alpha = 0.84f)
     Row(
         modifier = Modifier
@@ -88,7 +86,7 @@ internal fun ReplyUsageLink(
             modifier = Modifier.size(18.dp)
         )
         Text(
-            text = summary.ifBlank { stringResource(R.string.reply_usage_short) },
+            text = duration.ifBlank { stringResource(R.string.reply_usage_short) },
             color = tint,
             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
             maxLines = 1,
@@ -171,6 +169,18 @@ private fun CleanStatRow(
     }
 }
 
+@Composable
+private fun ReplyConsumptionRows(usage: TokenUsage?) {
+    if (usage == null) return
+    replyConsumptionLabel(usage)?.let { value ->
+        val label = if (replyCostLabel(usage) != null) R.string.reply_usage_cost else R.string.reply_usage_quota_consumption
+        CleanStatRow(stringResource(label), value)
+    }
+    usage.costDetail?.takeIf(String::isNotBlank)?.let { detail ->
+        CleanStatRow(stringResource(R.string.reply_usage_balance_change), detail)
+    }
+}
+
 /**
  * Clean grouped key-value sheet for one reply's turn execution statistics (Plan B detail view).
  * Minimal developer-tool hierarchy: left muted label, right aligned monospace value, no decorative icons/cards.
@@ -250,15 +260,7 @@ fun TokenUsageDetailsSheet(
                         responseDurationMs?.takeIf { it > 0L }?.let { ms ->
                             CleanStatRow(stringResource(R.string.reply_usage_elapsed), formatTelemetryDuration(ms))
                         }
-                        replyCostLabel(usage)?.let { cost ->
-                            CleanStatRow(stringResource(R.string.reply_usage_cost), cost)
-                        }
-                        usage?.costDetail?.takeIf { it.isNotBlank() }?.let { detail ->
-                            CleanStatRow("余额变动", detail)
-                        }
-                        usage?.quotaDeltaLabel?.takeIf { it.isNotBlank() }?.let { delta ->
-                            CleanStatRow("本轮额度消耗", delta)
-                        }
+                        ReplyConsumptionRows(usage)
                     }
                 }
                 Text(
@@ -346,9 +348,8 @@ fun TokenUsageDetailsSheet(
 
                     // Group 3: Steps, Requests & Cost
                     val hasMetaGroup = stepCount > 0 || usage.requestCount > 0 ||
-                        replyCostLabel(usage) != null ||
+                        replyConsumptionLabel(usage) != null ||
                         !usage.costDetail.isNullOrBlank() ||
-                        !usage.quotaDeltaLabel.isNullOrBlank() ||
                         usage.updatedAtMs > 0L
                     if (hasMetaGroup) {
                         DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs))
@@ -358,15 +359,7 @@ fun TokenUsageDetailsSheet(
                         if (usage.requestCount > 0) {
                             CleanStatRow(label = stringResource(R.string.reply_usage_requests), value = usage.requestCount.toString())
                         }
-                        replyCostLabel(usage)?.let { cost ->
-                            CleanStatRow(label = stringResource(R.string.reply_usage_cost), value = cost)
-                        }
-                        usage.costDetail?.takeIf { it.isNotBlank() }?.let { detail ->
-                            CleanStatRow(label = "余额变动", value = detail)
-                        }
-                        usage.quotaDeltaLabel?.takeIf { it.isNotBlank() }?.let { delta ->
-                            CleanStatRow(label = "本轮额度消耗", value = delta)
-                        }
+                        ReplyConsumptionRows(usage)
                         val updatedStr = formatTelemetryTime(usage.updatedAtMs)
                         if (updatedStr.isNotEmpty()) {
                             CleanStatRow(label = stringResource(R.string.reply_usage_updated_at), value = updatedStr)

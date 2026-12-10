@@ -69,6 +69,8 @@
     <string name="reply_usage_cache_read">缓存读取</string>
     <string name="reply_usage_cache_write">缓存写入</string>
     <string name="reply_usage_cost">费用</string>
+    <string name="reply_usage_quota_consumption">本轮额度消耗</string>
+    <string name="reply_usage_balance_change">余额变动</string>
     <string name="reply_usage_cache_share">缓存命中率</string>
     <string name="chat_screen_retry_loading">重试加载对话</string>
     <string name="reply_usage_provider_label">提供商</string>

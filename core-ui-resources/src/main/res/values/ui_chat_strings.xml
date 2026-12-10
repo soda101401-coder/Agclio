@@ -69,6 +69,8 @@
     <string name="reply_usage_cache_read">Cache read</string>
     <string name="reply_usage_cache_write">Cache write</string>
     <string name="reply_usage_cost">Cost</string>
+    <string name="reply_usage_quota_consumption">Quota consumption</string>
+    <string name="reply_usage_balance_change">Balance change</string>
     <string name="reply_usage_cache_share">Cache hit rate</string>
     <string name="chat_screen_retry_loading">Retry loading chat</string>
     <string name="reply_usage_provider_label">Provider</string>
