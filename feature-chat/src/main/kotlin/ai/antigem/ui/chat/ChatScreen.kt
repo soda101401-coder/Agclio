@@ -2615,8 +2615,6 @@ fun ChatScreen(
                                     top = if (overlayHeader) 0.dp else paddingValues.calculateTopPadding(),
                                     bottom = paddingValues.calculateBottomPadding()
                                 )
-                                .navigationBarsPadding()
-                                .imePadding()
                         ) {
                             if (mode.isPaseo && !conversationError.isNullOrBlank()) {
                                 Text(conversationError.orEmpty(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
@@ -2656,6 +2654,8 @@ fun ChatScreen(
                                         .align(Alignment.BottomCenter)
                                         .fillMaxWidth()
                                         .onSizeChanged { bottomDockHeight = it.height }
+                                        .navigationBarsPadding()
+                                        .imePadding()
                                 ) {
                                     ChatComposerArea(
                                         viewModel = viewModel,
