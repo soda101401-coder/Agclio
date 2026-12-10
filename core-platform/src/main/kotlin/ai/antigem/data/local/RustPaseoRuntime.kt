@@ -76,6 +76,12 @@ object RustPaseoRuntime {
         }
     }
 
+    internal suspend fun stopForRuntime(runtimeId: String) = withContext(Dispatchers.IO) {
+        LocalServerManager.localHostForCleanup()?.call("/api/local/paseo/stop",
+            JSONObject().put("runtime_id", runtimeId), timeoutSeconds = 65)
+        Unit
+    }
+
     fun owns(runtimeId: String, home: File, pid: Int): Boolean {
         val host = LocalServerManager.activeRustHost() ?: return false
         val result = host.call("/api/local/paseo/owns",

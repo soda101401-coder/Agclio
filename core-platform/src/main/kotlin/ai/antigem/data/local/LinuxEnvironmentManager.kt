@@ -79,6 +79,9 @@ object LinuxEnvironmentManager {
         preference: LinuxExecutorPreference,
         migrateHardlinks: Boolean = false,
     ) {
+        check(!LinuxMaintenanceTransaction.pending(context, distro)) {
+            "Interrupted Linux environment maintenance; recover it before switching executors"
+        }
         val needsMigration = migrateHardlinks && requiresHardlinkMigration(context, distro, preference)
         require(canSelectExecutor(context, distro, preference) || needsMigration) {
             "Requested executor cannot use this Linux filesystem"
@@ -108,7 +111,12 @@ object LinuxEnvironmentManager {
         if (needsExclusive) {
             // A format change or hardlink migration must not race an already-pinned terminal or Agent.
             LinuxEnvironmentLease.withRecoveredMaintenance(context, distro) {
-                if (migrateHardlinks && LinuxSystemBindings.hardlinkMetadata(root) != LinuxSystemBindings.HardlinkMetadata.CLEAR) {
+                check(!LinuxMaintenanceTransaction.pending(context, distro)) {
+                    "Interrupted Linux environment maintenance; recover it before switching executors"
+                }
+                val convert = requiresHardlinkMigration(context, distro, preference)
+                if (convert) {
+                    require(migrateHardlinks) { "Hardlink conversion requires confirmation" }
                     LinuxSystemBindings.dematerializeHardlinkMetadata(root)
                 }
                 if (requested != null) {
@@ -119,8 +127,8 @@ object LinuxEnvironmentManager {
                         LinuxSystemBindings.deleteEmptyL2sStore(root)
                         LinuxSystemBindings.writeExecutorOwner(root, requested)
                     }
-                } else if (migrateHardlinks) {
-                    LinuxSystemBindings.executorOwnerFile(root).delete()
+                } else if (convert) {
+                    Files.deleteIfExists(LinuxSystemBindings.executorOwnerFile(root).toPath())
                 }
                 publishPreference()
             }
@@ -128,66 +136,62 @@ object LinuxEnvironmentManager {
     }
 
     /**
-     * Releases active terminals, host background sessions, and local agent services
-     * occupying [distro], retries acquiring the maintenance lease to switch executor,
-     * and restarts local services on the new executor.
+     * Changing a rootfs hardlink format requires only that distribution's users
+     * to release their leases. Never stop the shared backend or other environments.
      */
     suspend fun releaseAndSetExecutorPreference(
         context: Context,
         distro: LinuxTerminalRuntime,
         preference: LinuxExecutorPreference,
         migrateHardlinks: Boolean = false,
-    ): Unit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    ): Unit = kotlinx.coroutines.withContext(Dispatchers.IO) {
         val app = context.applicationContext
         try {
             setExecutorPreference(app, distro, preference, migrateHardlinks)
             return@withContext
         } catch (_: LinuxEnvironmentBusyException) {
-            // The caller confirmed stopping sessions if the lease is still busy.
+            // The caller confirmed releasing this distribution's active users.
         }
 
-        runCatching { LocalAgentLifecycleSignal.releaseForRuntimeSwitch() }
-        kotlinx.coroutines.coroutineScope {
-            val stopOpenCode = launch {
-                kotlinx.coroutines.withTimeoutOrNull(4_000L) {
-                    runCatching { RustOpenCodeRuntime.stopIdle { true } }
-                }
-            }
-            val stopCodex = launch {
-                kotlinx.coroutines.withTimeoutOrNull(4_000L) {
-                    runCatching { RustCodexRuntime.stopIdle { true } }
-                }
-            }
-            val stopHosted = launch {
-                kotlinx.coroutines.withTimeoutOrNull(4_000L) {
-                    runCatching {
-                        val gen = RuntimeHostClient.snapshot.value?.generation
-                            ?: runCatching { RuntimeHostClient.connect(app).generation }.getOrNull()
-                        if (gen != null) RuntimeHostClient.stopAll(app, gen)
+        LinuxEnvironmentLease.beginExecutorSwitch(app, distro).use {
+            val runtimeId = RuntimeEnvironments.independentLinux(app, distro).id
+            // Stop only existing owners of the selected environment. The shared
+            // Rust host and all other environments stay alive.
+            kotlinx.coroutines.supervisorScope {
+                val releases = listOf<suspend () -> Unit>(
+                    { RuntimeExecutions.cancelRuntime(runtimeId) },
+                    { LocalServerManager.releaseEnvironment(runtimeId) },
+                    {
+                        val snapshot = RuntimeHostClient.snapshot.value ?: RuntimeHostClient.connect(app)
+                        snapshot.sessions.filter { it.environment == distro.container && it.phase.active }
+                            .forEach { RuntimeHostClient.stop(app, it.requestId, snapshot.generation) }
+                    },
+                    {
+                        LocalTerminalManager.sessions.value
+                            .filter { it.runtime?.id == runtimeId && !it.serviceOwned }
+                            .forEach { LocalTerminalManager.closeSession(it.id) }
+                    },
+                )
+                releases.forEach { release ->
+                    launch {
+                        try { release() }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (failure: Exception) {
+                            android.util.Log.w("LinuxExecutor", "Environment release failed: " + runtimeId, failure)
+                        }
                     }
                 }
             }
-            runCatching { LocalTerminalManager.closeAll() }
-            stopOpenCode.join()
-            stopCodex.join()
-            stopHosted.join()
-        }
-        runCatching { LocalServerManager.stopServerCompletely() }
-
-        try {
-            for (attempt in 1..16) {
+            // Native cleanup receipts can arrive after a stop request returns.
+            // Only the actual exclusive lease authorizes conversion/publication.
+            for (attempt in 1..80) {
                 try {
                     setExecutorPreference(app, distro, preference, migrateHardlinks)
                     return@withContext
                 } catch (busy: LinuxEnvironmentBusyException) {
-                    if (attempt == 16) throw busy
+                    if (attempt == 80) throw busy
                     kotlinx.coroutines.delay(250L)
                 }
-            }
-        } finally {
-            if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
-                LocalServerManager.restartServer(app)
-                runCatching { LocalAgentLifecycleSignal.restoreAfterRuntimeSwitch() }
             }
         }
     }
@@ -807,8 +811,13 @@ object LinuxEnvironmentManager {
                 "Restored backup: base image is declared by the archive, not independently verified OCI provenance"
             } else null
             EnvironmentReport(state, image, distro.image, admission.state, transaction ?: problem ?: sourceDetail,
-                if (admission.tickets.isNotEmpty()) LinuxEnvironmentLease.diagnoseTickets(app, distro, admission.tickets) else emptyList(),
+                admission.tickets,
                 runCatching { LinuxMaintenanceTransaction.environmentIdentity(app, distro) }.getOrNull())
+        }
+
+    suspend fun inspectExecutionTickets(context: Context, distro: LinuxTerminalRuntime, names: List<String>): List<String> =
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            LinuxEnvironmentLease.diagnoseTickets(context.applicationContext, distro, names)
         }
 
     /** Repair only app-owned generated system paths; never rebuild a guest

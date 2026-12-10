@@ -90,6 +90,21 @@ class RuntimeExecutionRegistryTest {
         assertTrue(status.stopRequested)
     }
 
+    @Test fun cancelRuntimeDoesNotStopOtherEnvironmentsOrSharedHost() {
+        val registry = RuntimeExecutionRegistry()
+        val ubuntu = TestHandle()
+        val debian = TestHandle()
+        val host = TestHandle()
+        val target = registry.start(null, "app:linux:ubuntu") { ubuntu }
+        registry.start(null, "app:linux:debian") { debian }
+        registry.start(null, "app:android") { host }
+        registry.cancelRuntime("app:linux:ubuntu") { _, e -> throw e }
+        assertEquals(1, ubuntu.requests)
+        assertEquals(0, debian.requests)
+        assertEquals(0, host.requests)
+        assertEquals(RuntimeExecutionPhase.STOPPING, registry.inspect(target.id)?.phase)
+    }
+
     @Test fun shutdownRetainsUnconfirmedLiveExecutionAndRejectsLaunches() {
         val registry = RuntimeExecutionRegistry()
         val handle = TestHandle()

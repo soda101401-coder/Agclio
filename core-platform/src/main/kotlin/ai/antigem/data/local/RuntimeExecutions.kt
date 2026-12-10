@@ -162,6 +162,18 @@ internal class RuntimeExecutionRegistry(private val completedLimit: Int = 128) {
         return true
     }
 
+    fun cancelRuntime(runtimeId: String, onError: (UUID, Exception) -> Unit) {
+        val handles = synchronized(lock) {
+            reapFinished()
+            live.values.filter { it.runtimeId == runtimeId }
+        }
+        for (handle in handles) {
+            try {
+                if (handle.process.isAlive) handle.terminateTree()
+            } catch (error: Exception) { onError(handle.id, error) }
+        }
+    }
+
     fun shutdown(onError: (UUID, Exception) -> Unit) {
         val handles = synchronized(lock) {
             closing = true
@@ -202,6 +214,10 @@ object RuntimeExecutions {
         RustTerminalRuntime.inspectStdio(context, id)
 
     fun cancel(id: UUID): Boolean = registry.cancel(id)
+
+    internal fun cancelRuntime(runtimeId: String) = registry.cancelRuntime(runtimeId) { id, error ->
+        Log.w("RuntimeExecutions", "Could not stop execution $id in $runtimeId", error)
+    }
 
     internal fun onAppExit() = registry.shutdown { id, error ->
         Log.w("RuntimeExecutions", "Could not stop execution $id", error)

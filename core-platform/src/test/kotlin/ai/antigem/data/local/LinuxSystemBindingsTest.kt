@@ -194,6 +194,25 @@ class LinuxSystemBindingsTest {
         } finally { parent.deleteRecursively() }
     }
 
+    @Test fun failedHardlinkMigrationPreservesBackingAndOriginalLinks() {
+        val parent = Files.createTempDirectory("agclio-demat-failed").toFile().canonicalFile
+        try {
+            val root = parent.resolve("rootfs").apply { mkdir() }
+            val l2s = LinuxSystemBindings.ensureProotL2sStore(root)
+            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
+            val backing = l2s.resolve("present").apply { writeText("keep") }
+            val good = root.resolve("good").toPath()
+            val broken = root.resolve("broken").toPath()
+            Files.createSymbolicLink(good, java.nio.file.Paths.get(".l2s/present"))
+            Files.createSymbolicLink(broken, java.nio.file.Paths.get(".l2s/missing"))
+            assertTrue(runCatching { LinuxSystemBindings.dematerializeHardlinkMetadata(root) }.isFailure)
+            assertTrue(Files.isSymbolicLink(good))
+            assertTrue(Files.isSymbolicLink(broken))
+            assertEquals("keep", backing.readText())
+            assertEquals(LinuxExecutor.PROOT, LinuxSystemBindings.executorOwner(root))
+        } finally { parent.deleteRecursively() }
+    }
+
     @Test fun packagePrerequisitesAreNotPackageManagementAcceptance() {
         assertEquals(LinuxCompatibility.Capability.UNKNOWN, LinuxCompatibility.result("identity=available", "package-prerequisites"))
         assertEquals(LinuxCompatibility.Capability.AVAILABLE, LinuxCompatibility.result("flock=available\n", "flock"))

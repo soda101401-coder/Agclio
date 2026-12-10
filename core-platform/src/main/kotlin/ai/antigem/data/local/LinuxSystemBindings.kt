@@ -255,21 +255,25 @@ internal object LinuxSystemBindings {
 
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 if (!attrs.isSymbolicLink) return FileVisitResult.CONTINUE
-                val rawTarget = runCatching { Files.readSymbolicLink(file) }.getOrNull() ?: return FileVisitResult.CONTINUE
+                val rawTarget = Files.readSymbolicLink(file)
                 val resolved = resolveL2sTarget(canonicalRoot, l2sDir, file, rawTarget) ?: return FileVisitResult.CONTINUE
                 linksByBacking.getOrPut(resolved) { mutableListOf() }.add(file)
                 return FileVisitResult.CONTINUE
             }
 
-            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = FileVisitResult.CONTINUE
+            // Incomplete traversal cannot prove that deleting the backing store is safe.
+            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = throw exc
         })
 
+        // Validate all referenced backing files before replacing any links.
+        for (backing in linksByBacking.keys) {
+            require(Files.isRegularFile(backing, NOFOLLOW_LINKS) &&
+                backing.toRealPath().startsWith(l2sDir)) {
+                "Missing or invalid hardlink backing: ${backing.fileName}"
+            }
+        }
         var materialized = 0
         for ((backing, links) in linksByBacking) {
-            if (Files.notExists(backing, NOFOLLOW_LINKS)) continue
-            require(Files.isRegularFile(backing, NOFOLLOW_LINKS)) {
-                "Unexpected non-regular backing entry in .l2s: ${backing.fileName}"
-            }
             val posixAttrs = runCatching {
                 Files.readAttributes(backing, PosixFileAttributes::class.java, NOFOLLOW_LINKS)
             }.getOrNull()

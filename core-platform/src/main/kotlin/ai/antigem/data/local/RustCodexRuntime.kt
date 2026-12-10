@@ -141,6 +141,13 @@ object RustCodexRuntime {
             host.call("/api/local/codex/stop-all", org.json.JSONObject(), timeoutSeconds = 65)
         }
 
+    /** Retire only this environment's daemon, without disabling the Agent. */
+    internal suspend fun stopForRuntime(runtimeId: String) = withContext(Dispatchers.IO) {
+        instances.stopOne(runtimeId, { true }, LocalServerManager::localHostForCleanup) { host ->
+            host.call("/api/local/codex/stop", org.json.JSONObject().put("instance_id", runtimeId), timeoutSeconds = 65)
+        }
+    }
+
     /** Independent, non-blocking cleanup scoped strictly to the previous runtime. */
     internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) = withContext(Dispatchers.IO) {
         runCatching {

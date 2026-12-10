@@ -72,7 +72,7 @@ struct Ownership {
 #[derive(Deserialize)]
 struct Stop {
     runtime_id: String,
-    execution_id: String,
+    execution_id: Option<String>,
 }
 
 impl Host {
@@ -312,9 +312,11 @@ async fn owns(State(host): State<Host>, Json(request): Json<Ownership>) -> impl 
 async fn stop(State(host): State<Host>, Json(request): Json<Stop>) -> impl IntoResponse {
     response(tokio::spawn(async move {
         if let Some(slot) = host.slot(&request.runtime_id) {
-            Host::retire(&mut *slot.lock().await, Some(&request.execution_id)).await?;
+            Host::retire(&mut *slot.lock().await, request.execution_id.as_deref()).await?;
         }
-        seal_failed_unstarted(&host.core, &request.execution_id).await;
+        if let Some(id) = request.execution_id {
+            seal_failed_unstarted(&host.core, &id).await;
+        }
         Ok(json!({"success": true}))
     }).await.map_err(io::Error::other).and_then(|result| result))
 }

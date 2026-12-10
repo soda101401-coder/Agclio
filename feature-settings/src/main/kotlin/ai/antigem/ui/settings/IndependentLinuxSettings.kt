@@ -181,9 +181,11 @@ private fun IndependentLinuxDetail(
     val executorScope = rememberCoroutineScope()
     var savingExecutor by remember(selected) { mutableStateOf(false) }
     var executorError by remember(selected) { mutableStateOf<String?>(null) }
-    fun executorFailureMessage(failure: Exception): String? =
-        if (failure is LinuxEnvironmentUnconfirmedException) context.getString(R.string.linux_maintenance_unconfirmed)
-        else failure.message
+    fun executorFailureMessage(failure: Exception): String? = when (failure) {
+        is LinuxEnvironmentUnconfirmedException -> context.getString(R.string.linux_executor_cleanup_unconfirmed)
+        is LinuxEnvironmentBusyException -> context.getString(R.string.linux_executor_busy_after_release)
+        else -> failure.message
+    }
     val canInstall = LinuxEnvironmentManager.canInstall()
     var pendingInstall by remember(selected) { mutableStateOf(installRequested) }
     var page by remember(selected) { mutableStateOf(LinuxDetailPage.OVERVIEW) }
@@ -232,6 +234,21 @@ private fun IndependentLinuxDetail(
                 executorError = "读取执行器状态超时，请稍后重试"
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { executorError = failure.message }
+        }
+    }
+    var ticketDiagnostics by remember(selected) { mutableStateOf<List<String>?>(null) }
+    val unresolvedTickets = report?.second?.tickets.orEmpty()
+    LaunchedEffect(selected, page, unresolvedTickets) {
+        ticketDiagnostics = null
+        if (page == LinuxDetailPage.MAINTENANCE && unresolvedTickets.isNotEmpty()) {
+            try {
+                ticketDiagnostics = withTimeout(8_000L) {
+                    LinuxEnvironmentManager.inspectExecutionTickets(context, selected, unresolvedTickets)
+                }
+            } catch (_: TimeoutCancellationException) {
+                // The overview and raw records remain available.
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Keep the raw record IDs. */ }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
@@ -308,7 +325,7 @@ private fun IndependentLinuxDetail(
                 },
                 subtitle = when {
                     !packaged -> stringResource(R.string.linux_executor_not_available)
-                    requiresMigration -> "存在模拟硬链接，切换时将安全转换为标准文件"
+                    requiresMigration -> stringResource(R.string.linux_executor_migration_hint)
                     !available -> stringResource(R.string.linux_executor_format_incompatible)
                     choice == LinuxExecutorPreference.AUTO -> if (preference == choice && openPolicy != null)
                         stringResource(R.string.linux_executor_auto_resolved,
@@ -431,7 +448,7 @@ private fun IndependentLinuxDetail(
             inspected?.let { info ->
                 Text(stringResource(R.string.linux_maintenance_image, info.installedImage ?: "—", info.catalogImage),
                     style = AntiGemDesign.typography.rowSubtitle)
-                info.tickets.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+                (ticketDiagnostics ?: info.tickets).forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
             }
             if (targets.isNotEmpty()) {
                 Text(stringResource(R.string.linux_tool_probe_title),
@@ -484,9 +501,9 @@ private fun IndependentLinuxDetail(
                 LinuxExecutorPreference.PROOT -> "PRoot"
             }
             DsConfirmDialog(
-                title = "转换硬链接并切换执行器",
-                message = "当前 ${selected.title} 环境包含其他执行器生成的模拟硬链接文件。切换至 $targetName 前，将自动停止运行中的会话并把模拟硬链接安全转换为标准文件，不会删除已安装的软件和数据。是否继续？",
-                confirmLabel = "转换并切换",
+                title = stringResource(R.string.linux_executor_migration_title),
+                message = stringResource(R.string.linux_executor_migration_message, selected.title, targetName),
+                confirmLabel = stringResource(R.string.linux_executor_migration_confirm),
                 dismissLabel = stringResource(R.string.accounts_ui_cancel),
                 onDismiss = { pendingMigrateExecutor = null },
                 onConfirm = {
@@ -507,8 +524,7 @@ private fun IndependentLinuxDetail(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (busyFailure: LinuxEnvironmentBusyException) {
-                            executorError = busyFailure.message?.takeIf { it.isNotBlank() }
-                                ?: context.getString(R.string.linux_maintenance_occupied)
+                            executorError = executorFailureMessage(busyFailure)
                             refresh++
                         } catch (failure: Exception) {
                             executorError = executorFailureMessage(failure)
@@ -527,9 +543,9 @@ private fun IndependentLinuxDetail(
                 LinuxExecutorPreference.PROOT -> "PRoot"
             }
             DsConfirmDialog(
-                title = "环境正在使用中",
-                message = "检测到本地终端或后台智能体正在使用 ${selected.title}。是否先停止相关会话并切换到 $targetName？",
-                confirmLabel = "停止并切换",
+                title = stringResource(R.string.linux_executor_in_use_title),
+                message = stringResource(R.string.linux_executor_in_use_message, selected.title, targetName),
+                confirmLabel = stringResource(R.string.linux_executor_stop_confirm),
                 dismissLabel = stringResource(R.string.accounts_ui_cancel),
                 onDismiss = { pendingForceExecutor = null },
                 onConfirm = {
@@ -545,8 +561,7 @@ private fun IndependentLinuxDetail(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (busyFailure: LinuxEnvironmentBusyException) {
-                            executorError = busyFailure.message?.takeIf { it.isNotBlank() }
-                                ?: context.getString(R.string.linux_maintenance_occupied)
+                            executorError = executorFailureMessage(busyFailure)
                             refresh++
                         } catch (failure: Exception) {
                             executorError = executorFailureMessage(failure)

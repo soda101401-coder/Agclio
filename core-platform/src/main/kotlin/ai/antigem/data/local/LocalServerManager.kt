@@ -988,6 +988,26 @@ object LocalServerManager {
             (runtime is RuntimeEnvironment.Termux ||
                 runtime is RuntimeEnvironment.IndependentLinux && runtime.supportsStdio && runtime.distro.libc == RuntimeLibc.GLIBC)
 
+    /** The shared host owns daemon lifecycles, not the environment settings.
+     * Retire existing bindings for one environment without stopping the host. */
+    internal suspend fun releaseEnvironment(runtimeId: String) = supervisorScope {
+        if (localHostForCleanup() == null) return@supervisorScope
+        listOf<suspend () -> Unit>(
+            { RustOpenCodeRuntime.stopForRuntime(runtimeId) },
+            { RustCodexRuntime.stopForRuntime(runtimeId) },
+            { RustClaudeRuntime.stopForRuntime(runtimeId) },
+            { stopSelectedAgyHub(runtimeId) },
+            { DshLocalRuntime.stop(runtimeId) },
+            { RustPaseoRuntime.stopForRuntime(runtimeId) },
+        ).forEach { release ->
+            launch {
+                try { release() }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) { Log.w(TAG, "Environment daemon release failed: $runtimeId", failure) }
+            }
+        }
+    }
+
     suspend fun restartSelectedAgyHub(context: Context, targetRuntime: RuntimeEnvironment? = null) = withContext(Dispatchers.IO) {
         val runtime = targetRuntime ?: RuntimeEnvironments.current(context)
         val instance = hubInstance(runtime.id)

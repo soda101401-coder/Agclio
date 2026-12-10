@@ -9,6 +9,26 @@ import org.junit.rules.TemporaryFolder
 class LinuxEnvironmentAdmissionTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    @Test fun executorSwitchDrainsOnlyTargetEnvironment() {
+        val ubuntu = temporary.newFolder("ubuntu")
+        val debian = temporary.newFolder("debian")
+        val active = LinuxEnvironmentLease.useDirectory(ubuntu)
+        LinuxEnvironmentLease.beginExecutorSwitchDirectory(ubuntu).use {
+            assertTrue(runCatching { LinuxEnvironmentLease.useDirectory(ubuntu) }
+                .exceptionOrNull() is LinuxEnvironmentBusyException)
+            LinuxEnvironmentLease.useDirectory(debian).use {
+                assertEquals("IN_USE", LinuxEnvironmentLease.admissionDirectory(debian).state)
+                active.close()
+                LinuxEnvironmentLease.maintenanceDirectory(ubuntu).use {
+                    assertEquals("MAINTENANCE", LinuxEnvironmentLease.admissionDirectory(ubuntu).state)
+                }
+            }
+        }
+        LinuxEnvironmentLease.useDirectory(ubuntu).use {
+            assertEquals("IN_USE", LinuxEnvironmentLease.admissionDirectory(ubuntu).state)
+        }
+    }
+
     @Test fun largeBacklogOfConfirmedTicketsDoesNotBlockMaintenance() {
         val dir = temporary.newFolder("lease")
         val recoverable = (1..70).associate { number ->

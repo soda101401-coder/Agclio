@@ -13,21 +13,8 @@ object LocalAgentLifecycleSignal {
     private val _trimMemoryEvents = MutableSharedFlow<Int>(extraBufferCapacity = 4)
     val trimMemoryEvents: SharedFlow<Int> = _trimMemoryEvents.asSharedFlow()
 
-    @Volatile
-    var onReleaseForRuntimeSwitch: (suspend () -> Unit)? = null
-
-    @Volatile
-    var onRestoreAfterRuntimeSwitch: (() -> Unit)? = null
-
     fun notifyTrimMemory(level: Int) {
         _trimMemoryEvents.tryEmit(level)
     }
 
-    suspend fun releaseForRuntimeSwitch() {
-        onReleaseForRuntimeSwitch?.invoke()
-    }
-
-    fun restoreAfterRuntimeSwitch() {
-        onRestoreAfterRuntimeSwitch?.invoke()
-    }
 }

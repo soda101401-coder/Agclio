@@ -137,5 +137,14 @@
     <string name="linux_executor_auto_resolved">Selected for new launches: %1$s</string>
     <string name="linux_executor_format_incompatible">This environment uses a different executor filesystem format</string>
     <string name="linux_independent_download_pending">Preparing or downloading image layer</string>
+    <string name="linux_executor_migration_hint">Simulated hardlinks need conversion</string>
+    <string name="linux_executor_migration_title">Convert hardlinks and switch executor</string>
+    <string name="linux_executor_migration_message">Switching %1$s to %2$s requires converting its simulated hardlinks. Sessions running in this environment may be stopped. Other environments are unaffected.</string>
+    <string name="linux_executor_migration_confirm">Convert and switch</string>
+    <string name="linux_executor_in_use_title">Environment is in use</string>
+    <string name="linux_executor_in_use_message">Stop sessions in %1$s and switch to %2$s? Other environments remain running.</string>
+    <string name="linux_executor_stop_confirm">Stop and switch</string>
+    <string name="linux_executor_cleanup_unconfirmed">Previous executions in this environment could not be confirmed stopped. Check execution records under Maintenance and retry.</string>
+    <string name="linux_executor_busy_after_release">This environment still has active processes. The executor has not changed. Close its running tasks and retry.</string>
     <string name="linux_executor_switching">Switching executor…</string>
 </resources>

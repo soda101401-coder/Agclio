@@ -318,17 +318,20 @@ object RustClaudeRuntime {
     }
 
     /** Independent, non-blocking cleanup scoped strictly to the previous runtime. */
-    internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) = withContext(Dispatchers.IO) {
+    internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) =
+        stopForRuntime(previousRuntime?.id) { AuthPreferences.currentRemoteMode }
+
+    internal suspend fun stopForRuntime(runtimeId: String?, shouldStop: () -> Boolean = { true }) = withContext(Dispatchers.IO) {
         runCatching {
             gate.withLock {
-                if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) return@withLock
+                if (!shouldStop()) return@withLock
                 val staleIds = bindings.entries
-                    .filter { previousRuntime == null || it.value.runtime == previousRuntime }
+                    .filter { runtimeId == null || it.value.runtime.id == runtimeId }
                     .map { it.key to it.value }
                 val host = LocalServerManager.localHostForCleanup()
                 if (host != null) {
                     nativeLogin?.takeIf { it.second == host.generation &&
-                        (previousRuntime == null || it.third == previousRuntime.id) }?.let { login ->
+                        (runtimeId == null || it.third == runtimeId) }?.let { login ->
                         runCatching {
                             val path = "/api/local/claude/control/login/" + login.first
                             if (host.call(path).optJSONObject("login")?.optString("state") == "pending")

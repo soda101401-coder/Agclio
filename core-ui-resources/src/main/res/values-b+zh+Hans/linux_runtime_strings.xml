@@ -137,5 +137,14 @@
     <string name="linux_executor_auto_resolved">新进程将使用：%1$s</string>
     <string name="linux_executor_format_incompatible">当前环境已使用不兼容的执行器文件格式</string>
     <string name="linux_independent_download_pending">正在准备或下载镜像层</string>
+    <string name="linux_executor_migration_hint">存在模拟硬链接，切换前需要转换</string>
+    <string name="linux_executor_migration_title">转换硬链接并切换执行器</string>
+    <string name="linux_executor_migration_message">将 %1$s 切换至 %2$s 需要转换模拟硬链接文件，可能停止该环境中的会话。其他运行环境不受影响。</string>
+    <string name="linux_executor_migration_confirm">转换并切换</string>
+    <string name="linux_executor_in_use_title">环境正在使用中</string>
+    <string name="linux_executor_in_use_message">是否停止 %1$s 中的会话并切换至 %2$s？其他运行环境不受影响。</string>
+    <string name="linux_executor_stop_confirm">停止并切换</string>
+    <string name="linux_executor_cleanup_unconfirmed">该环境存在尚未确认清理的执行记录。请在维护页查看记录后重试。</string>
+    <string name="linux_executor_busy_after_release">该环境仍有进程占用，执行器尚未切换。请结束该环境中的运行任务后重试。</string>
     <string name="linux_executor_switching">正在切换执行器…</string>
 </resources>

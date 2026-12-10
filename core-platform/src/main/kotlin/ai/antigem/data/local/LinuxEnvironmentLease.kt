@@ -1,6 +1,8 @@
 package ai.antigem.data.local
 
 import android.content.Context
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
@@ -283,7 +285,24 @@ internal object LinuxEnvironmentLease {
         }
     }
 
+    private val draining = mutableSetOf<File>()
+
+    /** Prevent new app-side uses of just this environment during an explicit
+     * executor change. The cross-process exclusive lease still decides whether
+     * format migration can actually proceed. */
+    internal fun beginExecutorSwitch(context: Context, distro: LinuxTerminalRuntime): Closeable =
+        beginExecutorSwitchDirectory(directory(context, distro))
+
+    internal fun beginExecutorSwitchDirectory(dir: File): Closeable = synchronized(lock) {
+        if (!draining.add(dir)) throw LinuxEnvironmentBusyException("Executor change already in progress")
+        var closed = false
+        Closeable { synchronized(lock) {
+            if (!closed) { closed = true; draining.remove(dir) }
+        } }
+    }
+
     internal fun useDirectory(dir: File): Use = synchronized(lock) {
+        if (dir in draining) throw LinuxEnvironmentBusyException("Executor change in progress")
         val existing = holders[dir]
         val ticket = "execution-" + java.util.UUID.randomUUID().toString()
         if (existing != null) {
@@ -482,20 +501,25 @@ internal object LinuxEnvironmentLease {
 
     /** A worker's terminal record does not by itself prove that the outer Rust
      * subreaper completed its final descendant cleanup. */
-    fun diagnoseTickets(context: Context, distro: LinuxTerminalRuntime,
-        names: List<String>? = null): List<String> = synchronized(lock) {
-        val dir = directory(context, distro)
-        val present = outstanding(dir)
-        (names?.filter { it in present } ?: present.sorted()).take(64).map { name ->
-            val path = File(dir, name).toPath()
-            runCatching {
-                require(name.matches(Regex("execution-[0-9a-f-]{36}")) &&
-                    Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) in 1..512)
-                val ticket = readTicket(path)
+    suspend fun diagnoseTickets(context: Context, distro: LinuxTerminalRuntime,
+        names: List<String>? = null): List<String> {
+        // Snapshot metadata under the JVM lock, but never hold it while starting
+        // native status processes (each can take seconds).
+        val tickets = synchronized(lock) {
+            val dir = directory(context, distro)
+            val present = outstanding(dir)
+            (names?.filter { it in present } ?: present.sorted()).take(64).map { name ->
+                name to runCatching { readTicket(File(dir, name).toPath()) }.getOrNull()
+            }
+        }
+        return tickets.map { (name, ticket) ->
+            currentCoroutineContext().ensureActive()
+            if (ticket == null) "$name: invalid or unreadable ticket; preserved"
+            else runCatching {
                 val record = inspectTicket(context, ticket)
                 "${ticket.transport} ${ticket.id} ${ticket.executor}: ${record?.phase ?: "UNKNOWN"} / ${record?.exitCode ?: "?"}; " +
                     if (canRecover(ticket, record)) "native cleanup attested; recover when idle" else "cleanup not confirmed"
-            }.getOrElse { "$name: invalid or unreadable ticket; preserved" }
+            }.getOrElse { "$name: native cleanup status unavailable; preserved" }
         }
     }
 
