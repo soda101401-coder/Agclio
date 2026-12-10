@@ -23,7 +23,7 @@
     <string name="settings_section_skills_plugins_title">"技能与插件"</string>
     <string name="settings_section_skills_plugins_subtitle">仅用于 Antigravity 的专属技能与 Google 插件</string>
     <string name="settings_section_terminal_title">"终端"</string>
-    <string name="settings_section_terminal_subtitle">内置终端字体、配色、默认 Shell 与 SSH 连接模式</string>
+    <string name="settings_section_terminal_subtitle">内置终端字体、配色与 SSH 连接模式</string>
     <string name="settings_section_ubuntu_chroot_title">"Ubuntu chroot"</string>
     <string name="settings_section_ubuntu_chroot_subtitle">"已 root 的 Ubuntu 的状态、挂载、共享文件夹、存储、软件包和设置"</string>
     <string name="settings_section_termux_only_title">"仅 Termux"</string>

@@ -75,12 +75,7 @@ object TerminalShells {
         } finally { Files.deleteIfExists(stage) }
     }
 
-    internal fun selectedPath(context: Context, runtime: RuntimeEnvironment): String? {
-        val choice = selected(context, runtime)
-        if (choice == Choice.AUTO) return null
-        return installedPath(runtime, choice)
-            ?: error("Selected Shell is unavailable: " + choice.title + ". Install it or choose Automatic in terminal settings.")
-    }
+    internal fun selectedPath(context: Context, runtime: RuntimeEnvironment): String? = null
 
     private fun update(id: String, state: InstallState) = synchronized(ComponentTasks.lock) {
         _installs.value = _installs.value + (id to state)

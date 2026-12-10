@@ -43,14 +43,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 
 /**
  * Settings → Terminal: self-contained vertical slice backed directly by [AuthPreferences].
@@ -148,7 +145,6 @@ internal fun TerminalSettingsScreen(
             }
         }
 
-        if (!remoteMode && !useSshTerminal) TerminalShellSettings()
 
         if (useSshTerminal && !remoteMode) {
             SettingsGroupCard {
@@ -254,90 +250,5 @@ internal fun TerminalSettingsScreen(
         }
 
         TerminalLauncherSettings(authPrefs, MaterialTheme.colorScheme.surface)
-    }
-}
-
-
-/** Only new local interactive terminals use this setting. */
-@Composable
-private fun TerminalShellSettings() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    val shells = ai.antigem.data.local.TerminalShells
-    val installs by shells.installs.collectAsState()
-    val install = installs[runtime.id]
-    val busy = install?.running == true
-    var snapshot by remember(runtime.id) { mutableStateOf<ai.antigem.data.local.TerminalShells.Snapshot?>(null) }
-    var error by remember(runtime.id) { mutableStateOf<String?>(null) }
-    var saving by remember(runtime.id) { mutableStateOf(false) }
-    var refresh by remember(runtime.id) { mutableIntStateOf(0) }
-
-    if (!shells.supported(runtime)) return
-    LaunchedEffect(runtime.id, busy, refresh) {
-        try {
-            snapshot = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                shells.snapshot(context, runtime)
-            }
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            error = failure.message
-        }
-    }
-
-    SettingsSection(
-        title = stringResource(R.string.settings_terminal_default_shell),
-        footer = "仅用于当前环境的新建交互式终端"
-    ) {
-        SettingsGroupCard {
-        val current = snapshot
-        if (current != null) {
-            ai.antigem.data.local.TerminalShells.Choice.entries.forEachIndexed { idx, choice ->
-                val auto = choice == ai.antigem.data.local.TerminalShells.Choice.AUTO
-                val available = auto || choice in current.installed
-                val selected = current.selected == choice
-                if (idx > 0) DsHairlineDivider()
-                SettingsDetailRow(
-                    title = if (auto) stringResource(R.string.settings_terminal_shell_auto) else choice.title,
-                    description = if (auto) "使用环境原有默认值" else if (available) "已安装" else "未安装",
-                    showChevron = false,
-                    onClick = if (available && !selected && !busy && !saving) ({
-                        val target = runtime
-                        saving = true
-                        error = null
-                        scope.launch {
-                            try {
-                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    shells.select(context, target, choice)
-                                }
-                                refresh++
-                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                throw cancelled
-                            } catch (failure: Exception) {
-                                error = failure.message
-                            } finally { saving = false }
-                        }
-                    }) else null,
-                    trailing = when {
-                        selected -> ({ Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) })
-                        !available && current.canInstall &&
-                            choice != ai.antigem.data.local.TerminalShells.Choice.SH -> ({
-                            DsButton(text = "安装", kind = DsButtonKind.TEXT, enabled = !busy && !saving,
-                                onClick = {
-                                    error = if (shells.install(context, runtime, choice)) null
-                                        else "当前环境已有软件包任务，请稍后重试。"
-                                })
-                        })
-                        else -> ({ Spacer(Modifier.size(24.dp)) })
-                    }
-                )
-            }
-        }
-        }
-        if (busy) SettingsSectionFooter(install?.message?.ifBlank { "正在安装 Shell…" } ?: "正在安装 Shell…")
-        val failure = error ?: install?.takeIf { it.failed }?.message
-        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
     }
 }
