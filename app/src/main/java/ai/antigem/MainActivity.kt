@@ -648,24 +648,55 @@ class MainActivity : ComponentActivity() {
             }
             // the IDE's image viewer reads a file path: keep a private copy for it
             item.kind == ai.antigem.data.files.FileKind.IMAGE && uri != null -> lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                var preview: java.io.File? = null
+                var opened = false
                 try {
-                    val dir = java.io.File(cacheDir, "shared_open").apply { mkdirs() }
-                    val dest = java.io.File(dir, item.name)
-                    contentResolver.openInputStream(uri)?.use { input -> dest.outputStream().use { input.copyTo(it) } }
+                    val file = copySharedImageForPreview(cacheDir, item.name) { contentResolver.openInputStream(uri) }
+                    preview = file
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        ai.antigem.data.daemon.IdeDaemonManager.openOrSelectTab(dest.absolutePath, item.name, "")
+                        ai.antigem.data.daemon.IdeDaemonManager.openOrSelectTab(
+                            path = file.absolutePath,
+                            name = item.name,
+                            content = "",
+                            isReadOnly = true,
+                            isExternal = true
+                        )
+                        opened = true
                         chatViewModel.requestViewMode("IDE")
                     }
-                } catch (e: Exception) {
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                         ai.antigem.ui.components.AppToastHelper.showToast(
                             getString(R.string.native_could_not_open, item.name),
                             ai.antigem.ui.components.ChatToastType.ERROR
                         )
                     }
+                } finally {
+                    if (!opened) preview?.delete()
                 }
             }
             uri != null -> chatViewModel.openFileInIdeDirectly(this, uri)
         }
+    }
+}
+
+private fun copySharedImageForPreview(
+    cacheDir: java.io.File,
+    name: String,
+    openInput: () -> java.io.InputStream?
+): java.io.File {
+    val dir = java.io.File(cacheDir, "shared_open").apply { mkdirs() }
+    val suffix = "." + ai.antigem.data.files.FileKinds.extOf(name)
+    val file = java.io.File.createTempFile("image-", suffix, dir)
+    var copied = false
+    try {
+        val size = openInput()?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: 0L
+        if (size == 0L) throw java.io.IOException("No image data")
+        copied = true
+        return file
+    } finally {
+        if (!copied) file.delete()
     }
 }
