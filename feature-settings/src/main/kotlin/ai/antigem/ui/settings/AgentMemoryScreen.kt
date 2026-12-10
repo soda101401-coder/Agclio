@@ -1,6 +1,11 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsSegmentOption
+import androidx.compose.runtime.saveable.rememberSaveable
 
 import ai.antigem.ui.designsystem.DsGroupedCard
 
@@ -11,7 +16,6 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.core.resources.R
@@ -19,10 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -168,7 +169,8 @@ private fun AgentMemoryScopedScreen(storageScope: String,
     var testingExtract by remember { mutableStateOf(false) }
     var testExtractResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var showCustomCloudEndpoint by remember { mutableStateOf(false) }
-    var showAdvanced by remember { mutableStateOf(false) }
+    var showAdvanced by rememberSaveable { mutableStateOf(false) }
+    var showPermissions by rememberSaveable { mutableStateOf(false) }
     var showPreview by remember { mutableStateOf(false) }
     var previewLoading by remember { mutableStateOf(false) }
     var previewContext by remember { mutableStateOf<MemoryBridgeClient.MemoryContext?>(null) }
@@ -176,87 +178,77 @@ private fun AgentMemoryScopedScreen(storageScope: String,
     val uiScope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal)) {
-        // ----- 1. Unified Memory Toggle, Per-Agent Permission (读写 / 只读 / 关) & Injection Preview -----
-        DsGroupedCard {
-            DsSettingsRow(
-                title = "智能体记忆",
-                subtitle = "新对话自动带入长期记忆，跨 Agent 共享偏好与规则",
-                icon = DsRoundedIcons.Memory,
-                showChevron = false,
-                trailing = {
-                    DsSwitch(checked = memEnabled, onCheckedChange = { AgentMemory.setEnabled(it) })
-                },
-                onClick = { AgentMemory.setEnabled(!memEnabled) }
-            )
-            DsExpandableContent(expanded = memEnabled) {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
-                    Text("各 Agent 权限（点击切换：读写 / 只读 / 关）", style = AntiGemDesign.typography.rowSubtitle, color = muted)
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        AgentKind.entries.forEach { kind ->
-                            val name = when (kind) {
-                                AgentKind.AGY -> "AGY"
-                                AgentKind.CLAUDE -> "Claude"
-                                AgentKind.CODEX -> "Codex"
-                                AgentKind.OPENCODE -> "OpenCode"
-                                AgentKind.DSH -> "DSH"
+        val permissionToggle = { showPermissions = !showPermissions }
+        DsSettingsGroup(if (memEnabled) 3 else 1) { index ->
+            when (index) {
+                0 -> DsSettingsRow(
+                    title = stringResource(R.string.memory_manage_enabled),
+                    subtitle = stringResource(R.string.memory_manage_enabled_detail),
+                    icon = DsRoundedIcons.Memory,
+                    trailing = { DsSwitch(checked = memEnabled, onCheckedChange = AgentMemory::setEnabled) }
+                )
+                1 -> DsSettingsRow(
+                    title = stringResource(R.string.memory_manage_agent_access),
+                    icon = DsRoundedIcons.Security,
+                    expanded = showPermissions,
+                    onClick = permissionToggle
+                )
+                else -> DsSettingsRow(
+                    title = stringResource(R.string.agent_memory_screen_preview_title),
+                    icon = DsRoundedIcons.Eye,
+                    showChevron = true,
+                    onClick = {
+                        showPreview = true
+                        previewLoading = true
+                        previewError = null
+                        previewContext = null
+                        uiScope.launch {
+                            MemoryBridgeClient.context(
+                                project = null, agent = "preview", message = "",
+                                limit = memLimit, scope = storageScope
+                            ).onSuccess {
+                                previewContext = it
+                            }.onFailure {
+                                previewError = it.message ?: context.getString(R.string.agent_memory_screen_preview_error)
                             }
-                            val canRead = kind in memAgents
-                            val canWrite = canRead && kind in memWriteAgents
-                            val permLabel = when {
-                                canWrite -> "$name · 读写"
-                                canRead -> "$name · 只读"
-                                else -> "$name · 关"
-                            }
-                            ai.antigem.ui.designsystem.DsPresetChip(
-                                label = permLabel,
-                                selected = canRead,
-                                onClick = { AgentMemory.cycleAgentPermission(kind) }
-                            )
+                            previewLoading = false
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    DsButton(
-                        text = stringResource(R.string.agent_memory_screen_preview_title),
-                        kind = DsButtonKind.SECONDARY,
-                        minHeight = 36.dp,
-                        onClick = {
-                            showPreview = true
-                            previewLoading = true
-                            previewError = null
-                            previewContext = null
-                            uiScope.launch {
-                                MemoryBridgeClient.context(
-                                    project = null,
-                                    agent = "preview",
-                                    message = "",
-                                    limit = memLimit,
-                                    scope = storageScope
-                                ).onSuccess {
-                                    previewContext = it
-                                }.onFailure {
-                                    previewError = it.message ?: context.getString(R.string.agent_memory_screen_preview_error)
-                                }
-                                previewLoading = false
-                            }
-                        }
-                    )
-                }
+                )
             }
         }
-        Spacer(Modifier.height(AntiGemDesign.spacing.md))
-
-        // ----- 2. Memories List (Direct, Clean, Consumer-Friendly) -----
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.agent_memory_screen_memories), style = AntiGemDesign.typography.rowTitle)
+        DsExpandableContent(expanded = memEnabled && showPermissions) {
+            Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+            val options = listOf(
+                DsSegmentOption(AgentMemory.Permission.READ_WRITE, stringResource(R.string.memory_manage_allow_read_write)),
+                DsSegmentOption(AgentMemory.Permission.READ_ONLY, stringResource(R.string.memory_manage_allow_read)),
+                DsSegmentOption(AgentMemory.Permission.OFF, stringResource(R.string.memory_manage_allow_off))
+            )
+            DsSettingsGroup(AgentKind.entries.size) { index ->
+                val kind = AgentKind.entries[index]
+                val permission = when {
+                    kind !in memAgents -> AgentMemory.Permission.OFF
+                    kind in memWriteAgents -> AgentMemory.Permission.READ_WRITE
+                    else -> AgentMemory.Permission.READ_ONLY
+                }
+                DsAnchoredChoiceRow(
+                    title = kind.label(),
+                    options = options,
+                    selected = permission,
+                    onSelect = { AgentMemory.setAgentPermission(kind, it) }
+                )
             }
+        }
+        Spacer(Modifier.height(AntiGemDesign.spacing.lg))
+
+        val createMemory = { editing = MemoryBridgeClient.Memory() }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            DsSectionHeader(stringResource(R.string.agent_memory_screen_memories), modifier = Modifier.weight(1f))
             DsButton(
                 text = stringResource(R.string.browser_screen_add),
-                onClick = { editing = MemoryBridgeClient.Memory() },
+                onClick = createMemory,
                 kind = DsButtonKind.TEXT,
-                leadingIcon = DsRoundedIcons.Add,
-                minHeight = 36.dp
+                leadingIcon = DsRoundedIcons.Add
             )
         }
         if (loading || searching) DsLoadingRow(stringResource(R.string.bridge_ui_checking))
@@ -274,10 +266,13 @@ private fun AgentMemoryScopedScreen(storageScope: String,
             searchError?.let { ErrorText(it) }
             results?.let { r ->
                 if (r.memories.isEmpty() && !searching) {
-                    Text(stringResource(R.string.agent_memory_screen_nothing_found), style = AntiGemDesign.typography.rowSubtitle, color = muted, modifier = Modifier.padding(vertical = 8.dp))
+                    DsEmptyState(
+                        icon = DsRoundedIcons.Memory,
+                        title = stringResource(R.string.memory_manage_no_results),
+                        kind = DsEmptyStateKind.SEARCH
+                    )
                 }
                 if (r.memories.isNotEmpty()) {
-                    GroupHeader("记忆", null)
                     DsSettingsGroup(r.memories.size) { index ->
                         val m = r.memories[index]
                         MemoryCard(m, onClick = { editing = m })
@@ -295,7 +290,14 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                 )
             }
             if (memories.isEmpty() && !loading && loadError == null) {
-                DsEmptyState(icon = DsRoundedIcons.Memory, title = stringResource(R.string.agclio_chat_no_memories))
+                DsSettingsGroup(1) {
+                    DsEmptyState(
+                        icon = DsRoundedIcons.Memory,
+                        title = stringResource(R.string.agclio_chat_no_memories),
+                        subtitle = stringResource(R.string.memory_manage_empty_hint),
+                        kind = DsEmptyStateKind.INLINE
+                    )
+                }
             }
 
             val always = memories.filter { it.isAlways }.sortedByDescending { it.updated }
@@ -307,14 +309,14 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                 .sortedBy { it.first().projectName.lowercase() }
 
             if (always.isNotEmpty()) {
-                GroupHeader("常驻记忆", "每次新对话自动带入全文")
+                GroupHeader(stringResource(R.string.memory_manage_always), stringResource(R.string.memory_manage_always_detail))
                 DsSettingsGroup(always.size) { index ->
                     val m = always[index]
                     MemoryCard(m, onClick = { editing = m })
                 }
             }
             if (global.isNotEmpty()) {
-                GroupHeader("全局记忆", "新对话自动列出标题，按需读取")
+                GroupHeader(stringResource(R.string.memory_manage_global), stringResource(R.string.memory_manage_global_detail))
                 DsSettingsGroup(global.size) { index ->
                     val m = global[index]
                     MemoryCard(m, onClick = { editing = m })
@@ -322,7 +324,8 @@ private fun AgentMemoryScopedScreen(storageScope: String,
             }
             projects.forEach { group ->
                 val first = group.first()
-                GroupHeader("项目：${first.projectName.ifBlank { "未知" }}", first.project.ifBlank { null })
+                val name = first.projectName.ifBlank { stringResource(R.string.memory_manage_unknown_project) }
+                GroupHeader(stringResource(R.string.memory_manage_project, name), first.project.ifBlank { null })
                 DsSettingsGroup(group.size) { index ->
                     val m = group[index]
                     MemoryCard(m, onClick = { editing = m })
@@ -330,55 +333,48 @@ private fun AgentMemoryScopedScreen(storageScope: String,
             }
         }
 
-        // ----- 3. Collapsed Advanced Settings (Extraction Engines, Cloud/Local/OpenCode, MCP, Native) -----
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(AntiGemDesign.spacing.lg))
         val extractModeSummary = when (extractMode) {
-            "opencode" -> "提炼：OpenCode 免费池"
-            "cloud" -> "提炼：云端模型（${extractModel.ifBlank { "未配置" }}）"
-            "local" -> "提炼：本地 GPU（规划中）"
-            else -> "提炼：仅基础模式"
-        }
-        DsGroupedCard {
-            DsDisclosureHeader(
-                title = "高级设置",
-                summary = if (showAdvanced) null else "$extractModeSummary · 索引、MCP 与原生记忆",
-                expanded = showAdvanced,
-                onToggle = { showAdvanced = !showAdvanced },
-                modifier = Modifier.padding(horizontal = 16.dp)
+            "opencode" -> stringResource(R.string.memory_manage_extract_opencode)
+            "cloud" -> stringResource(
+                R.string.memory_manage_extract_cloud_model,
+                extractModel.ifBlank { stringResource(R.string.memory_manage_not_configured) }
             )
-            DsExpandableContent(expanded = showAdvanced) {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+            "local" -> stringResource(R.string.memory_manage_extract_local)
+            else -> stringResource(R.string.memory_manage_extract_off)
+        }
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = stringResource(R.string.memory_manage_advanced),
+                subtitle = if (showAdvanced) null else extractModeSummary,
+                icon = DsRoundedIcons.Settings,
+                expanded = showAdvanced,
+                onClick = { showAdvanced = !showAdvanced }
+            )
+        }
+        DsExpandableContent(expanded = showAdvanced) {
+            Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+            DsGroupedCard {
+                Column(Modifier.padding(AntiGemDesign.spacing.cardPadding)) {
                     // --- Background Auto-Extraction (OpenCode / Cloud / Local) ---
-                    Text("后台自动提炼模式", style = AntiGemDesign.typography.rowTitle)
-                    Spacer(Modifier.height(4.dp))
+                    DsAnchoredChoiceRow(
+                        title = stringResource(R.string.memory_manage_extract_mode),
+                        options = listOf(
+                            DsSegmentOption("off", stringResource(R.string.memory_manage_extract_off)),
+                            DsSegmentOption("opencode", stringResource(R.string.memory_manage_extract_opencode)),
+                            DsSegmentOption("cloud", stringResource(R.string.memory_manage_extract_cloud)),
+                            DsSegmentOption("local", stringResource(R.string.memory_manage_extract_local))
+                        ),
+                        selected = extractMode,
+                        onSelect = { AgentMemory.setExtractMode(it); testExtractResult = null }
+                    )
                     Text(
-                        "对话结束后兜底总结偏好与长期规则（仅对「读写」权限的 Agent 生效）",
+                        stringResource(R.string.memory_manage_extract_detail),
+                        modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.lg),
                         style = AntiGemDesign.typography.rowSubtitle,
                         color = muted
                     )
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ai.antigem.ui.designsystem.DsPresetChip(
-                            label = "仅基础模式",
-                            selected = extractMode == "off",
-                            onClick = { AgentMemory.setExtractMode("off"); testExtractResult = null }
-                        )
-                        ai.antigem.ui.designsystem.DsPresetChip(
-                            label = "OpenCode 免费池",
-                            selected = extractMode == "opencode",
-                            onClick = { AgentMemory.setExtractMode("opencode"); testExtractResult = null }
-                        )
-                        ai.antigem.ui.designsystem.DsPresetChip(
-                            label = "云端模型",
-                            selected = extractMode == "cloud",
-                            onClick = { AgentMemory.setExtractMode("cloud"); testExtractResult = null }
-                        )
-                        ai.antigem.ui.designsystem.DsPresetChip(
-                            label = "手机本地 GPU（规划中）",
-                            selected = extractMode == "local",
-                            onClick = { AgentMemory.setExtractMode("local"); testExtractResult = null }
-                        )
-                    }
+                    Spacer(Modifier.height(AntiGemDesign.spacing.sm))
 
                     DsExpandableContent(expanded = extractMode == "off") {
                         Box(Modifier.padding(top = 8.dp)) {
@@ -491,12 +487,13 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
-                            DsTextField(
+                            DsPasswordField(
                                 value = extractApiKey,
                                 onValueChange = { AgentMemory.setExtractApiKey(it) },
-                                singleLine = true,
-                                label = "API Key",
-                                placeholder = "sk-...（本地 127.0.0.1 服务可留空）",
+                                label = stringResource(R.string.memory_manage_api_key),
+                                supportingText = stringResource(R.string.memory_manage_api_key_optional),
+                                showDescription = stringResource(R.string.memory_manage_api_key_show),
+                                hideDescription = stringResource(R.string.memory_manage_api_key_hide),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(Modifier.height(10.dp))
@@ -750,15 +747,9 @@ private fun AgentMemoryScopedScreen(storageScope: String,
 
 @Composable
 private fun GroupHeader(title: String, subtitle: String?) {
-    Spacer(Modifier.height(14.dp))
-    DsSectionHeader(title)
-    if (!subtitle.isNullOrBlank()) {
-        Text(
-            subtitle, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis
-        )
-    }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(AntiGemDesign.spacing.md))
+    DsSectionHeader(title, subtitle = subtitle)
+    Spacer(Modifier.height(AntiGemDesign.spacing.sm))
 }
 
 @Composable

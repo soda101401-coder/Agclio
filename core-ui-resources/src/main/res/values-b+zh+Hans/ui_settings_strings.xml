@@ -49,7 +49,7 @@
     <string name="agent_memory_screen_mcp_address">本机 Memory MCP 地址</string>
     <string name="agent_memory_screen_mcp_copy">复制</string>
     <string name="agent_memory_screen_mcp_copied">已复制</string>
-    <string name="agent_memory_screen_preview_title">"记忆注入预览"</string>
+    <string name="agent_memory_screen_preview_title">"预览新对话会用到的记忆"</string>
     <string name="agent_memory_screen_preview_scope">"这是通用预览。实际带入对话的内容取决于 Agent 权限、项目和消息。"</string>
     <string name="agent_memory_screen_preview_loading">"正在生成记忆预览…"</string>
     <string name="agent_memory_screen_preview_error">"无法加载记忆预览。"</string>
@@ -57,7 +57,7 @@
     <string name="agent_memory_screen_preview_more">" · 另有 %1$d 条未列出"</string>
     <string name="agent_memory_screen_preview_summary">"常驻 %1$d 条 · 索引 %2$d 条 · 约 %3$d 字%4$s"</string>
     <string name="agent_memory_screen_saved_chats">"保存的聊天记录"</string>
-    <string name="agent_memory_screen_memories">"回忆"</string>
+    <string name="agent_memory_screen_memories">"记忆"</string>
     <string name="agent_memory_screen_search_memories_and_past_chats">"搜索记忆"</string>
     <string name="agent_memory_screen_nothing_found">"什么也没找到。"</string>
     <string name="agent_memory_screen_new_memory">"新记忆"</string>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="memory_manage_enabled">共享记忆</string>
+    <string name="memory_manage_enabled_detail">让选定的智能体在新对话中使用已保存的偏好和规则。</string>
+    <string name="memory_manage_agent_access">智能体权限</string>
+    <string name="memory_manage_allow_read_write">读写</string>
+    <string name="memory_manage_allow_read">只读</string>
+    <string name="memory_manage_allow_off">关闭</string>
+    <string name="memory_manage_empty_hint">可添加希望智能体记住的偏好或规则。</string>
+    <string name="memory_manage_no_results">没有匹配的记忆</string>
+    <string name="memory_manage_always">常驻记忆</string>
+    <string name="memory_manage_always_detail">权限允许时，新对话会带入全文。</string>
+    <string name="memory_manage_global">全局记忆</string>
+    <string name="memory_manage_global_detail">新对话列出标题，按需阅读全文。</string>
+    <string name="memory_manage_project">项目：%1$s</string>
+    <string name="memory_manage_unknown_project">未知</string>
+    <string name="memory_manage_advanced">高级设置</string>
+    <string name="memory_manage_not_configured">未配置</string>
+    <string name="memory_manage_extract_mode">记忆提炼</string>
+    <string name="memory_manage_extract_detail">对话结束后，仅有写权限的智能体可保存提炼出的偏好和规则。</string>
+    <string name="memory_manage_extract_off">基础模式</string>
+    <string name="memory_manage_extract_opencode">OpenCode 免费模型</string>
+    <string name="memory_manage_extract_cloud">云端模型</string>
+    <string name="memory_manage_extract_cloud_model">云端模型：%1$s</string>
+    <string name="memory_manage_extract_local">本地 GPU（规划中）</string>
+    <string name="memory_manage_api_key">API 密钥</string>
+    <string name="memory_manage_api_key_optional">本机 127.0.0.1 服务可留空。</string>
+    <string name="memory_manage_api_key_show">显示 API 密钥</string>
+    <string name="memory_manage_api_key_hide">隐藏 API 密钥</string>
+</resources>

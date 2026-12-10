@@ -158,28 +158,15 @@ object AgentMemory {
 
     fun canWrite(agent: AgentKind): Boolean = agent in _agents.value && agent in _writeAgents.value
 
-    /** Cycles one agent cleanly through: 读写 -> 只读 -> 关闭 -> 读写. */
-    fun cycleAgentPermission(agent: AgentKind) {
-        val curRead = _agents.value.toMutableSet()
-        val curWrite = _writeAgents.value.toMutableSet()
-        when {
-            agent in curRead && agent in curWrite -> {
-                // 读写 -> 只读
-                curWrite.remove(agent)
-            }
-            agent in curRead -> {
-                // 只读 -> 关闭
-                curRead.remove(agent)
-                curWrite.remove(agent)
-            }
-            else -> {
-                // 关闭 -> 读写
-                curRead.add(agent)
-                curWrite.add(agent)
-            }
-        }
+    enum class Permission { READ_WRITE, READ_ONLY, OFF }
+
+    fun setAgentPermission(agent: AgentKind, permission: Permission) {
+        val curRead = if (permission == Permission.OFF) _agents.value - agent else _agents.value + agent
+        val curWrite = if (permission == Permission.READ_WRITE) _writeAgents.value + agent else _writeAgents.value - agent
+        // Revoke write access before exposing a newly enabled read-only agent to observers.
+        if (permission != Permission.READ_WRITE) _writeAgents.value = curWrite
         _agents.value = curRead
-        _writeAgents.value = curWrite
+        if (permission == Permission.READ_WRITE) _writeAgents.value = curWrite
         sp?.edit()
             ?.putString("agents", JSONArray(curRead.map { it.name }).toString())
             ?.putString("write_agents", JSONArray(curWrite.map { it.name }).toString())

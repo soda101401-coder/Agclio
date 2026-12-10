@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="memory_manage_enabled">Shared memory</string>
+    <string name="memory_manage_enabled_detail">Let selected agents use saved preferences and rules in new chats.</string>
+    <string name="memory_manage_agent_access">Agent access</string>
+    <string name="memory_manage_allow_read_write">Read and write</string>
+    <string name="memory_manage_allow_read">Read only</string>
+    <string name="memory_manage_allow_off">Off</string>
+    <string name="memory_manage_empty_hint">Add a preference or rule you want agents to remember.</string>
+    <string name="memory_manage_no_results">No matching memories</string>
+    <string name="memory_manage_always">Pinned memories</string>
+    <string name="memory_manage_always_detail">Full text is included in new chats when permitted.</string>
+    <string name="memory_manage_global">Global memories</string>
+    <string name="memory_manage_global_detail">New chats list titles and can open memories when needed.</string>
+    <string name="memory_manage_project">Project: %1$s</string>
+    <string name="memory_manage_unknown_project">Unknown</string>
+    <string name="memory_manage_advanced">Advanced settings</string>
+    <string name="memory_manage_not_configured">Not configured</string>
+    <string name="memory_manage_extract_mode">Memory extraction</string>
+    <string name="memory_manage_extract_detail">After a chat, only agents with write access can save extracted preferences and rules.</string>
+    <string name="memory_manage_extract_off">Basic mode</string>
+    <string name="memory_manage_extract_opencode">OpenCode free models</string>
+    <string name="memory_manage_extract_cloud">Cloud model</string>
+    <string name="memory_manage_extract_cloud_model">Cloud model: %1$s</string>
+    <string name="memory_manage_extract_local">Local GPU (planned)</string>
+    <string name="memory_manage_api_key">API key</string>
+    <string name="memory_manage_api_key_optional">Optional for a local service at 127.0.0.1.</string>
+    <string name="memory_manage_api_key_show">Show API key</string>
+    <string name="memory_manage_api_key_hide">Hide API key</string>
+</resources>

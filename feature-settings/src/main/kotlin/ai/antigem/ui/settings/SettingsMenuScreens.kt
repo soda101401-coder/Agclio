@@ -298,17 +298,10 @@ private fun MainSettingsMenu(
                 SettingsRowItem(DsRoundedIcons.Hub, MaterialTheme.colorScheme.primary, "自定义 ACP",
                     acpProviders.size.takeIf { it > 0 }?.let { "$it 个提供商" }) { onNavigate(SettingsSection.AGENTS) },
                 row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt),
-                SettingsRowItem(
-                    icon = DsRoundedIcons.Memory,
-                    tint = c.accentAlt,
-                    title = resources.getString(SettingsSection.AGENT_MEMORY.titleRes),
-                    trailing = {
-                        ai.antigem.ui.designsystem.DsSwitch(
-                            checked = memoryEnabled,
-                            onCheckedChange = { ai.antigem.data.memory.AgentMemory.setEnabled(it) }
-                        )
-                    }
-                ) { onNavigate(SettingsSection.AGENT_MEMORY) },
+                row(
+                    SettingsSection.AGENT_MEMORY, DsRoundedIcons.Memory, c.accentAlt,
+                    value = resources.getString(if (memoryEnabled) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled)
+                ),
                 row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt),
                 row(SettingsSection.SLASH_COMMANDS, DsRoundedIcons.Slash, c.accentAlt)
             ),
