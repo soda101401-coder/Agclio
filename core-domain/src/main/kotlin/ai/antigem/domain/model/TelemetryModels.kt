@@ -134,6 +134,9 @@ data class TurnUsageStats(
     val firstTokenLatencyMs: Long? = null,
     val tokensPerSecond: Double? = null,
     val costUsd: Double? = null,
+    val costCurrency: String? = null,
+    val costDetail: String? = null,
+    val quotaDeltaLabel: String? = null,
     val source: MetricSource = MetricSource.EXACT,
     val updatedAtMs: Long = 0L,
     val isLive: Boolean = false,
@@ -163,6 +166,9 @@ data class TurnUsageStats(
         durationMs = durationMs,
         isEstimated = source == MetricSource.ESTIMATED,
         costUsd = costUsd,
+        costCurrency = costCurrency,
+        costDetail = costDetail,
+        quotaDeltaLabel = quotaDeltaLabel,
         model = modelId,
         reasoningTokens = reasoningTokens,
         requestCount = requestCount,
@@ -206,6 +212,8 @@ data class SessionUsageSummary(
     val totalRequests: Int = 0,
     val totalDurationMs: Long = 0L,
     val totalCostUsd: Double? = null,
+    val costCurrency: String? = null,
+    val quotaDeltaLabel: String? = null,
     val source: MetricSource = MetricSource.UNKNOWN,
     val modelRecords: List<ModelUsageRecord> = emptyList(),
     val compactionRecords: List<ContextCompactionRecord> = emptyList(),
@@ -222,7 +230,7 @@ data class SessionUsageSummary(
         }
 
     val hasAnyData: Boolean
-        get() = totalTokens > 0L || totalRequests > 0 || (totalCostUsd != null && totalCostUsd > 0.0)
+        get() = totalTokens > 0L || totalRequests > 0 || (totalCostUsd != null && totalCostUsd > 0.0) || !quotaDeltaLabel.isNullOrBlank()
 
     companion object {
         val EMPTY = SessionUsageSummary()

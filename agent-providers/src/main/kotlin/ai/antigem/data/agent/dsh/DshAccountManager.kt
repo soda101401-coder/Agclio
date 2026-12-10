@@ -234,6 +234,14 @@ class DshAccountManager(
         )
     }
 
+    suspend fun refreshBalanceOnly(): DshAccountBalance? {
+        val client = rpc ?: return null
+        if (!_state.value.signedIn) return null
+        val balance = runCatching { client.getAccountBalance() }.getOrNull() ?: return null
+        _state.value = _state.value.copy(balance = balance)
+        return balance
+    }
+
     /** Optional fallback: configure a manual DeepSeek API key in `$DSH_HOME/.credentials.yaml`. */
     suspend fun setApiKey(apiKey: String, ref: String = "DEEPSEEK_API_KEY"): Result<Unit> = withRpc { client ->
         client.setProviderKey(apiKey, ref)

@@ -15,6 +15,7 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.SharedAndroidSdk
 import ai.antigem.data.local.SharedTool
@@ -22,6 +23,7 @@ import ai.antigem.data.local.SharedToolInventory
 import ai.antigem.data.local.SharedTools
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -37,6 +39,8 @@ import ai.antigem.ui.designsystem.DsIconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -240,8 +244,8 @@ internal fun SharedToolsScreen(cardBg: Color) {
                         })
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                tools.forEach { tool ->
+            DsSettingsGroup(tools.size, containerColor = cardBg) { toolIndex ->
+                val tool = tools[toolIndex]
                     val state = states[tool]
                     val info = inventory?.get(tool)
                     val version = info?.active
@@ -311,7 +315,11 @@ internal fun SharedToolsScreen(cardBg: Color) {
                     val cacheBytes = info?.cacheBytes ?: 0L
                     val hasMenuItems = installedAny || canSwitchToNative || cacheBytes > 0L
 
-                    SettingsContentCard {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = SettingsDesign.PageGutter, vertical = 12.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -321,45 +329,51 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
+                                Text(
+                                    text = tool.title,
+                                    style = AntiGemDesign.typography.rowTitle,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     if (readyInEnv || (version != null && !needsEnvImport)) {
                                         Box(
                                             Modifier
-                                                .size(7.dp)
+                                                .size(6.dp)
                                                 .clip(CircleShape)
                                                 .background(QuotaGreen)
                                         )
                                     }
                                     Text(
-                                        text = tool.title,
-                                        style = AntiGemDesign.typography.rowTitle,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        text = metaLine,
+                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Text(
-                                    text = metaLine,
-                                    style = AntiGemDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
 
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                             when {
                                 busy -> DsButton(
                                     text = stringResource(R.string.shared_tools_cancel),
                                     kind = DsButtonKind.SECONDARY,
+                                    size = DsButtonSize.COMPACT,
                                     minHeight = 34.dp,
                                     onClick = { SharedTools.cancel(tool) }
                                 )
                                 retry -> DsButton(
                                     text = stringResource(R.string.shared_tools_retry),
                                     kind = DsButtonKind.PRIMARY,
+                                    size = DsButtonSize.COMPACT,
                                     minHeight = 34.dp,
                                     enabled = SharedTools.supported(context),
                                     onClick = {
@@ -371,6 +385,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                 !installedAny -> DsButton(
                                     text = stringResource(R.string.shared_tools_install),
                                     kind = DsButtonKind.PRIMARY,
+                                    size = DsButtonSize.COMPACT,
                                     minHeight = 34.dp,
                                     enabled = SharedTools.supported(context),
                                     onClick = {
@@ -381,12 +396,14 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                 needsEnvImport -> DsButton(
                                     text = "导入当前环境",
                                     kind = DsButtonKind.PRIMARY,
+                                    size = DsButtonSize.COMPACT,
                                     minHeight = 34.dp,
                                     onClick = { SharedTools.importPortableTool(context, tool) }
                                 )
                                 version == null && hasReleases -> DsButton(
                                     text = "恢复挂载",
                                     kind = DsButtonKind.SECONDARY,
+                                    size = DsButtonSize.COMPACT,
                                     minHeight = 34.dp,
                                     onClick = {
                                         info?.releases?.firstOrNull()?.version?.let { v ->
@@ -397,6 +414,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                 activeInstalled -> DsButton(
                                     text = if (hasUpdate) "更新" else "检查更新",
                                     kind = if (hasUpdate) DsButtonKind.PRIMARY else DsButtonKind.TEXT,
+                                    size = DsButtonSize.COMPACT,
                                     minHeight = 34.dp,
                                     loading = isChecking,
                                     enabled = SharedTools.supported(context) && !isChecking,
@@ -418,6 +436,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                         icon = DsRoundedIcons.More,
                                         label = "${tool.title} 更多操作",
                                         onClick = { menuTool = tool },
+                                        modifier = Modifier.width(32.dp).height(40.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     DsAnchoredPopup(
@@ -482,6 +501,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                     }
                                 }
                             }
+                            }
                         }
 
                         if (busy) {
@@ -525,7 +545,6 @@ internal fun SharedToolsScreen(cardBg: Color) {
                             }
                         }
                     }
-                }
             }
         }
     }
@@ -540,6 +559,8 @@ private fun CliRepositoryImportSection(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val cliJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
+    val dshStatus by DshLocalRuntime.status.collectAsState()
+    var dshInstallError by remember { mutableStateOf<String?>(null) }
     var refreshTick by remember { mutableStateOf(0) }
     val revisions = cliJobs.mapValues { it.value.inventoryRevision }
     val environments by produceState<List<SharedTools.EnvironmentTarget>>(emptyList(), refreshTick, refreshRevision, runtime) {
@@ -554,8 +575,23 @@ private fun CliRepositoryImportSection(
             } }
         }
         value = inspected
-        // Only the selected environment needs live version fallback; known releases are immediate.
-        val current = inspected[runtime.id].orEmpty()
+        // Only the selected environment needs live PATH/version fallback; known releases are immediate.
+        var current = inspected[runtime.id].orEmpty()
+        val missingIds = current.filter { !it.installed }.map { it.toolId }
+        if (missingIds.isNotEmpty() && runtime.isInstalled && runtime.supportsStdio) {
+            val liveFound = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { runtime.resolveExecutables(missingIds, runtime.homePath) }.getOrDefault(emptyMap())
+            }
+            if (liveFound.isNotEmpty()) {
+                current = current.map { status ->
+                    val foundPath = liveFound[status.toolId]
+                    if (!status.installed && !foundPath.isNullOrBlank()) {
+                        status.copy(installed = true, path = foundPath, compatible = true)
+                    } else status
+                }
+                value = inspected + (runtime.id to current)
+            }
+        }
         if (current.any { it.installed && it.compatible && it.version == null }) {
             val resolved = current.map { SharedTools.readCliVersionForDisplay(runtime, it) }
             value = inspected + (runtime.id to resolved)
@@ -588,8 +624,10 @@ private fun CliRepositoryImportSection(
 
     DsSettingsGroup(SharedTools.cliTools.size, containerColor = cardBg) { index ->
         val tool = SharedTools.cliTools[index]
+        val isDsh = tool.id == "dsh"
         val job = cliJobs[tool.id]
-        val running = job?.running == true
+        val dshInstalling = isDsh && dshStatus.phase == DshLocalRuntime.Phase.INSTALLING
+        val running = (job?.running == true) || dshInstalling
         val downloaded = job?.downloadedBytes
         val total = job?.totalBytes
         val extracting = job?.extracting == true
@@ -618,7 +656,9 @@ private fun CliRepositoryImportSection(
                 "正在下载 · ${(cliFraction * 100).toInt()}%（${Formatter.formatFileSize(context, downloaded)} / ${Formatter.formatFileSize(context, total)}）"
             running && downloaded != null ->
                 "正在下载：${Formatter.formatFileSize(context, downloaded)}"
+            dshInstalling -> dshStatus.recentLogs.lastOrNull()?.take(60) ?: "正在通过当前环境 npm 安装…"
             running -> if (job?.kind == "install") "正在安装…" else "正在更新…"
+            isDsh && !dshInstallError.isNullOrBlank() -> "安装失败：$dshInstallError"
             installed?.installed == true && !installed.compatible -> "$installedLabel · 不兼容"
             isChecking -> "$installedLabel · 检查中…"
             checkResult?.isFailure == true -> "$installedLabel · 检查失败：${checkResult.exceptionOrNull()?.message.orEmpty()}"
@@ -650,15 +690,27 @@ private fun CliRepositoryImportSection(
                     DsButton(
                         text = actionLabel,
                         kind = if (hasUpdate || installed?.installed == false) DsButtonKind.PRIMARY else DsButtonKind.TEXT,
+                        size = DsButtonSize.COMPACT,
+                        minHeight = 34.dp,
                         loading = isChecking || running,
-                        enabled = installed != null && runtime.isInstalled && LocalCliJobs.available(context) &&
-                            !jobBusy && !isChecking,
+                        enabled = installed != null && runtime.isInstalled &&
+                            (isDsh || LocalCliJobs.available(context)) &&
+                            !jobBusy && !dshInstalling && !isChecking,
                         onClick = {
                             if (installed == null || ai.antigem.data.local.RuntimeEnvironments.current(context).identity != runtime.identity)
                                 return@DsButton
                             if (!installed.installed || !installed.compatible || hasUpdate) {
-                                if (LocalCliJobs.start(context, tool.id, if (installed.installed) "update" else "install", runtime.identity) != null)
+                                if (isDsh) {
+                                    dshInstallError = null
                                     check.clear()
+                                    scope.launch {
+                                        DshLocalRuntime.install(context)
+                                            .onSuccess { refreshTick++ }
+                                            .onFailure { err -> dshInstallError = err.message ?: "安装失败" }
+                                    }
+                                } else if (LocalCliJobs.start(context, tool.id, if (installed.installed) "update" else "install", runtime.identity) != null) {
+                                    check.clear()
+                                }
                             } else {
                                 check.start(scope) { SharedTools.latestCliVersion(context, tool.id, runtime.id) }
                             }

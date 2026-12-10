@@ -973,8 +973,11 @@ object SharedTools {
     private fun locateEnvironmentCli(context: Context, env: EnvironmentTarget, toolId: String): LocatedCli? {
         val home = hostHomeDir(context, env) ?: return null
         val isGuest = env.distro != null
+        val guestRoot = env.distro?.let { LinuxEnvironmentManager.rootfs(context, it) }
         for (rel in envCliCandidates(toolId)) {
-            val resolved = SharedCliReuse.resolveInHome(home, rel, guest = isGuest) ?: continue
+            val resolved = SharedCliReuse.resolveInHome(home, rel, guest = isGuest)
+                ?: guestRoot?.let { LinuxRootfsIdentity.resolve(it, "/root/$rel") }
+                ?: continue
             if (!resolved.isFile || !resolved.canExecute()) continue
             val entry = managedEntry(home, toolId, resolved)
             val binary = entry?.payload ?: resolved
@@ -989,14 +992,32 @@ object SharedTools {
                     binary.path.contains("/.local/share/agclio/cli/codex/"))
             return LocatedCli(binary, path, version, managed, standalone)
         }
-        val systemBins = if (isGuest) {
-            val root = LinuxEnvironmentManager.rootfs(context, env.distro!!)
-            listOf("/usr/local/bin/$toolId", "/usr/bin/$toolId").mapNotNull { path ->
-                LinuxRootfsIdentity.resolve(root, path)?.let { it to path }
+        val systemBins = buildList<Pair<File, String>> {
+            if (isGuest) {
+                val root = guestRoot!!
+                listOf("/usr/local/bin/$toolId", "/usr/bin/$toolId").forEach { path ->
+                    LinuxRootfsIdentity.resolve(root, path)?.let { add(it to path) }
+                }
+                localPortableRelease(root, SharedTool.NODE)?.let { release ->
+                    val guestPath = "/opt/agclio/kernel-tools/node/${release.name}/bin/$toolId"
+                    LinuxRootfsIdentity.resolve(root, guestPath)?.let { add(it to guestPath) }
+                }
+                if (env.libc == RuntimeLibc.GLIBC) {
+                    activeRelease(root(context), SharedTool.NODE)?.let { release ->
+                        val hostBin = File(release, "bin/$toolId").canonicalFile
+                        add(hostBin to "/opt/agclio/tools/node/bin/$toolId")
+                    }
+                }
+            } else {
+                val candidate = File(LocalEnvironmentManager.getBinDir(context), toolId)
+                add(candidate to candidate.absolutePath)
+                if (env.supportsGlibcLoader) {
+                    activeRelease(root(context), SharedTool.NODE)?.let { release ->
+                        val hostBin = File(release, "bin/$toolId").canonicalFile
+                        add(hostBin to hostBin.absolutePath)
+                    }
+                }
             }
-        } else {
-            val candidate = File(LocalEnvironmentManager.getBinDir(context), toolId)
-            listOf(candidate to candidate.absolutePath)
         }
         for ((file, path) in systemBins) {
             if (file.isFile && file.canExecute()) return LocatedCli(file, path, null, false, false)
@@ -1054,7 +1075,7 @@ object SharedTools {
     }
 
     internal fun parseCliVersionOutput(output: String): String? {
-        val pattern = Regex("""^\s*(?:(?:agy|antigravity|codex(?:-cli)?|opencode|claude(?: code)?|dsh)\s+(?:version\s+)?)?v?(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)(?:\s+\(Claude Code\))?\s*$""", RegexOption.IGNORE_CASE)
+        val pattern = Regex("""^\s*(?:(?:agy|antigravity|codex(?:-cli)?|opencode|claude(?: code)?|(?:@deepseek-ai/)?dsh|deepseek-harness)\s+(?:version\s+)?)?v?(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)(?:\s+\(Claude Code\))?\s*$""", RegexOption.IGNORE_CASE)
         return output.lineSequence().mapNotNull { pattern.matchEntire(it)?.groupValues?.get(1) }.firstOrNull()
     }
 

@@ -81,4 +81,85 @@ class DshTranscriptTest {
         assertEquals(AgentRunPhase.IDLE, transcript.currentPhase())
         assertEquals("测试 DeepSeek", transcript.sessionTitle)
     }
+
+    @Test
+    fun foldsOfficialRecordsAndWrappedAssistantStreamFrames() {
+        val transcript = DshTranscript("sess-2")
+
+        transcript.applyFollowFrame(
+            DshProtocol.json.parseToJsonElement(
+                """{
+                  "type": "snapshot",
+                  "cursor": 1,
+                  "projections": {"asOfSeq": 1, "values": {"title": "官方协议会话", "running": true}},
+                  "records": [
+                    {
+                      "type": "event",
+                      "event": {
+                        "seq": 1,
+                        "type": "user/message",
+                        "time": 1700000000000,
+                        "data": {
+                          "source": {"kind": "user"},
+                          "content": [{"type": "text", "text": "你好"}]
+                        }
+                      }
+                    }
+                  ]
+                }"""
+            )
+        )
+
+        transcript.applyFollowFrame(
+            DshProtocol.json.parseToJsonElement(
+                """{"type":"assistant-stream","frame":{"type":"start","attemptId":"att-2","revision":1,"startedAfterSeq":1,"turn":1,"step":1}}"""
+            )
+        )
+        transcript.applyFollowFrame(
+            DshProtocol.json.parseToJsonElement(
+                """{"type":"assistant-stream","frame":{"type":"chunk","attemptId":"att-2","revision":2,"index":0,"time":1700000000100,"chunk":{"type":"text-delta","index":0,"text":"你好！"}}}"""
+            )
+        )
+        transcript.applyFollowFrame(
+            DshProtocol.json.parseToJsonElement(
+                """{"type":"assistant-stream","frame":{"type":"chunk","attemptId":"att-2","revision":3,"index":1,"time":1700000000200,"chunk":{"type":"tool-call-delta","index":1,"id":"call-1","name":"bash","argumentsDelta":"{\"cmd\":\"ls\"}"}}}"""
+            )
+        )
+
+        val live = transcript.toChatMessages()
+        assertEquals(2, live.size)
+        assertEquals("你好", live[0].content)
+        assertEquals("你好！", live[1].content)
+        assertEquals(1, live[1].toolCalls.size)
+        assertEquals("call-1", live[1].toolCalls[0].id)
+        assertTrue(live[1].isStreaming)
+
+        transcript.applyFollowFrame(
+            DshProtocol.json.parseToJsonElement(
+                """{
+                  "type": "event",
+                  "event": {
+                    "seq": 2,
+                    "type": "assistant/message",
+                    "time": 1700000000300,
+                    "data": {
+                      "turn": 1,
+                      "step": 1,
+                      "content": [
+                        {"type": "text", "text": "你好！"},
+                        {"type": "tool-call", "id": "call-1", "name": "bash", "arguments": "{\"cmd\":\"ls\"}"}
+                      ]
+                    }
+                  }
+                }"""
+            )
+        )
+
+        val settled = transcript.toChatMessages()
+        assertEquals(2, settled.size)
+        assertFalse(settled[1].isStreaming)
+        assertEquals(1, settled[1].toolCalls.size)
+        assertEquals("call-1", settled[1].toolCalls[0].id)
+        assertEquals("官方协议会话", transcript.sessionTitle)
+    }
 }

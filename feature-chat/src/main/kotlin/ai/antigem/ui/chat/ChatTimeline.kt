@@ -93,6 +93,7 @@ internal data class ChatTimelineUiState(
     val isClaudeChat: Boolean,
     val isOpenCodeChat: Boolean,
     val isCodexChat: Boolean,
+    val isDshChat: Boolean = false,
     val isReadOnlyChat: Boolean,
     val isActivelyRunning: Boolean,
     val systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
@@ -589,6 +590,7 @@ internal fun ChatTimeline(
                         isClaudeChat = state.isClaudeChat,
                         isCodexChat = state.isCodexChat,
                         isOpenCodeChat = state.isOpenCodeChat,
+                        isDshChat = state.isDshChat,
                         isAgyChat = isAgyChat,
                         isActivelyRunning = state.isActivelyRunning,
                         hasAttachments = state.attachments.isNotEmpty(),
@@ -625,6 +627,7 @@ private fun BoxScope.TimelineSlashSuggestions(
     isClaudeChat: Boolean,
     isCodexChat: Boolean,
     isOpenCodeChat: Boolean,
+    isDshChat: Boolean,
     isAgyChat: Boolean,
     isActivelyRunning: Boolean,
     hasAttachments: Boolean,
@@ -663,7 +666,7 @@ private fun BoxScope.TimelineSlashSuggestions(
             isClaudeChat -> claudeBackend.refreshInfoForChat()
             isCodexChat -> codexBackend.refreshSkills(includeExtensions = true)
             isOpenCodeChat -> openCodeBackend.refreshSlashCommands()
-            currentConv?.agent == ai.antigem.domain.model.AgentKind.DSH -> viewModel.dshBackend.refreshSlashCommands()
+            isDshChat -> viewModel.dshBackend.refreshSlashCommands()
             isAgyChat && systemConnectionState.isHubOnline -> SlashCommandsCache.refresh(agyHubUrl,
                 scope = SlashCommandsCache.Scope(
                     agyHubUrl,
@@ -691,11 +694,11 @@ private fun BoxScope.TimelineSlashSuggestions(
     val slashLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales.toLanguageTags()
     val canOpenSlashPage = slash?.nothingBefore == true && !hasAttachments
     val agySlashAtStart = slash?.nothingBefore == true
-    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale, canOpenSlashPage, isCodexChat, agySlashAtStart) {
+    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale, canOpenSlashPage, isCodexChat, isDshChat, agySlashAtStart) {
         if (!isSlashActive) emptyList()
         else {
             val custom = ai.antigem.data.remote.PromptExpansion.baseSlashItems().filterNot { candidate ->
-                (isCodexChat || slashAgent == ai.antigem.domain.model.AgentKind.AGY) &&
+                (isCodexChat || isDshChat || slashAgent == ai.antigem.domain.model.AgentKind.AGY) &&
                     effectiveSlashCommands.any { it.command.equals(candidate.command, ignoreCase = true) }
             }
             (custom + effectiveSlashCommands).filter { item ->

@@ -1083,6 +1083,7 @@ private fun ChatComposerModelControls(
         anchor = activeModelAnchor,
         quotaWindows = sections.quotaWindows.takeIf { state.showModelQuota }.orEmpty(),
         quotaSections = sections.quotaSections.takeIf { state.showModelQuota }.orEmpty(),
+        accountBalance = sections.accountBalance.takeIf { state.showModelQuota },
         quotaLoading = state.showModelQuota && source == ComposerControlSource.ROUTED && chatControlQuota?.loading == true,
         quotaError = chatControlQuota?.error.takeIf { state.showModelQuota && source == ComposerControlSource.ROUTED },
         executionModes = executionModes.takeIf { it.size > 1 }.orEmpty(),
@@ -1098,6 +1099,7 @@ private fun ChatComposerModelControls(
 private data class ComposerCardSections(
     val quotaWindows: List<ai.antigem.domain.model.QuotaWindowUi> = emptyList(),
     val quotaSections: List<Pair<String, List<ai.antigem.domain.model.QuotaWindowUi>>> = emptyList(),
+    val accountBalance: ComposerBalanceUi? = null,
     val controlGroups: List<ComposerOptionGroup> = emptyList(),
 )
 
@@ -1163,6 +1165,10 @@ private fun nativeComposerSections(
         val quotaFlow = remember(viewModel, backend, currentModel) { viewModel.observeNativeComposerQuota(backend, currentModel) }
         quotaFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
     } else emptyList()
+    val accountBalance = if (showQuota) {
+        val balanceFlow = remember(viewModel, backend) { viewModel.observeNativeComposerBalance(backend) }
+        balanceFlow.collectAsStateWithLifecycle(initialValue = null).value
+    } else null
     val pending by viewModel.confirmedComposerChoices.collectAsStateWithLifecycle()
     val binding = viewModel.nativeComposerBinding(backend, conversationId, selectedModelId)
     androidx.compose.runtime.DisposableEffect(binding) {
@@ -1201,7 +1207,7 @@ private fun nativeComposerSections(
             }
         }
     }
-    ComposerCardSections(quotaWindows = windows, controlGroups = controlGroups)
+    ComposerCardSections(quotaWindows = windows, accountBalance = accountBalance, controlGroups = controlGroups)
 }
 }
 

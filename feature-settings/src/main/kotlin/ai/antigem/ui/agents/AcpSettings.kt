@@ -33,9 +33,11 @@ import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
@@ -946,7 +948,8 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     )
                 }
             } else {
-                visibleCatalog.forEach { entry ->
+                DsSettingsGroup(visibleCatalog.size) { index ->
+                    val entry = visibleCatalog[index]
                     val installedProvider = providersByRegistryId[entry.id]
                     val installState = installStates[entry.id]
                     val busy = installState?.running == true
@@ -979,7 +982,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                         installedProvider != null -> buildList {
                             if (entry.version.isNotBlank()) add("v${entry.version}")
                             add(entry.primaryDistributionLabel)
-                            add("已安装")
                         }.joinToString(" · ")
                         !entry.supportedOnArm64 -> buildList {
                             if (entry.version.isNotBlank()) add("v${entry.version}")
@@ -997,8 +999,12 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                         }.joinToString(" · ")
                     }
 
-                    SettingsContentCard {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = SettingsDesign.PageGutter, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1013,6 +1019,13 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
+                                    Text(
+                                        text = entry.name,
+                                        style = AntiGemDesign.typography.rowTitle,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1020,26 +1033,19 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                         if (installedProvider != null) {
                                             Box(
                                                 Modifier
-                                                    .size(7.dp)
+                                                    .size(6.dp)
                                                     .clip(CircleShape)
                                                     .background(QuotaGreen)
                                             )
                                         }
                                         Text(
-                                            text = entry.name,
-                                            style = AntiGemDesign.typography.rowTitle,
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            text = metaLine,
+                                            style = AntiGemDesign.typography.rowSubtitle,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    Text(
-                                        text = metaLine,
-                                        style = AntiGemDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
                                     if (entry.description.isNotBlank()) {
                                         Text(
                                             text = entry.description,
@@ -1051,16 +1057,22 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                     }
                                 }
 
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
                                 when {
                                     busy -> DsButton(
                                         text = stringResource(R.string.shared_tools_cancel),
                                         kind = DsButtonKind.SECONDARY,
+                                        size = DsButtonSize.COMPACT,
                                         minHeight = 34.dp,
                                         onClick = { AcpAgentInstaller.cancel(entry.id) }
                                     )
                                     !entry.supportedOnArm64 || needsGlibcOnly -> DsButton(
                                         text = if (needsGlibcOnly) "需 glibc" else "暂不支持",
                                         kind = DsButtonKind.TEXT,
+                                        size = DsButtonSize.COMPACT,
                                         minHeight = 34.dp,
                                         enabled = false,
                                         onClick = {}
@@ -1068,24 +1080,28 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                     retry -> DsButton(
                                         text = stringResource(R.string.shared_tools_retry),
                                         kind = DsButtonKind.PRIMARY,
+                                        size = DsButtonSize.COMPACT,
                                         minHeight = 34.dp,
                                         onClick = { AcpAgentInstaller.install(context, entry) }
                                     )
                                     installedProvider == null -> DsButton(
                                         text = stringResource(R.string.shared_tools_install),
                                         kind = DsButtonKind.PRIMARY,
+                                        size = DsButtonSize.COMPACT,
                                         minHeight = 34.dp,
                                         onClick = { AcpAgentInstaller.install(context, entry) }
                                     )
                                     hasUpdate -> DsButton(
                                         text = "更新",
                                         kind = DsButtonKind.PRIMARY,
+                                        size = DsButtonSize.COMPACT,
                                         minHeight = 34.dp,
                                         onClick = { AcpAgentInstaller.install(context, entry) }
                                     )
                                     else -> DsButton(
                                         text = "账号",
                                         kind = DsButtonKind.TEXT,
+                                        size = DsButtonSize.COMPACT,
                                         minHeight = 34.dp,
                                         onClick = { accountTarget = installedProvider }
                                     )
@@ -1097,6 +1113,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                             icon = DsRoundedIcons.More,
                                             label = "${entry.name} 更多操作",
                                             onClick = { menuOpen = true },
+                                            modifier = Modifier.width(32.dp).height(40.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         DsAnchoredPopup(
@@ -1136,6 +1153,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                         }
                                     }
                                 }
+                                }
                             }
 
                             if (busy) {
@@ -1144,7 +1162,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                             installState?.error?.let { err ->
                                 DsHintBanner(text = err, tone = DsStatusTone.DANGER)
                             }
-                        }
                     }
                 }
             }

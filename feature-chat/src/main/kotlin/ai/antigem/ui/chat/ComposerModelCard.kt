@@ -91,6 +91,12 @@ internal data class ComposerControlOption(
     val onSelect: () -> Unit = {},
 )
 
+internal data class ComposerBalanceUi(
+    val totalText: String,
+    val detailText: String? = null,
+    val isLow: Boolean = false,
+)
+
 internal data class ComposerOptionGroup(
     val category: AgentControlCategory,
     val title: String,
@@ -109,6 +115,7 @@ internal fun ComposerModelCardPopover(
     anchor: IntRect,
     quotaWindows: List<QuotaWindowUi>,
     quotaSections: List<Pair<String, List<QuotaWindowUi>>> = emptyList(),
+    accountBalance: ComposerBalanceUi? = null,
     quotaLoading: Boolean = false,
     quotaError: String? = null,
     executionModes: List<ComposerControlOption> = emptyList(),
@@ -177,11 +184,14 @@ internal fun ComposerModelCardPopover(
                     val sections = quotaSections.ifEmpty {
                         if (quotaWindows.isEmpty()) emptyList() else listOf("" to quotaWindows)
                     }
-                    if (sections.isNotEmpty() || quotaLoading || !quotaError.isNullOrBlank()) {
+                    if (sections.isNotEmpty() || accountBalance != null || quotaLoading || !quotaError.isNullOrBlank()) {
                         Column(
                             Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            if (accountBalance != null) {
+                                ComposerBalanceRow(accountBalance)
+                            }
                             if (sections.isNotEmpty()) {
                                 ComposerQuotaRows(sections)
                             }
@@ -587,6 +597,41 @@ private fun compactPermissionLabel(label: String): String = when (label) {
     "默认权限" -> "默认"
     "计划模式" -> "计划"
     else -> label
+}
+
+@Composable
+private fun ComposerBalanceRow(balance: ComposerBalanceUi) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "余额",
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                color = colors.onSurfaceVariant
+            )
+            Text(
+                text = balance.totalText,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = if (balance.isLow) colors.error else colors.onSurface
+            )
+        }
+        balance.detailText?.takeIf { it.isNotBlank() }?.let { detail ->
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }
 
 private data class ComposerQuotaRow(

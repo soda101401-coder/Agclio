@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -64,20 +65,38 @@ internal fun ReplyUsageLink(
     if (nativeCounters == null && usage == null && responseDurationMs == null) return
     var showDetails by remember(message.id) { mutableStateOf(false) }
     val duration = responseDurationMs?.let { formatTelemetryDuration(it) }.orEmpty()
-    Text(
-        text = duration.ifBlank { stringResource(R.string.reply_usage_short) },
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
         modifier = Modifier
+            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
             .clickable(
                 role = Role.Button,
                 onClickLabel = stringResource(R.string.reply_usage_title),
                 onClick = { showDetails = true }
             )
             .sizeIn(minWidth = AntiGemDesign.sizes.touchTarget, minHeight = AntiGemDesign.sizes.touchTarget)
-            .wrapContentSize(Alignment.CenterEnd)
             .padding(horizontal = AntiGemDesign.spacing.xs),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = AntiGemDesign.typography.rowSubtitle
-    )
+        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = DsRoundedIcons.Usage,
+            contentDescription = null,
+            tint = tint.copy(alpha = 0.78f),
+            modifier = Modifier.size(13.dp)
+        )
+        Text(
+            text = duration.ifBlank { stringResource(R.string.reply_usage_short) },
+            color = tint,
+            style = AntiGemDesign.typography.rowSubtitle
+        )
+        Icon(
+            imageVector = DsRoundedIcons.Right,
+            contentDescription = null,
+            tint = tint.copy(alpha = 0.55f),
+            modifier = Modifier.size(13.dp)
+        )
+    }
     if (showDetails) {
         TokenUsageDetailsSheet(
             usage = usage,
@@ -94,6 +113,12 @@ internal fun ReplyUsageLink(
 fun shortModelName(model: String): String = model.substringAfterLast('/').removePrefix("claude-")
 
 private fun grouped(n: Int): String = String.format(Locale.US, "%,d", n)
+
+internal fun formatTelemetryCost(amount: Double, currency: String?): String = when (currency?.uppercase(Locale.US)) {
+    "CNY", "RMB" -> String.format(Locale.US, "¥%.4f", amount)
+    null, "", "USD" -> String.format(Locale.US, "$%.4f", amount)
+    else -> String.format(Locale.US, "%.4f %s", amount, currency.uppercase(Locale.US))
+}
 
 @Composable
 private fun CleanStatRow(
@@ -210,6 +235,15 @@ fun TokenUsageDetailsSheet(
                         responseDurationMs?.takeIf { it > 0L }?.let { ms ->
                             CleanStatRow(stringResource(R.string.reply_usage_elapsed), formatTelemetryDuration(ms))
                         }
+                        usage?.costUsd?.takeIf { it > 0.0 }?.let { cost ->
+                            CleanStatRow(stringResource(R.string.reply_usage_cost), formatTelemetryCost(cost, usage.costCurrency))
+                        }
+                        usage?.costDetail?.takeIf { it.isNotBlank() }?.let { detail ->
+                            CleanStatRow("余额变动", detail)
+                        }
+                        usage?.quotaDeltaLabel?.takeIf { it.isNotBlank() }?.let { delta ->
+                            CleanStatRow("本轮额度消耗", delta)
+                        }
                     }
                 }
                 Text(
@@ -297,7 +331,10 @@ fun TokenUsageDetailsSheet(
 
                     // Group 3: Steps, Requests & Cost
                     val hasMetaGroup = stepCount > 0 || usage.requestCount > 0 ||
-                        (usage.costUsd != null && usage.costUsd!! > 0.0) || usage.updatedAtMs > 0L
+                        (usage.costUsd != null && usage.costUsd!! > 0.0) ||
+                        !usage.costDetail.isNullOrBlank() ||
+                        !usage.quotaDeltaLabel.isNullOrBlank() ||
+                        usage.updatedAtMs > 0L
                     if (hasMetaGroup) {
                         DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs))
                         if (stepCount > 0) {
@@ -307,7 +344,13 @@ fun TokenUsageDetailsSheet(
                             CleanStatRow(label = stringResource(R.string.reply_usage_requests), value = usage.requestCount.toString())
                         }
                         usage.costUsd?.takeIf { it > 0.0 }?.let { cost ->
-                            CleanStatRow(label = stringResource(R.string.reply_usage_cost), value = String.format(Locale.US, "$%.4f", cost))
+                            CleanStatRow(label = stringResource(R.string.reply_usage_cost), value = formatTelemetryCost(cost, usage.costCurrency))
+                        }
+                        usage.costDetail?.takeIf { it.isNotBlank() }?.let { detail ->
+                            CleanStatRow(label = "余额变动", value = detail)
+                        }
+                        usage.quotaDeltaLabel?.takeIf { it.isNotBlank() }?.let { delta ->
+                            CleanStatRow(label = "本轮额度消耗", value = delta)
                         }
                         val updatedStr = formatTelemetryTime(usage.updatedAtMs)
                         if (updatedStr.isNotEmpty()) {

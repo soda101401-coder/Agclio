@@ -72,6 +72,8 @@ fun ChatTelemetryContent(
     val totalRequests = if (useSummary) sessionUsage.totalRequests else turnsWithUsage.sumOf { it.requestCount }
     val totalDurationMs = if (useSummary) sessionUsage.totalDurationMs else turnsWithUsage.sumOf { it.durationMs }
     val totalCostUsd = if (useSummary) sessionUsage.totalCostUsd else turnsWithUsage.mapNotNull { it.costUsd }.takeIf { it.isNotEmpty() }?.sum()
+    val totalCostCurrency = if (useSummary) sessionUsage.costCurrency else turnsWithUsage.firstNotNullOfOrNull { it.costCurrency }
+    val sessionQuotaDelta = sessionUsage.quotaDeltaLabel?.takeIf { it.isNotBlank() }
 
     val cacheEfficiencyPct = if (totalCachedTokens > 0 && (totalPromptTokens + totalCachedTokens) > 0) {
         ((totalCachedTokens.toDouble() / (totalPromptTokens + totalCachedTokens)) * 100.0).toInt().coerceIn(0, 100)
@@ -92,6 +94,9 @@ fun ChatTelemetryContent(
                 firstTokenLatencyMs = u.firstTokenLatencyMs,
                 tokensPerSecond = u.tokensPerSecond,
                 costUsd = u.costUsd,
+                costCurrency = u.costCurrency,
+                costDetail = u.costDetail,
+                quotaDeltaLabel = u.quotaDeltaLabel,
                 source = u.source,
                 updatedAtMs = u.updatedAtMs,
                 isLive = last.isStreaming
@@ -219,7 +224,13 @@ fun ChatTelemetryContent(
                             TelemetryKeyValueRow("模型请求", "${resolvedTurnUsage.requestCount} 次")
                         }
                         resolvedTurnUsage.costUsd?.takeIf { it > 0.0 }?.let { c ->
-                            TelemetryKeyValueRow("本轮费用", String.format(Locale.US, "$%.4f", c))
+                            TelemetryKeyValueRow("本轮费用", formatTelemetryCost(c, resolvedTurnUsage.costCurrency))
+                        }
+                        resolvedTurnUsage.costDetail?.takeIf { it.isNotBlank() }?.let { detail ->
+                            TelemetryKeyValueRow("余额变动", detail)
+                        }
+                        resolvedTurnUsage.quotaDeltaLabel?.takeIf { it.isNotBlank() }?.let { delta ->
+                            TelemetryKeyValueRow("本轮额度消耗", delta)
                         }
                     }
 
@@ -257,14 +268,17 @@ fun ChatTelemetryContent(
                         TelemetryKeyValueRow("累计耗时", formatTelemetryDuration(totalDurationMs, unknownNonPositive = true))
                     }
                     totalCostUsd?.takeIf { it > 0.0 }?.let { c ->
-                        TelemetryKeyValueRow("累计费用", String.format(Locale.US, "$%.4f", c))
+                        TelemetryKeyValueRow("累计费用", formatTelemetryCost(c, totalCostCurrency))
+                    }
+                    sessionQuotaDelta?.let { delta ->
+                        TelemetryKeyValueRow("累计额度消耗", delta)
                     }
 
                     if (sessionUsage.modelRecords.isNotEmpty()) {
                         DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
                         TelemetryGroupHeader(title = "模型记录")
                         sessionUsage.modelRecords.forEach { rec ->
-                            val costPart = rec.costUsd?.takeIf { it > 0.0 }?.let { String.format(Locale.US, " · $%.4f", it) }.orEmpty()
+                            val costPart = rec.costUsd?.takeIf { it > 0.0 }?.let { " · " + formatTelemetryCost(it, totalCostCurrency) }.orEmpty()
                             TelemetryKeyValueRow(
                                 label = shortModelName(rec.modelId),
                                 value = "↑${formatTelemetryTokens(rec.inputTokens)} ↓${formatTelemetryTokens(rec.outputTokens)}$costPart"

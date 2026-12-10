@@ -1743,14 +1743,14 @@ private fun ChatCheckpointAndActionDialogsHost(
         }
     }
     pendingMessageAction?.let { action ->
-        val isNativeForkAgent = mode.isClaude || mode.isOpenCode || mode.isCodex
+        val isNativeForkAgent = mode.isClaude || mode.isOpenCode || mode.isCodex || mode.isDsh
         val cp = messageCheckpoints[action.message.id]
         val messageText = when {
             isNativeForkAgent && action.type == MessageActionType.EDIT ->
                 stringResource(R.string.chat_screen_this_chat_goes_back_to_right_before)
             isNativeForkAgent ->
                 stringResource(R.string.chat_screen_this_chat_goes_back_to_right_before_2,
-                    if (mode.isOpenCode) "OpenCode" else if (mode.isCodex) "Codex" else "Claude")
+                    if (mode.isOpenCode) "OpenCode" else if (mode.isCodex) "Codex" else if (mode.isDsh) "DeepSeek DSH" else "Claude")
             action.type == MessageActionType.EDIT ->
                 stringResource(R.string.chat_screen_editing_this_message_will_delete_the_subsequent)
             else ->
@@ -2241,6 +2241,7 @@ fun ChatScreen(
         isClaudeChat = mode.isClaude,
         isOpenCodeChat = mode.isOpenCode,
         isCodexChat = mode.isCodex,
+        isDshChat = mode.isDsh,
         isReadOnlyChat = isReadOnlyChat,
         isActivelyRunning = isActivelyRunning,
         systemConnectionState = systemConnectionState,

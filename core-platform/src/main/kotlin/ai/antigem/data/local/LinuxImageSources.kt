@@ -29,33 +29,40 @@ internal object LinuxImageSources {
             "rootfs.tar.xz", "SHA256SUMS", Format.ROOTFS, rolling = true)
     }
 
-    private fun aliyun(distro: LinuxTerminalRuntime): Source? {
-        val base = "https://mirrors.aliyun.com/"
-        return when (distro) {
-            LinuxTerminalRuntime.UBUNTU -> Source("Aliyun", base,
-                "ubuntu-cdimage/ubuntu-base/releases/24.04.5/release/",
-                "ubuntu-base-24.04.5-base-arm64.tar.gz", "SHA256SUMS", Format.ROOTFS)
-            LinuxTerminalRuntime.ALPINE -> Source("Aliyun", base,
-                "alpine/v3.23/releases/aarch64/", "alpine-minirootfs-3.23.8-aarch64.tar.gz",
-                "alpine-minirootfs-3.23.8-aarch64.tar.gz.sha256", Format.ROOTFS)
-            LinuxTerminalRuntime.FEDORA -> Source("Aliyun", base,
-                "fedora/releases/44/Container/aarch64/images/",
-                "Fedora-Container-Base-Generic-44-1.7.aarch64.oci.tar.xz",
-                "Fedora-Container-44-1.7-aarch64-CHECKSUM", Format.OCI)
-            LinuxTerminalRuntime.ROCKY -> Source("Aliyun", base,
-                "rockylinux/10.3/images/aarch64/",
-                "Rocky-10-Container-Base-10.3-20261112.0.aarch64.oci.tar.xz",
-                "Rocky-10-Container-Base-10.3-20261112.0.aarch64.oci.tar.xz.CHECKSUM", Format.OCI)
-            LinuxTerminalRuntime.DEBIAN -> null
-        }
+    private fun officialMinimal(
+        distro: LinuxTerminalRuntime,
+        label: String,
+        base: String,
+        includeRocky: Boolean,
+    ): Source? = when (distro) {
+        LinuxTerminalRuntime.UBUNTU -> Source(label, base,
+            "ubuntu-cdimage/ubuntu-base/releases/24.04.5/release/",
+            "ubuntu-base-24.04.5-base-arm64.tar.gz", "SHA256SUMS", Format.ROOTFS)
+        LinuxTerminalRuntime.ALPINE -> Source(label, base,
+            "alpine/v3.23/releases/aarch64/", "alpine-minirootfs-3.23.8-aarch64.tar.gz",
+            "alpine-minirootfs-3.23.8-aarch64.tar.gz.sha256", Format.ROOTFS)
+        LinuxTerminalRuntime.FEDORA -> Source(label, base,
+            "fedora/releases/44/Container/aarch64/images/",
+            "Fedora-Container-Base-Generic-44-1.7.aarch64.oci.tar.xz",
+            "Fedora-Container-44-1.7-aarch64-CHECKSUM", Format.OCI)
+        LinuxTerminalRuntime.ROCKY -> if (includeRocky) Source(label, base,
+            "rockylinux/10.3/images/aarch64/",
+            "Rocky-10-Container-Base-10.3-20261112.0.aarch64.oci.tar.xz",
+            "Rocky-10-Container-Base-10.3-20261112.0.aarch64.oci.tar.xz.CHECKSUM", Format.OCI) else null
+        LinuxTerminalRuntime.DEBIAN -> null
     }
 
+    /** Domestic mirrors serving identical official minimal base/container tarballs (same SHA-256). */
     fun domestic(distro: LinuxTerminalRuntime): List<Source> = listOfNotNull(
-        aliyun(distro),
-        lxc(distro, "NJU", "https://mirrors.nju.edu.cn/lxc-images/"),
-        lxc(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/"),
-        lxc(distro, "CERNET", "https://mirrors.cernet.edu.cn/lxc-images/"),
+        officialMinimal(distro, "Aliyun", "https://mirrors.aliyun.com/", includeRocky = true),
+        officialMinimal(distro, "Huawei Cloud", "https://mirrors.huaweicloud.com/", includeRocky = true),
+        officialMinimal(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/", includeRocky = false),
+        officialMinimal(distro, "USTC", "https://mirrors.ustc.edu.cn/", includeRocky = false),
     )
+
+    /** Last-resort domestic LXC fallback used only if official minimal tarballs and domestic registries fail. */
+    fun domesticLxcFallback(distro: LinuxTerminalRuntime): List<Source> =
+        listOf(lxc(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/"))
 
     fun international(distro: LinuxTerminalRuntime): List<Source> =
         listOf(lxc(distro, "Linux Containers", "https://images.linuxcontainers.org/"))

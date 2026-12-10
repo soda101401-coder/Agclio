@@ -14,8 +14,8 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -615,17 +615,24 @@ object LinuxEnvironmentManager {
         val (localRegistries, globalRegistries) = registrySources(repo).partition {
             it.label in setOf("DaoCloud Mirror", "1ms Mirror")
         }
-        val routes: List<suspend () -> Pair<String, String?>> = if (domestic) listOf(
-            { provisionArchives(context, distro, stage, LinuxImageSources.domestic(distro)) },
-            { provisionRegistry(context, distro, stage, localRegistries) to null },
-            { provisionArchives(context, distro, stage, LinuxImageSources.international(distro)) },
-            { provisionRegistry(context, distro, stage, globalRegistries) to null },
-        ) else listOf(
-            { provisionRegistry(context, distro, stage, globalRegistries) to null },
-            { provisionArchives(context, distro, stage, LinuxImageSources.international(distro)) },
-            { provisionArchives(context, distro, stage, LinuxImageSources.domestic(distro)) },
-            { provisionRegistry(context, distro, stage, localRegistries) to null },
-        )
+        val domesticMinimal = LinuxImageSources.domestic(distro)
+        val domesticFallback = LinuxImageSources.domesticLxcFallback(distro)
+        val routes: List<suspend () -> Pair<String, String?>> = if (domestic) buildList {
+            if (domesticMinimal.isNotEmpty()) {
+                add { provisionArchives(context, distro, stage, domesticMinimal) }
+            }
+            add { provisionRegistry(context, distro, stage, localRegistries) to null }
+            add { provisionArchives(context, distro, stage, domesticFallback) }
+            add { provisionRegistry(context, distro, stage, globalRegistries) to null }
+            add { provisionArchives(context, distro, stage, LinuxImageSources.international(distro)) }
+        } else buildList {
+            add { provisionRegistry(context, distro, stage, globalRegistries) to null }
+            add { provisionArchives(context, distro, stage, LinuxImageSources.international(distro)) }
+            if (domesticMinimal.isNotEmpty()) {
+                add { provisionArchives(context, distro, stage, domesticMinimal) }
+            }
+            add { provisionRegistry(context, distro, stage, localRegistries) to null }
+        }
         var result: Pair<String, String?>? = null
         var last: Exception? = null
         for (route in routes) {
@@ -829,20 +836,52 @@ object LinuxEnvironmentManager {
 
     private suspend fun provisionArchives(context: Context, distro: LinuxTerminalRuntime, stage: Path,
         sources: List<LinuxImageSources.Source>): Pair<String, String?> {
+        if (sources.isEmpty()) throw IOException("No configured image archive sources")
         update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, detail = "Testing image sources"))
         val candidates = coroutineScope {
-            sources.map { source ->
-                async(Dispatchers.IO) {
-                    try { resolveArchive(source) }
+            val channel = Channel<LinuxImageSources.Candidate?>(sources.size)
+            val probeJobs = sources.map { source ->
+                launch(Dispatchers.IO) {
+                    val result = try { resolveArchive(source) }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (failure: Exception) {
                         currentCoroutineContext().ensureActive()
                         android.util.Log.w("LinuxEnvironmentManager", "Archive unavailable: " + source.label, failure)
                         null
                     }
+                    channel.trySend(result)
                 }
-            }.awaitAll().filterNotNull()
-        }.sortedByDescending { it.sampleBytes.toDouble() / it.sampleNanos }
+            }
+            val collected = mutableListOf<LinuxImageSources.Candidate>()
+            var completed = 0
+            try {
+                // Phase 1: wait for the first usable mirror (or until all probes finish)
+                while (completed < sources.size && collected.isEmpty()) {
+                    val item = channel.receive()
+                    completed++
+                    if (item != null) collected += item
+                }
+                // Phase 2: once one fast mirror responds, wait at most 1.2s for other fast mirrors instead of blocking on slow timeouts
+                if (collected.isNotEmpty() && completed < sources.size) {
+                    val deadlineMs = System.currentTimeMillis() + 1_200L
+                    while (completed < sources.size) {
+                        val remainingMs = deadlineMs - System.currentTimeMillis()
+                        if (remainingMs <= 0L) break
+                        val got = withTimeoutOrNull(remainingMs) {
+                            val item = channel.receive()
+                            completed++
+                            if (item != null) collected += item
+                            true
+                        }
+                        if (got == null) break
+                    }
+                }
+            } finally {
+                probeJobs.forEach { it.cancel() }
+                channel.close()
+            }
+            collected.sortedByDescending { it.sampleBytes.toDouble() / it.sampleNanos }
+        }
         var last: Exception? = null
         val cache = imageCache(context, distro)
         for (candidate in candidates) {

@@ -120,8 +120,21 @@ class DshTranscript(
         agentTeamState = DshExtensionsProtocol.decodeAgentTeamState(values?.get("agentTeam"))
         applyInboxProjection(values?.get("inbox") as? JsonObject)
 
-        (snapshot["events"] as? JsonArray)?.forEach { el ->
-            (el as? JsonObject)?.let { recordDurableEvent(it, fromSnapshot = true) }
+        val historyRecords = (snapshot["records"] as? JsonArray) ?: (snapshot["events"] as? JsonArray)
+        historyRecords?.forEach { el ->
+            val recObj = el as? JsonObject ?: return@forEach
+            val eventObj = (recObj["event"] as? JsonObject) ?: recObj
+            recordDurableEvent(eventObj, fromSnapshot = true)
+        }
+        val activeAttempt = (snapshot["assistantStream"] as? JsonObject)?.get("activeAttempt") as? JsonObject
+        if (activeAttempt != null) {
+            running = true
+            terminalPhase = AgentRunPhase.IDLE
+            draftAttemptId = activeAttempt.str("attemptId")
+            (activeAttempt["stream"] as? JsonArray)?.forEach { el ->
+                val rec = el as? JsonObject ?: return@forEach
+                applyCompactAssistantStreamRecord(rec)
+            }
         }
         val runningBool = rawProjections?.bool("running")
             ?: values?.bool("running")
@@ -212,20 +225,67 @@ class DshTranscript(
         }
     }
 
+    private fun applyCompactAssistantStreamRecord(record: JsonObject) {
+        when (record.str("type")) {
+            "text-chunks" -> (record["texts"] as? JsonArray)?.forEach { el ->
+                (el as? JsonPrimitive)?.contentOrNull?.let(draftText::append)
+            }
+            "reasoning-chunks" -> (record["texts"] as? JsonArray)?.forEach { el ->
+                (el as? JsonPrimitive)?.contentOrNull?.let(draftReasoning::append)
+            }
+            "tool-call-chunks" -> {
+                val callId = record.str("id") ?: record.str("callId") ?: record.int("index")?.let { "idx-$it" } ?: return
+                val name = record.str("name") ?: "tool"
+                val entry = draftToolCalls.getOrPut(callId) { MutableToolDraft(callId, name) }
+                if (name.isNotBlank() && entry.name == "tool") entry.name = name
+                (record["args"] as? JsonArray)?.forEach { el ->
+                    (el as? JsonPrimitive)?.contentOrNull?.let(entry.args::append)
+                }
+            }
+            "chunk" -> {
+                val chunk = record["chunk"] as? JsonObject ?: return
+                applyAssistantChunk(chunk)
+            }
+        }
+    }
+
     private fun applyAssistantStream(frame: JsonObject) {
+        val inner = (frame["frame"] as? JsonObject) ?: frame
+        val innerType = inner.str("type")
+        val attemptId = inner.str("attemptId") ?: frame.str("attemptId")
+        val frameTime = inner.long("time") ?: inner.long("timestamp")
+            ?: frame.long("time") ?: frame.long("timestamp") ?: System.currentTimeMillis()
+        when (innerType) {
+            "start" -> {
+                if (!running) {
+                    turnStartedAtMs = frameTime
+                    terminalPhase = AgentRunPhase.IDLE
+                }
+                running = true
+                clearDraft()
+                draftAttemptId = attemptId
+                if (attemptId != null) attemptStartTimes.putIfAbsent(attemptId, frameTime)
+                return
+            }
+            "end" -> {
+                val outcomeKind = (inner["outcome"] as? JsonObject)?.str("kind")
+                if (outcomeKind == "abandoned") {
+                    clearDraft()
+                }
+                return
+            }
+        }
         if (!running) {
-            turnStartedAtMs = System.currentTimeMillis()
+            turnStartedAtMs = frameTime
             terminalPhase = AgentRunPhase.IDLE
         }
         running = true
-        val attemptId = frame.str("attemptId")
-        val frameTime = frame.long("time") ?: frame.long("timestamp") ?: System.currentTimeMillis()
         if (attemptId != null && attemptId != draftAttemptId) {
             clearDraft()
             draftAttemptId = attemptId
             attemptStartTimes.putIfAbsent(attemptId, frameTime)
         }
-        val chunk = (frame["chunk"] as? JsonObject) ?: frame
+        val chunk = (inner["chunk"] as? JsonObject) ?: inner
         if (attemptId != null && attemptId !in attemptFirstTokenTimes) {
             val isVisibleDelta = when (chunk.str("type")) {
                 "text-delta", "reasoning-delta" -> !(chunk.str("delta") ?: chunk.str("text")).isNullOrEmpty()
@@ -234,11 +294,15 @@ class DshTranscript(
             }
             if (isVisibleDelta) attemptFirstTokenTimes[attemptId] = frameTime
         }
+        applyAssistantChunk(chunk)
+    }
+
+    private fun applyAssistantChunk(chunk: JsonObject) {
         when (chunk.str("type")) {
             "text-delta" -> (chunk.str("delta") ?: chunk.str("text"))?.let(draftText::append)
             "reasoning-delta" -> (chunk.str("delta") ?: chunk.str("text"))?.let(draftReasoning::append)
             "tool-call-delta" -> {
-                val callId = chunk.str("callId") ?: return
+                val callId = chunk.str("callId") ?: chunk.str("id") ?: chunk.int("index")?.let { "idx-$it" } ?: return
                 val name = chunk.str("name") ?: "tool"
                 val delta = chunk.str("argumentsDelta") ?: chunk.str("delta") ?: ""
                 val entry = draftToolCalls.getOrPut(callId) { MutableToolDraft(callId, name) }
@@ -247,7 +311,7 @@ class DshTranscript(
             }
             "block-start" -> {
                 if (chunk.str("blockType") == "tool-call") {
-                    val callId = chunk.str("callId") ?: return
+                    val callId = chunk.str("callId") ?: chunk.str("id") ?: chunk.int("index")?.let { "idx-$it" } ?: return
                     val name = chunk.str("name") ?: "tool"
                     draftToolCalls.getOrPut(callId) { MutableToolDraft(callId, name) }
                 }
@@ -306,16 +370,19 @@ class DshTranscript(
         val finishedCallIds = HashSet<String>()
         for (event in durableEvents.values) {
             if (event.str("type") == "tool/result") {
-                event.str("callId")?.let(finishedCallIds::add)
+                val data = (event["data"] as? JsonObject) ?: event
+                (data.str("callId") ?: data.str("id") ?: event.str("callId"))?.let(finishedCallIds::add)
             }
         }
         for (event in durableEvents.values.reversed()) {
             if (event.str("type") != "assistant/message") continue
-            val parts = event["content"] as? JsonArray ?: continue
+            val data = (event["data"] as? JsonObject) ?: event
+            val msgObj = (data["message"] as? JsonObject) ?: data
+            val parts = (msgObj["content"] as? JsonArray) ?: (event["content"] as? JsonArray) ?: continue
             for (i in parts.lastIndex downTo 0) {
                 val obj = parts[i] as? JsonObject ?: continue
                 if (obj.str("type") != "tool-call") continue
-                val callId = obj.str("callId") ?: continue
+                val callId = obj.str("callId") ?: obj.str("id") ?: continue
                 if (callId !in finishedCallIds) {
                     return obj.str("name")?.takeIf { it.isNotBlank() } ?: "tool"
                 }
@@ -358,7 +425,7 @@ class DshTranscript(
         for (event in durableEvents.values) {
             if (event.str("type") == "tool/result") {
                 val data = (event["data"] as? JsonObject) ?: event
-                val callId = data.str("callId") ?: continue
+                val callId = data.str("callId") ?: data.str("id") ?: continue
                 val ok = data["failure"] == null
                 val parts = data["parts"] as? JsonArray ?: data["content"] as? JsonArray
                 val text = extractPartsByType(parts, "text")
@@ -375,7 +442,7 @@ class DshTranscript(
                 "user/message" -> {
                     val sourceKind = (data["source"] as? JsonObject)?.str("kind")
                     if (sourceKind != null && sourceKind != "user") continue
-                    val parts = data["content"] as? JsonArray
+                    val parts = (data["content"] as? JsonArray) ?: ((data["message"] as? JsonObject)?.get("content") as? JsonArray)
                     val rawText = extractPartsByType(parts, "text")
                     val (text, refAttachments) = ai.antigem.data.files.AttachedFiles.extract(rawText, "dsh-u-$seq")
                     val attachments = extractAttachments(parts, seq) + refAttachments
@@ -748,7 +815,7 @@ class DshTranscript(
         for (el in parts) {
             val obj = el as? JsonObject ?: continue
             if (obj.str("type") != "tool-call") continue
-            val callId = obj.str("callId") ?: continue
+            val callId = obj.str("callId") ?: obj.str("id") ?: continue
             val name = obj.str("name") ?: "tool"
             val rawArgs = obj.str("arguments") ?: obj["input"]?.toString() ?: ""
             val res = results[callId]
@@ -850,7 +917,7 @@ class DshTranscript(
             val name = obj.str("name") ?: continue
             val lower = name.lowercase()
             if (lower !in SUBAGENT_TOOL_NAMES && !lower.contains("subagent")) continue
-            val callId = obj.str("callId") ?: continue
+            val callId = obj.str("callId") ?: obj.str("id") ?: continue
             val argsObj = (obj["input"] as? JsonObject)
                 ?: obj.str("arguments")?.let { runCatching { DshProtocol.json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
             val res = results[callId]

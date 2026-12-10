@@ -377,13 +377,22 @@ class DshRpcClient(
     suspend fun openSessionFollow(
         sessionId: String,
         assistantStream: Boolean = true,
+        activate: Boolean = true,
         minMessages: Int = 50,
         minTurns: Int = 2,
         maxMessages: Int = 500
     ): DshMuxClient.StreamHandle {
         val args = requestArgs {
-            put("sessionId", JsonPrimitive(sessionId))
-            put("assistantStream", JsonPrimitive(assistantStream))
+            put("address", buildJsonObject {
+                put("kind", JsonPrimitive("session"))
+                put("sessionId", JsonPrimitive(sessionId))
+            })
+            if (activate) {
+                put("activate", JsonPrimitive(true))
+            }
+            if (assistantStream) {
+                put("assistantStream", JsonPrimitive(true))
+            }
             put("turnWindow", buildJsonObject {
                 put("minMessages", JsonPrimitive(minMessages))
                 put("minTurns", JsonPrimitive(minTurns))

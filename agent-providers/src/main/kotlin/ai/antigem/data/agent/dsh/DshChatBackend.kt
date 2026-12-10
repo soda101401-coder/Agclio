@@ -176,6 +176,10 @@ class DshChatBackend(
         }
     }
 
+    suspend fun refreshBalance() {
+        service.accountManager.refreshBalanceOnly()
+    }
+
     fun setManualApiKey(apiKey: String, onDone: (Result<Unit>) -> Unit = {}) {
         scope.launch {
             val result = accountManager.setApiKey(apiKey)
@@ -562,13 +566,24 @@ class DshChatBackend(
 
     override fun startNewChat() {
         attached = true
+        service.resetForNewChat()
+        onCurrentConversationChanged(
+            Conversation(
+                id = "",
+                title = "New Chat",
+                agent = AgentKind.DSH
+            )
+        )
         scope.launch {
             _isLoadingConversation.value = true
             try {
                 if (!service.connected.value) {
-                    service.connectLocal(autoInstallIfMissing = false)
+                    val conn = service.connectLocal(autoInstallIfMissing = false)
+                    if (conn.isFailure) return@launch
                 }
-                service.createAndSelectSession()
+                service.createAndSelectSession().onFailure { err ->
+                    service.reportError(err.message ?: "创建 DSH 会话失败")
+                }
             } finally {
                 _isLoadingConversation.value = false
             }
@@ -590,20 +605,23 @@ class DshChatBackend(
         val text = content.trim()
         val atts = store?.attachments?.value.orEmpty()
         if (text.isEmpty() && atts.isEmpty()) return false
+        val targetConversationId = store?.currentConversation?.value?.id
+            ?: service.currentConversation.value?.id.orEmpty()
         if (store != null && atts.isNotEmpty()) {
             store.attachments.value = emptyList()
         }
         scope.launch {
-            fun restoreAttachments() {
+            fun failSend(message: String) {
                 if (store != null && atts.isNotEmpty() && store.attachments.value.isEmpty()) {
                     store.attachments.value = atts
                 }
+                service.reportError(message)
+                onNotSent(service.currentConversation.value?.id ?: targetConversationId)
             }
             if (!service.connected.value) {
                 val conn = service.connectLocal(autoInstallIfMissing = false)
                 if (conn.isFailure) {
-                    restoreAttachments()
-                    onNotSent(conn.exceptionOrNull()?.message ?: "DSH 本地引擎未连接")
+                    failSend(conn.exceptionOrNull()?.message ?: "DSH 本地引擎未连接")
                     return@launch
                 }
             }
@@ -612,25 +630,21 @@ class DshChatBackend(
             val fileReceiptIds = ArrayList<String>(nonImageFiles.size)
             if (nonImageFiles.isNotEmpty()) {
                 val sessionId = service.ensureActiveSessionId().getOrElse { err ->
-                    restoreAttachments()
-                    onNotSent(err.message ?: "创建 DSH 会话失败")
+                    failSend(err.message ?: "创建 DSH 会话失败")
                     return@launch
                 }
                 for (att in nonImageFiles) {
                     val file = File(att.path)
                     if (!file.isFile) {
-                        restoreAttachments()
-                        onNotSent("无法读取附件：${att.name}")
+                        failSend("无法读取附件：${att.name}")
                         return@launch
                     }
                     val bytes = runCatching { file.readBytes() }.getOrElse { err ->
-                        restoreAttachments()
-                        onNotSent("读取附件失败（${att.name}）：${err.message}")
+                        failSend("读取附件失败（${att.name}）：${err.message}")
                         return@launch
                     }
                     val receiptId = service.uploadFile(sessionId, bytes, att.name).getOrElse { err ->
-                        restoreAttachments()
-                        onNotSent("上传附件失败（${att.name}）：${err.message}")
+                        failSend("上传附件失败（${att.name}）：${err.message}")
                         return@launch
                     }
                     fileReceiptIds += receiptId
@@ -672,8 +686,7 @@ class DshChatBackend(
             }
             result.onSuccess { reqId -> onAccepted(reqId) }
                 .onFailure { err ->
-                    restoreAttachments()
-                    onNotSent(err.message ?: "发送给 DSH 失败")
+                    failSend(err.message ?: "发送给 DSH 失败")
                 }
         }
         return true

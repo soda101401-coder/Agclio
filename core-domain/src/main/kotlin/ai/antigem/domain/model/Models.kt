@@ -64,6 +64,12 @@ data class TokenUsage(
     val durationMs: Long = 0L,
     val isEstimated: Boolean = false,
     val costUsd: Double? = null,
+    /** Currency code for [costUsd] (e.g. "CNY", "USD"); defaults to USD when null. */
+    val costCurrency: String? = null,
+    /** Optional balance before->after trace or balance-change note for this turn. */
+    val costDetail: String? = null,
+    /** Optional quota window consumption delta for quota-based agents (e.g. "5 小时 -1%"). */
+    val quotaDeltaLabel: String? = null,
     /** The model that produced the reply, when the agent reports it (Claude). */
     val model: String? = null,
     /** Reasoning / thinking tokens when reported separately by the provider. */

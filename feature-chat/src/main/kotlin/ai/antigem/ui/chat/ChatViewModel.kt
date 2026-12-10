@@ -23,6 +23,9 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.domain.model.AiModel
+import kotlinx.coroutines.flow.first
+import ai.antigem.domain.model.TokenUsage
+import ai.antigem.domain.model.ModelFamily
 import ai.antigem.domain.model.QuotaWindowUi
 import ai.antigem.domain.model.ModelGroupPrefs
 import ai.antigem.domain.model.QuotaAgent
@@ -408,9 +411,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         acpFallback = ai.antigem.domain.model.ContextWindowState.EMPTY,
         acp = { session -> session.contextSnapshot() }
     )
-    val activeSessionUsage = routed(AgentChatBackend::sessionUsage, ai.antigem.data.agent.EmptyAgentTelemetry.sessionUsage,
+    private val turnQuotaDeltas = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val sessionQuotaDeltas = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val sessionBaselineQuotas = java.util.concurrent.ConcurrentHashMap<String, List<QuotaWindowUi>>()
+
+    private val rawActiveSessionUsage = routed(AgentChatBackend::sessionUsage, ai.antigem.data.agent.EmptyAgentTelemetry.sessionUsage,
         acpFallback = ai.antigem.domain.model.SessionUsageSummary.EMPTY,
         acp = { session -> session.sessionUsageSnapshot() })
+
+    val activeSessionUsage: StateFlow<ai.antigem.domain.model.SessionUsageSummary> = combine(
+        rawActiveSessionUsage,
+        store.currentConversation.map { it?.id }.distinctUntilChanged(),
+        sessionQuotaDeltas
+    ) { summary, convId, deltas ->
+        val delta = convId?.let(deltas::get)
+        if (delta.isNullOrBlank() || summary.quotaDeltaLabel == delta) summary
+        else summary.copy(quotaDeltaLabel = delta)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ai.antigem.domain.model.SessionUsageSummary.EMPTY)
 
     private val acpRunSnapshots = acpBackend.sessions.map { sessions ->
         sessions.mapValues { (_, session) -> session.runSnapshot() }
@@ -603,6 +620,115 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
 
+    internal fun observeNativeComposerBalance(backend: AgentChatOptionsBackend): Flow<ComposerBalanceUi?> {
+        if (backend !== dshBackend) return flowOf(null)
+        return dshBackend.accountState.map { state ->
+            val balance = state.balance ?: return@map null
+            val all = balance.recharge + balance.bonus
+            if (all.isEmpty()) return@map null
+            val primaryCurrency = all.firstOrNull {
+                it.currency.equals("CNY", ignoreCase = true) || it.currency.equals("RMB", ignoreCase = true)
+            }?.currency?.uppercase(java.util.Locale.US) ?: all.first().currency.uppercase(java.util.Locale.US)
+            val recharge = balance.recharge
+                .filter { it.currency.equals(primaryCurrency, ignoreCase = true) }
+                .sumOf { it.balance.trim().toDoubleOrNull() ?: 0.0 }
+            val bonus = balance.bonus
+                .filter { it.currency.equals(primaryCurrency, ignoreCase = true) }
+                .sumOf { it.balance.trim().toDoubleOrNull() ?: 0.0 }
+            val total = recharge + bonus
+            fun fmt(v: Double): String = when (primaryCurrency) {
+                "CNY", "RMB" -> String.format(java.util.Locale.US, "¥%.2f", v)
+                "USD" -> String.format(java.util.Locale.US, "$%.2f", v)
+                else -> String.format(java.util.Locale.US, "%.2f %s", v, primaryCurrency)
+            }
+            val detail = when {
+                recharge > 0.0 && bonus > 0.0 -> "充值 ${fmt(recharge)} · 赠送 ${fmt(bonus)}"
+                bonus > 0.0 -> "赠送 ${fmt(bonus)}"
+                else -> "充值 ${fmt(recharge)}"
+            }
+            ComposerBalanceUi(
+                totalText = fmt(total),
+                detailText = detail,
+                isLow = total < 5.0
+            )
+        }
+    }
+
+    private fun observeQuotaTurnConsumption() {
+        viewModelScope.launch {
+            var wasStreaming = false
+            var pendingBefore: List<QuotaWindowUi>? = null
+            var pendingBackend: AgentChatOptionsBackend? = null
+            var pendingConvId: String? = null
+            var pendingModel: AiModel? = null
+
+            isStreaming.collect { streaming ->
+                val conv = store.currentConversation.value
+                val backend = nativeChatOptionsBackend(conv, newChatAgent.value)
+                val isQuotaBackend = backend === codexBackend || backend === claudeBackend || backend === agyBackend
+                val currentModelId = selectedModelId.value.ifBlank { conv?.modelId.orEmpty() }
+                val currentModel = availableModels.value.firstOrNull { it.id == currentModelId }
+                    ?: AiModel(id = currentModelId, displayName = currentModelId, family = ModelFamily.OTHER)
+
+                if (!wasStreaming && streaming && isQuotaBackend && backend != null && conv != null && conv.id.isNotBlank()) {
+                    val before = runCatching { observeNativeComposerQuota(backend, currentModel).first() }.getOrNull().orEmpty()
+                    if (before.isNotEmpty()) {
+                        pendingBefore = before
+                        pendingBackend = backend
+                        pendingConvId = conv.id
+                        pendingModel = currentModel
+                        sessionBaselineQuotas.putIfAbsent(conv.id, before)
+                    }
+                } else if (wasStreaming && !streaming && pendingBackend != null && pendingConvId != null && pendingModel != null) {
+                    val b = pendingBackend!!
+                    val cid = pendingConvId!!
+                    val m = pendingModel!!
+                    val before = pendingBefore.orEmpty()
+                    pendingBefore = null
+                    pendingBackend = null
+                    pendingConvId = null
+                    pendingModel = null
+                    val lastAssistantId = rawMessages.value.lastOrNull { it.role == MessageRole.ASSISTANT }?.id
+                    viewModelScope.launch {
+                        runCatching { refreshNativeComposerQuota(b, cid, m.id) }
+                        delay(700L)
+                        val after = runCatching { observeNativeComposerQuota(b, m).first() }.getOrNull().orEmpty()
+                        if (after.isEmpty()) return@launch
+                        formatQuotaDelta(before, after)?.let { turnDelta ->
+                            val targetId = lastAssistantId ?: rawMessages.value.lastOrNull { it.role == MessageRole.ASSISTANT }?.id
+                            if (!targetId.isNullOrBlank()) {
+                                turnQuotaDeltas.update { it + (targetId to turnDelta) }
+                            }
+                        }
+                        sessionBaselineQuotas[cid]?.let { baseline ->
+                            formatQuotaDelta(baseline, after)?.let { sessionDelta ->
+                                sessionQuotaDeltas.update { it + (cid to sessionDelta) }
+                            }
+                        }
+                    }
+                }
+                wasStreaming = streaming
+            }
+        }
+    }
+
+    private fun formatQuotaDelta(before: List<QuotaWindowUi>, after: List<QuotaWindowUi>): String? {
+        if (before.isEmpty() || after.isEmpty()) return null
+        val beforeByLabel = before.associateBy { it.label }
+        val drops = after.mapNotNull { afterWin ->
+            val prev = beforeByLabel[afterWin.label] ?: return@mapNotNull null
+            val dropPct = (prev.remaining - afterWin.remaining) * 100f
+            if (dropPct < 0.05f) return@mapNotNull null
+            val formatted = if (dropPct >= 1f && kotlin.math.abs(dropPct - kotlin.math.round(dropPct)) < 0.05f) {
+                "-${kotlin.math.round(dropPct).toInt()}%"
+            } else {
+                String.format(java.util.Locale.US, "-%.1f%%", dropPct)
+            }
+            "${afterWin.label} $formatted"
+        }
+        return drops.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    }
+
     internal fun isFocusedNativeOptionsBackend(backend: AgentChatOptionsBackend, conversationId: String?): Boolean {
         val conversation = store.currentConversation.value
         return conversation?.id == conversationId &&
@@ -701,6 +827,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 else codexBackend.refreshRateLimits()
             }
             agyBackend -> agyBackend.refreshQuotas(force = true, showToastFeedback = false)
+            dshBackend -> dshBackend.refreshBalance()
         }
     }
     val isLoadingConversation = routed(AgentChatBackend::isLoadingConversation, acpFallback = true, paseoFallback = false, acp = { it.busy && it.transcript.messages.isEmpty() })
@@ -1198,6 +1325,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     it.agent == AgentKind.CLAUDE -> runCatching {
                         ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(app, it.id)
                     }.getOrElse { "" } // Ambiguous/unavailable ownership must not become the default.
+                    it.agent == AgentKind.DSH -> dshBackend.nativeRuntimeId(it.id)
                     it.agent == AgentKind.AGY -> agyBackend.nativeRuntimeId(it.id)
                     else -> null
                 }
@@ -1378,8 +1506,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val chatId = origin.conversationId ?: currentConversation.value?.id
         // The native command catalog owns its argument text. App-defined
         // prompt shortcuts are expanded only outside this native namespace.
-        val nativeCommands = if (origin.agent == AgentKind.CODEX)
-            codexBackend.slashCommands.value.map { it.command } else emptyList()
+        val nativeCommands = when (origin.agent) {
+            AgentKind.CODEX -> codexBackend.slashCommands.value.map { it.command }
+            AgentKind.DSH -> dshBackend.slashCommands.value.map { it.command }
+            else -> emptyList()
+        }
         val agyCommands = if (origin.agent == AgentKind.AGY) {
             val conv = store.currentConversation.value
             ai.antigem.data.remote.SlashCommandsCache.getCachedSync(
@@ -1763,7 +1894,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     /** Antigravity's chat state (shared store); Claude Code keeps its own, see [messages]. */
     /** Messages of the chat on screen, from the agent that owns it. */
-    override val messages: StateFlow<List<ChatMessage>> = routed(AgentChatBackend::messages, store.messages, acpFallback = emptyList(), acp = { it.transcript.messages })
+    private val rawMessages: StateFlow<List<ChatMessage>> = routed(AgentChatBackend::messages, store.messages, acpFallback = emptyList(), acp = { it.transcript.messages })
+    override val messages: StateFlow<List<ChatMessage>> = combine(
+        rawMessages,
+        turnQuotaDeltas
+    ) { list, deltas ->
+        if (deltas.isEmpty()) return@combine list
+        var changed = false
+        val updated = list.map { msg ->
+            val delta = deltas[msg.id] ?: return@map msg
+            val baseUsage = msg.tokenUsage ?: TokenUsage()
+            if (baseUsage.quotaDeltaLabel == delta) return@map msg
+            changed = true
+            msg.copy(tokenUsage = baseUsage.copy(quotaDeltaLabel = delta))
+        }
+        if (changed) updated else list
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        observeQuotaTurnConsumption()
+    }
 
     // ==================== PROJECT CHECKPOINTS ====================
 
@@ -2018,9 +2168,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 }
                 // an image Android cannot decode (e.g. TIFF) goes to the agent as a file
             }
-            if (isPaseoActive) {
+            val isDshActive = !isPaseoActive && !isAcpActive &&
+                (store.currentConversation.value?.agent ?: newChatAgent.value) == AgentKind.DSH
+            if (isPaseoActive || isDshActive) {
                 val limit = 50L * 1024 * 1024
-                require(fileSize <= limit) { "Paseo 文件不能超过 50 MB：$fileName" }
+                val agentLabel = if (isDshActive) "DSH" else "Paseo"
+                require(fileSize <= limit) { "$agentLabel 文件不能超过 50 MB：$fileName" }
                 val attachment = ChatAttachment(id = newAttachmentId(), name = fileName, path = "",
                     size = fileSize, mimeType = mimeType)
                 val saved = withContext(Dispatchers.IO) {

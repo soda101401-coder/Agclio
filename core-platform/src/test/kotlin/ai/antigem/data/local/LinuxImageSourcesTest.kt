@@ -14,9 +14,18 @@ class LinuxImageSourcesTest {
     @Test fun domesticCoverageAndInternationalFallback() {
         for (distro in LinuxTerminalRuntime.entries) {
             val sources = LinuxImageSources.domestic(distro)
-            assertEquals(setOf("NJU", "Tsinghua", "CERNET"), sources.filter { it.rolling }.map { it.label }.toSet())
-            assertTrue(sources.filter { it.rolling }.all { it.directory.endsWith("/arm64/default/") })
-            assertEquals(distro != LinuxTerminalRuntime.DEBIAN, sources.any { it.label == "Aliyun" })
+            assertTrue(sources.none { it.rolling })
+            when (distro) {
+                LinuxTerminalRuntime.DEBIAN -> assertTrue(sources.isEmpty())
+                LinuxTerminalRuntime.ROCKY ->
+                    assertEquals(listOf("Aliyun", "Huawei Cloud"), sources.map { it.label })
+                else ->
+                    assertEquals(listOf("Aliyun", "Huawei Cloud", "Tsinghua", "USTC"), sources.map { it.label })
+            }
+            val fallback = LinuxImageSources.domesticLxcFallback(distro).single()
+            assertEquals("Tsinghua", fallback.label)
+            assertTrue(fallback.rolling)
+            assertTrue(fallback.directory.endsWith("/arm64/default/"))
             assertEquals("Linux Containers", LinuxImageSources.international(distro).single().label)
         }
     }

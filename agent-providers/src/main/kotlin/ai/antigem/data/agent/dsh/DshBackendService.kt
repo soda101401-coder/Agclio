@@ -282,6 +282,33 @@ class DshBackendService(
     private val hydratedImagePaths = ConcurrentHashMap<String, String>()
     private val inFlightImageFetches = ConcurrentHashMap.newKeySet<String>()
 
+    private data class DshBalanceSnapshot(
+        val currency: String,
+        val total: Double,
+        val recharge: Double,
+        val bonus: Double
+    )
+
+    private data class RecordedTurnCost(
+        val cost: Double?,
+        val currency: String,
+        val detail: String
+    )
+
+    private val turnCostPrefs by lazy {
+        context.getSharedPreferences("dsh_turn_costs_v1", Context.MODE_PRIVATE)
+    }
+    private val turnCostCache = ConcurrentHashMap<String, RecordedTurnCost>()
+
+    @Volatile
+    private var pendingBeforeBalance: DshBalanceSnapshot? = null
+
+    @Volatile
+    private var pendingBeforeSessionId: String? = null
+
+    @Volatile
+    private var lastFollowRunning: Boolean = false
+
     init {
         scope.launch {
             DshLocalRuntime.status.collect { status ->
@@ -497,7 +524,7 @@ class DshBackendService(
             sessionCwd = sessionCwd,
             resolveCachedImagePath = { attId -> resolveHydratedImagePath(sessionId, attId) }
         )
-        val handle = runCatching { client.openSessionFollow(sessionId, assistantStream = false) }.getOrNull()
+        val handle = runCatching { client.openSessionFollow(sessionId, assistantStream = false, activate = false) }.getOrNull()
             ?: return emptyList()
         try {
             kotlinx.coroutines.withTimeoutOrNull(10_000L) {
@@ -516,7 +543,29 @@ class DshBackendService(
         } finally {
             handle.cancel()
         }
-        return transcript.toChatMessages()
+        return enrichMessagesWithTurnCosts(sessionId, transcript.toChatMessages())
+    }
+
+    fun resetForNewChat() {
+        followJob?.cancel()
+        followJob = null
+        activeTranscript = null
+        _currentConversation.value = null
+        _messages.value = emptyList()
+        _queuedMessages.value = emptyList()
+        _isStreaming.value = false
+        _planModeActive.value = false
+        _actionCards.value = emptyList()
+        _goalState.value = null
+        _agentTeamState.value = null
+        _runState.value = AgentRunSnapshot.IDLE
+        _contextState.value = ContextWindowState.EMPTY
+        _sessionUsage.value = SessionUsageSummary.EMPTY
+        _trajectory.value = DshTrajectorySnapshot()
+    }
+
+    fun reportError(message: String?) {
+        _error.value = message
     }
 
     fun selectSession(sessionId: String) {
@@ -546,6 +595,7 @@ class DshBackendService(
         mode: String = "queue"
     ): Result<String> = withRpc { client ->
         val sessionId = _currentConversation.value?.id ?: createAndSelectSession().getOrThrow()
+        captureBeforeTurnBalance(sessionId)
         val reqId = client.prompt(
             sessionId = sessionId,
             text = text,
@@ -639,6 +689,7 @@ class DshBackendService(
         if (forkedId.isBlank()) throw IllegalStateException("DSH 分叉会话失败")
         refreshCatalogAndSessions()
         selectSession(forkedId)
+        captureBeforeTurnBalance(forkedId)
         client.prompt(sessionId = forkedId, text = userMsg.content)
         _isStreaming.value = true
         _runState.value = AgentRunSnapshot(phase = AgentRunPhase.WAITING_MODEL)
@@ -1407,6 +1458,7 @@ class DshBackendService(
         _contextState.value = ContextWindowState.EMPTY
         _sessionUsage.value = SessionUsageSummary.EMPTY
 
+        lastFollowRunning = false
         followJob = scope.launch(transcriptWorker) {
             val streamPublisher = AgentCoalescingTask(
                 scope = this,
@@ -1456,10 +1508,23 @@ class DshBackendService(
         transcript: DshTranscript,
         includeHeavyMetadata: Boolean
     ) {
-        val msgs = transcript.toChatMessages()
+        val rawMsgs = transcript.toChatMessages()
+        val msgs = enrichMessagesWithTurnCosts(sessionId, rawMsgs)
         _messages.value = msgs
         bindPendingCheckpoints(sessionId, msgs)
-        _isStreaming.value = transcript.isRunning
+        val nowRunning = transcript.isRunning
+        val justFinished = lastFollowRunning && !nowRunning
+        lastFollowRunning = nowRunning
+        _isStreaming.value = nowRunning
+        if (justFinished) {
+            val beforeSnap = if (pendingBeforeSessionId == sessionId) pendingBeforeBalance else null
+            if (pendingBeforeSessionId == sessionId) {
+                pendingBeforeBalance = null
+                pendingBeforeSessionId = null
+            }
+            val lastAssistant = rawMsgs.lastOrNull { it.role == MessageRole.ASSISTANT }
+            scope.launch { settleTurnBalanceCost(sessionId, lastAssistant, beforeSnap) }
+        }
         refreshRunState(sessionId)
         if (!includeHeavyMetadata) return
 
@@ -1518,6 +1583,7 @@ class DshBackendService(
         var totalReq = 0
         var costSum = 0.0
         var hasCost = false
+        var costCurrency: String? = null
         for (u in usages) {
             totalIn += u.promptTokens
             totalOut += u.outputTokens
@@ -1529,6 +1595,9 @@ class DshBackendService(
             if (u.costUsd != null) {
                 costSum += u.costUsd
                 hasCost = true
+                if (costCurrency == null && !u.costCurrency.isNullOrBlank()) {
+                    costCurrency = u.costCurrency
+                }
             }
         }
         _sessionUsage.value = SessionUsageSummary(
@@ -1541,6 +1610,7 @@ class DshBackendService(
             totalRequests = totalReq,
             totalDurationMs = totalDur,
             totalCostUsd = if (hasCost) costSum else null,
+            costCurrency = costCurrency,
             source = MetricSource.EXACT,
             updatedAtMs = now
         )
@@ -1556,6 +1626,135 @@ class DshBackendService(
             modelId = activeModelId,
             updatedAtMs = now
         )
+    }
+
+    private fun extractBalanceSnapshot(balance: ai.antigem.protocol.dsh.DshAccountBalance?): DshBalanceSnapshot? {
+        if (balance == null) return null
+        val all = balance.recharge + balance.bonus
+        if (all.isEmpty()) return null
+        val primaryCurrency = all.firstOrNull {
+            it.currency.equals("CNY", ignoreCase = true) || it.currency.equals("RMB", ignoreCase = true)
+        }?.currency?.uppercase(java.util.Locale.US) ?: all.first().currency.uppercase(java.util.Locale.US)
+        val recharge = balance.recharge
+            .filter { it.currency.equals(primaryCurrency, ignoreCase = true) }
+            .sumOf { it.balance.trim().toDoubleOrNull() ?: 0.0 }
+        val bonus = balance.bonus
+            .filter { it.currency.equals(primaryCurrency, ignoreCase = true) }
+            .sumOf { it.balance.trim().toDoubleOrNull() ?: 0.0 }
+        return DshBalanceSnapshot(
+            currency = primaryCurrency,
+            total = recharge + bonus,
+            recharge = recharge,
+            bonus = bonus
+        )
+    }
+
+    private suspend fun captureBeforeTurnBalance(sessionId: String) {
+        val existing = extractBalanceSnapshot(accountManager.state.value.balance)
+        val snap = existing ?: kotlinx.coroutines.withTimeoutOrNull(1_800L) {
+            extractBalanceSnapshot(accountManager.refreshBalanceOnly())
+        }
+        if (snap != null) {
+            pendingBeforeBalance = snap
+            pendingBeforeSessionId = sessionId
+        }
+    }
+
+    private fun turnCostStorageKey(sessionId: String, msg: ChatMessage): String {
+        val turnKey = msg.nativeTurnId?.takeIf { it.isNotBlank() } ?: msg.id
+        return "$sessionId::$turnKey"
+    }
+
+    private fun loadTurnCost(storageKey: String): RecordedTurnCost? {
+        turnCostCache[storageKey]?.let { return it }
+        val raw = turnCostPrefs.getString(storageKey, null) ?: return null
+        val parts = raw.split('|', limit = 3)
+        if (parts.size < 3) return null
+        val parsed = RecordedTurnCost(
+            cost = parts[0].toDoubleOrNull(),
+            currency = parts[1].ifBlank { "CNY" },
+            detail = parts[2]
+        )
+        turnCostCache[storageKey] = parsed
+        return parsed
+    }
+
+    private fun saveTurnCost(storageKey: String, record: RecordedTurnCost) {
+        turnCostCache[storageKey] = record
+        val serialized = "${record.cost?.toString().orEmpty()}|${record.currency}|${record.detail}"
+        turnCostPrefs.edit().putString(storageKey, serialized).apply()
+    }
+
+    private fun formatBalanceValue(amount: Double, currency: String): String = when (currency.uppercase(java.util.Locale.US)) {
+        "CNY", "RMB" -> String.format(java.util.Locale.US, "¥%.4f", amount)
+        "USD" -> String.format(java.util.Locale.US, "$%.4f", amount)
+        else -> String.format(java.util.Locale.US, "%.4f %s", amount, currency.uppercase(java.util.Locale.US))
+    }
+
+    private fun enrichMessagesWithTurnCosts(sessionId: String, messages: List<ChatMessage>): List<ChatMessage> {
+        if (messages.isEmpty()) return messages
+        var changed = false
+        val enriched = messages.map { msg ->
+            if (msg.role != MessageRole.ASSISTANT) return@map msg
+            val record = loadTurnCost(turnCostStorageKey(sessionId, msg)) ?: return@map msg
+            val baseUsage = msg.tokenUsage ?: ai.antigem.domain.model.TokenUsage()
+            if (baseUsage.costUsd == record.cost && baseUsage.costCurrency == record.currency && baseUsage.costDetail == record.detail) {
+                return@map msg
+            }
+            changed = true
+            msg.copy(
+                tokenUsage = baseUsage.copy(
+                    costUsd = record.cost,
+                    costCurrency = record.currency,
+                    costDetail = record.detail
+                )
+            )
+        }
+        return if (changed) enriched else messages
+    }
+
+    private suspend fun settleTurnBalanceCost(
+        sessionId: String,
+        lastAssistant: ChatMessage?,
+        before: DshBalanceSnapshot?
+    ) {
+        var after = extractBalanceSnapshot(accountManager.refreshBalanceOnly())
+        if (before == null || after == null || lastAssistant == null) return
+        if (!after.currency.equals(before.currency, ignoreCase = true)) return
+
+        var delta = before.total - after.total
+        val hasTokens = (lastAssistant.tokenUsage?.totalTokens ?: 0) > 0
+        if (delta <= 0.000001 && hasTokens) {
+            delay(1_200L)
+            extractBalanceSnapshot(accountManager.refreshBalanceOnly())?.let { refreshed ->
+                if (refreshed.currency.equals(before.currency, ignoreCase = true)) {
+                    after = refreshed
+                    delta = before.total - refreshed.total
+                }
+            }
+        }
+        val finalAfter = after ?: return
+        val beforeText = formatBalanceValue(before.total, before.currency)
+        val afterText = formatBalanceValue(finalAfter.total, finalAfter.currency)
+        val record = when {
+            finalAfter.total > before.total + 0.00005 -> RecordedTurnCost(
+                cost = null,
+                currency = finalAfter.currency,
+                detail = "余额已变动 ($beforeText → $afterText)"
+            )
+            delta > 0.00001 -> RecordedTurnCost(
+                cost = delta,
+                currency = finalAfter.currency,
+                detail = "$beforeText → $afterText"
+            )
+            else -> return
+        }
+        saveTurnCost(turnCostStorageKey(sessionId, lastAssistant), record)
+        if (_currentConversation.value?.id == sessionId) {
+            val updated = enrichMessagesWithTurnCosts(sessionId, _messages.value)
+            _messages.value = updated
+            updateTelemetry(sessionId, updated)
+        }
     }
 
     private fun applyModelCatalog(catalog: DshModelCatalog) {
