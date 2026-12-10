@@ -1509,10 +1509,37 @@ private fun ChatHistoryItemRow(
             text = displayName,
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = when {
+                isSelected -> FontWeight.SemiBold
+                conv.hasUnread || conv.awaitingApproval -> FontWeight.Medium
+                else -> FontWeight.Normal
+            },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+
+        if (conv.awaitingApproval) {
+            Spacer(Modifier.width(6.dp))
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = AppColors.warning.copy(alpha = 0.16f)
+            ) {
+                Text(
+                    text = "待确认",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AppColors.warning,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    maxLines = 1
+                )
+            }
+        } else if (conv.hasUnread && !isSelected) {
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape)
+            )
+        }
 
         if (isPinned) {
             Spacer(Modifier.width(4.dp))

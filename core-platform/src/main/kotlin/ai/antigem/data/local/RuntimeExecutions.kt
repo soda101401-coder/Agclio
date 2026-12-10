@@ -13,7 +13,7 @@ enum class RuntimeExecutionPhase(internal val terminal: Boolean) {
 
 /** Declared by the launch owner, never inferred from argv or process names. */
 enum class RuntimeExecutionRole { UNSPECIFIED, COMMAND, ACP_SESSION, ACP_PROBE, ACP_TERMINAL, OPENCODE_SERVER, SHARED_BRIDGE, HOST_PTY }
-enum class RuntimeExecutionAgent { AGY, CODEX, CLAUDE, OPENCODE, OTHER }
+enum class RuntimeExecutionAgent { AGY, CODEX, CLAUDE, OPENCODE, DSH, OTHER }
 
 data class RuntimeExecutionOwner(
     val role: RuntimeExecutionRole = RuntimeExecutionRole.UNSPECIFIED,

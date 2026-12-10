@@ -15,7 +15,12 @@ import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.QueuedMessage
 import ai.antigem.domain.model.SessionUsageSummary
+import ai.antigem.protocol.dsh.DshAccountAlert
+import ai.antigem.protocol.dsh.DshAccountNotification
 import ai.antigem.protocol.dsh.DshActionCard
+import ai.antigem.protocol.dsh.DshScheduleDelivery
+import ai.antigem.protocol.dsh.DshScheduleEntry
+import ai.antigem.protocol.dsh.DshTrajectorySnapshot
 import ai.antigem.protocol.dsh.DshAgentPreset
 import ai.antigem.protocol.dsh.DshPermissionPreset
 import ai.antigem.protocol.dsh.DshQuestionAnswer
@@ -111,6 +116,10 @@ class DshChatBackend(
     val goalState: StateFlow<DshGoalState?> get() = service.goalState
     val agentTeamState: StateFlow<DshAgentTeamState?> get() = service.agentTeamState
     val backgroundJobs: StateFlow<List<DshBackgroundJob>> get() = service.backgroundJobs
+    val schedules: StateFlow<List<DshScheduleEntry>> get() = service.schedules
+    val accountAlert: StateFlow<DshAccountAlert?> get() = service.accountAlert
+    val accountNotifications: StateFlow<List<DshAccountNotification>> get() = service.accountNotifications
+    val trajectory: StateFlow<DshTrajectorySnapshot> get() = service.trajectory
 
     override val kind: AgentKind = AgentKind.DSH
     override val conversations: StateFlow<List<Conversation>> get() = service.conversations
@@ -163,8 +172,7 @@ class DshChatBackend(
 
     fun refreshAccountInfo() {
         scope.launch {
-            accountManager.refreshProfileAndBalance()
-            service.refreshCatalogAndSessions()
+            service.onAppForegrounded()
         }
     }
 
@@ -293,6 +301,40 @@ class DshChatBackend(
         service.cancelConnectorOperation(key, id)
     suspend fun sessionRefCandidates(query: String): Result<List<DshSessionRefCandidate>> =
         service.sessionRefCandidates(query)
+
+    fun dismissAccountAlert() = service.dismissAccountAlert()
+
+    fun dismissAccountNotification(id: String) = service.dismissAccountNotification(id)
+
+    suspend fun refreshAccountNotifications(): Result<List<DshAccountNotification>> =
+        service.refreshAccountNotifications()
+
+    suspend fun refreshSchedules(): Result<List<DshScheduleEntry>> = service.refreshSchedules()
+
+    suspend fun createSchedule(
+        title: String,
+        prompt: String,
+        timing: JsonObject,
+        targetSessionId: String? = null
+    ): Result<DshScheduleEntry?> = service.createSchedule(title, prompt, timing, targetSessionId)
+
+    suspend fun setScheduleActive(
+        id: String,
+        active: Boolean,
+        expectedUpdatedAt: String? = null
+    ): Result<DshScheduleEntry?> = service.setScheduleActive(id, active, expectedUpdatedAt)
+
+    suspend fun deleteSchedule(id: String, expectedUpdatedAt: String? = null): Result<Unit> =
+        service.deleteSchedule(id, expectedUpdatedAt)
+
+    suspend fun runScheduleNow(id: String): Result<Unit> = service.runScheduleNow(id)
+
+    suspend fun deleteInactiveSchedules(): Result<Int> = service.deleteInactiveSchedules()
+
+    suspend fun scheduleHistory(id: String, limit: Int = 15): Result<List<DshScheduleDelivery>> =
+        service.scheduleHistory(id, limit)
+
+    suspend fun markSessionUnread(sessionId: String): Result<Unit> = service.markSessionUnread(sessionId)
 
     suspend fun refreshModelCatalog(): Result<DshModelCatalog> = service.refreshModelCatalog()
 

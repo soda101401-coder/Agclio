@@ -1,13 +1,13 @@
 //! Thin adapter supervising the official DeepSeek Harness (`dsh web`) foreground daemon
 //! on top of the shared `daemon_host` lifecycle engine.
 use crate::daemon_host::{
-    BoundDaemon, DEFAULT_LOG_MAX_BYTES, DEFAULT_STARTUP_TIMEOUT, DaemonHost, DaemonMetadata,
+    BoundDaemon, DEFAULT_LOG_MAX_BYTES, DaemonHost, DaemonMetadata,
     LaunchSpec, OutputLineProbe, ReusePolicy, strip_ansi,
 };
 use axum::{Json, Router, extract::State, http::StatusCode, response::IntoResponse, routing::post};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, io, path::PathBuf};
+use std::{collections::BTreeMap, io, path::PathBuf, time::Duration};
 use tokio::sync::watch;
 
 const DSH_UNSET_ENV: &[&str] = &["DEEPSEEK_API_KEY"];
@@ -77,7 +77,7 @@ impl Host {
             env: launch.env,
             log: launch.log,
             port: launch.port,
-            startup_timeout: DEFAULT_STARTUP_TIMEOUT,
+            startup_timeout: Duration::from_secs(75),
             log_max_bytes: DEFAULT_LOG_MAX_BYTES,
             unset_env: DSH_UNSET_ENV.iter().map(|key| (*key).to_owned()).collect(),
             reuse_policy: ReusePolicy::ReuseLive,

@@ -14,7 +14,14 @@ import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ModelFamily
 import ai.antigem.domain.model.QueuedMessage
+import ai.antigem.protocol.dsh.DshAccountAlert
+import ai.antigem.protocol.dsh.DshAccountNotification
 import ai.antigem.protocol.dsh.DshActionCard
+import ai.antigem.protocol.dsh.DshScheduleDelivery
+import ai.antigem.protocol.dsh.DshScheduleEntry
+import ai.antigem.protocol.dsh.DshSessionReadFrame
+import ai.antigem.protocol.dsh.DshSessionReadState
+import ai.antigem.protocol.dsh.DshTrajectorySnapshot
 import ai.antigem.protocol.dsh.DshActionCardResult
 import ai.antigem.protocol.dsh.DshAgentPreset
 import ai.antigem.protocol.dsh.DshPermissionPreset
@@ -59,6 +66,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -84,7 +92,19 @@ class DshBackendService(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) {
     val preferences = DshPreferences(context)
-    val accountManager = DshAccountManager(context, scope)
+    val accountManager = DshAccountManager(
+        context = context,
+        scope = scope,
+        onSignedIn = {
+            _accountAlert.value = null
+            scope.launch {
+                refreshCatalogAndSessions()
+                refreshSlashCommandsAndSkills()
+                refreshSchedules()
+                refreshAccountNotifications()
+            }
+        }
+    )
     val runtimeStatus: StateFlow<DshLocalRuntime.Status> = DshLocalRuntime.status
     val accountState: StateFlow<DshAccountManager.State> = accountManager.state
 
@@ -171,6 +191,24 @@ class DshBackendService(
     val backgroundJobs: StateFlow<List<DshBackgroundJob>> = _backgroundJobs.asStateFlow()
     private var jobsWatchJob: Job? = null
     val actionCards: StateFlow<List<DshActionCard>> = _actionCards.asStateFlow()
+
+    private val _schedules = MutableStateFlow<List<DshScheduleEntry>>(emptyList())
+    val schedules: StateFlow<List<DshScheduleEntry>> = _schedules.asStateFlow()
+
+    private val _accountAlert = MutableStateFlow<DshAccountAlert?>(null)
+    val accountAlert: StateFlow<DshAccountAlert?> = _accountAlert.asStateFlow()
+
+    private val _accountNotifications = MutableStateFlow<List<DshAccountNotification>>(emptyList())
+    val accountNotifications: StateFlow<List<DshAccountNotification>> = _accountNotifications.asStateFlow()
+
+    private val _trajectory = MutableStateFlow(DshTrajectorySnapshot())
+    val trajectory: StateFlow<DshTrajectorySnapshot> = _trajectory.asStateFlow()
+
+    private val dismissedNotificationIds = ConcurrentHashMap.newKeySet<String>()
+    private val sessionReadStates = ConcurrentHashMap<String, DshSessionReadState>()
+
+    @Volatile
+    private var sessionStatusWatchJob: Job? = null
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
@@ -278,38 +316,71 @@ class DshBackendService(
 
     suspend fun refreshCatalogAndSessions() {
         val client = rpc ?: return
-        runCatching {
-            val sessions = client.listSessions()
-            _conversations.value = sessions.map { it.toConversation() }
-        }.onFailure { Log.w(TAG, "listSessions failed: ${it.message}") }
-
-        runCatching {
-            val catalog = client.listModels()
-            applyModelCatalog(catalog)
-        }.onFailure { Log.w(TAG, "listModels failed: ${it.message}") }
-
-        refreshPresets()
+        coroutineScope {
+            launch {
+                runCatching {
+                    val sessions = client.listSessions()
+                    _conversations.value = applySessionBadges(sessions.map { it.toConversation() })
+                }.onFailure { Log.w(TAG, "listSessions failed: ${it.message}") }
+            }
+            launch {
+                runCatching {
+                    val catalog = client.listModels()
+                    applyModelCatalog(catalog)
+                }.onFailure { Log.w(TAG, "listModels failed: ${it.message}") }
+            }
+            launch {
+                refreshPresets()
+            }
+        }
     }
 
     suspend fun refreshPresets() {
         val client = rpc ?: return
-        runCatching {
-            val catalog = client.listPermissionPresets()
-            _permissionPresets.value = catalog.options
-            if (_activePermissionPreset.value.isBlank() && catalog.defaultPreset.isNotBlank()) {
-                _activePermissionPreset.value = catalog.defaultPreset
+        coroutineScope {
+            launch {
+                runCatching {
+                    val catalog = client.listPermissionPresets()
+                    _permissionPresets.value = catalog.options
+                    if (_activePermissionPreset.value.isBlank() && catalog.defaultPreset.isNotBlank()) {
+                        _activePermissionPreset.value = catalog.defaultPreset
+                    }
+                }.onFailure { Log.w(TAG, "permissionPresets/catalog failed: ${it.message}") }
             }
-        }.onFailure { Log.w(TAG, "permissionPresets/catalog failed: ${it.message}") }
+            launch {
+                runCatching {
+                    val presets = client.listAgentPresets()
+                    _agentPresets.value = presets
+                    val selected = presets.firstOrNull { it.selected }?.id
+                        ?: presets.firstOrNull()?.id
+                    if (!selected.isNullOrBlank()) {
+                        _activeAgentPreset.value = selected
+                    }
+                }.onFailure { Log.w(TAG, "agentPresets/list failed: ${it.message}") }
+            }
+        }
+    }
 
-        runCatching {
-            val presets = client.listAgentPresets()
-            _agentPresets.value = presets
-            val selected = presets.firstOrNull { it.selected }?.id
-                ?: presets.firstOrNull()?.id
-            if (!selected.isNullOrBlank()) {
-                _activeAgentPreset.value = selected
+    /**
+     * Called when the app resumes from the browser or opens the DSH account page:
+     * wakes up the mux WebSocket immediately, auto-connects if the local daemon is already
+     * running, and pulls fresh `account/getState` + model catalog in parallel.
+     */
+    suspend fun onAppForegrounded() {
+        mux?.reconnectNow()
+        if (_connected.value && rpc != null) {
+            coroutineScope {
+                launch { accountManager.refreshState(forceProfileRefresh = true) }
+                launch { refreshCatalogAndSessions() }
+                launch { refreshSchedules() }
+                launch { refreshAccountNotifications() }
             }
-        }.onFailure { Log.w(TAG, "agentPresets/list failed: ${it.message}") }
+            return
+        }
+        val status = probeLocalEngine()
+        if (status.isRunning) {
+            connectLocal(autoInstallIfMissing = false)
+        }
     }
 
     suspend fun ensureActiveSessionId(): Result<String> = withRpc {
@@ -357,8 +428,16 @@ class DshBackendService(
     fun selectSession(sessionId: String) {
         val conv = _conversations.value.firstOrNull { it.id == sessionId }
             ?: Conversation(id = sessionId, title = DEFAULT_SESSION_TITLE, sessionId = sessionId, agent = AgentKind.DSH)
-        _currentConversation.value = conv
+        _currentConversation.value = conv.copy(hasUnread = false)
         _runState.value = AgentRunSnapshot.IDLE
+        val readState = sessionReadStates[sessionId]
+        if (readState != null && readState.isUnread) {
+            sessionReadStates[sessionId] = readState.copy(readTurn = readState.completedTurn, manualUnread = false)
+            refreshConversationBadges()
+            scope.launch {
+                runCatching { rpc?.markSessionRead(sessionId, readState.completedTurn) }
+            }
+        }
         startFollowingSession(sessionId)
     }
 
@@ -543,6 +622,7 @@ class DshBackendService(
             decision = if (allow) "allowed-once" else "rejected"
         )
         _pendingApprovals.value = _pendingApprovals.value.filterNot { it.eventId == eventId }
+        refreshConversationBadges()
     }
 
     /** Approves the current call once and switches the session permission preset (e.g. `auto`). */
@@ -553,6 +633,7 @@ class DshBackendService(
     ): Result<Unit> = withRpc { client ->
         client.respondApproval(eventId = eventId, decision = "allowed-once")
         _pendingApprovals.value = _pendingApprovals.value.filterNot { it.eventId == eventId }
+        refreshConversationBadges()
         val sid = sessionId.ifBlank { _currentConversation.value?.id.orEmpty() }
         if (sid.isNotBlank()) {
             runCatching {
@@ -578,11 +659,13 @@ class DshBackendService(
             }
         }
         _pendingQuestions.value = _pendingQuestions.value.filterNot { it.eventId == request.eventId }
+        refreshConversationBadges()
     }
 
     suspend fun rejectQuestion(request: DshUserQuestionRequest): Result<Unit> = withRpc { client ->
         runCatching { client.rejectUserQuestionWaterfall(eventId = request.eventId) }
         _pendingQuestions.value = _pendingQuestions.value.filterNot { it.eventId == request.eventId }
+        refreshConversationBadges()
     }
 
     suspend fun disconnect(stopLocalEngine: Boolean = false) {
@@ -592,6 +675,13 @@ class DshBackendService(
         hostEventsJob = null
         mcpWatchJob?.cancel()
         mcpWatchJob = null
+        sessionStatusWatchJob?.cancel()
+        sessionStatusWatchJob = null
+        sessionReadStates.clear()
+        _schedules.value = emptyList()
+        _accountAlert.value = null
+        _accountNotifications.value = emptyList()
+        _trajectory.value = DshTrajectorySnapshot()
         _mcpServers.value = emptyList()
         _runtimeSkills.value = emptyList()
         _pluginInstallRequestId.value = null
@@ -606,6 +696,7 @@ class DshBackendService(
         _runState.value = AgentRunSnapshot.IDLE
         _contextState.value = ContextWindowState.EMPTY
         _sessionUsage.value = SessionUsageSummary.EMPTY
+        _trajectory.value = DshTrajectorySnapshot()
         _pendingApprovals.value = emptyList()
         _pendingQuestions.value = emptyList()
         _queuedMessages.value = emptyList()
@@ -620,16 +711,7 @@ class DshBackendService(
         _agentTeamState.value = null
         _backgroundJobs.value = emptyList()
         jobsWatchJob?.cancel()
-        jobsWatchJob = scope.launch {
-            val c = rpc ?: return@launch
-            runCatching {
-                c.watchJobs(sessionId).collect { jobs ->
-                    if (_currentConversation.value?.id == sessionId) {
-                        _backgroundJobs.value = jobs
-                    }
-                }
-            }
-        }
+        jobsWatchJob = null
         if (stopLocalEngine) {
             DshLocalRuntime.stop()
         }
@@ -913,6 +995,131 @@ class DshBackendService(
         client.executeCommand(sid, commandLine)
     }
 
+    // ── Schedules, Account Alerts/Notifications & Session Read Status ───────
+
+    fun dismissAccountAlert() {
+        _accountAlert.value = null
+    }
+
+    fun dismissAccountNotification(id: String) {
+        dismissedNotificationIds.add(id)
+        _accountNotifications.value = _accountNotifications.value.filterNot { it.id == id }
+    }
+
+    suspend fun refreshAccountNotifications(): Result<List<DshAccountNotification>> = withRpc { client ->
+        val list = client.getAccountNotifications().filterNot { it.id in dismissedNotificationIds }
+        _accountNotifications.value = list
+        list
+    }.onFailure { Log.w(TAG, "account/getNotifications failed: ${it.message}") }
+
+    suspend fun refreshSchedules(): Result<List<DshScheduleEntry>> = withRpc { client ->
+        val list = client.listSchedules()
+        _schedules.value = list
+        list
+    }.onFailure { Log.w(TAG, "schedule/catalog failed: ${it.message}") }
+
+    suspend fun createSchedule(
+        title: String,
+        prompt: String,
+        timing: JsonObject,
+        targetSessionId: String? = null
+    ): Result<DshScheduleEntry?> = withRpc { client ->
+        val entry = client.createSchedule(title = title, prompt = prompt, timing = timing, targetSessionId = targetSessionId)
+        refreshSchedules()
+        entry
+    }
+
+    suspend fun setScheduleActive(
+        id: String,
+        active: Boolean,
+        expectedUpdatedAt: String? = null
+    ): Result<DshScheduleEntry?> = withRpc { client ->
+        val entry = client.setScheduleActive(id = id, active = active, expectedUpdatedAt = expectedUpdatedAt)
+        refreshSchedules()
+        entry
+    }
+
+    suspend fun deleteSchedule(id: String, expectedUpdatedAt: String? = null): Result<Unit> = withRpc { client ->
+        client.deleteSchedule(id = id, expectedUpdatedAt = expectedUpdatedAt)
+        refreshSchedules()
+    }
+
+    suspend fun runScheduleNow(id: String): Result<Unit> = withRpc { client ->
+        client.runScheduleNow(id)
+        refreshSchedules()
+    }
+
+    suspend fun deleteInactiveSchedules(): Result<Int> = withRpc { client ->
+        val count = client.deleteInactiveSchedules()
+        refreshSchedules()
+        count
+    }
+
+    suspend fun scheduleHistory(id: String, limit: Int = 15): Result<List<DshScheduleDelivery>> =
+        withRpc { it.scheduleHistory(id = id, limit = limit) }
+
+    suspend fun markSessionUnread(sessionId: String): Result<Unit> = withRpc { client ->
+        client.markSessionUnread(sessionId)
+        val existing = sessionReadStates[sessionId]
+        sessionReadStates[sessionId] = (existing ?: DshSessionReadState(sessionId = sessionId)).copy(manualUnread = true)
+        refreshConversationBadges()
+    }
+
+    private fun startWatchingSessionStatus(rpcClient: DshRpcClient) {
+        sessionStatusWatchJob?.cancel()
+        sessionStatusWatchJob = scope.launch {
+            runCatching {
+                rpcClient.followSessionStatus().collect { frame ->
+                    when (frame) {
+                        is DshSessionReadFrame.Baseline -> {
+                            sessionReadStates.clear()
+                            frame.items.forEach { sessionReadStates[it.sessionId] = it }
+                            refreshConversationBadges()
+                        }
+                        is DshSessionReadFrame.Changed -> {
+                            val st = frame.state
+                            sessionReadStates[st.sessionId] = st
+                            if (st.sessionId == _currentConversation.value?.id && st.isUnread && !st.manualUnread) {
+                                sessionReadStates[st.sessionId] = st.copy(readTurn = st.completedTurn)
+                                launch {
+                                    runCatching { rpcClient.markSessionRead(st.sessionId, st.completedTurn) }
+                                }
+                            }
+                            refreshConversationBadges()
+                        }
+                    }
+                }
+            }.onFailure { e ->
+                if (e !is CancellationException) {
+                    Log.w(TAG, "sessionStatus/follow unavailable: ${e.message}")
+                }
+            }
+        }
+    }
+
+    private fun applySessionBadges(list: List<Conversation>): List<Conversation> {
+        val approvalSids = (_pendingApprovals.value.map { it.sessionId } + _pendingQuestions.value.map { it.sessionId })
+            .filter { it.isNotBlank() }
+            .toSet()
+        val currentId = _currentConversation.value?.id
+        return list.map { conv ->
+            val readState = sessionReadStates[conv.id]
+            val unread = readState?.isUnread == true && conv.id != currentId
+            val awaiting = conv.id in approvalSids
+            if (conv.hasUnread == unread && conv.awaitingApproval == awaiting) conv
+            else conv.copy(hasUnread = unread, awaitingApproval = awaiting)
+        }
+    }
+
+    private fun refreshConversationBadges() {
+        val current = _conversations.value
+        if (current.isEmpty()) return
+        val updated = applySessionBadges(current)
+        if (updated != current) {
+            _conversations.value = updated
+        }
+    }
+
     private fun startWatchingMcpServers(rpcClient: DshRpcClient) {
         mcpWatchJob?.cancel()
         mcpWatchJob = scope.launch {
@@ -950,7 +1157,7 @@ class DshBackendService(
         val savedCookie = preferences.loadCookie(hostHeader)
         val conn = DshConnection(baseUrl = baseUrl, hostHeader = hostHeader, initialCookie = savedCookie)
 
-        val needLogin = savedCookie == null || conn.checkHealth() == DshConnection.Health.UNAUTHORIZED
+        val needLogin = savedCookie == null || conn.checkHealth() != DshConnection.Health.OK
         if (needLogin) {
             if (launchToken.isNullOrBlank()) {
                 throw IOException("缺少 DSH launch token 且本地无有效 Cookie，请重新启动或提供带 token 的地址")
@@ -970,8 +1177,15 @@ class DshBackendService(
         accountManager.attach(rpcClient, callbackOrigin)
         observeHostEvents(muxClient)
         startWatchingMcpServers(rpcClient)
-        refreshCatalogAndSessions()
-        refreshSlashCommandsAndSkills()
+        startWatchingSessionStatus(rpcClient)
+        // Hydrate catalog, sessions, presets, commands, skills, schedules & notifications in parallel
+        // so connectLocal() / startOfficialSignIn() never block browser launch for 10-20s.
+        scope.launch {
+            launch { refreshCatalogAndSessions() }
+            launch { refreshSlashCommandsAndSkills() }
+            launch { refreshSchedules() }
+            launch { refreshAccountNotifications() }
+        }
     }
 
     private fun observeHostEvents(muxClient: DshMuxClient) {
@@ -998,6 +1212,7 @@ class DshBackendService(
                     }
                     _pendingApprovals.value = approvals
                     _pendingQuestions.value = questions
+                    refreshConversationBadges()
                     refreshRunState(_currentConversation.value?.id)
                 }
             }
@@ -1010,12 +1225,39 @@ class DshBackendService(
                         refreshSlashCommandsAndSkills()
                         refreshPresets()
                     }
+                    if (ev.name == "schedule/changed") {
+                        launch { refreshSchedules() }
+                    }
+                    if (ev.name == "deepseek-account/session-expired") {
+                        _accountAlert.value = DshAccountAlert(
+                            kind = DshAccountAlert.Kind.SESSION_EXPIRED,
+                            message = "DeepSeek 官方账号登录已过期，请重新登录后继续对话。"
+                        )
+                        launch { accountManager.refreshState(forceProfileRefresh = true) }
+                    }
+                    if (ev.name == "deepseek-account/model-sign-in-required") {
+                        _accountAlert.value = DshAccountAlert(
+                            kind = DshAccountAlert.Kind.SIGN_IN_REQUIRED,
+                            message = "当前选择的官方模型需要先登录 DeepSeek 账号。"
+                        )
+                    }
                     if (ev.name == "api-session/error") {
                         val args = ev.payload as? JsonArray
                         val errSid = (args?.getOrNull(0) as? JsonPrimitive)?.contentOrNull
                         val errMsg = (args?.getOrNull(1) as? JsonPrimitive)?.contentOrNull
                         if (!errMsg.isNullOrBlank() && (errSid.isNullOrBlank() || errSid == _currentConversation.value?.id)) {
                             _error.value = errMsg
+                            if (
+                                errMsg.contains("ACCOUNT_QUOTA", ignoreCase = true) ||
+                                errMsg.contains("QUOTA", ignoreCase = true) ||
+                                errMsg.contains("余额不足") ||
+                                errMsg.contains("insufficient", ignoreCase = true)
+                            ) {
+                                _accountAlert.value = DshAccountAlert(
+                                    kind = DshAccountAlert.Kind.QUOTA_EXHAUSTED,
+                                    message = errMsg
+                                )
+                            }
                         }
                     }
                 }
@@ -1097,6 +1339,7 @@ class DshBackendService(
                             _activeAgentPreset.value = it
                         }
                         updateTelemetry(sessionId, msgs)
+                        _trajectory.value = transcript.buildTrajectorySnapshot()
                         val updatedTitle = transcript.sessionTitle
                         if (updatedTitle != null) {
                             _currentConversation.value = _currentConversation.value?.copy(

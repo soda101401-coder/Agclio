@@ -143,6 +143,18 @@ class DshMuxClient(
         }
     }
 
+    /**
+     * Immediately triggers a reconnect when returning to foreground so the UI does not
+     * wait out the exponential backoff timer after Android pauses background sockets.
+     */
+    fun reconnectNow() {
+        if (closed || _state.value == ConnectionState.CONNECTED || _state.value == ConnectionState.UNAUTHORIZED) return
+        reconnectJob?.cancel()
+        reconnectJob = null
+        retryAttempt.set(0)
+        ensureConnecting()
+    }
+
     fun close() {
         if (closed) return
         closed = true

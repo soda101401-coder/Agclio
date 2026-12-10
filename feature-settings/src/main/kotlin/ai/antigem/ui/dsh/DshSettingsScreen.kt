@@ -74,7 +74,8 @@ enum class DshSettingsPage(val title: String, val subtitle: String) {
     ENGINE("引擎与运行参数", "联网搜索、子 Agent、终端与并发上限"),
     MCP("MCP 服务器", "热管理 DSH MCP 服务器、实时状态与测试连接"),
     PLUGINS("插件与市场", "管理官方/第三方插件、实验性开关与官方插件市场"),
-    SKILLS("技能", "管理 DSH 运行时技能与 ~/.dsh/skills/ 本地技能")
+    SKILLS("技能", "管理 DSH 运行时技能与 ~/.dsh/skills/ 本地技能"),
+    SCHEDULES("定时任务", "创建与管理每天、周期、单次或 Cron 定时执行任务")
 }
 
 /** Settings → DeepSeek DSH: overview rows for account, local engine, and skills. */
@@ -89,11 +90,13 @@ fun DshSettingsGroup(
     val accountState by backend.accountState.collectAsState()
     val connected by backend.connected.collectAsState()
     val models by backend.availableModels.collectAsState()
+    val accountNotifications by backend.accountNotifications.collectAsState()
     val mcpServers by backend.mcpServers.collectAsState()
     val runtimeSkills by backend.runtimeSkills.collectAsState()
+    val schedules by backend.schedules.collectAsState()
 
     LaunchedEffect(backend) {
-        backend.probeLocalEngine()
+        backend.refreshAccountInfo()
     }
 
     val accountValue: String = when (accountState.phase) {
@@ -168,6 +171,16 @@ fun DshSettingsGroup(
                     DshSettingsPage.SKILLS,
                     DsRoundedIcons.Skills,
                     value = if (runtimeSkills.isNotEmpty()) "${runtimeSkills.size} 项" else null
+                ),
+                row(
+                    DshSettingsPage.SCHEDULES,
+                    DsRoundedIcons.Notifications,
+                    value = when {
+                        schedules.any { it.isActive } -> "${schedules.count { it.isActive }} 个启用"
+                        schedules.isNotEmpty() -> "${schedules.size} 项"
+                        else -> null
+                    },
+                    valueColor = if (schedules.any { it.isActive }) QuotaGreen else null
                 )
             )
         )
@@ -189,6 +202,7 @@ fun DshSettingsScreen(
         DshSettingsPage.MCP -> DshMcpPage(backend)
         DshSettingsPage.PLUGINS -> DshPluginsPage(backend)
         DshSettingsPage.SKILLS -> DshSkillsPage(backend)
+        DshSettingsPage.SCHEDULES -> DshSchedulePage(backend)
     }
 }
 
@@ -207,16 +221,11 @@ private fun DshAccountPage(backend: DshChatBackend) {
     var apiKeyFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
     LaunchedEffect(backend) {
-        backend.probeLocalEngine()
-        if (backend.connected.value) {
-            backend.refreshAccountInfo()
-        }
+        backend.refreshAccountInfo()
     }
 
     OnAppResume {
-        if (backend.connected.value) {
-            backend.refreshAccountInfo()
-        }
+        backend.refreshAccountInfo()
     }
 
     AutoOpenAgentSignIn(
@@ -306,7 +315,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
                 accountState.signingIn -> {
                     val stageText = when (accountState.stage) {
                         DshAccountManager.SignInStage.PREPARING -> "正在向 DeepSeek 申请授权链接…"
-                        DshAccountManager.SignInStage.WAITING_BROWSER -> "请在浏览器中完成 DeepSeek 登录（支持微信 / 手机号 / 密码），完成后会自动回调本机。"
+                        DshAccountManager.SignInStage.WAITING_BROWSER -> "请在浏览器中完成 DeepSeek 登录（支持微信 / 手机号 / 密码）；若浏览器回调刷新提示授权失败，切回此处点「刷新状态」即可同步。"
                         DshAccountManager.SignInStage.FINISHING -> "正在交换授权凭据并初始化默认模型…"
                         null -> "正在登录 DeepSeek 账号…"
                     }
@@ -326,16 +335,22 @@ private fun DshAccountPage(backend: DshChatBackend) {
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         DsButton(
-                            text = "重新打开浏览器",
+                            text = "刷新状态",
                             kind = DsButtonKind.PRIMARY,
+                            leadingIcon = androidx.compose.material.icons.Icons.Outlined.Refresh,
+                            onClick = { backend.refreshAccountInfo() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        DsButton(
+                            text = "重新打开",
+                            kind = DsButtonKind.SECONDARY,
                             leadingIcon = androidx.compose.material.icons.Icons.Outlined.OpenInBrowser,
                             enabled = !accountState.authorizeUrl.isNullOrBlank(),
                             onClick = {
                                 accountState.authorizeUrl?.takeIf { it.isNotBlank() }?.let { url ->
                                     openAgentSignInBrowser(context, url)
                                 }
-                            },
-                            modifier = Modifier.weight(1f)
+                            }
                         )
                         DsButton(
                             text = "取消",
@@ -420,6 +435,62 @@ private fun DshAccountPage(backend: DshChatBackend) {
             if (!errorText.isNullOrBlank() && !engineBusy) {
                 Spacer(Modifier.height(12.dp))
                 DsHintBanner(text = errorText, tone = DsStatusTone.DANGER)
+            }
+        }
+
+        // 1.5 Official DeepSeek Account Notifications (`account/getNotifications`)
+        accountNotifications.forEach { notice ->
+            SettingsContentCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = notice.title.ifBlank { "DeepSeek 官方通知" },
+                        style = AntiGemDesign.typography.rowTitle,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    DsButton(
+                        text = "关闭",
+                        kind = DsButtonKind.TEXT,
+                        onClick = { backend.dismissAccountNotification(notice.id) }
+                    )
+                }
+                if (notice.body.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = notice.body,
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                val actionButtons = notice.actions.filter { it.targetType != "dismiss" }
+                if (actionButtons.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        actionButtons.forEach { act ->
+                            DsButton(
+                                text = act.label,
+                                kind = if (act.isPrimary) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
+                                onClick = {
+                                    val links = accountState.links
+                                    val url = if (act.label.contains("充") || act.label.contains("top", ignoreCase = true)) {
+                                        links?.topUpUrl
+                                    } else {
+                                        links?.usageUrl ?: links?.topUpUrl
+                                    }
+                                    if (!url.isNullOrBlank()) {
+                                        openAgentSignInBrowser(context, url)
+                                    }
+                                    backend.dismissAccountNotification(notice.id)
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
 

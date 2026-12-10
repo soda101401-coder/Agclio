@@ -1,0 +1,559 @@
+package ai.antigem.ui.dsh
+
+import ai.antigem.data.agent.dsh.DshChatBackend
+import ai.antigem.protocol.dsh.DshScheduleDelivery
+import ai.antigem.protocol.dsh.DshScheduleEntry
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsDesign
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import java.util.TimeZone
+
+@Composable
+internal fun DshSchedulePage(backend: DshChatBackend) {
+    val connected by backend.connected.collectAsState()
+    val schedules by backend.schedules.collectAsState()
+    val currentConv by backend.currentConversation.collectAsState()
+    val scope = rememberCoroutineScope()
+
+    var loading by remember { mutableStateOf(false) }
+    var busyId by remember { mutableStateOf<String?>(null) }
+    var feedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf<DshScheduleEntry?>(null) }
+    var expandedHistoryId by remember { mutableStateOf<String?>(null) }
+    var historyMap by remember { mutableStateOf<Map<String, List<DshScheduleDelivery>>>(emptyMap()) }
+    var historyLoadingId by remember { mutableStateOf<String?>(null) }
+
+    fun reload() {
+        if (!backend.connected.value) return
+        scope.launch {
+            loading = true
+            backend.refreshSchedules()
+                .onFailure { feedback = (it.message ?: "读取定时任务失败") to false }
+            loading = false
+        }
+    }
+
+    LaunchedEffect(connected) {
+        if (connected) reload()
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .bouncyVerticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+    ) {
+        if (!connected) {
+            SettingsContentCard {
+                Text("DSH 引擎尚未连接", style = AntiGemDesign.typography.rowTitle)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "定时任务需要连接到本地或远程 DSH 引擎后才能查看与管理。",
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                DsButton(
+                    text = "连接本地 DSH 引擎",
+                    leadingIcon = Icons.Outlined.PlayArrow,
+                    onClick = { backend.start(autoInstallIfMissing = false) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            return@Column
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            DsButton(
+                text = "新建定时任务",
+                leadingIcon = Icons.Outlined.Add,
+                onClick = { showCreateDialog = true },
+                modifier = Modifier.weight(1f)
+            )
+            DsButton(
+                text = "刷新",
+                leadingIcon = Icons.Outlined.Refresh,
+                kind = DsButtonKind.SECONDARY,
+                enabled = !loading,
+                onClick = { reload() }
+            )
+        }
+
+        val endedCount = remember(schedules) { schedules.count { it.isEnded } }
+        if (endedCount > 0) {
+            DsButton(
+                text = "清理 $endedCount 个已结束任务",
+                kind = DsButtonKind.SECONDARY,
+                leadingIcon = Icons.Outlined.DeleteOutline,
+                enabled = busyId == null,
+                onClick = {
+                    scope.launch {
+                        busyId = "__cleanup__"
+                        backend.deleteInactiveSchedules()
+                            .onSuccess { count -> feedback = "已清理 $count 个已结束任务" to true }
+                            .onFailure { feedback = (it.message ?: "清理失败") to false }
+                        busyId = null
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        feedback?.let { (msg, ok) ->
+            DsHintBanner(
+                text = msg,
+                icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
+                tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
+                actionLabel = "关闭",
+                onAction = { feedback = null }
+            )
+        }
+
+        if (loading && schedules.isEmpty()) {
+            DsLoadingRow("正在读取 DSH 定时任务…")
+        } else if (schedules.isEmpty()) {
+            DsEmptyState(
+                icon = DsRoundedIcons.Notifications,
+                title = "暂无定时任务",
+                subtitle = "可配置每天、周期、延迟单次或 Cron 定时触发提示词，自动向指定或新建会话投递执行结果。",
+                actionLabel = "新建定时任务",
+                onAction = { showCreateDialog = true }
+            )
+        } else {
+            schedules.forEach { entry ->
+                val isBusy = busyId == entry.id
+                val statusLabel = when {
+                    entry.executionActive -> "执行中"
+                    entry.isActive -> "已启用"
+                    entry.isPaused -> "已暂停"
+                    else -> "已结束"
+                }
+                val statusTone = when {
+                    entry.executionActive || entry.isActive -> DsStatusTone.SUCCESS
+                    entry.isPaused -> DsStatusTone.WARNING
+                    else -> DsStatusTone.NEUTRAL
+                }
+                val isHistoryExpanded = expandedHistoryId == entry.id
+
+                SettingsContentCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = entry.title,
+                                    style = AntiGemDesign.typography.rowTitle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                DsStatusPill(label = statusLabel, tone = statusTone)
+                            }
+                            val targetDesc = if (entry.targetKind == "session" && !entry.targetSessionId.isNullOrBlank()) {
+                                "投递到会话 ${entry.targetSessionId!!.take(8)}"
+                            } else {
+                                "投递到新会话"
+                            }
+                            Text(
+                                text = listOfNotNull(
+                                    entry.summary.takeIf { it.isNotBlank() },
+                                    targetDesc,
+                                    entry.lastDeliveredAt?.takeIf { it.isNotBlank() }?.let { "上次执行：$it" }
+                                ).joinToString(" · "),
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (!entry.isEnded) {
+                            DsSwitch(
+                                checked = entry.isActive,
+                                enabled = !isBusy,
+                                onCheckedChange = { enabled ->
+                                    scope.launch {
+                                        busyId = entry.id
+                                        backend.setScheduleActive(entry.id, enabled, entry.updatedAt)
+                                            .onSuccess {
+                                                feedback = (if (enabled) "已启用「${entry.title}」" else "已暂停「${entry.title}」") to true
+                                            }
+                                            .onFailure { feedback = (it.message ?: "更新状态失败") to false }
+                                        busyId = null
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    if (entry.prompt.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = entry.prompt,
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DsButton(
+                            text = "立即执行",
+                            kind = DsButtonKind.SECONDARY,
+                            leadingIcon = Icons.Outlined.PlayArrow,
+                            enabled = !isBusy && !entry.executionActive,
+                            onClick = {
+                                scope.launch {
+                                    busyId = entry.id
+                                    backend.runScheduleNow(entry.id)
+                                        .onSuccess { feedback = "已触发「${entry.title}」立即执行" to true }
+                                        .onFailure { feedback = (it.message ?: "触发执行失败") to false }
+                                    busyId = null
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        DsButton(
+                            text = if (isHistoryExpanded) "收起记录" else "投递记录",
+                            kind = DsButtonKind.TEXT,
+                            onClick = {
+                                if (isHistoryExpanded) {
+                                    expandedHistoryId = null
+                                } else {
+                                    expandedHistoryId = entry.id
+                                    scope.launch {
+                                        historyLoadingId = entry.id
+                                        backend.scheduleHistory(entry.id, limit = 10)
+                                            .onSuccess { list -> historyMap = historyMap + (entry.id to list) }
+                                            .onFailure { feedback = (it.message ?: "读取投递记录失败") to false }
+                                        if (historyLoadingId == entry.id) historyLoadingId = null
+                                    }
+                                }
+                            }
+                        )
+                        DsButton(
+                            text = "删除",
+                            kind = DsButtonKind.DANGER,
+                            enabled = !isBusy,
+                            onClick = { confirmDelete = entry }
+                        )
+                    }
+
+                    if (isHistoryExpanded) {
+                        Spacer(Modifier.height(8.dp))
+                        DsHairlineDivider()
+                        Spacer(Modifier.height(8.dp))
+                        when {
+                            historyLoadingId == entry.id -> DsLoadingRow("正在读取投递记录…")
+                            else -> {
+                                val rows = historyMap[entry.id].orEmpty()
+                                if (rows.isEmpty()) {
+                                    Text(
+                                        text = "暂无投递记录",
+                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        rows.forEach { d ->
+                                            Text(
+                                                text = listOfNotNull(
+                                                    d.deliveredAt.takeIf { it.isNotBlank() } ?: d.scheduledAt.takeIf { it.isNotBlank() },
+                                                    d.targetSessionId.takeIf { it.isNotBlank() }?.let { "会话 ${it.take(8)}" }
+                                                ).joinToString(" · "),
+                                                style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateDialog) {
+        CreateDshScheduleDialog(
+            currentSessionId = currentConv?.id,
+            currentSessionTitle = currentConv?.title,
+            onDismiss = { showCreateDialog = false },
+            onCreate = { title, prompt, timing, targetSessionId ->
+                showCreateDialog = false
+                scope.launch {
+                    busyId = "__create__"
+                    backend.createSchedule(
+                        title = title,
+                        prompt = prompt,
+                        timing = timing,
+                        targetSessionId = targetSessionId
+                    ).onSuccess {
+                        feedback = "已创建定时任务「$title」" to true
+                    }.onFailure {
+                        feedback = (it.message ?: "创建定时任务失败") to false
+                    }
+                    busyId = null
+                }
+            }
+        )
+    }
+
+    confirmDelete?.let { entry ->
+        DsConfirmDialog(
+            title = "删除定时任务",
+            message = "确定要删除定时任务「${entry.title}」吗？删除后将不再触发。",
+            confirmLabel = "删除",
+            dismissLabel = "取消",
+            destructive = true,
+            onConfirm = {
+                confirmDelete = null
+                scope.launch {
+                    busyId = entry.id
+                    backend.deleteSchedule(entry.id, entry.updatedAt)
+                        .onSuccess { feedback = "已删除「${entry.title}」" to true }
+                        .onFailure { feedback = (it.message ?: "删除失败") to false }
+                    busyId = null
+                }
+            },
+            onDismiss = { confirmDelete = null }
+        )
+    }
+}
+
+@Composable
+private fun CreateDshScheduleDialog(
+    currentSessionId: String?,
+    currentSessionTitle: String?,
+    onDismiss: () -> Unit,
+    onCreate: (title: String, prompt: String, timing: JsonObject, targetSessionId: String?) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var prompt by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf("daily") }
+    var dailyTime by remember { mutableStateOf("09:00") }
+    var intervalMinutes by remember { mutableStateOf("60") }
+    var afterMinutes by remember { mutableStateOf("10") }
+    var cronExpr by remember { mutableStateOf("0 9 * * 1-5") }
+    var useCurrentSession by remember { mutableStateOf(false) }
+
+    val kinds = remember {
+        listOf(
+            DsSegmentOption("daily", "每天"),
+            DsSegmentOption("every", "周期"),
+            DsSegmentOption("after", "单次"),
+            DsSegmentOption("cron", "Cron")
+        )
+    }
+
+    val tz = remember { TimeZone.getDefault().id.ifBlank { "Asia/Shanghai" } }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("新建定时任务") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DsTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = "任务名称（可选）",
+                    placeholder = "例如：每日热点简报",
+                    singleLine = true
+                )
+                DsTextField(
+                    value = prompt,
+                    onValueChange = { prompt = it },
+                    label = "执行提示词",
+                    placeholder = "输入定时触发时发送给 DeepSeek 的指令…",
+                    singleLine = false
+                )
+                DsSlidingSelector(
+                    options = kinds,
+                    selected = kind,
+                    onSelect = { kind = it },
+                    style = DsSlidingSelectorStyle.Surface,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                when (kind) {
+                    "daily" -> DsTextField(
+                        value = dailyTime,
+                        onValueChange = { dailyTime = it },
+                        label = "每天执行时间 (HH:mm)",
+                        placeholder = "09:00",
+                        singleLine = true
+                    )
+                    "every" -> DsTextField(
+                        value = intervalMinutes,
+                        onValueChange = { intervalMinutes = it.filter(Char::isDigit) },
+                        label = "间隔分钟数",
+                        placeholder = "60",
+                        singleLine = true
+                    )
+                    "after" -> DsTextField(
+                        value = afterMinutes,
+                        onValueChange = { afterMinutes = it.filter(Char::isDigit) },
+                        label = "多少分钟后执行（单次）",
+                        placeholder = "10",
+                        singleLine = true
+                    )
+                    "cron" -> DsTextField(
+                        value = cronExpr,
+                        onValueChange = { cronExpr = it },
+                        label = "Cron 表达式（5 段）",
+                        placeholder = "0 9 * * 1-5",
+                        singleLine = true
+                    )
+                }
+                if (!currentSessionId.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("投递到当前会话", style = AntiGemDesign.typography.rowTitle)
+                            Text(
+                                text = currentSessionTitle?.takeIf { it.isNotBlank() } ?: currentSessionId.take(8),
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        DsSwitch(
+                            checked = useCurrentSession,
+                            onCheckedChange = { useCurrentSession = it }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = prompt.isNotBlank(),
+                onClick = {
+                    val trimmedPrompt = prompt.trim()
+                    val finalTitle = title.trim().ifBlank { trimmedPrompt.take(24) }
+                    val timing: JsonObject = when (kind) {
+                        "daily" -> buildJsonObject {
+                            put("kind", JsonPrimitive("daily"))
+                            put("daily", buildJsonObject {
+                                put("time", JsonPrimitive(dailyTime.trim().ifBlank { "09:00" }))
+                                put("timeZone", JsonPrimitive(tz))
+                            })
+                        }
+                        "every" -> {
+                            val mins = (intervalMinutes.toIntOrNull() ?: 60).coerceAtLeast(1)
+                            buildJsonObject {
+                                put("kind", JsonPrimitive("every"))
+                                put("every_seconds", JsonPrimitive(mins * 60))
+                            }
+                        }
+                        "after" -> {
+                            val mins = (afterMinutes.toIntOrNull() ?: 10).coerceAtLeast(1)
+                            buildJsonObject {
+                                put("kind", JsonPrimitive("after"))
+                                put("after_seconds", JsonPrimitive(mins * 60))
+                            }
+                        }
+                        else -> buildJsonObject {
+                            put("kind", JsonPrimitive("cron"))
+                            put("cron", buildJsonObject {
+                                put("expression", JsonPrimitive(cronExpr.trim().ifBlank { "0 9 * * 1-5" }))
+                                put("timeZone", JsonPrimitive(tz))
+                            })
+                        }
+                    }
+                    onCreate(
+                        finalTitle,
+                        trimmedPrompt,
+                        timing,
+                        if (useCurrentSession) currentSessionId else null
+                    )
+                }
+            ) {
+                Text("创建")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
+}

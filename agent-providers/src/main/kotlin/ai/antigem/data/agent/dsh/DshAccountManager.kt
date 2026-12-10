@@ -39,7 +39,8 @@ import kotlinx.coroutines.launch
 class DshAccountManager(
     private val context: Context,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val browserOpener: (Context, String) -> Boolean = ::openSystemBrowser
+    private val browserOpener: (Context, String) -> Boolean = ::openSystemBrowser,
+    private val onSignedIn: (() -> Unit)? = null
 ) {
     enum class Phase {
         UNKNOWN,
@@ -158,8 +159,8 @@ class DshAccountManager(
         return try {
             val view = client.startSignIn(callbackOrigin = origin, loginSource = "web")
             applyView(view, autoOpenBrowser = autoOpenBrowser)
-            if (!view.signedIn && view.attempt?.phase == DshSignInPhase.INITIALIZING) {
-                startInitializingFallbackPoll(client, autoOpenBrowser)
+            if (!view.signedIn && view.attempt?.phase?.isActive == true) {
+                startActiveSignInFallbackPoll(client, autoOpenBrowser)
             }
             Result.success(view)
         } catch (cancelled: CancellationException) {
@@ -196,6 +197,30 @@ class DshAccountManager(
         val view = client.signOut()
         initializedForSignedIn = false
         applyView(view, autoOpenBrowser = false)
+    }
+
+    /**
+     * Explicitly pulls the latest account state from `account/getState` (crucial after
+     * returning from the system browser / WeChat when Android may have paused `account/watch`),
+     * then refreshes profile & balance if signed in.
+     */
+    suspend fun refreshState(forceProfileRefresh: Boolean = true) {
+        val client = rpc ?: return
+        val view = try {
+            client.getAccountState()
+        } catch (e: DshRemoteException) {
+            handleRemoteError(e)
+            return
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Log.w(TAG, "account/getState refresh failed: ${e.message}")
+            return
+        }
+        applyView(view, autoOpenBrowser = false)
+        if (view.signedIn && forceProfileRefresh) {
+            refreshProfileAndBalance()
+        }
     }
 
     suspend fun refreshProfileAndBalance() {
@@ -247,6 +272,8 @@ class DshAccountManager(
         val current = _state.value
 
         if (view.signedIn) {
+            signInPollJob?.cancel()
+            signInPollJob = null
             _state.value = current.copy(
                 phase = Phase.SIGNED_IN,
                 stage = null,
@@ -262,6 +289,7 @@ class DshAccountManager(
                     val client = rpc ?: return@launch
                     runCatching { client.initializeDefaultModel() }
                     refreshProfileAndBalance()
+                    onSignedIn?.invoke()
                 }
             }
             return
@@ -302,6 +330,8 @@ class DshAccountManager(
             DshSignInPhase.FAILED -> mapErrorCode(attempt.errorCode)
             else -> null
         }
+        signInPollJob?.cancel()
+        signInPollJob = null
         _state.value = current.copy(
             phase = Phase.SIGNED_OUT,
             stage = null,
@@ -317,20 +347,23 @@ class DshAccountManager(
     }
 
     /**
-     * Fallback poller while an attempt is still in `initializing` (before `authorizeUrl`
-     * arrives) so a transient `account/watch` hiccup never strands the user on "申请授权链接…".
+     * Fallback poller throughout an active sign-in attempt:
+     * - Polls fast (250ms) while `initializing` so `authorizeUrl` opens without delay.
+     * - Continues polling (1500ms) while `waiting-browser` / `exchanging` / `committing`
+     *   so an Android background WebSocket pause never strands the UI after OAuth completes.
      */
-    private fun startInitializingFallbackPoll(client: DshRpcClient, autoOpenBrowser: Boolean) {
+    private fun startActiveSignInFallbackPoll(client: DshRpcClient, autoOpenBrowser: Boolean) {
         signInPollJob?.cancel()
         signInPollJob = scope.launch {
-            repeat(50) {
-                delay(400L)
+            repeat(240) {
+                val intervalMs = if (_state.value.authorizeUrl.isNullOrBlank()) 250L else 1_500L
+                delay(intervalMs)
                 if (rpc !== client) return@launch
                 val cur = _state.value
-                if (cur.signedIn || !cur.signingIn || !cur.authorizeUrl.isNullOrBlank()) return@launch
+                if (cur.signedIn || !cur.signingIn) return@launch
                 val latest = runCatching { client.getAccountState() }.getOrNull() ?: return@repeat
                 applyView(latest, autoOpenBrowser = autoOpenBrowser)
-                if (latest.signedIn || latest.attempt?.phase != DshSignInPhase.INITIALIZING) {
+                if (latest.signedIn || latest.attempt?.phase?.isActive != true) {
                     return@launch
                 }
             }

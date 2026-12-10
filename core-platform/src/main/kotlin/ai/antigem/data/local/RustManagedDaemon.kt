@@ -239,10 +239,36 @@ internal class RustManagedDaemon(
      * Ensures the Rust-hosted daemon is running for the current supported runtime.
      * Always resolves the active runtime first and isolates bindings per runtimeId without stopping other environments.
      */
+    /**
+     * Pre-warms the daemon during app launch if and only if the CLI is already installed
+     * in the active supported runtime. Never downloads/installs packages and never flips
+     * UI state into [Phase.ERROR] when the CLI is absent.
+     */
+    suspend fun prewarmIfInstalled(
+        context: Context,
+        preferredPort: Int = spec.defaultPort,
+        restart: Boolean = false,
+        hostProvider: (suspend () -> RustLocalBridge.Session)? = null,
+    ): NativeSession? = withContext(Dispatchers.IO) {
+        val runtime = currentSupportedRuntime(context) ?: return@withContext null
+        if (resolveBinary(runtime) == null) return@withContext null
+        if (restart) {
+            restart(context, preferredPort = preferredPort, hostProvider = hostProvider)
+        } else {
+            ensureStarted(
+                context = context,
+                preferredPort = preferredPort,
+                autoInstallIfMissing = false,
+                hostProvider = hostProvider,
+            )
+        }
+    }
+
     suspend fun ensureStarted(
         context: Context,
         preferredPort: Int = spec.defaultPort,
         autoInstallIfMissing: Boolean = false,
+        hostProvider: (suspend () -> RustLocalBridge.Session)? = null,
     ): NativeSession = lifecycleMutex.withLock {
         withContext(Dispatchers.IO) {
             val runtime = currentSupportedRuntime(context)
@@ -296,7 +322,7 @@ internal class RustManagedDaemon(
 
             val exitedFlag = AtomicBoolean(false)
             try {
-                val bound = bind(context, runtime, binary, preferredPort) {
+                val bound = bind(context, runtime, binary, preferredPort, hostProvider) {
                     if (exitedFlag.compareAndSet(false, true)) handleBindingExited(runtime.id, exitedFlag)
                 }
                 inventory.setBinding(inventory.instance(runtime.id), Binding(bound.session, bound.host, exitedFlag, bound.logFile))
@@ -364,12 +390,16 @@ internal class RustManagedDaemon(
     }
 
     /** Restarts only the daemon in the currently active runtime environment, leaving other environments running. */
-    suspend fun restart(context: Context, preferredPort: Int = spec.defaultPort): NativeSession {
+    suspend fun restart(
+        context: Context,
+        preferredPort: Int = spec.defaultPort,
+        hostProvider: (suspend () -> RustLocalBridge.Session)? = null,
+    ): NativeSession {
         val activeRuntimeId = withContext(Dispatchers.IO) { currentSupportedRuntime(context)?.id }
         if (activeRuntimeId != null) {
             stop(activeRuntimeId)
         }
-        return ensureStarted(context, preferredPort = preferredPort)
+        return ensureStarted(context, preferredPort = preferredPort, hostProvider = hostProvider)
     }
 
     private suspend fun installInRuntime(
@@ -454,6 +484,7 @@ internal class RustManagedDaemon(
         runtime: RuntimeEnvironment,
         binary: String,
         preferredPort: Int,
+        hostProvider: (suspend () -> RustLocalBridge.Session)? = null,
         onTerminal: (() -> Unit)?,
     ): BindResult {
         val app = context.applicationContext
@@ -465,7 +496,7 @@ internal class RustManagedDaemon(
             runCatching { logFile.parentFile?.mkdirs() }
 
             val (host, plan, ticket) = coroutineScope {
-                val pendingHost = async { LocalServerManager.ensureRustHost(app) }
+                val pendingHost = async { hostProvider?.invoke() ?: LocalServerManager.ensureRustHost(app) }
                 val builtPlan = runtime.buildLaunchPlan(
                     RuntimeLaunchRequest(
                         argv = spec.buildArgv(binary, port),

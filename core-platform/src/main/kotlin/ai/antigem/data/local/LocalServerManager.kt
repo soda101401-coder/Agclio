@@ -827,7 +827,7 @@ object LocalServerManager {
      * native runtime keeps its existing per-environment startup gate and binding.
      * Session-scoped CLIs (e.g. Claude) remain on demand. No downloads here. */
     private fun startEnabledLocalServices(app: Context, runtime: RuntimeEnvironment, restart: Boolean = false,
-        services: Set<RuntimeExecutionAgent> = setOf(RuntimeExecutionAgent.AGY, RuntimeExecutionAgent.CODEX, RuntimeExecutionAgent.OPENCODE),
+        services: Set<RuntimeExecutionAgent> = setOf(RuntimeExecutionAgent.AGY, RuntimeExecutionAgent.CODEX, RuntimeExecutionAgent.OPENCODE, RuntimeExecutionAgent.DSH),
         selectedOnly: Boolean = true, pendingHost: Deferred<RustLocalBridge.Session>? = null) {
         if (!runtime.isInstalled || AuthPreferences.isRemoteEndpoint() ||
             !ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)) return
@@ -869,6 +869,20 @@ object LocalServerManager {
                     throw cancelled
                 } catch (failure: Exception) {
                     Log.w(TAG, "OpenCode startup failed in ${runtime.id}", failure)
+                }
+            }
+        }
+        if (RuntimeExecutionAgent.DSH in services &&
+            (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux) &&
+            DshLocalRuntime.isAgentEnabled(app) &&
+            !DshLocalRuntime.usesRemoteEndpoint(app)) {
+            managerScope.launch {
+                try {
+                    DshLocalRuntime.prewarmIfInstalled(app, restart = restart, hostProvider = warmupHost)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w(TAG, "DSH prewarm failed in ${runtime.id}", failure)
                 }
             }
         }

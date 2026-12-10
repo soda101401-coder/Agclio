@@ -198,6 +198,10 @@ data class Conversation(
     val acpProviderName: String? = null,
     /** Execution directory override. An empty value explicitly selects the local runtime Home. */
     val workingDirectory: String? = null,
+    /** Unread indicator synchronized from host session reading records (e.g. DSH `sessionStatus`). */
+    val hasUnread: Boolean = false,
+    /** Pending interactive approval or user-question indicator for background sessions. */
+    val awaitingApproval: Boolean = false,
 ) {
     val isCloud: Boolean get() = cloudProjectId != null
 }

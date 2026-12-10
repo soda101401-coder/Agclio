@@ -5,7 +5,10 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChoiceOption
 import ai.antigem.domain.model.ChoiceQuestion
 import ai.antigem.domain.model.ChoiceQuestionnaire
+import ai.antigem.protocol.dsh.DshAccountAlert
 import ai.antigem.protocol.dsh.DshActionCard
+import ai.antigem.ui.components.openAgentSignInBrowser
+import androidx.compose.ui.platform.LocalContext
 import ai.antigem.protocol.dsh.DshApprovalRequest
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsButton
@@ -42,6 +45,7 @@ import ai.antigem.protocol.dsh.DshAgentTeamState
 import ai.antigem.protocol.dsh.DshBackgroundJob
 import ai.antigem.protocol.dsh.DshGoalState
 import ai.antigem.protocol.dsh.DshSessionRefCandidate
+import ai.antigem.protocol.dsh.DshTrajectorySnapshot
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
@@ -426,12 +430,14 @@ internal fun DshSessionToolsStrip(
     backend: DshChatBackend,
     jobs: List<DshBackgroundJob>,
     teamState: DshAgentTeamState?,
+    trajectory: DshTrajectorySnapshot = DshTrajectorySnapshot(),
     onInsertMention: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showJobsDialog by remember { mutableStateOf(false) }
     var showTeamDialog by remember { mutableStateOf(false) }
     var showSessionRefDialog by remember { mutableStateOf(false) }
+    var showTrajectoryDialog by remember { mutableStateOf(false) }
 
     val liveJobCount = remember(jobs) { jobs.count { it.isLive } }
     val teamTasks = teamState?.tasks.orEmpty()
@@ -459,6 +465,17 @@ internal fun DshSessionToolsStrip(
                 label = if (teamTasks.isNotEmpty()) "共享任务 $teamDoneCount/${teamTasks.size}" else "团队协作已开",
                 accent = teamTasks.any { it.status == "in_progress" },
                 onClick = { showTeamDialog = true }
+            )
+        }
+        if (!trajectory.isEmpty) {
+            val durLabel = if (trajectory.totalActiveDurationMs > 0L) {
+                " · ${formatDurationCompact(trajectory.totalActiveDurationMs)}"
+            } else ""
+            DshDockChip(
+                icon = DsRoundedIcons.Bolt,
+                label = "轨迹账本 (${trajectory.records.size})$durLabel",
+                accent = false,
+                onClick = { showTrajectoryDialog = true }
             )
         }
         DshDockChip(
@@ -491,6 +508,12 @@ internal fun DshSessionToolsStrip(
                 onInsertMention(mention)
             },
             onDismiss = { showSessionRefDialog = false }
+        )
+    }
+    if (showTrajectoryDialog) {
+        DshTrajectoryDialog(
+            snapshot = trajectory,
+            onDismiss = { showTrajectoryDialog = false }
         )
     }
 }
@@ -805,4 +828,105 @@ private fun DshSessionRefPickerDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
     )
+}
+
+/**
+ * Compact DSH account alert banner rendered above the chat composer when the official
+ * account runs out of quota, expires, or requires sign-in for the selected model.
+ */
+@Composable
+internal fun DshAccountAlertBanner(
+    alert: DshAccountAlert,
+    topUpUrl: String?,
+    onSignIn: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isQuota = alert.kind == DshAccountAlert.Kind.QUOTA_EXHAUSTED
+    val title = when (alert.kind) {
+        DshAccountAlert.Kind.QUOTA_EXHAUSTED -> "DeepSeek 账号余额不足"
+        DshAccountAlert.Kind.SESSION_EXPIRED -> "DeepSeek 登录状态已过期"
+        DshAccountAlert.Kind.SIGN_IN_REQUIRED -> "需要登录 DeepSeek 官方账号"
+    }
+    val tint = if (isQuota || alert.kind == DshAccountAlert.Kind.SESSION_EXPIRED) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+    DsCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = DsRoundedIcons.Warning,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = title,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (alert.message.isNotBlank()) {
+                Text(
+                    text = alert.message,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (isQuota) {
+                    val effectiveUrl = topUpUrl?.takeIf { it.isNotBlank() } ?: "https://platform.deepseek.com/top_up"
+                    DsButton(
+                        text = "前往充值",
+                        kind = DsButtonKind.PRIMARY,
+                        onClick = {
+                            openAgentSignInBrowser(context, effectiveUrl)
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    DsButton(
+                        text = if (alert.kind == DshAccountAlert.Kind.SESSION_EXPIRED) "重新登录" else "立即登录",
+                        kind = DsButtonKind.PRIMARY,
+                        onClick = {
+                            onSignIn()
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                DsButton(
+                    text = "忽略",
+                    kind = DsButtonKind.TEXT,
+                    onClick = onDismiss
+                )
+            }
+        }
+    }
 }

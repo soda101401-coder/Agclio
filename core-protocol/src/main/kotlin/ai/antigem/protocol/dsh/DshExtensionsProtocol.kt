@@ -644,6 +644,123 @@ object DshExtensionsProtocol {
         else -> null
     }
 
+    fun decodeScheduleCatalog(element: JsonElement?): List<DshScheduleEntry> {
+        val arr = when (element) {
+            is JsonArray -> element
+            is JsonObject -> (element["items"] as? JsonArray) ?: (element["tasks"] as? JsonArray)
+            else -> null
+        } ?: return emptyList()
+        return arr.mapNotNull { decodeScheduleEntry(it) }
+    }
+
+    fun decodeScheduleEntry(element: JsonElement?): DshScheduleEntry? {
+        val obj = element as? JsonObject ?: return null
+        val id = obj.str("id") ?: return null
+        val kind = obj.str("kind") ?: "every"
+        val targetObj = obj["target"] as? JsonObject
+        val lastDelivery = obj["lastDelivery"] as? JsonObject
+        val summary = when (kind) {
+            "daily" -> "每天 ${obj.str("time").orEmpty()}".trim()
+            "every" -> {
+                val sec = obj.int("everySeconds") ?: obj.int("every_seconds") ?: 0
+                when {
+                    sec >= 3600 && sec % 3600 == 0 -> "每 ${sec / 3600} 小时"
+                    sec >= 60 && sec % 60 == 0 -> "每 ${sec / 60} 分钟"
+                    sec > 0 -> "每 ${sec} 秒"
+                    else -> "周期任务"
+                }
+            }
+            "after" -> {
+                val sec = obj.int("afterSeconds") ?: obj.int("after_seconds") ?: 0
+                if (sec >= 60) "${sec / 60} 分钟后（单次）" else "${sec} 秒后（单次）"
+            }
+            "at" -> "定时：${obj.str("scheduledAt") ?: obj.str("at").orEmpty()}"
+            "cron" -> "Cron: ${obj.str("expression").orEmpty()}"
+            "rrule" -> "RRule: ${obj.str("rrule").orEmpty()}"
+            else -> kind
+        }
+        return DshScheduleEntry(
+            id = id,
+            kind = kind,
+            title = obj.str("title")?.takeIf { it.isNotBlank() } ?: "未命名定时任务",
+            prompt = obj.str("prompt").orEmpty(),
+            status = obj.str("status") ?: "active",
+            summary = summary,
+            scheduledAt = obj.str("scheduledAt"),
+            targetKind = targetObj?.str("kind") ?: "new",
+            targetSessionId = targetObj?.str("sessionId"),
+            executionActive = obj.bool("executionActive") == true,
+            lastDeliveredAt = lastDelivery?.str("deliveredAt"),
+            updatedAt = obj.str("updatedAt")
+        )
+    }
+
+    fun decodeScheduleHistory(element: JsonElement?): List<DshScheduleDelivery> {
+        val obj = element as? JsonObject ?: return emptyList()
+        val items = (obj["items"] as? JsonArray) ?: (obj["deliveries"] as? JsonArray) ?: return emptyList()
+        return items.mapNotNull { el ->
+            val row = el as? JsonObject ?: return@mapNotNull null
+            DshScheduleDelivery(
+                scheduledAt = row.str("scheduledAt").orEmpty(),
+                deliveredAt = row.str("deliveredAt").orEmpty(),
+                messageId = row.str("messageId").orEmpty(),
+                targetSessionId = row.str("targetSessionId").orEmpty()
+            )
+        }
+    }
+
+    fun decodeAccountNotifications(element: JsonElement?): List<DshAccountNotification> {
+        val obj = element as? JsonObject ?: return emptyList()
+        val arr = obj["notifications"] as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { el ->
+            val n = el as? JsonObject ?: return@mapNotNull null
+            val id = n.str("id") ?: return@mapNotNull null
+            val actions = (n["actions"] as? JsonArray).orEmpty().mapNotNull { aEl ->
+                val a = aEl as? JsonObject ?: return@mapNotNull null
+                val label = a.str("label") ?: return@mapNotNull null
+                val target = a["target"] as? JsonObject
+                DshAccountNotificationAction(
+                    label = label,
+                    isPrimary = a.str("style") == "primary",
+                    targetType = target?.str("type") ?: "dismiss"
+                )
+            }
+            DshAccountNotification(
+                id = id,
+                title = n.str("title").orEmpty(),
+                body = n.str("body").orEmpty(),
+                createdAt = n.str("createdAt").orEmpty(),
+                displayUntil = n.str("displayUntil"),
+                actions = actions
+            )
+        }
+    }
+
+    fun decodeSessionReadFrame(element: JsonElement?): DshSessionReadFrame? {
+        val obj = element as? JsonObject ?: return null
+        fun parseState(s: JsonObject): DshSessionReadState? {
+            val sid = s.str("sessionId") ?: return null
+            return DshSessionReadState(
+                sessionId = sid,
+                completedTurn = s.int("completedTurn") ?: 0,
+                failed = s.bool("failed") == true,
+                readTurn = s.int("readTurn") ?: 0,
+                manualUnread = s.bool("manualUnread") == true
+            )
+        }
+        return when (obj.str("type")) {
+            "baseline" -> {
+                val items = (obj["items"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(::parseState) }
+                DshSessionReadFrame.Baseline(items)
+            }
+            "changed" -> {
+                val st = (obj["state"] as? JsonObject)?.let(::parseState) ?: return null
+                DshSessionReadFrame.Changed(st)
+            }
+            else -> null
+        }
+    }
+
     private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
     private fun JsonObject.bool(key: String): Boolean? = (get(key) as? JsonPrimitive)?.booleanOrNull
     private fun JsonObject.int(key: String): Int? = (get(key) as? JsonPrimitive)?.intOrNull
@@ -795,3 +912,135 @@ data class DshActionCardResult(
     val reason: String? = null,
     val phase: String? = null
 )
+
+data class DshScheduleEntry(
+    val id: String,
+    val kind: String,
+    val title: String,
+    val prompt: String,
+    val status: String = "active",
+    val summary: String = "",
+    val scheduledAt: String? = null,
+    val targetKind: String = "new",
+    val targetSessionId: String? = null,
+    val executionActive: Boolean = false,
+    val lastDeliveredAt: String? = null,
+    val updatedAt: String? = null
+) {
+    val isActive: Boolean get() = status == "active"
+    val isPaused: Boolean get() = status == "paused"
+    val isEnded: Boolean get() = status == "ended"
+}
+
+data class DshScheduleDelivery(
+    val scheduledAt: String,
+    val deliveredAt: String,
+    val messageId: String,
+    val targetSessionId: String
+)
+
+data class DshAccountNotificationAction(
+    val label: String,
+    val isPrimary: Boolean = false,
+    val targetType: String = "dismiss"
+)
+
+data class DshAccountNotification(
+    val id: String,
+    val title: String,
+    val body: String,
+    val createdAt: String = "",
+    val displayUntil: String? = null,
+    val actions: List<DshAccountNotificationAction> = emptyList()
+)
+
+data class DshAccountAlert(
+    val kind: Kind,
+    val message: String
+) {
+    enum class Kind { QUOTA_EXHAUSTED, SESSION_EXPIRED, SIGN_IN_REQUIRED }
+}
+
+data class DshSessionReadState(
+    val sessionId: String,
+    val completedTurn: Int = 0,
+    val failed: Boolean = false,
+    val readTurn: Int = 0,
+    val manualUnread: Boolean = false
+) {
+    val isUnread: Boolean get() = manualUnread || completedTurn > readTurn
+}
+
+sealed interface DshSessionReadFrame {
+    data class Baseline(val items: List<DshSessionReadState>) : DshSessionReadFrame
+    data class Changed(val state: DshSessionReadState) : DshSessionReadFrame
+}
+
+enum class DshTrajectoryKind {
+    USER, CONTEXT, ASSISTANT, TOOL, COMPACTED, ERROR
+}
+
+data class DshTrajectoryRecord(
+    val index: Int,
+    val turn: Int,
+    val seq: Int,
+    val kind: DshTrajectoryKind,
+    val title: String,
+    val detail: String = "",
+    val thinking: String? = null,
+    val startedAtMs: Long? = null,
+    val durationMs: Long? = null,
+    val ttftMs: Long? = null,
+    val decodeTokPerSec: Double? = null,
+    val inputTokens: Long? = null,
+    val cacheReadTokens: Long? = null,
+    val cacheWriteTokens: Long? = null,
+    val outputTokens: Long? = null,
+    val reasoningTokens: Long? = null,
+    val isError: Boolean = false,
+    val toolName: String? = null,
+    val callId: String? = null
+)
+
+data class DshTurnLedgerRow(
+    val turn: Int,
+    val userPromptPreview: String,
+    val startedAtMs: Long?,
+    val totalDurationMs: Long,
+    val modelDurationMs: Long,
+    val toolDurationMs: Long,
+    val ttftMs: Long?,
+    val assistantCalls: Int,
+    val toolCalls: Int,
+    val errorCount: Int,
+    val inputTokens: Long,
+    val cacheReadTokens: Long,
+    val outputTokens: Long,
+    val reasoningTokens: Long
+)
+
+data class DshToolTimingRow(
+    val toolName: String,
+    val callCount: Int,
+    val errorCount: Int,
+    val totalDurationMs: Long,
+    val avgDurationMs: Long,
+    val maxDurationMs: Long
+)
+
+data class DshTrajectorySnapshot(
+    val records: List<DshTrajectoryRecord> = emptyList(),
+    val turnLedger: List<DshTurnLedgerRow> = emptyList(),
+    val toolLedger: List<DshToolTimingRow> = emptyList(),
+    val totalModelDurationMs: Long = 0L,
+    val totalToolDurationMs: Long = 0L,
+    val avgTtftMs: Long? = null,
+    val avgDecodeTokPerSec: Double? = null,
+    val totalInputTokens: Long = 0L,
+    val totalCacheReadTokens: Long = 0L,
+    val totalOutputTokens: Long = 0L,
+    val totalReasoningTokens: Long = 0L
+) {
+    val isEmpty: Boolean get() = records.isEmpty()
+    val totalActiveDurationMs: Long get() = totalModelDurationMs + totalToolDurationMs
+}

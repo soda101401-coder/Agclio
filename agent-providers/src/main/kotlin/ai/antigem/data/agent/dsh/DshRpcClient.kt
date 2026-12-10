@@ -15,7 +15,11 @@ import kotlinx.serialization.json.booleanOrNull
 import ai.antigem.protocol.dsh.DshRemoteException
 import ai.antigem.protocol.dsh.DshRpcOutcome
 import ai.antigem.protocol.dsh.DshSessionCreated
+import ai.antigem.protocol.dsh.DshAccountNotification
 import ai.antigem.protocol.dsh.DshActionCardResult
+import ai.antigem.protocol.dsh.DshScheduleDelivery
+import ai.antigem.protocol.dsh.DshScheduleEntry
+import ai.antigem.protocol.dsh.DshSessionReadFrame
 import ai.antigem.protocol.dsh.DshAgentPreset
 import ai.antigem.protocol.dsh.DshConfigurableProvider
 import ai.antigem.protocol.dsh.DshCredentialInfo
@@ -903,6 +907,123 @@ class DshRpcClient(
             status = res?.str("status") ?: "settled",
             reason = res?.str("reason"),
             phase = decision?.str("phase")
+        )
+    }
+
+    // ── Schedules (`schedule/*`), Account Notifications & Session Status ─────
+
+    suspend fun listSchedules(): List<DshScheduleEntry> =
+        DshExtensionsProtocol.decodeScheduleCatalog(call("schedule/catalog"))
+
+    suspend fun createSchedule(
+        title: String,
+        prompt: String,
+        timing: JsonObject,
+        targetSessionId: String? = null
+    ): DshScheduleEntry? {
+        val res = call(
+            "schedule/create",
+            requestArgs {
+                put("title", JsonPrimitive(title))
+                put("prompt", JsonPrimitive(prompt))
+                put("timing", timing)
+                if (!targetSessionId.isNullOrBlank()) {
+                    put("target", buildJsonObject {
+                        put("kind", JsonPrimitive("session"))
+                        put("sessionId", JsonPrimitive(targetSessionId))
+                    })
+                } else {
+                    put("target", buildJsonObject { put("kind", JsonPrimitive("new")) })
+                }
+            }
+        )
+        return DshExtensionsProtocol.decodeScheduleEntry(res)
+    }
+
+    suspend fun setScheduleActive(
+        id: String,
+        active: Boolean,
+        expectedUpdatedAt: String? = null
+    ): DshScheduleEntry? {
+        val res = call(
+            "schedule/edit",
+            requestArgs {
+                put("id", JsonPrimitive(id))
+                put("action", JsonPrimitive("update"))
+                put("patch", buildJsonObject { put("active", JsonPrimitive(active)) })
+                expectedUpdatedAt?.let { put("expectedUpdatedAt", JsonPrimitive(it)) }
+            }
+        )
+        return DshExtensionsProtocol.decodeScheduleEntry(res)
+    }
+
+    suspend fun deleteSchedule(id: String, expectedUpdatedAt: String? = null) {
+        call(
+            "schedule/edit",
+            requestArgs {
+                put("id", JsonPrimitive(id))
+                put("action", JsonPrimitive("delete"))
+                expectedUpdatedAt?.let { put("expectedUpdatedAt", JsonPrimitive(it)) }
+            }
+        )
+    }
+
+    suspend fun runScheduleNow(id: String) {
+        call("schedule/run", requestArgs { put("id", JsonPrimitive(id)) })
+    }
+
+    suspend fun deleteInactiveSchedules(): Int {
+        val obj = call("schedule/deleteInactive") as? JsonObject ?: return 0
+        return (obj["deletedCount"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
+            ?: (obj["count"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
+            ?: 0
+    }
+
+    suspend fun scheduleHistory(id: String, limit: Int = 15): List<DshScheduleDelivery> =
+        DshExtensionsProtocol.decodeScheduleHistory(
+            call("schedule/history", requestArgs {
+                put("id", JsonPrimitive(id))
+                put("limit", JsonPrimitive(limit))
+            })
+        )
+
+    suspend fun getAccountNotifications(): List<DshAccountNotification> =
+        DshExtensionsProtocol.decodeAccountNotifications(call("account/getNotifications", clientArgs()))
+
+    fun followSessionStatus(): Flow<DshSessionReadFrame> = flow {
+        while (true) {
+            val handle = mux.openStream("sessionStatus/follow")
+            try {
+                handle.asFlow().collect { item ->
+                    DshExtensionsProtocol.decodeSessionReadFrame(item)?.let { emit(it) }
+                }
+                delay(500L)
+            } catch (_: IOException) {
+                delay(1_000L)
+            }
+        }
+    }
+
+    suspend fun markSessionRead(sessionId: String, throughTurn: Int) {
+        call(
+            "sessionStatus/mark",
+            buildJsonObject {
+                put("sessionId", JsonPrimitive(sessionId))
+                put("action", buildJsonObject {
+                    put("type", JsonPrimitive("read"))
+                    put("throughTurn", JsonPrimitive(throughTurn))
+                })
+            }
+        )
+    }
+
+    suspend fun markSessionUnread(sessionId: String) {
+        call(
+            "sessionStatus/mark",
+            buildJsonObject {
+                put("sessionId", JsonPrimitive(sessionId))
+                put("action", buildJsonObject { put("type", JsonPrimitive("unread")) })
+            }
         )
     }
 

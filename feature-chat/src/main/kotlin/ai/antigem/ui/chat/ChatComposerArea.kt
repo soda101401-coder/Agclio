@@ -449,6 +449,20 @@ internal fun ChatComposerArea(
 
                 val availability = resolveComposerAvailability(state, activeControls, hasBackendControls)
 
+                // DSH account quota / session-expired / sign-in-required inline alert banner.
+                val dshAccountAlert by viewModel.dshBackend.accountAlert.collectAsStateWithLifecycle()
+                val dshAccountState by viewModel.dshBackend.accountState.collectAsStateWithLifecycle()
+                DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && dshAccountAlert != null) {
+                    dshAccountAlert?.let { alert ->
+                        ai.antigem.ui.dsh.DshAccountAlertBanner(
+                            alert = alert,
+                            topUpUrl = dshAccountState.links?.topUpUrl,
+                            onSignIn = { viewModel.dshBackend.startOfficialSignIn(autoInstallIfMissing = false) },
+                            onDismiss = { viewModel.dshBackend.dismissAccountAlert() }
+                        )
+                    }
+                }
+
                 // Shared Plan Mode status pill with one-tap exit across DSH, Codex, and Claude.
                 val dshActionCards by viewModel.dshBackend.actionCards.collectAsStateWithLifecycle()
                 DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && dshActionCards.isNotEmpty()) {
@@ -461,6 +475,7 @@ internal fun ChatComposerArea(
                 val dshGoal by viewModel.dshBackend.goalState.collectAsStateWithLifecycle()
                 val dshTeam by viewModel.dshBackend.agentTeamState.collectAsStateWithLifecycle()
                 val dshJobs by viewModel.dshBackend.backgroundJobs.collectAsStateWithLifecycle()
+                val dshTrajectory by viewModel.dshBackend.trajectory.collectAsStateWithLifecycle()
                 DsExpandableContent(expanded = state.isDshChat && !isReadOnlyChat && dshGoal?.isVisible == true) {
                     dshGoal?.let { g ->
                         ai.antigem.ui.dsh.DshGoalBar(
@@ -477,6 +492,7 @@ internal fun ChatComposerArea(
                         backend = viewModel.dshBackend,
                         jobs = dshJobs,
                         teamState = dshTeam,
+                        trajectory = dshTrajectory,
                         onInsertMention = { mention ->
                             inputState.edit {
                                 val prefix = if (length > 0 && !asCharSequence().endsWith(" ")) " " else ""

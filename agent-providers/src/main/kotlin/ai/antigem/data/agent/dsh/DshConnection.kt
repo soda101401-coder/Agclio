@@ -7,8 +7,11 @@ import ai.antigem.protocol.dsh.DshRpcOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import java.io.EOFException
+import java.net.Proxy
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.WebSocket
@@ -65,15 +68,17 @@ class DshConnection(
         var lastHeaderCount = 0
         for (url in candidates) {
             val req = baseRequestBuilder(url).get().build()
-            noRedirectClient.newCall(req).execute().use { resp ->
-                lastStatus = resp.code
-                val setCookies = resp.headers("Set-Cookie")
-                lastHeaderCount = setCookies.size
-                val parsed = parseAuthCookie(setCookies, authority)
-                if (parsed != null) {
-                    cookie = parsed
-                    return@withContext parsed
+            val parsed = executeWithEofRetry {
+                noRedirectClient.newCall(req).execute().use { resp ->
+                    lastStatus = resp.code
+                    val setCookies = resp.headers("Set-Cookie")
+                    lastHeaderCount = setCookies.size
+                    parseAuthCookie(setCookies, authority)
                 }
+            }
+            if (parsed != null) {
+                cookie = parsed
+                return@withContext parsed
             }
         }
         throw DshProtocolException(
@@ -105,15 +110,17 @@ class DshConnection(
             .header("Accept", "application/json")
             .build()
 
-        httpClient.newCall(req).execute().use { resp ->
-            val text = resp.body?.string().orEmpty()
-            if (resp.code == 401 || resp.code == 403) {
-                throw HttpStatusException(resp.code, "DSH 会话未鉴权或已过期")
+        executeWithEofRetry {
+            httpClient.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (resp.code == 401 || resp.code == 403) {
+                    throw HttpStatusException(resp.code, "DSH 会话未鉴权或已过期")
+                }
+                if (resp.code !in 200..299) {
+                    throw HttpStatusException(resp.code, text.take(240).ifBlank { resp.message })
+                }
+                DshProtocol.decodeRpcResponse(text)
             }
-            if (resp.code !in 200..299) {
-                throw HttpStatusException(resp.code, text.take(240).ifBlank { resp.message })
-            }
-            DshProtocol.decodeRpcResponse(text)
         }
     }
 
@@ -227,7 +234,25 @@ class DshConnection(
             return if (uri.port > 0) "$host:${uri.port}" else host
         }
 
+        private inline fun <T> executeWithEofRetry(block: () -> T): T {
+            return try {
+                block()
+            } catch (e: IOException) {
+                val msg = e.message.orEmpty()
+                val isStaleSocket = e is EOFException ||
+                    msg.contains("unexpected end of stream", ignoreCase = true) ||
+                    msg.contains("connection reset", ignoreCase = true)
+                if (!isStaleSocket) throw e
+                block()
+            }
+        }
+
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .proxy(Proxy.NO_PROXY)
+            // Keep idle timeout below Node.js http.Server's 5s keepAliveTimeout to avoid
+            // stale keep-alive sockets raising "unexpected end of stream" on loopback.
+            .connectionPool(ConnectionPool(5, 3, TimeUnit.SECONDS))
+            .retryOnConnectionFailure(true)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)

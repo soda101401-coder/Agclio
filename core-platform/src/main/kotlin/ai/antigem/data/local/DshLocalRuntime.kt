@@ -1,5 +1,7 @@
 package ai.antigem.data.local
 
+import ai.antigem.data.agent.AgentPreferences
+import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -67,8 +69,39 @@ object DshLocalRuntime {
         onStateChanged = { _status.value = it.toStatus() },
     )
 
+    val bindingRevision = daemon.bindingRevision
+
+    fun isAgentEnabled(context: Context): Boolean =
+        !AgentPreferences.hasChosenSync(context) || AgentKind.DSH in AgentPreferences.enabledSync(context)
+
+    fun usesRemoteEndpoint(context: Context): Boolean =
+        context.applicationContext
+            .getSharedPreferences("dsh_prefs", Context.MODE_PRIVATE)
+            .getString("remote_base_url", "")
+            .orEmpty()
+            .isNotBlank()
+
     fun currentSession(): RunningSession? =
         daemon.currentSession()?.toRunningSession()
+
+    /**
+     * Pre-warms local `dsh web` on app launch (matching AGY/Codex/OpenCode):
+     * runs only when DSH is enabled, not pointing to a remote endpoint, and `@deepseek-ai/dsh`
+     * is already installed in the active runtime. Never triggers npm downloads.
+     */
+    internal suspend fun prewarmIfInstalled(
+        context: Context,
+        restart: Boolean = false,
+        hostProvider: (suspend () -> RustLocalBridge.Session)? = null,
+    ): RunningSession? {
+        if (!isAgentEnabled(context) || usesRemoteEndpoint(context)) return null
+        return daemon.prewarmIfInstalled(
+            context = context,
+            preferredPort = DEFAULT_PORT,
+            restart = restart,
+            hostProvider = hostProvider,
+        )?.toRunningSession()
+    }
 
     /** Probes whether `dsh` is installed and syncs running state from the Rust host. */
     suspend fun probe(context: Context): Status =

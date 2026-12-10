@@ -205,6 +205,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             RuntimeExecutionAgent.CODEX -> "Codex"
             RuntimeExecutionAgent.CLAUDE -> "Claude Code"
             RuntimeExecutionAgent.OPENCODE -> "OpenCode"
+            RuntimeExecutionAgent.DSH -> "DeepSeek DSH"
             RuntimeExecutionAgent.OTHER -> stringResource(R.string.runtime_local_agent_other)
             null -> null
         }
@@ -230,6 +231,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             RuntimeExecutionAgent.CLAUDE -> "Claude Code"
             RuntimeExecutionAgent.AGY -> "AGY Hub"
             RuntimeExecutionAgent.OPENCODE -> "OpenCode"
+            RuntimeExecutionAgent.DSH -> "DeepSeek DSH"
             RuntimeExecutionAgent.OTHER -> stringResource(R.string.runtime_local_agent_other)
         }
         val phase = if (row.agent == RuntimeExecutionAgent.AGY &&
