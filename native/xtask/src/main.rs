@@ -23,7 +23,7 @@ Commands:
   rust-test          Run Rust workspace unit tests and host process smoke tests
   rust-validate      Check workspace boundary, host targets, and optional Android NDK target
   linux-server       Build, test, and package Linux server binaries (x86_64 / aarch64)
-  native-executors   Manage decoupled Crest, Termux JNI, and PRoot bundles
+  native-executors   Manage decoupled Crest, Termux JNI, PRoot, and Burrow bundles
                      (fingerprint | build | verify | package | prepare)
   apk                Assemble and verify ARM64 Android APK
                      (--mode debug|isolated-preview|release-fast|release)

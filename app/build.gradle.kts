@@ -69,6 +69,7 @@ val rustCodexPackaged = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_local_br
 val runtimeCoreInput = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_runtime_core.so")
 val localBridgeInput = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_local_bridge.so")
 val crestLauncherInput = layout.buildDirectory.file("crest/jniLibs/arm64-v8a/libcrest_chroot.so").get().asFile
+val burrowLauncherInput = layout.buildDirectory.file("burrow/jniLibs/arm64-v8a/libburrow.so").get().asFile
 val enhancedSourceStaged = prootProfile == "enhanced" && prootCandidateDir != null
 // Task actions read managed inputs, not the enclosing Gradle script.
 abstract class VerifyNativeInputsTask : DefaultTask() {
@@ -77,6 +78,7 @@ abstract class VerifyNativeInputsTask : DefaultTask() {
     @get:Input abstract val runtimePath: Property<String>
     @get:Input abstract val bridgePath: Property<String>
     @get:Input abstract val crestPath: Property<String>
+    @get:Input abstract val burrowPath: Property<String>
 
     private fun exists(path: String): Boolean = path.isNotEmpty() && File(path).isFile
 
@@ -93,6 +95,9 @@ abstract class VerifyNativeInputsTask : DefaultTask() {
                 "Formal ARM64 release requires the pinned Crest launcher"
             }
         }
+        require(exists(burrowPath.get())) {
+            "ARM64 APK builds require the locked experimental Burrow launcher"
+        }
     }
 }
 // Both APK variants use the same managed inputs and task wiring.
@@ -103,6 +108,7 @@ listOf("Debug", "Release").forEach { variant ->
         runtimePath.set(runtimeCoreInput?.absolutePath.orEmpty())
         bridgePath.set(localBridgeInput?.absolutePath.orEmpty())
         crestPath.set(crestLauncherInput.absolutePath)
+        burrowPath.set(burrowLauncherInput.absolutePath)
     }
     val consumers = setOf("merge${variant}JniLibFolders", "merge${variant}NativeLibs",
         "merge${variant}Assets", "package$variant")
@@ -146,6 +152,8 @@ android {
         jniLibs.srcDir(prootInputDir.resolve("jniLibs"))
         assets.srcDir(prootInputDir.resolve("assets"))
         jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("termux-jni/jniLibs"))
+        jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("burrow/jniLibs"))
+        assets.srcDir(layout.buildDirectory.get().asFile.resolve("burrow/assets"))
         rustRuntimeJniDir?.let { jniLibs.srcDir(it) }
     }
 
@@ -218,7 +226,7 @@ android {
         excludes += "**/libagclio_codex_cloud.so"
         pickFirsts += "lib/arm64-v8a/libtermux.so"
         useLegacyPackaging = true
-        keepDebugSymbols += setOf("**/libcrest_chroot.so", "**/libagclio_proot*.so", "**/libtermux.so")
+        keepDebugSymbols += setOf("**/libcrest_chroot.so", "**/libagclio_proot*.so", "**/libburrow.so", "**/libtermux.so")
         if (rustRuntimeJniDir != null) keepDebugSymbols += setOf("**/libagclio_runtime_core.so", "**/libagclio_local_bridge.so")
       }
       resources {

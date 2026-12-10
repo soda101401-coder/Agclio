@@ -20,6 +20,7 @@ pub struct ExecutorsLock {
     pub crest: CrestLock,
     pub termux_jni: TermuxJniLock,
     pub proot: ProotLock,
+    pub burrow: BurrowLock,
     pub release_tag_prefix: String,
 }
 
@@ -44,6 +45,13 @@ pub struct ProotLock {
     pub source_lock: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct BurrowLock {
+    pub repository: String,
+    pub revision: String,
+    pub binary_name: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecutorsManifest {
     pub schema: u32,
@@ -56,6 +64,7 @@ pub struct ExecutorsManifest {
     pub crest_tar_sha256: String,
     pub termux_jni_tar_sha256: String,
     pub proot_tar_sha256: String,
+    pub burrow_tar_sha256: String,
 }
 
 pub fn read_lock(root: &Path) -> Result<ExecutorsLock> {
@@ -76,6 +85,8 @@ pub fn compute_inputs_fingerprint(root: &Path, lock: &ExecutorsLock) -> Result<S
         root.join("scripts/verify-proot-bundle.py"),
         root.join("scripts/proot_source_identity.py"),
         root.join("native/runtime-core/verify_elf.py"),
+        root.join("native/xtask/src/executors.rs"),
+        root.join("native/xtask/src/elf.rs"),
     ];
 
     let patches_dir = root.join("native/proot/patches");
@@ -180,6 +191,39 @@ pub fn verify_proot_dir(
         cmd.arg("--apk").arg(apk_path);
     }
     run_cmd(&mut cmd, "verify-proot-bundle.py")
+}
+
+pub fn verify_burrow_dir(lock: &ExecutorsLock, burrow_dir: &Path) -> Result<()> {
+    let expected_source = format!("{}\n{}\n", lock.burrow.repository, lock.burrow.revision);
+    let actual_source = fs::read_to_string(burrow_dir.join("source.txt"))
+        .map_err(|e| format!("Missing burrow source.txt: {e}"))?;
+    if actual_source != expected_source {
+        return Err("Burrow source.txt does not match locked repository/revision".to_string());
+    }
+
+    let binary_rel = format!("jniLibs/{}/{}", lock.abi, lock.burrow.binary_name);
+    let binary_path = burrow_dir.join(&binary_rel);
+    verify_elf_file(&binary_path, ElfRole::Loader, None, None)?;
+
+    let mut expected_sums = String::new();
+    for rel in [binary_rel.as_str(), "LICENSE", "source.txt"] {
+        let digest = sha256_file(&burrow_dir.join(rel))?;
+        expected_sums.push_str(&format!("{digest}  {rel}\n"));
+    }
+    let actual_sums = fs::read_to_string(burrow_dir.join("SHA256SUMS"))
+        .map_err(|e| format!("Missing burrow SHA256SUMS: {e}"))?;
+    if actual_sums != expected_sums {
+        return Err("Burrow SHA256SUMS mismatch".to_string());
+    }
+
+    let top_license = fs::read(burrow_dir.join("LICENSE"))
+        .map_err(|e| format!("Missing burrow LICENSE: {e}"))?;
+    let asset_license = fs::read(burrow_dir.join("assets/burrow/LICENSE"))
+        .map_err(|e| format!("Missing burrow assets/burrow/LICENSE: {e}"))?;
+    if top_license != asset_license {
+        return Err("Burrow asset assets/burrow/LICENSE differs from LICENSE".to_string());
+    }
+    Ok(())
 }
 
 fn build_crest(lock: &ExecutorsLock, output_dir: &Path) -> Result<()> {
@@ -368,6 +412,105 @@ fn build_proot(root: &Path, lock: &ExecutorsLock, ndk_dir: &Path, proot_dir: &Pa
     Ok(digest)
 }
 
+fn build_burrow(root: &Path, lock: &ExecutorsLock, ndk_dir: &Path, burrow_dir: &Path) -> Result<()> {
+    let timer = StageTimer::start("build-burrow");
+    verify_ndk_dir(root, ndk_dir)?;
+    let llvm_bin = find_ndk_llvm_bin(ndk_dir)?;
+    let clang = llvm_bin.join("clang");
+    if !clang.is_file() {
+        return Err(format!("NDK clang not found: {}", clang.display()));
+    }
+
+    let temp_src = env::temp_dir().join(format!("agclio-burrow-src-{}", std::process::id()));
+    if temp_src.exists() {
+        let _ = fs::remove_dir_all(&temp_src);
+    }
+    fs::create_dir_all(&temp_src)
+        .map_err(|e| format!("Failed to create {}: {e}", temp_src.display()))?;
+
+    let build_res = (|| -> Result<()> {
+        run_cmd(
+            Command::new("git").args(["init", "-q"]).arg(&temp_src),
+            "git init burrow",
+        )?;
+        run_cmd(
+            Command::new("git")
+                .arg("-C")
+                .arg(&temp_src)
+                .args(["fetch", "--depth=1", &lock.burrow.repository, &lock.burrow.revision]),
+            "git fetch burrow",
+        )?;
+        run_cmd(
+            Command::new("git")
+                .arg("-C")
+                .arg(&temp_src)
+                .args(["checkout", "--detach", "FETCH_HEAD"]),
+            "git checkout burrow",
+        )?;
+        let head = capture_cmd(
+            Command::new("git")
+                .arg("-C")
+                .arg(&temp_src)
+                .args(["rev-parse", "HEAD"]),
+            "git rev-parse burrow",
+        )?;
+        if head.trim() != lock.burrow.revision {
+            return Err(format!("Burrow revision mismatch: {}", head.trim()));
+        }
+
+        fs::create_dir_all(burrow_dir)
+            .map_err(|e| format!("Failed to create {}: {e}", burrow_dir.display()))?;
+        let obj_dir = burrow_dir.join("obj");
+        if obj_dir.exists() {
+            let _ = fs::remove_dir_all(&obj_dir);
+        }
+        let output = obj_dir.join(&lock.burrow.binary_name);
+        let jobs = available_jobs().to_string();
+        run_cmd(
+            Command::new("make")
+                .arg("-C")
+                .arg(&temp_src)
+                .arg(format!("CC={}", clang.display()))
+                .arg("TARGET=aarch64-linux-gnu")
+                .arg(format!("OUT={}", output.display()))
+                .args(["-j", &jobs]),
+            "make Burrow",
+        )?;
+
+        let launcher = burrow_dir
+            .join("jniLibs")
+            .join(&lock.abi)
+            .join(&lock.burrow.binary_name);
+        install_if_changed(&output, &launcher, 0o755)?;
+        let _ = fs::remove_dir_all(&obj_dir);
+
+        let assets_burrow = burrow_dir.join("assets/burrow");
+        fs::create_dir_all(&assets_burrow)
+            .map_err(|e| format!("Failed to create {}: {e}", assets_burrow.display()))?;
+        install_if_changed(&temp_src.join("LICENSE"), &burrow_dir.join("LICENSE"), 0o644)?;
+        install_if_changed(&temp_src.join("LICENSE"), &assets_burrow.join("LICENSE"), 0o644)?;
+        let source_txt = format!("{}\n{}\n", lock.burrow.repository, lock.burrow.revision);
+        fs::write(burrow_dir.join("source.txt"), &source_txt)
+            .map_err(|e| format!("Failed to write burrow source.txt: {e}"))?;
+
+        let binary_rel = format!("jniLibs/{}/{}", lock.abi, lock.burrow.binary_name);
+        let mut sums = String::new();
+        for rel in [binary_rel.as_str(), "LICENSE", "source.txt"] {
+            let digest = sha256_file(&burrow_dir.join(rel))?;
+            sums.push_str(&format!("{digest}  {rel}\n"));
+        }
+        fs::write(burrow_dir.join("SHA256SUMS"), sums)
+            .map_err(|e| format!("Failed to write burrow SHA256SUMS: {e}"))?;
+        verify_burrow_dir(lock, burrow_dir)?;
+        Ok(())
+    })();
+
+    let _ = fs::remove_dir_all(&temp_src);
+    build_res?;
+    timer.finish();
+    Ok(())
+}
+
 pub fn run_native_executors_cmd(root: &Path, args: &[String]) -> Result<()> {
     let sub = args.first().map(String::as_str).unwrap_or("");
     let rest = if args.len() > 1 { &args[1..] } else { &[] };
@@ -421,6 +564,7 @@ fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
     let mut component = "all".to_string();
     let mut crest_dir = root.join("app/build/crest");
     let mut termux_dir = root.join("app/build/termux-jni");
+    let mut burrow_dir = root.join("app/build/burrow");
     let mut proot_dir: Option<PathBuf> = None;
     let mut ndk_dir: Option<PathBuf> = env::var("ANDROID_NDK_HOME")
         .ok()
@@ -442,6 +586,10 @@ fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
             "--termux-dir" => {
                 i += 1;
                 termux_dir = PathBuf::from(args.get(i).ok_or("--termux-dir requires a path")?);
+            }
+            "--burrow-dir" => {
+                i += 1;
+                burrow_dir = PathBuf::from(args.get(i).ok_or("--burrow-dir requires a path")?);
             }
             "--proot-dir" => {
                 i += 1;
@@ -467,6 +615,10 @@ fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
             let ndk = ndk_dir.ok_or("Set ANDROID_NDK_HOME or pass --ndk")?;
             build_termux_jni(root, &lock, &ndk, &termux_dir)?;
         }
+        "burrow" => {
+            let ndk = ndk_dir.ok_or("Set ANDROID_NDK_HOME or pass --ndk")?;
+            build_burrow(root, &lock, &ndk, &burrow_dir)?;
+        }
         "proot" => {
             let ndk = ndk_dir.ok_or("Set ANDROID_NDK_HOME or pass --ndk")?;
             let proot = proot_dir.ok_or("--proot-dir is required for proot build")?;
@@ -481,13 +633,14 @@ fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
             let proot = proot_dir.ok_or("--proot-dir is required for full build")?;
             build_crest(&lock, &crest_dir)?;
             build_termux_jni(root, &lock, &ndk, &termux_dir)?;
+            build_burrow(root, &lock, &ndk, &burrow_dir)?;
             let digest = build_proot(root, &lock, &ndk, &proot)?;
             if let Some(out) = provenance_out {
                 fs::write(&out, format!("{digest}  assets/proot/provenance.json\n"))
                     .map_err(|e| format!("Failed to write {}: {e}", out.display()))?;
             }
         }
-        other => return Err(format!("Unknown component: {other} (expected all|crest|termux-jni|proot)")),
+        other => return Err(format!("Unknown component: {other} (expected all|crest|termux-jni|burrow|proot)")),
     }
     Ok(())
 }
@@ -495,6 +648,7 @@ fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
 fn cmd_verify(root: &Path, args: &[String]) -> Result<()> {
     let mut crest_dir = root.join("app/build/crest");
     let mut termux_dir = root.join("app/build/termux-jni");
+    let mut burrow_dir = root.join("app/build/burrow");
     let mut proot_dir: Option<PathBuf> = None;
     let mut proot_sha256: Option<String> = None;
 
@@ -508,6 +662,10 @@ fn cmd_verify(root: &Path, args: &[String]) -> Result<()> {
             "--termux-dir" => {
                 i += 1;
                 termux_dir = PathBuf::from(args.get(i).ok_or("--termux-dir requires a path")?);
+            }
+            "--burrow-dir" => {
+                i += 1;
+                burrow_dir = PathBuf::from(args.get(i).ok_or("--burrow-dir requires a path")?);
             }
             "--proot-dir" => {
                 i += 1;
@@ -525,6 +683,7 @@ fn cmd_verify(root: &Path, args: &[String]) -> Result<()> {
     let lock = read_lock(root)?;
     verify_crest_dir(&lock, &crest_dir)?;
     verify_termux_jni_dir(&lock, &termux_dir)?;
+    verify_burrow_dir(&lock, &burrow_dir)?;
     if let Some(proot) = proot_dir {
         let digest = match proot_sha256 {
             Some(d) => d,
@@ -539,6 +698,7 @@ fn cmd_verify(root: &Path, args: &[String]) -> Result<()> {
 fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
     let mut crest_dir = root.join("app/build/crest");
     let mut termux_dir = root.join("app/build/termux-jni");
+    let mut burrow_dir = root.join("app/build/burrow");
     let mut proot_dir: Option<PathBuf> = None;
     let mut out_dir: Option<PathBuf> = None;
 
@@ -552,6 +712,10 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
             "--termux-dir" => {
                 i += 1;
                 termux_dir = PathBuf::from(args.get(i).ok_or("--termux-dir requires a path")?);
+            }
+            "--burrow-dir" => {
+                i += 1;
+                burrow_dir = PathBuf::from(args.get(i).ok_or("--burrow-dir requires a path")?);
             }
             "--proot-dir" => {
                 i += 1;
@@ -575,6 +739,7 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
     let proot_digest = sha256_file(&proot_dir.join("assets/proot/provenance.json"))?;
     verify_crest_dir(&lock, &crest_dir)?;
     verify_termux_jni_dir(&lock, &termux_dir)?;
+    verify_burrow_dir(&lock, &burrow_dir)?;
     verify_proot_dir(root, &lock, &proot_dir, &proot_digest, None)?;
 
     fs::create_dir_all(&out_dir)
@@ -596,6 +761,14 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
     let termux_tar = out_dir.join("termux-jni.tar.gz");
     tar_gz_dirs(&termux_tar, termux_parent, &[termux_name])?;
 
+    let burrow_parent = burrow_dir.parent().ok_or("Invalid burrow dir")?;
+    let burrow_name = burrow_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("Invalid burrow dir name")?;
+    let burrow_tar = out_dir.join("burrow.tar.gz");
+    tar_gz_dirs(&burrow_tar, burrow_parent, &[burrow_name])?;
+
     let proot_parent = proot_dir.parent().ok_or("Invalid proot dir")?;
     let proot_name = proot_dir
         .file_name()
@@ -605,7 +778,7 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
     tar_gz_dirs(&proot_tar, proot_parent, &[proot_name])?;
 
     let manifest = ExecutorsManifest {
-        schema: 1,
+        schema: 2,
         abi: lock.abi.clone(),
         ndk: lock.ndk.clone(),
         inputs_fingerprint: fp,
@@ -615,6 +788,7 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
         crest_tar_sha256: sha256_file(&crest_tar)?,
         termux_jni_tar_sha256: sha256_file(&termux_tar)?,
         proot_tar_sha256: sha256_file(&proot_tar)?,
+        burrow_tar_sha256: sha256_file(&burrow_tar)?,
     };
 
     let manifest_path = out_dir.join("native-executors-manifest.json");
@@ -636,6 +810,7 @@ fn cmd_package(root: &Path, args: &[String]) -> Result<()> {
             "crest.tar.gz",
             "termux-jni.tar.gz",
             "proot.tar.gz",
+            "burrow.tar.gz",
             "proot-provenance.sha256",
             "native-executors-manifest.json",
         ],
@@ -691,7 +866,8 @@ fn cmd_prepare(root: &Path, args: &[String]) -> Result<()> {
     let crest_tar = bundle_dir.join("crest.tar.gz");
     let termux_tar = bundle_dir.join("termux-jni.tar.gz");
     let proot_tar = bundle_dir.join("proot.tar.gz");
-    if (!manifest_path.is_file() || !crest_tar.is_file() || !termux_tar.is_file() || !proot_tar.is_file())
+    let burrow_tar = bundle_dir.join("burrow.tar.gz");
+    if (!manifest_path.is_file() || !crest_tar.is_file() || !termux_tar.is_file() || !proot_tar.is_file() || !burrow_tar.is_file())
         && unified_tar.is_file()
     {
         untar_gz(&unified_tar, &bundle_dir)?;
@@ -708,6 +884,9 @@ fn cmd_prepare(root: &Path, args: &[String]) -> Result<()> {
             manifest.inputs_fingerprint, expected_fp
         ));
     }
+    if manifest.schema != 2 {
+        return Err(format!("Unsupported native executors manifest schema: {}", manifest.schema));
+    }
     if manifest.abi != lock.abi || manifest.ndk != lock.ndk {
         return Err("Native executors ABI/NDK mismatch".to_string());
     }
@@ -721,15 +900,20 @@ fn cmd_prepare(root: &Path, args: &[String]) -> Result<()> {
     if sha256_file(&proot_tar)? != manifest.proot_tar_sha256 {
         return Err("proot.tar.gz SHA-256 mismatch".to_string());
     }
+    if sha256_file(&burrow_tar)? != manifest.burrow_tar_sha256 {
+        return Err("burrow.tar.gz SHA-256 mismatch".to_string());
+    }
 
     let app_build = root.join("app/build");
     untar_gz(&crest_tar, &app_build)?;
     untar_gz(&termux_tar, &app_build)?;
+    untar_gz(&burrow_tar, &app_build)?;
     untar_gz(&proot_tar, &proot_parent_dest)?;
 
     let proot_dir = proot_parent_dest.join("agclio-proot-source");
     verify_crest_dir(&lock, &app_build.join("crest"))?;
     verify_termux_jni_dir(&lock, &app_build.join("termux-jni"))?;
+    verify_burrow_dir(&lock, &app_build.join("burrow"))?;
     verify_proot_dir(root, &lock, &proot_dir, &manifest.proot_provenance_sha256, None)?;
 
     if write_github_env {
@@ -767,5 +951,43 @@ mod tests {
         assert_eq!(fp1, fp2);
         let tag = release_tag_for(&lock, &fp1);
         assert!(tag.starts_with("native-executors-arm64-"));
+    }
+
+    #[test]
+    fn locks_burrow_revision_and_manifest_archive() {
+        let root = repo_root().unwrap();
+        let lock = read_lock(&root).unwrap();
+        assert_eq!(lock.burrow.repository, "https://github.com/RickyTr99/burrow.git");
+        assert_eq!(lock.burrow.revision, "a41d53cb6e45ae5050e0a3b3e2753b5a413a5cce");
+        assert_eq!(lock.burrow.binary_name, "libburrow.so");
+
+        let manifest = ExecutorsManifest {
+            schema: 2,
+            abi: lock.abi.clone(),
+            ndk: lock.ndk.clone(),
+            inputs_fingerprint: "f".repeat(64),
+            release_tag: "test".to_string(),
+            proot_profile: lock.proot.profile.clone(),
+            proot_provenance_sha256: "p".repeat(64),
+            crest_tar_sha256: "c".repeat(64),
+            termux_jni_tar_sha256: "t".repeat(64),
+            proot_tar_sha256: "r".repeat(64),
+            burrow_tar_sha256: "b".repeat(64),
+        };
+        assert_eq!(manifest.burrow_tar_sha256, "b".repeat(64));
+    }
+
+    #[test]
+    fn burrow_verification_rejects_unlocked_source_identity() {
+        let root = repo_root().unwrap();
+        let lock = read_lock(&root).unwrap();
+        let dir = std::env::temp_dir().join(format!("agclio-burrow-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("source.txt"), "https://example.invalid/burrow.git\nwrong\n").unwrap();
+        let result = verify_burrow_dir(&lock, &dir);
+        let _ = fs::remove_dir_all(&dir);
+        let error = result.expect_err("unlocked Burrow source must be rejected");
+        assert!(error.contains("source.txt"));
     }
 }

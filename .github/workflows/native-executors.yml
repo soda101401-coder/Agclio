@@ -104,7 +104,7 @@ jobs:
           if-no-files-found: error
 
   native-executors:
-    name: Prepare or Build Native Executors (PRoot, Crest, Termux JNI)
+    name: Prepare or Build Native Executors (PRoot, Crest, Burrow, Termux JNI)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -198,7 +198,7 @@ jobs:
               --target "$GITHUB_SHA" \
               --prerelease \
               --title "Native Executors ($TAG)" \
-              --notes "Locked ARM64 native executors (PRoot enhanced, Crest-Chroot, Termux JNI 16KB).\n\nInputs fingerprint: \`$FP\`"
+              --notes "Locked ARM64 native executors (PRoot enhanced, Crest-Chroot, Burrow experimental, Termux JNI 16KB).\n\nInputs fingerprint: \`$FP\`"
           fi
 
       - name: Upload native executors artifact
