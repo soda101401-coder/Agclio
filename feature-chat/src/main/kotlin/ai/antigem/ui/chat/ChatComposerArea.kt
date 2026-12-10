@@ -206,7 +206,7 @@ internal fun ChatComposerArea(
     LaunchedEffect(state.activeConversationKey, state.isModelPopoverOpen, state.isAttachmentMenuOpen, state.isReadOnlyChat, state.isActivelyRunning) {
         workspaceExpanded = false
     }
-    LaunchedEffect(state.activeConversationKey) {
+    LaunchedEffect(state.activeConversationKey, state.isReadOnlyChat, state.isPaseoChat) {
         quickModelOpen = false
         quickDrag.clear()
     }
@@ -515,13 +515,18 @@ internal fun ChatComposerArea(
                         {
                             callbacks.onSetModelPopoverOpen(false)
                             workspaceExpanded = false
-                            quickDrag.clear()
+                            quickDrag.begin()
                             quickModelOpen = true
                         }
                     } else null,
                     onQuickModelDragMove = { pos -> if (quickModelOpen) quickDrag.move(pos) },
                     onQuickModelDragEnd = { committed ->
-                        finishQuickModel(if (committed) quickDrag.pick() else null)
+                        if (quickModelOpen) {
+                            when (val release = quickDrag.release(committed)) {
+                                QuickModelRelease.KeepOpen -> Unit
+                                is QuickModelRelease.Close -> finishQuickModel(release.picked)
+                            }
+                        }
                     },
                     isAttachmentMenuOpen = state.isAttachmentMenuOpen,
                     contextState = if (state.showContextUsage) state.activeContextState else null,
@@ -832,7 +837,7 @@ internal fun ChatComposerArea(
     )
 
     val quickAnchor = modelAnchor
-    if (quickModelOpen && quickAnchor != null && composerWidthPx > 0 && !state.isPaseoChat) {
+    if (quickModelOpen && quickAnchor != null && composerWidthPx > 0 && !state.isPaseoChat && !state.isReadOnlyChat) {
         val claudeInfos = if (state.isClaudeChat) claudeBackend.modelInfos.collectAsStateWithLifecycle().value else emptyList()
         val activeQuickModelId = activeControls?.modelId?.takeIf { currentConv?.acpProvider != null }
             ?: state.selectedModelId

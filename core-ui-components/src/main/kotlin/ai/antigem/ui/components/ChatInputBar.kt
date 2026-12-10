@@ -529,6 +529,7 @@ fun ChatInputBar(
                                                     longPressTriggered = true
                                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                     currentDragStart?.invoke()
+                                                    var sliding = false
                                                     while (true) {
                                                         // Keep the original pointer, even outside the trigger.
                                                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -539,7 +540,12 @@ fun ChatInputBar(
                                                         // The popup has a separate window; both sides use screen pixels.
                                                         val position = coords.localToScreen(change.position)
                                                         if (!position.x.isFinite() || !position.y.isFinite()) break
-                                                        currentDragMove?.invoke(position)
+                                                        // A stationary long press opens a persistent menu.
+                                                        // Take slide-selection ownership only past the same slop as history.
+                                                        if (sliding || (change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                                            sliding = true
+                                                            currentDragMove?.invoke(position)
+                                                        }
                                                         change.consume()
                                                         if (!change.pressed) {
                                                             longPressTriggered = false

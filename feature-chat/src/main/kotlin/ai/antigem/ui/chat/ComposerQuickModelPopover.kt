@@ -37,12 +37,21 @@ internal data class QuickModelEntry(
     val isMore: Boolean = false
 )
 
+internal sealed interface QuickModelRelease {
+    data object KeepOpen : QuickModelRelease
+    data class Close(val picked: QuickModelEntry?) : QuickModelRelease
+}
+
 /** The finger belongs to the activity, while menu rows belong to a Popup window.
  * Keep their hit test in screen coordinates and resolve the release synchronously.
  */
 internal class QuickModelDragState {
     private val rows = mutableMapOf<String, Pair<QuickModelEntry, () -> Rect?>>()
     var finger: Offset? = null
+        private set
+    var pointerHeld by mutableStateOf(false)
+        private set
+    var sliding by mutableStateOf(false)
         private set
     private var viewport: (() -> Rect?)? = null
     var hovered by mutableStateOf<QuickModelEntry?>(null)
@@ -62,7 +71,13 @@ internal class QuickModelDragState {
         hovered = pick()
     }
 
+    fun begin() {
+        clear()
+        pointerHeld = true
+    }
+
     fun move(position: Offset) {
+        sliding = true
         finger = position
         hovered = pick()
     }
@@ -75,7 +90,15 @@ internal class QuickModelDragState {
         }?.first
     }
 
+    fun release(committed: Boolean): QuickModelRelease {
+        pointerHeld = false
+        return if (committed && !sliding) QuickModelRelease.KeepOpen
+        else QuickModelRelease.Close(if (committed) pick() else null)
+    }
+
     fun clear() {
+        pointerHeld = false
+        sliding = false
         rows.clear()
         viewport = null
         finger = null
@@ -84,7 +107,7 @@ internal class QuickModelDragState {
 }
 
 /**
- * Telegram-style press-and-drag quick model picker card.
+ * Long press opens the model picker; slide-select or release and browse normally.
  * Strictly follows [DsFloatingPopover] + [DsButtonAnchoredPopup] card standards.
  */
 @Composable
@@ -102,13 +125,13 @@ internal fun ComposerQuickModelPopover(
     val density = LocalDensity.current
     val rowHeight = AntiGemDesign.sizes.touchTarget * maxOf(1f, density.fontScale / 1.4f)
     val scroll = rememberScrollState()
-    val resolvedHover = drag.hovered
-    val highlightIndex = entries.indexOfFirst { it.id == resolvedHover?.id }
+    val resolvedHover = drag.hovered.takeIf { drag.sliding }
+    val highlightIndex = entries.indexOfFirst { it.id == if (drag.sliding) resolvedHover?.id else currentModelId }
     LaunchedEffect(resolvedHover?.id) {
         if (resolvedHover != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
     GestureMenuAutoScroll(
-        active = true,
+        active = drag.sliding,
         scroll = scroll,
         finger = { drag.finger },
         viewport = drag::viewportBounds,
@@ -117,8 +140,8 @@ internal fun ComposerQuickModelPopover(
 
     DsButtonAnchoredPopup(
         anchor = anchor,
-        focusable = false,
-        onDismissRequest = onDismiss
+        focusable = !drag.pointerHeld,
+        onDismissRequest = { if (!drag.pointerHeld) onDismiss() }
     ) {
         DsCompactPopoverMotion(
             closing = false,
@@ -139,7 +162,7 @@ internal fun ComposerQuickModelPopover(
                 ) {
                     Column(
                         Modifier.fillMaxWidth()
-                            .verticalScroll(scroll, enabled = false)
+                            .verticalScroll(scroll, enabled = !drag.sliding)
                             .dsGestureMenuHighlight(highlightIndex, rowHeight)
                     ) {
                         entries.forEach { entry ->
