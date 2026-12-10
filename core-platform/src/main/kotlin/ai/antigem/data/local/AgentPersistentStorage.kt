@@ -50,6 +50,7 @@ object AgentPersistentStorage {
     private const val KEY_ACTIVE_PROFILE = "active_profile"
     private const val OPENCODE_CONFIG_SUBDIR = "opencode-agclio"
     private const val DSH_NODE_CACHE_SUBDIR = "dsh-node-compile-cache"
+    private const val PASEO_NODE_CACHE_SUBDIR = "paseo-node-compile-cache"
     private val PROFILE_PATTERN = Regex("[a-z0-9][a-z0-9_-]{0,47}")
     private val SQLITE_SIDECAR_SUFFIXES = listOf("-wal", "-shm", "-journal")
 
@@ -156,6 +157,9 @@ object AgentPersistentStorage {
     fun hostDshNodeCompileCacheDir(context: Context): File =
         ensurePrivateDir(File(hostCacheRoot(context), DSH_NODE_CACHE_SUBDIR))
 
+    fun hostPaseoNodeCompileCacheDir(context: Context): File =
+        ensurePrivateDir(File(hostCacheRoot(context), PASEO_NODE_CACHE_SUBDIR))
+
     /**
      * Shared root for managed third-party ACP registry installations (binaries, npx/uvx tools).
      * Stored outside per-distro rootfs and outside per-profile state so installed ACP agents
@@ -245,6 +249,11 @@ object AgentPersistentStorage {
     fun guestDshNodeCompileCacheDir(context: Context, runtime: RuntimeEnvironment): String {
         hostDshNodeCompileCacheDir(context)
         return "${guestXdgCacheDir(context, runtime)}/$DSH_NODE_CACHE_SUBDIR"
+    }
+
+    fun guestPaseoNodeCompileCacheDir(context: Context, runtime: RuntimeEnvironment): String {
+        hostPaseoNodeCompileCacheDir(context)
+        return "${guestXdgCacheDir(context, runtime)}/$PASEO_NODE_CACHE_SUBDIR"
     }
 
     /** Standard XDG Base Directory environment variables for the target runtime. */
