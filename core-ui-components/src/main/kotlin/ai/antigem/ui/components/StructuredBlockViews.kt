@@ -706,52 +706,39 @@ fun TurnExecutionSummaryCard(
     val dark = isAppInDarkTheme()
     val scheme = MaterialTheme.colorScheme
     val contentColors = chatContentColors()
-    val phaseColor = if (isRunning) contentColors.runIndicator(activePhase, agentThinkingForeground(true)) else agentThinkingForeground(false)
-    val accentBorderColor = when {
-        isRunning -> phaseColor.copy(alpha = if (dark) 0.48f else 0.40f)
-        failureCount > 0 -> contentColors.error.copy(alpha = if (dark) 0.48f else 0.42f)
-        else -> null
-    }
     val primaryTitle = summaryText.takeIf { it.isNotBlank() } ?: "执行记录"
     val secondaryCount = when {
         summaryText.isNotBlank() -> null
         content == null && expanded && countsLabel.isNotBlank() -> countsLabel
         else -> "$stepCount 项"
     }
-    val statusSuffix = when {
-        failureCount > 0 -> "$failureCount 项未通过"
-        isRunning && activePhase?.isActive == true -> activePhase.compactLabel()
-        else -> null
-    }
-    val statusColor = if (failureCount > 0) contentColors.error else phaseColor
+    val statusSuffix = if (failureCount > 0) "$failureCount 项未通过" else null
+    val statusColor = contentColors.error
     val chevronRotation by AppMotion.disclosureRotation(expanded && content != null)
 
+    // Historical execution record card stays static with a neutral border;
+    // live running phase is shown separately by AgentWorkingSpinner.
     AgentExecutionSurface(
-        active = isRunning,
+        active = false,
         modifier = modifier.fillMaxWidth(),
         showSurface = true,
-        cornerRadius = AntiGemDesign.radii.lg,
-        accentBorderColor = accentBorderColor
+        cornerRadius = AntiGemDesign.radii.lg
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onToggle)
-                .heightIn(min = 40.dp)
-                .padding(horizontal = AntiGemDesign.spacing.md, vertical = 6.dp),
+                .heightIn(min = AntiGemDesign.sizes.agentExecutionRow)
+                .padding(horizontal = AntiGemDesign.spacing.md, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
         ) {
-            if (isRunning) {
-                AgentWorkingGlyph(runPhase = activePhase)
-            } else {
-                Icon(
-                    imageVector = if (stepCount > 0) DsRoundedIcons.ExecutionTrace else DsRoundedIcons.Agent,
-                    contentDescription = null,
-                    tint = if (failureCount > 0) contentColors.error else scheme.onSurfaceVariant,
-                    modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)
-                )
-            }
+            Icon(
+                imageVector = if (stepCount > 0) DsRoundedIcons.ExecutionTrace else DsRoundedIcons.Agent,
+                contentDescription = null,
+                tint = if (failureCount > 0) contentColors.error else scheme.onSurfaceVariant,
+                modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)
+            )
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
@@ -761,7 +748,7 @@ fun TurnExecutionSummaryCard(
                     text = primaryTitle,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (isRunning) phaseColor else scheme.onSurface,
+                    color = scheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

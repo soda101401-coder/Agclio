@@ -192,11 +192,6 @@ internal fun ChatTimeline(
     val isAtTop = state.isAtTop
     val showScrollButton = state.showScrollButton
     val showWorkingRow = state.showWorkingRow
-    // A live current-turn disclosure already shows the running indicator.
-    val activeExecutionGroupKey = remember(feedItems) {
-        feedItems.asReversed().asSequence().takeWhile { it !is ChatFeedItem.User || it.message.isSupplement }
-            .filterIsInstance<ChatFeedItem.CompletedTools>().firstOrNull { it.isRunning }?.key
-    }
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
     val scrollDirection = state.scrollDirection
 
@@ -399,8 +394,8 @@ internal fun ChatTimeline(
                                                     noticeCount = feedItem.noticeCount,
                                                     failureCount = feedItem.failureCount,
                                                     expanded = isExpanded,
-                                                    isRunning = feedItem.isRunning,
-                                                    activePhase = state.visibleRunSnapshot?.phase?.takeIf { feedItem.key == activeExecutionGroupKey },
+                                                    isRunning = false,
+                                                    activePhase = null,
                                                     onToggle = {
                                                         callbacks.onSetExpandedToolRuns(
                                                             if (isExpanded) expandedToolRuns - feedItem.firstBlockKey
