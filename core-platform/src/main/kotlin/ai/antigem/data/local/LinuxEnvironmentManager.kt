@@ -615,24 +615,15 @@ object LinuxEnvironmentManager {
         val (localRegistries, globalRegistries) = registrySources(repo).partition {
             it.label in setOf("DaoCloud Mirror", "1ms Mirror")
         }
-        val domesticMinimal = LinuxImageSources.domestic(distro)
-        val domesticFallback = LinuxImageSources.domesticLxcFallback(distro)
-        val routes: List<suspend () -> Pair<String, String?>> = if (domestic) buildList {
-            if (domesticMinimal.isNotEmpty()) {
-                add { provisionArchives(context, distro, stage, domesticMinimal) }
-            }
-            add { provisionRegistry(context, distro, stage, localRegistries) to null }
-            add { provisionArchives(context, distro, stage, domesticFallback) }
-            add { provisionRegistry(context, distro, stage, globalRegistries) to null }
-            add { provisionArchives(context, distro, stage, LinuxImageSources.international(distro)) }
-        } else buildList {
-            add { provisionRegistry(context, distro, stage, globalRegistries) to null }
-            add { provisionArchives(context, distro, stage, LinuxImageSources.international(distro)) }
-            if (domesticMinimal.isNotEmpty()) {
-                add { provisionArchives(context, distro, stage, domesticMinimal) }
-            }
-            add { provisionRegistry(context, distro, stage, localRegistries) to null }
+        val domesticArchives = LinuxImageSources.domestic(distro)
+        val internationalArchives = LinuxImageSources.international(distro)
+        val local: suspend () -> Pair<String, String?> = {
+            provisionImages(context, distro, stage, domesticArchives, localRegistries)
         }
+        val global: suspend () -> Pair<String, String?> = {
+            provisionImages(context, distro, stage, internationalArchives, globalRegistries)
+        }
+        val routes = if (domestic) listOf(local, global) else listOf(global, local)
         var result: Pair<String, String?>? = null
         var last: Exception? = null
         for (route in routes) {
@@ -653,116 +644,6 @@ object LinuxEnvironmentManager {
         val (image, source) = result ?: throw (last ?: IOException("All image sources failed"))
         finishProvision(context, distro, stage, image, source)
         return image
-    }
-
-    private suspend fun provisionRegistry(
-        context: Context, distro: LinuxTerminalRuntime, stage: Path, sources: List<RegistrySource>
-    ): String {
-            val repo = "library/" + distro.image.substringBefore(':')
-            val digest = distro.image.substringAfter('@')
-            require(repo.matches(Regex("library/[a-z]+")) && validDigest(digest))
-            fun stage(detail: String, percent: Int = 0) =
-                update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, percent, detail = detail))
-            var activeSource: RegistrySource? = null
-            var token: String? = null
-            var manifest: JSONObject? = null
-            var config: JSONObject? = null
-            var lastMetadataError: IOException? = null
-            for (source in sources) {
-                currentCoroutineContext().ensureActive()
-                try {
-                    val tok = if (source.tokenUrl != null) {
-                        stage("${source.label} · authentication")
-                        fetchToken(source)
-                    } else null
-                    val registry = "${source.registryBase}/v2/$repo"
-                    stage("${source.label} · image manifest")
-                    val m = verifiedJson("$registry/manifests/$digest", tok, digest, true)
-                    val cfgDigest = m.getJSONObject("config").getString("digest")
-                    stage("${source.label} · image configuration")
-                    val c = verifiedJson("$registry/blobs/$cfgDigest", tok, cfgDigest)
-                    activeSource = source
-                    token = tok
-                    manifest = m
-                    config = c
-                    break
-                } catch (failure: IOException) {
-                    currentCoroutineContext().ensureActive()
-                    lastMetadataError = failure
-                    android.util.Log.w("LinuxEnvironmentManager", "Registry ${source.label} failed: ${failure.message}")
-                }
-            }
-            val chosen = activeSource ?: throw (lastMetadataError ?: IOException("All image registries failed"))
-            val resolvedManifest = checkNotNull(manifest)
-            val resolvedConfig = checkNotNull(config)
-            val layer = singleGzipLayer(resolvedManifest)
-            require(resolvedConfig.getString("architecture") == "arm64" && resolvedConfig.getString("os") == "linux") {
-                "Image is not Linux ARM64"
-            }
-            val cache = imageCache(context, distro)
-            val archive = File(cache, layer.first.substringAfter(':') + ".blob")
-            val retained = listOf(archive, File(cache, archive.name + ".partial"))
-                .filter { Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }
-                .maxOfOrNull { it.length().coerceIn(0L, layer.second) } ?: 0L
-            val remaining = layer.second - retained
-            val headroom = 64L * 1024 * 1024
-            val sameDevice = Os.stat(stage.toString()).st_dev == Os.stat(cache.path).st_dev
-            require(stage.toFile().usableSpace >= MAX_EXPANDED + headroom + (if (sameDevice) remaining else 0L) &&
-                cache.usableSpace >= remaining + headroom) {
-                "Insufficient storage for verified layer and bounded extraction"
-            }
-            val downloadOrder = listOf(chosen) + sources.filter { it != chosen }
-            var lastLayerError: IOException? = null
-            var downloaded = false
-            for (source in downloadOrder) {
-                currentCoroutineContext().ensureActive()
-                val partial = File(cache, archive.name + ".partial")
-                val initialPct = (partial.length().coerceIn(0L, layer.second) * 100 / layer.second).toInt()
-                stage("${source.label} · connecting to layer storage", initialPct)
-                val sourceToken = try {
-                    if (source == chosen) token else fetchToken(source)
-                } catch (failure: IOException) {
-                    lastLayerError = failure
-                    continue
-                }
-                val layerUrl = "${source.registryBase}/v2/$repo/blobs/${layer.first}"
-                var resumed = false
-                val bytesBeforeSource = partial.length()
-                try {
-                    while (true) {
-                        try {
-                            downloadVerified(layerUrl, sourceToken, layer.first, layer.second, archive) { percent ->
-                                stage(if (resumed) "${source.label} · resuming layer" else "${source.label} · image layer", percent)
-                            }
-                            downloaded = true
-                            break
-                        } catch (failure: RegistryTransportFailure) {
-                            currentCoroutineContext().ensureActive()
-                            // Only retry the same registry when it actually made progress;
-                            // otherwise fail over immediately to the next mirror instead of stalling at 0%.
-                            if (resumed || partial.length() <= bytesBeforeSource) throw failure
-                            resumed = true
-                            val pct = (partial.length().coerceIn(0L, layer.second) * 100 / layer.second).toInt()
-                            stage("${source.label} · reconnecting", pct)
-                        }
-                    }
-                    if (downloaded) break
-                } catch (failure: IOException) {
-                    currentCoroutineContext().ensureActive()
-                    lastLayerError = failure
-                    android.util.Log.w("LinuxEnvironmentManager", "Layer download from ${source.label} failed: ${failure.message}")
-                }
-            }
-            if (!downloaded) throw (lastLayerError ?: IOException("Image layer download failed"))
-            update(distro, LinuxInstallStatus(LinuxInstallPhase.EXTRACTING))
-            val root = Files.createDirectory(stage.resolve("rootfs"))
-            extract(archive, root)
-            // Keep the verified layer for reset/retry; remove only recognized old cache entries.
-            cache.listFiles()?.filter { it.name != archive.name &&
-                it.name.matches(Regex("[a-f0-9]{64}\\.blob(\\.partial)?")) &&
-                Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }?.forEach { Files.deleteIfExists(it.toPath()) }
-            require(rootfsProblem(root.toFile(), distro) == null) { rootfsProblem(root.toFile(), distro) ?: "Invalid guest" }
-            return distro.image
     }
 
     private suspend fun finishProvision(context: Context, distro: LinuxTerminalRuntime, stage: Path,
@@ -792,7 +673,31 @@ object LinuxEnvironmentManager {
     }
 
 
-    private suspend fun resolveArchive(source: LinuxImageSources.Source): LinuxImageSources.Candidate {
+    private data class ImageCandidate(
+        val label: String, val url: String, val digest: String, val size: Long,
+        val sampleNanos: Long, val sampleBytes: Int,
+        val archiveFormat: LinuxImageSources.Format?, val token: String? = null,
+    )
+
+    /** Registry metadata is pinned to the catalog digest; mirror choice never changes it. */
+    private suspend fun resolveRegistry(distro: LinuxTerminalRuntime, source: RegistrySource): ImageCandidate {
+        val repo = "library/" + distro.image.substringBefore(':')
+        val digest = distro.image.substringAfter('@')
+        require(repo.matches(Regex("library/[a-z]+")) && validDigest(digest))
+        val token = fetchToken(source)
+        val registry = source.registryBase + "/v2/" + repo
+        val manifest = verifiedJson(registry + "/manifests/" + digest, token, digest, true)
+        val configDigest = manifest.getJSONObject("config").getString("digest")
+        val config = verifiedJson(registry + "/blobs/" + configDigest, token, configDigest)
+        require(config.getString("architecture") == "arm64" && config.getString("os") == "linux") {
+            "Image is not Linux ARM64"
+        }
+        val (layerDigest, layerSize) = singleGzipLayer(manifest)
+        return probeImage(source.label, registry + "/blobs/" + layerDigest, layerDigest,
+            archiveFormat = null, token = token, expectedSize = layerSize)
+    }
+
+    private suspend fun resolveArchive(source: LinuxImageSources.Source): ImageCandidate {
         val directory = source.base + source.directory
         val paths = if (source.rolling) LinuxImageSources.snapshots(
             readSmall(directory, timeout = 5).toString(Charsets.UTF_8)).map { directory + it + "/" }
@@ -802,28 +707,7 @@ object LinuxEnvironmentManager {
             try {
                 val sha = LinuxImageSources.checksum(readSmall(path + source.checksum, timeout = 5).toString(Charsets.UTF_8), source.filename)
                     ?: throw IOException("Missing or ambiguous SHA-256")
-                val url = path + source.filename
-                val started = System.nanoTime()
-                val req = request(url).newBuilder().header("Range", "bytes=0-262143").build()
-                return withRegistryResponse(req, metadata = true, metadataTimeout = 6) { response ->
-                    val body = response.body ?: throw IOException("Missing archive")
-                    val size = when (response.code) {
-                        206 -> {
-                            val range = Regex("""bytes 0-(\d+)/(\d+)""").matchEntire(response.header("Content-Range").orEmpty())
-                                ?: throw IOException("Invalid archive range")
-                            val total = range.groupValues[2].toLong()
-                            require(range.groupValues[1].toLong() == minOf(total - 1, 262143L))
-                            total
-                        }
-                        200 -> body.contentLength()
-                        else -> throw IOException("Archive HTTP " + response.code)
-                    }
-                    require(size in 1..MAX_COMPRESSED)
-                    val sample = body.byteStream().readNBytes(minOf(size, 262144L).toInt())
-                    require(sample.size == minOf(size, 262144L).toInt()) { "Incomplete archive probe" }
-                    LinuxImageSources.Candidate(source, url, sha, size,
-                        (System.nanoTime() - started).coerceAtLeast(1), sample.size)
-                }
+                return probeImage(source.label, path + source.filename, sha, source.format)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -834,99 +718,154 @@ object LinuxEnvironmentManager {
         throw last ?: IOException("No matching ARM64 archive: " + source.label)
     }
 
-    private suspend fun provisionArchives(context: Context, distro: LinuxTerminalRuntime, stage: Path,
-        sources: List<LinuxImageSources.Source>): Pair<String, String?> {
-        if (sources.isEmpty()) throw IOException("No configured image archive sources")
-        update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, detail = "Testing image sources"))
-        val candidates = coroutineScope {
-            val channel = Channel<LinuxImageSources.Candidate?>(sources.size)
-            val probeJobs = sources.map { source ->
-                launch(Dispatchers.IO) {
-                    val result = try { resolveArchive(source) }
-                    catch (cancelled: CancellationException) { throw cancelled }
-                    catch (failure: Exception) {
-                        currentCoroutineContext().ensureActive()
-                        android.util.Log.w("LinuxEnvironmentManager", "Archive unavailable: " + source.label, failure)
-                        null
+    /** Measure actual transfer bytes from either kind of source without downloading the full image. */
+    private suspend fun probeImage(label: String, url: String, sha: String,
+        archiveFormat: LinuxImageSources.Format?, token: String? = null, expectedSize: Long? = null): ImageCandidate {
+        suspend fun sample(rangeRequest: Boolean): ImageCandidate {
+            val started = System.nanoTime()
+            val req = request(url, token).newBuilder().apply {
+                if (rangeRequest) header("Range", "bytes=0-262143")
+            }.build()
+            return withRegistryResponse(req, metadata = true, metadataTimeout = 6) { response ->
+                val body = response.body ?: throw IOException("Missing image body")
+                val size = when (response.code) {
+                    206 -> {
+                        val range = Regex("""bytes 0-(\d+)/(\d+)""").matchEntire(response.header("Content-Range").orEmpty())
+                            ?: throw IOException("Invalid probe range")
+                        val total = range.groupValues[2].toLong()
+                        require(range.groupValues[1].toLong() == minOf(total - 1, 262143L))
+                        total
                     }
-                    channel.trySend(result)
+                    200 -> body.contentLength().takeIf { it >= 0L } ?: expectedSize ?: -1L
+                    else -> throw IOException("Image HTTP " + response.code)
                 }
+                require(size in 1..MAX_COMPRESSED && (expectedSize == null || expectedSize == size))
+                val bytes = body.byteStream().readNBytes(minOf(size, 262144L).toInt())
+                require(bytes.size == minOf(size, 262144L).toInt()) { "Incomplete image probe" }
+                ImageCandidate(label, url, sha, size, (System.nanoTime() - started).coerceAtLeast(1),
+                    bytes.size, archiveFormat, token)
             }
-            val collected = mutableListOf<LinuxImageSources.Candidate>()
-            var completed = 0
-            try {
-                // Phase 1: wait for the first usable mirror (or until all probes finish)
-                while (completed < sources.size && collected.isEmpty()) {
-                    val item = channel.receive()
-                    completed++
-                    if (item != null) collected += item
-                }
-                // Phase 2: once one fast mirror responds, wait at most 1.2s for other fast mirrors instead of blocking on slow timeouts
-                if (collected.isNotEmpty() && completed < sources.size) {
-                    val deadlineMs = System.currentTimeMillis() + 1_200L
-                    while (completed < sources.size) {
-                        val remainingMs = deadlineMs - System.currentTimeMillis()
-                        if (remainingMs <= 0L) break
-                        val got = withTimeoutOrNull(remainingMs) {
-                            val item = channel.receive()
-                            completed++
-                            if (item != null) collected += item
-                            true
-                        }
-                        if (got == null) break
-                    }
-                }
-            } finally {
-                probeJobs.forEach { it.cancel() }
-                channel.close()
-            }
-            collected.sortedByDescending { it.sampleBytes.toDouble() / it.sampleNanos }
         }
-        var last: Exception? = null
-        val cache = imageCache(context, distro)
-        for (candidate in candidates) {
+        // A host need not support Range to serve the archive; try a normal bounded GET.
+        return try { sample(true) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) {
             currentCoroutineContext().ensureActive()
-            val source = candidate.source
-            val archive = File(cache, candidate.digest.substringAfter(':') + ".blob")
-            val root = stage.resolve("rootfs")
-            try {
-                val extra = if (source.format == LinuxImageSources.Format.OCI) MAX_EXPANDED else 0L
-                check(stage.toFile().usableSpace >= MAX_EXPANDED + extra + candidate.size + 64L * 1024 * 1024 &&
-                    cache.usableSpace >= candidate.size + 64L * 1024 * 1024) { "Insufficient archive storage" }
-                val partial = File(cache, archive.name + ".partial")
-                val before = partial.length()
-                fun progress(percent: Int) = update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING,
-                    percent, detail = source.label + " · image archive"))
-                try {
-                    downloadVerified(candidate.url, null, candidate.digest, candidate.size, archive, ::progress)
-                } catch (failure: RegistryTransportFailure) {
+            sample(false)
+        }
+    }
+
+    private suspend fun provisionImages(context: Context, distro: LinuxTerminalRuntime, stage: Path,
+        archives: List<LinuxImageSources.Source>, registries: List<RegistrySource>): Pair<String, String?> = coroutineScope {
+        val probes: List<Pair<String, suspend () -> ImageCandidate>> =
+            archives.map { source -> source.label to suspend { resolveArchive(source) } } +
+                registries.map { source -> source.label to suspend { resolveRegistry(distro, source) } }
+        if (probes.isEmpty()) throw IOException("No configured image sources")
+        update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, detail = "Testing image sources"))
+        val probeLock = Any()
+        val ready = mutableListOf<ImageCandidate>()
+        var completed = 0
+        // The channel only wakes the consumer; candidates stay in the queue even if a wait times out.
+        val signal = Channel<Unit>(Channel.CONFLATED)
+        val probeJobs = probes.map { (label, probe) ->
+            launch(Dispatchers.IO) {
+                val result = try { probe() }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) {
                     currentCoroutineContext().ensureActive()
-                    if (partial.length() <= before) throw failure
-                    downloadVerified(candidate.url, null, candidate.digest, candidate.size, archive, ::progress)
+                    android.util.Log.w("LinuxEnvironmentManager", "Image source unavailable: " + label, failure)
+                    null
                 }
-                update(distro, LinuxInstallStatus(LinuxInstallPhase.EXTRACTING, detail = source.label))
-                Files.createDirectory(root)
-                if (source.format == LinuxImageSources.Format.OCI) extractOciArchive(archive, root)
-                else extract(archive, root, allowGuestDevices = true)
-                val release = LinuxRootfsIdentity.resolve(root.toFile(), "/etc/os-release")
-                require(release != null && release.isFile && release.length() in 1..16384 &&
-                    LinuxImageSources.releaseMatches(distro, release.readText())) { "Archive distribution/release mismatch" }
-                val problem = rootfsProblem(root.toFile(), distro)
-                require(problem == null) { problem ?: "Invalid guest" }
-                cache.listFiles()?.filter { it.name != archive.name &&
-                    it.name.matches(Regex("[a-f0-9]{64}\\.blob(\\.partial)?")) &&
-                    Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }?.forEach { Files.deleteIfExists(it.toPath()) }
-                return LinuxImageSources.archiveImage(distro, candidate.digest) to source.label
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                currentCoroutineContext().ensureActive()
-                last = failure
-                android.util.Log.w("LinuxEnvironmentManager", "Archive failed: " + source.label, failure)
-                if (Files.exists(root, NOFOLLOW_LINKS)) deleteStage(root)
+                synchronized(probeLock) {
+                    if (result != null) ready += result
+                    completed++
+                }
+                signal.trySend(Unit)
             }
         }
-        throw last ?: IOException("No HTTPS image archive passed the network probe")
+        suspend fun nextCandidate(): ImageCandidate? {
+            while (true) {
+                val (candidate, done) = synchronized(probeLock) {
+                    val fastest = ready.maxByOrNull { it.sampleBytes.toDouble() / it.sampleNanos }
+                    if (fastest != null) ready.remove(fastest)
+                    fastest to (completed == probes.size)
+                }
+                if (candidate != null || done) return candidate
+                signal.receive()
+            }
+        }
+        try {
+            while (synchronized(probeLock) { ready.isEmpty() && completed < probes.size }) signal.receive()
+            // Start with the fastest early responder, but keep late probes alive as failover candidates.
+            withTimeoutOrNull(1_200L) {
+                while (synchronized(probeLock) { completed < probes.size }) signal.receive()
+            }
+            var last: Exception? = null
+            val cache = imageCache(context, distro)
+            while (true) {
+                val candidate = nextCandidate() ?: break
+                currentCoroutineContext().ensureActive()
+                val archive = File(cache, candidate.digest.substringAfter(':') + ".blob")
+                val root = stage.resolve("rootfs")
+                try {
+                    val extra = if (candidate.archiveFormat == LinuxImageSources.Format.OCI) MAX_EXPANDED else 0L
+                    val retained = listOf(archive, File(cache, archive.name + ".partial"))
+                        .filter { Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }
+                        .maxOfOrNull { it.length().coerceIn(0L, candidate.size) } ?: 0L
+                    val remaining = candidate.size - retained
+                    val headroom = 64L * 1024 * 1024
+                    val sameDevice = Os.stat(stage.toString()).st_dev == Os.stat(cache.path).st_dev
+                    check(stage.toFile().usableSpace >= MAX_EXPANDED + extra + headroom +
+                        (if (sameDevice) remaining else 0L) &&
+                        cache.usableSpace >= remaining + headroom) { "Insufficient image storage" }
+                    val partial = File(cache, archive.name + ".partial")
+                    val before = partial.length()
+                    fun progress(percent: Int) = update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING,
+                        percent, detail = candidate.label + " · image download"))
+                    try {
+                        downloadVerified(candidate.url, candidate.token, candidate.digest, candidate.size, archive, ::progress)
+                    } catch (failure: RegistryTransportFailure) {
+                        currentCoroutineContext().ensureActive()
+                        if (partial.length() <= before) throw failure
+                        downloadVerified(candidate.url, candidate.token, candidate.digest, candidate.size, archive, ::progress)
+                    }
+                    update(distro, LinuxInstallStatus(LinuxInstallPhase.EXTRACTING, detail = candidate.label))
+                    Files.createDirectory(root)
+                    if (candidate.archiveFormat == LinuxImageSources.Format.OCI) extractOciArchive(archive, root)
+                    else extract(archive, root, allowGuestDevices = candidate.archiveFormat != null)
+                    if (candidate.archiveFormat != null) {
+                        val release = LinuxRootfsIdentity.resolve(root.toFile(), "/etc/os-release")
+                        require(release != null && release.isFile && release.length() in 1..16384 &&
+                            LinuxImageSources.releaseMatches(distro, release.readText())) { "Archive distribution/release mismatch" }
+                    }
+                    val problem = rootfsProblem(root.toFile(), distro)
+                    require(problem == null) { problem ?: "Invalid guest" }
+                    cache.listFiles()?.filter { it.name != archive.name &&
+                        it.name.matches(Regex("[a-f0-9]{64}\\.blob(\\.partial)?")) &&
+                        Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }?.forEach { Files.deleteIfExists(it.toPath()) }
+                    return@coroutineScope if (candidate.archiveFormat == null) distro.image to null
+                    else LinuxImageSources.archiveImage(distro, candidate.digest) to candidate.label
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    last = failure
+                    android.util.Log.w("LinuxEnvironmentManager", "Image source failed: " + candidate.label, failure)
+                    if (Files.exists(root, NOFOLLOW_LINKS)) deleteStage(root)
+                }
+            }
+            throw last ?: IOException("No image source passed the network probe")
+        } finally {
+            // Cancelling a coroutine alone cannot interrupt a blocking OkHttp execute/read.
+            synchronized(lock) {
+                for (job in probeJobs) {
+                    val call = activeCalls[job]
+                    job.cancel()
+                    call?.cancel()
+                }
+            }
+            signal.close()
+        }
     }
 
     private fun openImageArchive(file: File): java.io.InputStream {

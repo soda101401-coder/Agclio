@@ -9,10 +9,6 @@ internal object LinuxImageSources {
         val filename: String, val checksum: String, val format: Format,
         val rolling: Boolean = false,
     )
-    data class Candidate(
-        val source: Source, val url: String, val digest: String, val size: Long,
-        val sampleNanos: Long, val sampleBytes: Int,
-    )
 
     fun preferDomestic(networkCountry: String?, region: String): Boolean =
         (networkCountry?.takeIf { it.isNotBlank() } ?: region).equals("CN", ignoreCase = true)
@@ -52,17 +48,16 @@ internal object LinuxImageSources {
         LinuxTerminalRuntime.DEBIAN -> null
     }
 
-    /** Domestic mirrors serving identical official minimal base/container tarballs (same SHA-256). */
+    /** All configured domestic archives compete directly; each has its own checksum. */
     fun domestic(distro: LinuxTerminalRuntime): List<Source> = listOfNotNull(
         officialMinimal(distro, "Aliyun", "https://mirrors.aliyun.com/", includeRocky = true),
         officialMinimal(distro, "Huawei Cloud", "https://mirrors.huaweicloud.com/", includeRocky = true),
         officialMinimal(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/", includeRocky = false),
         officialMinimal(distro, "USTC", "https://mirrors.ustc.edu.cn/", includeRocky = false),
+        lxc(distro, "NJU", "https://mirrors.nju.edu.cn/lxc-images/"),
+        lxc(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/"),
+        lxc(distro, "CERNET", "https://mirrors.cernet.edu.cn/lxc-images/"),
     )
-
-    /** Last-resort domestic LXC fallback used only if official minimal tarballs and domestic registries fail. */
-    fun domesticLxcFallback(distro: LinuxTerminalRuntime): List<Source> =
-        listOf(lxc(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/"))
 
     fun international(distro: LinuxTerminalRuntime): List<Source> =
         listOf(lxc(distro, "Linux Containers", "https://images.linuxcontainers.org/"))

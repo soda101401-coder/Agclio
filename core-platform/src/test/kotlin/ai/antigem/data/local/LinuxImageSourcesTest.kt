@@ -14,20 +14,30 @@ class LinuxImageSourcesTest {
     @Test fun domesticCoverageAndInternationalFallback() {
         for (distro in LinuxTerminalRuntime.entries) {
             val sources = LinuxImageSources.domestic(distro)
-            assertTrue(sources.none { it.rolling })
+            val static = sources.filterNot { it.rolling }
+            val rolling = sources.filter { it.rolling }
+            assertEquals(setOf("NJU", "Tsinghua", "CERNET"), rolling.map { it.label }.toSet())
+            assertTrue(rolling.all { it.directory.endsWith("/arm64/default/") })
             when (distro) {
-                LinuxTerminalRuntime.DEBIAN -> assertTrue(sources.isEmpty())
+                LinuxTerminalRuntime.DEBIAN -> assertTrue(static.isEmpty())
                 LinuxTerminalRuntime.ROCKY ->
-                    assertEquals(listOf("Aliyun", "Huawei Cloud"), sources.map { it.label })
+                    assertEquals(listOf("Aliyun", "Huawei Cloud"), static.map { it.label })
                 else ->
-                    assertEquals(listOf("Aliyun", "Huawei Cloud", "Tsinghua", "USTC"), sources.map { it.label })
+                    assertEquals(listOf("Aliyun", "Huawei Cloud", "Tsinghua", "USTC"), static.map { it.label })
             }
-            val fallback = LinuxImageSources.domesticLxcFallback(distro).single()
-            assertEquals("Tsinghua", fallback.label)
-            assertTrue(fallback.rolling)
-            assertTrue(fallback.directory.endsWith("/arm64/default/"))
             assertEquals("Linux Containers", LinuxImageSources.international(distro).single().label)
         }
+    }
+
+    @Test fun sourceMetadataDoesNotRequireKnownMirrorNames() {
+        assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("https-archive:Huawei Cloud"))
+        assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("https-archive:USTC"))
+        assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("https-archive:New mirror"))
+        assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("local-zip"))
+        assertTrue(LinuxInstalledImageReceipt.validSourceMetadata("backup-unverified"))
+        assertFalse(LinuxInstalledImageReceipt.validSourceMetadata("bad\nrecord"))
+        assertFalse(LinuxInstalledImageReceipt.validSourceMetadata(""))
+        assertFalse(LinuxInstalledImageReceipt.validSourceMetadata("x".repeat(257)))
     }
 
     @Test fun snapshotsAreBoundedAndCannotRedirect() {
