@@ -23,5 +23,5 @@
     <string name="linux_dns_takeover_hint">明确授权接管 resolver，先保存原始文件或链接，不跟随链接写入。</string>
     <string name="linux_dns_change_hint">修改应用托管的 resolver；不保证正在运行的程序立即重新解析。</string>
     <string name="linux_dns_manual_input">输入一至三个 IPv4/IPv6 数字地址，以逗号分隔</string>
-    <string name="linux_dns_probe_boundary">系统 DNS、Guest 解析和 HTTPS 是独立检测，仅代表本次观察到的网络。</string>
+    <string name="linux_dns_probe_boundary">系统 DNS、Guest 解析和 HTTPS 是独立检测，仅代表本次观察到的网络。OpenAI 和 Google 仅检测登录服务能否连通，不验证能否登录。</string>
 </resources>

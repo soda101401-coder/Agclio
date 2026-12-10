@@ -23,5 +23,5 @@
     <string name="linux_dns_takeover_hint">Explicitly replace the resolver entry after saving its original file or link. Never write through a symlink.</string>
     <string name="linux_dns_change_hint">Change the application-managed resolver. This does not guarantee that running programs reload DNS.</string>
     <string name="linux_dns_manual_input">One to three numeric IPv4/IPv6 addresses, separated by commas</string>
-    <string name="linux_dns_probe_boundary">System DNS, Guest resolution and HTTPS are separate checks. Results reflect the observed network only.</string>
+    <string name="linux_dns_probe_boundary">System DNS, Guest resolution and HTTPS are separate checks. Results reflect the observed network only. The OpenAI and Google checks only test whether the sign-in servers respond. They do not verify sign-in.</string>
 </resources>
