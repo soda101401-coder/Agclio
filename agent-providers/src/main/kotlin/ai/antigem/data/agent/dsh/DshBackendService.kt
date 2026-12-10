@@ -191,6 +191,9 @@ class DshBackendService(
     private var mcpWatchJob: Job? = null
 
     @Volatile
+    private var activeTranscript: DshTranscript? = null
+
+    @Volatile
     private var pendingWorkspaceCwd: String? = null
 
     private val hydratedImagePaths = ConcurrentHashMap<String, String>()
@@ -346,10 +349,16 @@ class DshBackendService(
         created.sessionId
     }
 
+    fun nativeRuntimeId(): String? {
+        if (preferences.remoteBaseUrl.value.isNotBlank()) return null
+        return DshLocalRuntime.currentSession()?.runtimeId ?: DshLocalRuntime.status.value.runtimeId
+    }
+
     fun selectSession(sessionId: String) {
         val conv = _conversations.value.firstOrNull { it.id == sessionId }
             ?: Conversation(id = sessionId, title = DEFAULT_SESSION_TITLE, sessionId = sessionId, agent = AgentKind.DSH)
         _currentConversation.value = conv
+        _runState.value = AgentRunSnapshot.IDLE
         startFollowingSession(sessionId)
     }
 
@@ -371,8 +380,15 @@ class DshBackendService(
             images = images,
             fileReceiptIds = fileReceiptIds
         )
+        val now = System.currentTimeMillis()
         _isStreaming.value = true
-        _runState.value = AgentRunSnapshot(phase = AgentRunPhase.WAITING_MODEL)
+        _runState.value = AgentRunSnapshot(
+            conversationId = sessionId,
+            agent = AgentKind.DSH,
+            phase = AgentRunPhase.WAITING_MODEL,
+            startedAtMs = now,
+            updatedAtMs = now
+        )
         reqId
     }.onFailure { e ->
         _error.value = e.message
@@ -479,6 +495,9 @@ class DshBackendService(
         val client = rpc ?: return
         val sessionId = _currentConversation.value?.id ?: return
         runCatching { client.cancelSession(sessionId) }
+        activeTranscript?.markInterrupted()
+        _isStreaming.value = false
+        refreshRunState(sessionId)
     }
 
     suspend fun selectModel(compositeModelId: String, reasoningEffort: String? = null): Result<Unit> = withRpc { client ->
@@ -581,6 +600,7 @@ class DshBackendService(
         mux?.close()
         mux = null
         rpc = null
+        activeTranscript = null
         _connected.value = false
         _isStreaming.value = false
         _runState.value = AgentRunSnapshot.IDLE
@@ -978,6 +998,7 @@ class DshBackendService(
                     }
                     _pendingApprovals.value = approvals
                     _pendingQuestions.value = questions
+                    refreshRunState(_currentConversation.value?.id)
                 }
             }
             muxClient.hostEvents.collect { ev ->
@@ -1002,6 +1023,36 @@ class DshBackendService(
         }
     }
 
+    private fun refreshRunState(sessionId: String?) {
+        val sid = sessionId?.takeIf { it.isNotBlank() } ?: return
+        val approvalsForSession = _pendingApprovals.value.count { it.sessionId.isBlank() || it.sessionId == sid }
+        val questionsForSession = _pendingQuestions.value.count { it.sessionId.isBlank() || it.sessionId == sid }
+        val transcript = activeTranscript
+        _runState.value = if (transcript != null) {
+            transcript.runSnapshot(
+                hasPendingApproval = approvalsForSession > 0,
+                hasPendingQuestion = questionsForSession > 0,
+                pendingApprovalCount = approvalsForSession,
+                pendingInputCount = questionsForSession
+            )
+        } else {
+            val phase = when {
+                approvalsForSession > 0 -> AgentRunPhase.WAITING_APPROVAL
+                questionsForSession > 0 -> AgentRunPhase.WAITING_INPUT
+                _isStreaming.value -> AgentRunPhase.WAITING_MODEL
+                else -> AgentRunPhase.IDLE
+            }
+            AgentRunSnapshot(
+                conversationId = sid,
+                agent = AgentKind.DSH,
+                phase = phase,
+                updatedAtMs = System.currentTimeMillis(),
+                pendingApprovalCount = approvalsForSession,
+                pendingInputCount = questionsForSession
+            )
+        }
+    }
+
     private fun startFollowingSession(sessionId: String) {
         followJob?.cancel()
         val sessionCwd = _currentConversation.value?.workingDirectory
@@ -1011,6 +1062,7 @@ class DshBackendService(
             sessionCwd = sessionCwd,
             resolveCachedImagePath = { attId -> resolveHydratedImagePath(sessionId, attId) }
         )
+        activeTranscript = transcript
         _messages.value = emptyList()
         _queuedMessages.value = emptyList()
         _planModeActive.value = false
@@ -1037,7 +1089,7 @@ class DshBackendService(
                             hydrateHistoricalImages(sessionId, missingImages, transcript)
                         }
                         _isStreaming.value = transcript.isRunning
-                        _runState.value = AgentRunSnapshot(phase = transcript.currentPhase())
+                        refreshRunState(sessionId)
                         transcript.currentPermissionPreset?.takeIf { it.isNotBlank() }?.let {
                             _activePermissionPreset.value = it
                         }
@@ -1045,8 +1097,28 @@ class DshBackendService(
                             _activeAgentPreset.value = it
                         }
                         updateTelemetry(sessionId, msgs)
-                        transcript.sessionTitle?.let { t ->
-                            _currentConversation.value = _currentConversation.value?.copy(title = t)
+                        val updatedTitle = transcript.sessionTitle
+                        if (updatedTitle != null) {
+                            _currentConversation.value = _currentConversation.value?.copy(
+                                title = updatedTitle,
+                                isRunning = transcript.isRunning
+                            )
+                        } else {
+                            val cur = _currentConversation.value
+                            if (cur != null && cur.id == sessionId && cur.isRunning != transcript.isRunning) {
+                                _currentConversation.value = cur.copy(isRunning = transcript.isRunning)
+                            }
+                        }
+                        val list = _conversations.value
+                        val idx = list.indexOfFirst { it.id == sessionId }
+                        if (idx >= 0) {
+                            val existing = list[idx]
+                            val nextTitle = updatedTitle ?: existing.title
+                            if (existing.isRunning != transcript.isRunning || existing.title != nextTitle) {
+                                _conversations.value = list.toMutableList().also {
+                                    it[idx] = existing.copy(isRunning = transcript.isRunning, title = nextTitle)
+                                }
+                            }
                         }
                     }
                     delay(500L)

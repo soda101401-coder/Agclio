@@ -202,6 +202,7 @@ internal fun ChatTopBar(
                         ai.antigem.domain.model.AgentKind.OPENCODE,
                         ai.antigem.domain.model.AgentKind.CODEX,
                         ai.antigem.domain.model.AgentKind.CLAUDE,
+                        ai.antigem.domain.model.AgentKind.DSH,
                     ).filter { it in enabledAgents }
                 }
                 val allAcpProviders by viewModel.acpProviders.collectAsState()
@@ -272,7 +273,12 @@ internal fun ChatTopBar(
                                 ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
                                 ai.antigem.domain.model.AgentKind.DSH -> "DSH"
                             }
-                            DsSegmentOption(value = agent.name, label = label, contentDescription = if (agent == ai.antigem.domain.model.AgentKind.CLAUDE) "Claude Code" else if (agent == ai.antigem.domain.model.AgentKind.AGY) "Antigravity" else label)
+                            DsSegmentOption(value = agent.name, label = label, contentDescription = when (agent) {
+                                ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude Code"
+                                ai.antigem.domain.model.AgentKind.AGY -> "Antigravity"
+                                ai.antigem.domain.model.AgentKind.DSH -> "DeepSeek Harness"
+                                else -> label
+                            })
                         }
                     }
                     val capsuleTextStyle = MaterialTheme.typography.labelMedium.copy(

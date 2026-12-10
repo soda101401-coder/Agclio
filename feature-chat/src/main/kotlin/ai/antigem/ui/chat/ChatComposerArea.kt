@@ -388,7 +388,7 @@ internal fun ChatComposerArea(
                 var workspaceRuntimeId by remember(currentConv?.id, showLocalRuntime) { mutableStateOf<String?>(null) }
                 LaunchedEffect(showLocalRuntime, currentConv?.id, currentConv?.agent, currentConv?.acpProvider,
                     acpComposer?.third?.first, state.codexState, state.openCodeState, state.claudeState,
-                    systemConnectionState, workspaceExpanded) {
+                    state.dshRuntimeStatus, systemConnectionState, workspaceExpanded) {
                     if (!showLocalRuntime) {
                         workspaceRuntimeId = null
                         workspaceRuntimeTab = false

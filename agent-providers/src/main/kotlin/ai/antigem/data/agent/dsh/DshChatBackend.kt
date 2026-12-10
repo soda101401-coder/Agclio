@@ -503,6 +503,8 @@ class DshChatBackend(
         }
     }
 
+    fun nativeRuntimeId(conversationId: String): String? = service.nativeRuntimeId()
+
     fun setWorkspaceOfNewChat(path: String) {
         val updated = service.setWorkspaceOfNewChat(path)
         if (attached && updated != null) {

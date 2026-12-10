@@ -418,8 +418,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     override val activeRunStates: StateFlow<Map<String, ai.antigem.domain.model.AgentRunSnapshot>> =
         combine(
-            combine(agyBackend.runState, claudeBackend.runState, openCodeBackend.runState, codexBackend.runState) { agy, claude, openCode, codex ->
-                listOf(agy, claude, openCode, codex)
+            combine(agyBackend.runState, claudeBackend.runState, openCodeBackend.runState, codexBackend.runState, dshBackend.runState) { agy, claude, openCode, codex, dsh ->
+                listOf(agy, claude, openCode, codex, dsh)
             },
             acpRunSnapshots,
             paseoBackend.runStates,
@@ -1758,6 +1758,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             conversation.agent == AgentKind.CODEX -> codexBackend.nativeRuntimeId(conversation.id)
             conversation.agent == AgentKind.OPENCODE -> openCodeBackend.nativeRuntimeId(conversation.id)
             conversation.agent == AgentKind.CLAUDE -> claudeBackend.nativeRuntimeId(conversation.id)
+            conversation.agent == AgentKind.DSH -> dshBackend.nativeRuntimeId(conversation.id)
             else -> agyBackend.nativeRuntimeId(conversation.id)
         }?.takeIf { it.isNotBlank() }
     }

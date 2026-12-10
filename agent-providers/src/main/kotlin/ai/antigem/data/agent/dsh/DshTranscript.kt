@@ -1,6 +1,8 @@
 package ai.antigem.data.agent.dsh
 
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ExecutionState
@@ -62,6 +64,8 @@ class DshTranscript(
     private val actionCardDecisions = HashMap<String, String>()
     private var goalState: DshGoalState? = null
     private var agentTeamState: DshAgentTeamState? = null
+    private var turnStartedAtMs: Long? = null
+    private var terminalPhase: AgentRunPhase = AgentRunPhase.IDLE
 
     private data class MutableToolDraft(
         val callId: String,
@@ -118,6 +122,7 @@ class DshTranscript(
         if (runningBool != null) {
             running = runningBool
         }
+        if (!running) terminalPhase = AgentRunPhase.IDLE
     }
 
     private fun applyInboxProjection(inboxObj: JsonObject?) {
@@ -141,9 +146,20 @@ class DshTranscript(
 
         val data = (event["data"] as? JsonObject) ?: event
         when (event.str("type")) {
-            "turn/start" -> running = true
+            "turn/start" -> {
+                running = true
+                terminalPhase = AgentRunPhase.IDLE
+                turnStartedAtMs = event.long("timestamp") ?: System.currentTimeMillis()
+            }
             "turn/end" -> {
                 running = false
+                val status = event.str("status")?.lowercase()
+                terminalPhase = when {
+                    event["error"] != null || event["failure"] != null || status == "error" || status == "failed" -> AgentRunPhase.FAILED
+                    status == "cancelled" || status == "canceled" -> AgentRunPhase.CANCELED
+                    status == "interrupted" || status == "aborted" -> AgentRunPhase.INTERRUPTED
+                    else -> AgentRunPhase.COMPLETED
+                }
                 clearDraft()
             }
             "assistant/message" -> clearDraft()
@@ -190,6 +206,10 @@ class DshTranscript(
     }
 
     private fun applyAssistantStream(frame: JsonObject) {
+        if (!running) {
+            turnStartedAtMs = System.currentTimeMillis()
+            terminalPhase = AgentRunPhase.IDLE
+        }
         running = true
         val attemptId = frame.str("attemptId")
         if (attemptId != null && attemptId != draftAttemptId) {
@@ -218,12 +238,73 @@ class DshTranscript(
         }
     }
 
-    fun currentPhase(): AgentRunPhase {
-        if (!running) return AgentRunPhase.IDLE
-        if (draftToolCalls.isNotEmpty()) return AgentRunPhase.RUNNING_COMMAND
-        if (draftReasoning.isNotEmpty() && draftText.isEmpty()) return AgentRunPhase.THINKING
-        if (draftText.isNotEmpty()) return AgentRunPhase.GENERATING
-        return AgentRunPhase.WAITING_MODEL
+    fun markInterrupted() {
+        running = false
+        terminalPhase = AgentRunPhase.INTERRUPTED
+        clearDraft()
+    }
+
+    fun currentPhase(): AgentRunPhase = runSnapshot(
+        hasPendingApproval = false,
+        hasPendingQuestion = false
+    ).phase
+
+    fun runSnapshot(
+        hasPendingApproval: Boolean,
+        hasPendingQuestion: Boolean,
+        pendingApprovalCount: Int = if (hasPendingApproval) 1 else 0,
+        pendingInputCount: Int = if (hasPendingQuestion) 1 else 0
+    ): AgentRunSnapshot {
+        val activeTool = activeToolName()
+        val phase = when {
+            hasPendingApproval -> AgentRunPhase.WAITING_APPROVAL
+            hasPendingQuestion -> AgentRunPhase.WAITING_INPUT
+            !running -> terminalPhase
+            activeTool != null -> when (classifyToolType(activeTool)) {
+                ToolType.MCP -> AgentRunPhase.CALLING_MCP
+                ToolType.VIEW_FILE, ToolType.LIST_DIR -> AgentRunPhase.READING
+                ToolType.GREP_SEARCH, ToolType.FIND -> AgentRunPhase.SEARCHING
+                ToolType.EDIT_FILE -> AgentRunPhase.EDITING
+                else -> AgentRunPhase.RUNNING_COMMAND
+            }
+            draftReasoning.isNotEmpty() && draftText.isEmpty() -> AgentRunPhase.THINKING
+            draftText.isNotEmpty() -> AgentRunPhase.GENERATING
+            else -> AgentRunPhase.WAITING_MODEL
+        }
+        return AgentRunSnapshot(
+            conversationId = conversationId,
+            agent = AgentKind.DSH,
+            phase = phase,
+            targetObject = activeTool.takeIf { phase.isActive && !phase.needsAttention },
+            startedAtMs = turnStartedAtMs,
+            updatedAtMs = System.currentTimeMillis(),
+            pendingApprovalCount = pendingApprovalCount,
+            pendingInputCount = pendingInputCount
+        )
+    }
+
+    private fun activeToolName(): String? {
+        draftToolCalls.values.lastOrNull()?.name?.takeIf { it.isNotBlank() }?.let { return it }
+        if (!running) return null
+        val finishedCallIds = HashSet<String>()
+        for (event in durableEvents.values) {
+            if (event.str("type") == "tool/result") {
+                event.str("callId")?.let(finishedCallIds::add)
+            }
+        }
+        for (event in durableEvents.values.reversed()) {
+            if (event.str("type") != "assistant/message") continue
+            val parts = event["content"] as? JsonArray ?: continue
+            for (i in parts.lastIndex downTo 0) {
+                val obj = parts[i] as? JsonObject ?: continue
+                if (obj.str("type") != "tool-call") continue
+                val callId = obj.str("callId") ?: continue
+                if (callId !in finishedCallIds) {
+                    return obj.str("name")?.takeIf { it.isNotBlank() } ?: "tool"
+                }
+            }
+        }
+        return null
     }
 
     /** Projects queued/steering inbox items into Agclio's unified [QueuedMessage] list. */
