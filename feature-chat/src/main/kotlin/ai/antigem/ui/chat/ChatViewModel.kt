@@ -623,32 +623,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     internal fun observeNativeComposerBalance(backend: AgentChatOptionsBackend): Flow<ComposerBalanceUi?> {
         if (backend !== dshBackend) return flowOf(null)
         return dshBackend.accountState.map { state ->
-            val balance = state.balance ?: return@map null
+            if (!state.signedIn) return@map null
+            // The account page and composer use the same engine-provided links.
+            val actions = ComposerBalanceUi(
+                totalText = null,
+                topUpUrl = state.links?.topUpUrl?.takeIf { it.isNotBlank() },
+                usageUrl = state.links?.usageUrl?.takeIf { it.isNotBlank() }
+            )
+            val balance = state.balance ?: return@map actions
             val all = balance.recharge + balance.bonus
-            if (all.isEmpty()) return@map null
+            if (all.isEmpty()) return@map actions
             val primaryCurrency = all.firstOrNull {
                 it.currency.equals("CNY", ignoreCase = true) || it.currency.equals("RMB", ignoreCase = true)
             }?.currency?.uppercase(java.util.Locale.US) ?: all.first().currency.uppercase(java.util.Locale.US)
-            val recharge = balance.recharge
-                .filter { it.currency.equals(primaryCurrency, ignoreCase = true) }
-                .sumOf { it.balance.trim().toDoubleOrNull() ?: 0.0 }
-            val bonus = balance.bonus
-                .filter { it.currency.equals(primaryCurrency, ignoreCase = true) }
-                .sumOf { it.balance.trim().toDoubleOrNull() ?: 0.0 }
-            val total = recharge + bonus
-            fun fmt(v: Double): String = when (primaryCurrency) {
-                "CNY", "RMB" -> String.format(java.util.Locale.US, "¥%.2f", v)
-                "USD" -> String.format(java.util.Locale.US, "$%.2f", v)
-                else -> String.format(java.util.Locale.US, "%.2f %s", v, primaryCurrency)
+            val total = all.filter { it.currency.equals(primaryCurrency, ignoreCase = true) }
+                .sumOf { it.balance.trim().toDoubleOrNull()?.takeIf(Double::isFinite) ?: return@map actions }
+            val formatted = when (primaryCurrency) {
+                "CNY", "RMB" -> String.format(java.util.Locale.US, "¥%.2f", total)
+                "USD" -> String.format(java.util.Locale.US, "$%.2f", total)
+                else -> String.format(java.util.Locale.US, "%.2f %s", total, primaryCurrency)
             }
-            // Show the source breakdown only when it adds information to the total.
-            val hasBreakdown = recharge != 0.0 && bonus != 0.0
-            ComposerBalanceUi(
-                totalText = fmt(total),
-                rechargeText = fmt(recharge).takeIf { hasBreakdown },
-                bonusText = fmt(bonus).takeIf { hasBreakdown },
-                isLow = total < 5.0
-            )
+            actions.copy(totalText = formatted, isLow = total < 5.0)
         }
     }
 

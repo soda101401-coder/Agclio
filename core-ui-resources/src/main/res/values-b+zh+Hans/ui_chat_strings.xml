@@ -168,8 +168,8 @@
     </string-array>
     <string name="agclio_composer_send_while_running">运行中发送</string>
     <string name="composer_panel_balance">可用余额</string>
-    <string name="composer_panel_balance_recharge">充值余额</string>
-    <string name="composer_panel_balance_bonus">赠送余额</string>
+    <string name="composer_panel_balance_top_up">充值</string>
+    <string name="composer_panel_balance_details">明细</string>
     <string name="composer_panel_quota_refreshing">正在更新额度…</string>
     <string name="composer_panel_run_mode">运行方式</string>
     <string name="composer_panel_switch">切换</string>

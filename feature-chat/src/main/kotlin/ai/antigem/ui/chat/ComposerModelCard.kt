@@ -9,6 +9,15 @@ import ai.antigem.ui.designsystem.DsSwitch
 import androidx.compose.runtime.key
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsButtonSize
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsActionGroup
+import ai.antigem.ui.components.openAgentSignInBrowser
+import ai.antigem.theme.AppMotion
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.platform.LocalContext
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.WindowInsets
@@ -92,9 +101,9 @@ internal data class ComposerControlOption(
 )
 
 internal data class ComposerBalanceUi(
-    val totalText: String,
-    val rechargeText: String? = null,
-    val bonusText: String? = null,
+    val totalText: String?,
+    val topUpUrl: String? = null,
+    val usageUrl: String? = null,
     val isLow: Boolean = false,
 )
 
@@ -126,6 +135,7 @@ internal fun ComposerModelCardPopover(
     onDismiss: () -> Unit,
 ) {
     var exit by remember { mutableStateOf<PopoverExit?>(null) }
+    val context = LocalContext.current
     val density = LocalDensity.current
     val keyboard = LocalSoftwareKeyboardController.current
     val imeBottom = WindowInsets.ime.getBottom(density)
@@ -191,7 +201,11 @@ internal fun ComposerModelCardPopover(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (accountBalance != null) {
-                                ComposerBalanceRow(accountBalance)
+                                ComposerBalanceRow(accountBalance, actionsEnabled = exit == null) { url ->
+                                    if (exit == null && openAgentSignInBrowser(context, url)) {
+                                        exit = PopoverExit.DISMISS
+                                    }
+                                }
                             }
                             if (sections.isNotEmpty()) {
                                 ComposerQuotaRows(sections)
@@ -601,45 +615,81 @@ private fun compactPermissionLabel(label: String): String = when (label) {
 }
 
 @Composable
-private fun ComposerBalanceRow(balance: ComposerBalanceUi) {
-    // Use the same compact row rhythm and aligned numeric values as quota windows.
-    // A wallet has no fixed capacity, so no fabricated percentage/progress bar.
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ComposerBalanceValue(
-            label = stringResource(R.string.composer_panel_balance),
-            value = balance.totalText,
-            total = true,
-            low = balance.isLow,
+private fun ComposerBalanceRow(
+    balance: ComposerBalanceUi,
+    actionsEnabled: Boolean,
+    onOpenAccountLink: (String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val reducedMotion = AntiGemDesign.reducedMotion
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val label = stringResource(R.string.composer_panel_balance)
+    val topUpLabel = stringResource(R.string.composer_panel_balance_top_up)
+    val detailsLabel = stringResource(R.string.composer_panel_balance_details)
+    val labelStyle = MaterialTheme.typography.labelMedium
+    val valueStyle = MaterialTheme.typography.titleLarge.copy(
+        fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"
+    )
+    val actions = listOf(
+        DsAction(topUpLabel, { balance.topUpUrl?.let(onOpenAccountLink) },
+            kind = DsButtonKind.SECONDARY, enabled = actionsEnabled && balance.topUpUrl != null),
+        DsAction(detailsLabel, { balance.usageUrl?.let(onOpenAccountLink) },
+            kind = DsButtonKind.TEXT, enabled = actionsEnabled && balance.usageUrl != null)
+    )
+    val gap = AntiGemDesign.spacing.sm
+    val iconSize = 44.dp
+    fun textWidth(text: String, style: androidx.compose.ui.text.TextStyle): Dp = with(density) {
+        measurer.measure(AnnotatedString(text), style = style, maxLines = 1, softWrap = false).size.width.toDp()
+    }
+    val summaryWidth = iconSize + gap + maxOf(
+        textWidth(label, labelStyle), textWidth(balance.totalText ?: "—", valueStyle)
+    )
+    val actionWidth = actions.fold(0.dp) { width, action ->
+        val style = MaterialTheme.typography.labelLarge.copy(
+            fontSize = 13.sp, fontWeight = if (action.kind == DsButtonKind.TEXT) FontWeight.Medium else FontWeight.SemiBold
         )
-        balance.rechargeText?.let {
-            ComposerBalanceValue(stringResource(R.string.composer_panel_balance_recharge), it)
-        }
-        balance.bonusText?.let {
-            ComposerBalanceValue(stringResource(R.string.composer_panel_balance_bonus), it)
+        width + (textWidth(action.label, style) + AntiGemDesign.spacing.md * 2).coerceAtLeast(AntiGemDesign.sizes.touchTarget)
+    } + gap
+    val summary: @Composable (Modifier) -> Unit = { modifier ->
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(iconSize).clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                    .background(colors.surfaceContainerHighest),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(DsRoundedIcons.Wallet, contentDescription = null, tint = colors.onSurface,
+                    modifier = Modifier.size(AntiGemDesign.iconSizes.lg))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, style = labelStyle, color = colors.onSurfaceVariant)
+                AnimatedContent(
+                    targetState = balance.totalText,
+                    transitionSpec = { AppMotion.Transitions.capsuleContent(reducedMotion) },
+                    label = "accountBalance"
+                ) { value ->
+                    Text(value ?: "—", style = valueStyle,
+                        color = if (balance.isLow) colors.error else colors.onSurface)
+                }
+            }
         }
     }
-}
-
-@Composable
-private fun ComposerBalanceValue(label: String, value: String, total: Boolean = false, low: Boolean = false) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            label, Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-            color = colors.onSurfaceVariant
-        )
-        Text(
-            value,
-            style = (if (total) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall)
-                .copy(fontWeight = if (total) FontWeight.SemiBold else FontWeight.Medium, fontFeatureSettings = "tnum"),
-            color = if (low) colors.error else colors.onSurface,
-            textAlign = androidx.compose.ui.text.style.TextAlign.End
-        )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= summaryWidth + gap + actionWidth) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.CenterVertically) {
+                summary(Modifier.weight(1f))
+                actions.forEach { action ->
+                    DsButton(action.label, action.onClick, kind = action.kind, enabled = action.enabled,
+                        size = DsButtonSize.COMPACT)
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                summary(Modifier.fillMaxWidth())
+                DsActionGroup(actions, size = DsButtonSize.COMPACT)
+            }
+        }
     }
 }
 

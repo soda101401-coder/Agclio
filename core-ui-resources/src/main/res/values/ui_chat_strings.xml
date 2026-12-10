@@ -168,8 +168,8 @@
     </string-array>
     <string name="agclio_composer_send_while_running">Send while running</string>
     <string name="composer_panel_balance">Available balance</string>
-    <string name="composer_panel_balance_recharge">Paid balance</string>
-    <string name="composer_panel_balance_bonus">Bonus balance</string>
+    <string name="composer_panel_balance_top_up">Top up</string>
+    <string name="composer_panel_balance_details">Details</string>
     <string name="composer_panel_quota_refreshing">Refreshing quota…</string>
     <string name="composer_panel_run_mode">Run mode</string>
     <string name="composer_panel_switch">Switch</string>
