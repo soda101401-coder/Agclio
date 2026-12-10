@@ -68,12 +68,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.focus.onFocusChanged
@@ -632,7 +630,17 @@ fun ChatHistoryDrawer(
         drawerTonalElevation = 0.dp
     ) {
         MaterialTheme(colorScheme = colors) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 8.dp)) {
+        Box(Modifier.fillMaxSize().imePadding().padding(top = 12.dp)) {
+            val bottomFadeHeight = 144.dp
+            val bottomFade = remember(canvas) {
+                Brush.verticalGradient(
+                    0f to canvas.copy(alpha = 0f),
+                    0.25f to canvas.copy(alpha = 0.10f),
+                    0.50f to canvas.copy(alpha = 0.48f),
+                    0.75f to canvas.copy(alpha = 0.88f),
+                    1f to canvas
+                )
+            }
             val isEngineConnecting = agyEnabled && (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.STARTING ||
                     systemConnectionState.status == ai.antigem.data.remote.SystemStatus.ACQUIRING_CSRF ||
                     (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.OFFLINE && isInitialGracePeriod)) && conversations.isEmpty()
@@ -650,22 +658,8 @@ fun ChatHistoryDrawer(
             }
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(bottom = 24.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth().drawWithContent {
-                    drawContent()
-                    if (listState.canScrollForward) {
-                        val fade = 28.dp.toPx().coerceAtMost(size.height)
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(canvas.copy(alpha = 0f), canvas),
-                                startY = size.height - fade,
-                                endY = size.height
-                            ),
-                            topLeft = Offset(0f, size.height - fade),
-                            size = Size(size.width, fade)
-                        )
-                    }
-                }
+                contentPadding = PaddingValues(bottom = bottomFadeHeight),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)
             ) {
                 item("history-intro") {
                     val reducedMotion = AntiGemDesign.reducedMotion
@@ -1231,43 +1225,48 @@ fun ChatHistoryDrawer(
                     }
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().imePadding().padding(top = 6.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // The list scrolls behind a non-interactive, full-width edge fade.
+            // Its end padding keeps the last row readable above the floating actions.
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(bottomFadeHeight)
+                    .background(bottomFade)
+            )
+            DsCircleIconButton(
+                icon = DsRoundedIcons.Settings,
+                contentDescription = stringResource(R.string.chat_history_drawer_settings),
+                containerColor = card,
+                separatedSurface = true,
+                contentColor = colors.onSurface,
+                onClick = onOpenSettings,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 10.dp)
+            )
+            Surface(
+                onClick = onNewChat,
+                shape = CircleShape,
+                color = dsHighContrastFill(),
+                contentColor = dsOnHighContrastFill(),
+                modifier = Modifier.align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 10.dp)
+                    .height(AntiGemDesign.sizes.topBarCircleButton)
             ) {
-                DsCircleIconButton(
-                    icon = DsRoundedIcons.Settings,
-                    contentDescription = stringResource(R.string.chat_history_drawer_settings),
-                    containerColor = card,
-                    separatedSurface = true,
-                    contentColor = colors.onSurface,
-                    onClick = onOpenSettings
-                )
-                Spacer(Modifier.weight(1f))
-                Surface(
-                    onClick = onNewChat,
-                    shape = CircleShape,
-                    color = dsHighContrastFill(),
-                    contentColor = dsOnHighContrastFill(),
-                    modifier = Modifier.height(AntiGemDesign.sizes.topBarCircleButton)
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.chat_history_drawer_new_chat_short),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
+                    Icon(
+                        imageVector = DsRoundedIcons.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.chat_history_drawer_new_chat_short),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
                 }
             }
             advancedQuery?.let { query ->
