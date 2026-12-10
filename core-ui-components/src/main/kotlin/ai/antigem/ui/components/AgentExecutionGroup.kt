@@ -1,6 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
+import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.ChatContentColors
@@ -54,7 +55,10 @@ internal fun ChatContentColors.executionResultColor(state: ExecutionState, behav
     if (state == ExecutionState.SUCCESS) success else executionActionColor(state, behavior, neutral)
 
 @Composable
-internal fun executionStateLabel(state: ExecutionState): String = stringResource(when (state) {
+internal fun executionStateLabel(state: ExecutionState): String = stringResource(executionStateLabelRes(state))
+
+@StringRes
+internal fun executionStateLabelRes(state: ExecutionState): Int = when (state) {
     ExecutionState.QUEUED -> R.string.agclio_execution_state_queued
     ExecutionState.RUNNING -> R.string.agclio_execution_state_running
     ExecutionState.WAITING_APPROVAL -> R.string.agclio_execution_state_waiting_approval
@@ -65,7 +69,7 @@ internal fun executionStateLabel(state: ExecutionState): String = stringResource
     ExecutionState.TERMINATED -> R.string.agclio_execution_state_terminated
     ExecutionState.CANCELED -> R.string.agclio_execution_state_canceled
     ExecutionState.UNKNOWN -> R.string.agclio_execution_state_unknown
-})
+}
 
 internal fun executionStateIcon(state: ExecutionState): androidx.compose.ui.graphics.vector.ImageVector? = when (state) {
     ExecutionState.SUCCESS -> DsRoundedIcons.Check

@@ -20,7 +20,7 @@ class RuntimeStatusPresentationTest {
     fun terminalExecutionLabelsKeepDistinctResults() {
         val results = listOf(ExecutionState.SUCCESS, ExecutionState.FAILED, ExecutionState.REJECTED,
             ExecutionState.TERMINATED, ExecutionState.CANCELED)
-        assertEquals(results.size, results.map(::executionStateLabel).distinct().size)
+        assertEquals(results.size, results.map(::executionStateLabelRes).distinct().size)
     }
 
     @Test
