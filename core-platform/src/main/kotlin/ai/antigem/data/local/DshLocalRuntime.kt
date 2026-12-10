@@ -103,6 +103,7 @@ object DshLocalRuntime {
      * - `desktop-product-telemetry`: desktop OTEL product telemetry.
      */
     private val ALWAYS_SAFE_DISABLED_ROW_IDS = listOf(
+        "hmr",
         "client-hmr",
         "desktop-product-telemetry",
     )
@@ -234,9 +235,9 @@ object DshLocalRuntime {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    /** Opt-in headless fast boot (default OFF to preserve full official Web UI). */
+    /** Headless fast boot (default ON so Agclio skips 60+ unused browser UI plugins). */
     fun isHeadlessFastBootEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_HEADLESS_FAST_BOOT, false)
+        prefs(context).getBoolean(KEY_HEADLESS_FAST_BOOT, true)
 
     fun setHeadlessFastBootEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_HEADLESS_FAST_BOOT, enabled).apply()
