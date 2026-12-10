@@ -157,6 +157,44 @@ internal fun DshMcpPage(backend: DshChatBackend) {
         val allNames = remember(configured, liveServers) {
             (configured.keys + liveServers.map { it.name }).distinct()
         }
+        val isRemoteBridge = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+        val hasMemoryMcp = "agclio-memory" in allNames
+        if (!isRemoteBridge && !hasMemoryMcp) {
+            val memoryBusy = busyServer == "agclio-memory"
+            SettingsContentCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Agclio 共享记忆 MCP", style = AntiGemDesign.typography.rowTitle)
+                        Text(
+                            "接入本地共享记忆库（~/.antigem/memory），与其他智能体互通偏好与项目约定。",
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DsButton(
+                        text = if (memoryBusy) "接入中…" else "一键接入",
+                        kind = DsButtonKind.PRIMARY,
+                        enabled = !memoryBusy && !loading,
+                        onClick = {
+                            scope.launch {
+                                busyServer = "agclio-memory"
+                                backend.ensureMemoryMcpAttached(force = true)
+                                    .onSuccess {
+                                        feedback = "已接入并启用 Agclio 共享记忆 MCP" to true
+                                        reload()
+                                    }
+                                    .onFailure { feedback = (it.message ?: "接入记忆 MCP 失败") to false }
+                                busyServer = null
+                            }
+                        }
+                    )
+                }
+            }
+        }
 
         if (!loading && allNames.isEmpty()) {
             DsEmptyState(

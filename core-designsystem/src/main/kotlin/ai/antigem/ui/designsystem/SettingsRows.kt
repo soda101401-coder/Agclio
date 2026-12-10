@@ -37,6 +37,7 @@ class SettingsRowItem(
     val useBrandTint: Boolean = false,
     val neutralizeUnbranded: Boolean = true,
     val leading: (@Composable () -> Unit)? = null,
+    val trailing: (@Composable () -> Unit)? = null,
     val onClick: () -> Unit
 )
 
@@ -123,7 +124,7 @@ private fun SettingsRow(item: SettingsRowItem) {
                 modifier = Modifier.size(if (roundedIcon) DsRoundedIcons.settingsSize else 22.dp)
             )
         },
-        trailing = if (!item.value.isNullOrBlank()) {
+        trailing = item.trailing ?: if (!item.value.isNullOrBlank()) {
             {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (item.valueColor != null) {

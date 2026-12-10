@@ -2,31 +2,285 @@ package ai.antigem.data.memory
 
 import android.content.Context
 import android.content.SharedPreferences
+import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
- * Legacy agent memory preferences and migration bridge (~/.antigem/memory).
- * Automatic memory injection and post-turn legacy memory sync are paused pending the independent Memory Core;
- * existing memory files and saved chats remain intact for viewing, editing, and future migration.
+ * Unified agent memory preferences and delivery tracker (~/.antigem/memory).
+ *
+ * Phase 1 (Zero-cost Push + Pull + Sync):
+ * - Injects always-on memories + relevant passive index once on a chat's first user message
+ *   (and again after compaction).
+ * - Syncs top-level ```antigem-memory blocks from assistant replies to /api/memory/sync.
+ *
+ * Phase 2 (Optional Background Auto-Extraction):
+ * - When enabled and configured with a lightweight OpenAI/Anthropic-compatible model,
+ *   distills durable preferences, corrections, and project rules after turns that did not
+ *   already write an explicit memory block.
  */
 object AgentMemory {
-    private var sp: SharedPreferences? = null
+    private const val MAX_REMEMBERED_CHATS = 400
+    private val DEFAULT_AGENTS = AgentKind.entries.toSet()
 
-    private val _enabled = MutableStateFlow(false)
+    private var sp: SharedPreferences? = null
+    private var appCtx: Context? = null
+    fun appContext(): Context? = appCtx
+
+    private val _enabled = MutableStateFlow(true)
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
+    private val _agents = MutableStateFlow(DEFAULT_AGENTS)
+    val agents: StateFlow<Set<AgentKind>> = _agents.asStateFlow()
+
+    /** Agents allowed to write/auto-extract new memories (subset of [agents]; others are read-only). */
+    private val _writeAgents = MutableStateFlow(DEFAULT_AGENTS)
+    val writeAgents: StateFlow<Set<AgentKind>> = _writeAgents.asStateFlow()
+
+    private val _listLimit = MutableStateFlow(10)
+    val listLimit: StateFlow<Int> = _listLimit.asStateFlow()
+
     private val _changes = MutableStateFlow(0)
-    /** Bumps when memories changed (a reply saved one, or the settings screen did): lists reload. */
+    /** Bumps when memories changed (a reply saved one, auto-extractor saved one, or settings edited): lists reload. */
     val changes: StateFlow<Int> = _changes.asStateFlow()
+
+    // ----- Phase 2: Background Memory Extraction Mode ("off" | "opencode" | "cloud" | "local") -----
+    private val _extractMode = MutableStateFlow("off")
+    val extractMode: StateFlow<String> = _extractMode.asStateFlow()
+
+    val OPENCODE_FREE_MODELS: List<Pair<String, String>> = listOf(
+        "deepseek-v4.1-flash-free" to "DeepSeek V4.1 Flash（首选 · 零留存）",
+        "big-pickle" to "Big Pickle（常青树兜底）",
+        "mimo-v2.6-flash-free" to "MiMo V2.6 Flash",
+        "hy4-flash-free" to "Hy4 Flash（零留存）"
+    )
+
+    private val _opencodeModel = MutableStateFlow("deepseek-v4.1-flash-free")
+    val opencodeModel: StateFlow<String> = _opencodeModel.asStateFlow()
+
+    private val _opencodeFallback = MutableStateFlow(true)
+    val opencodeFallback: StateFlow<Boolean> = _opencodeFallback.asStateFlow()
+
+    private val _autoExtractEnabled = MutableStateFlow(false)
+    val autoExtractEnabled: StateFlow<Boolean> = _autoExtractEnabled.asStateFlow()
+
+    private val _extractIntervalTurns = MutableStateFlow(1)
+    val extractIntervalTurns: StateFlow<Int> = _extractIntervalTurns.asStateFlow()
+
+    /** "openai" (OpenAI-compatible /chat/completions) | "anthropic" (/messages) */
+    private val _extractFormat = MutableStateFlow("openai")
+    val extractFormat: StateFlow<String> = _extractFormat.asStateFlow()
+
+    private val _extractBaseUrl = MutableStateFlow("https://api.openai.com/v1")
+    val extractBaseUrl: StateFlow<String> = _extractBaseUrl.asStateFlow()
+
+    private val _extractApiKey = MutableStateFlow("")
+    val extractApiKey: StateFlow<String> = _extractApiKey.asStateFlow()
+
+    private val _extractModel = MutableStateFlow("gpt-4o-mini")
+    val extractModel: StateFlow<String> = _extractModel.asStateFlow()
+
+    private val _lastExtractStatus = MutableStateFlow("")
+    val lastExtractStatus: StateFlow<String> = _lastExtractStatus.asStateFlow()
+
+    /** chatId -> timestamp when memory context was injected (LRU-trimmed). */
+    private val sent = LinkedHashMap<String, Long>()
 
     fun init(context: Context) {
         if (sp != null) return
+        appCtx = context.applicationContext
         val p = context.applicationContext.getSharedPreferences("agent_memory", Context.MODE_PRIVATE)
-        _enabled.value = p.getBoolean("enabled", false)
+        if (!p.getBoolean("v2_migrated", false)) {
+            p.edit().putBoolean("enabled", true).putBoolean("v2_migrated", true).apply()
+        }
+        _enabled.value = p.getBoolean("enabled", true)
+        _listLimit.value = p.getInt("list_limit", 10).coerceIn(0, 50)
+        _agents.value = runCatching {
+            val raw = p.getString("agents", null)
+            if (raw == null) DEFAULT_AGENTS
+            else {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).mapNotNull { idx ->
+                    runCatching { AgentKind.valueOf(arr.optString(idx)) }.getOrNull()
+                }.toSet()
+            }
+        }.getOrDefault(DEFAULT_AGENTS)
+
+        _writeAgents.value = runCatching {
+            val raw = p.getString("write_agents", null)
+            if (raw == null) DEFAULT_AGENTS
+            else {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).mapNotNull { idx ->
+                    runCatching { AgentKind.valueOf(arr.optString(idx)) }.getOrNull()
+                }.toSet()
+            }
+        }.getOrDefault(DEFAULT_AGENTS)
+
+        val legacyAuto = p.getBoolean("auto_extract_enabled", false)
+        val savedMode = p.getString("extract_mode", null)?.takeIf { it in setOf("off", "opencode", "cloud", "local") }
+            ?: if (legacyAuto) "cloud" else "off"
+        _extractMode.value = savedMode
+        _autoExtractEnabled.value = savedMode in setOf("cloud", "opencode")
+        _opencodeModel.value = p.getString("opencode_model", "deepseek-v4.1-flash-free")
+            .orEmpty().ifBlank { "deepseek-v4.1-flash-free" }
+        _opencodeFallback.value = p.getBoolean("opencode_fallback", true)
+        _extractIntervalTurns.value = p.getInt("extract_interval_turns", 1).coerceIn(1, 10)
+        _extractFormat.value = p.getString("extract_format", "openai")?.takeIf { it in setOf("openai", "anthropic") } ?: "openai"
+        _extractBaseUrl.value = p.getString("extract_base_url", "https://api.openai.com/v1").orEmpty().ifBlank { "https://api.openai.com/v1" }
+        _extractApiKey.value = p.getString("extract_api_key", "").orEmpty()
+        _extractModel.value = p.getString("extract_model", "gpt-4o-mini").orEmpty().ifBlank { "gpt-4o-mini" }
+
+        runCatching {
+            val o = JSONObject(p.getString("sent", "{}") ?: "{}")
+            synchronized(sent) {
+                o.keys().forEach { k -> sent[k] = o.optLong(k, 1L) }
+            }
+        }
         sp = p
+    }
+
+    fun setEnabled(on: Boolean) {
+        _enabled.value = on
+        sp?.edit()?.putBoolean("enabled", on)?.apply()
+    }
+
+    fun toggleAgent(agent: AgentKind) {
+        val next = _agents.value.toMutableSet()
+        if (!next.add(agent)) next.remove(agent)
+        _agents.value = next
+        sp?.edit()?.putString("agents", JSONArray(next.map { it.name }).toString())?.apply()
+    }
+
+    fun canWrite(agent: AgentKind): Boolean = agent in _agents.value && agent in _writeAgents.value
+
+    /** Cycles one agent cleanly through: 读写 -> 只读 -> 关闭 -> 读写. */
+    fun cycleAgentPermission(agent: AgentKind) {
+        val curRead = _agents.value.toMutableSet()
+        val curWrite = _writeAgents.value.toMutableSet()
+        when {
+            agent in curRead && agent in curWrite -> {
+                // 读写 -> 只读
+                curWrite.remove(agent)
+            }
+            agent in curRead -> {
+                // 只读 -> 关闭
+                curRead.remove(agent)
+                curWrite.remove(agent)
+            }
+            else -> {
+                // 关闭 -> 读写
+                curRead.add(agent)
+                curWrite.add(agent)
+            }
+        }
+        _agents.value = curRead
+        _writeAgents.value = curWrite
+        sp?.edit()
+            ?.putString("agents", JSONArray(curRead.map { it.name }).toString())
+            ?.putString("write_agents", JSONArray(curWrite.map { it.name }).toString())
+            ?.apply()
+    }
+
+    fun setListLimit(limit: Int) {
+        val clamped = limit.coerceIn(0, 50)
+        _listLimit.value = clamped
+        sp?.edit()?.putInt("list_limit", clamped)?.apply()
+    }
+
+    fun setExtractMode(mode: String) {
+        val clean = if (mode in setOf("off", "opencode", "cloud", "local")) mode else "off"
+        _extractMode.value = clean
+        val active = clean in setOf("cloud", "opencode")
+        _autoExtractEnabled.value = active
+        sp?.edit()?.putString("extract_mode", clean)?.putBoolean("auto_extract_enabled", active)?.apply()
+    }
+
+    fun setOpencodeModel(model: String) {
+        val clean = model.trim().ifBlank { "deepseek-v4.1-flash-free" }
+        _opencodeModel.value = clean
+        sp?.edit()?.putString("opencode_model", clean)?.apply()
+    }
+
+    fun setOpencodeFallback(on: Boolean) {
+        _opencodeFallback.value = on
+        sp?.edit()?.putBoolean("opencode_fallback", on)?.apply()
+    }
+
+    fun setAutoExtractEnabled(on: Boolean) {
+        setExtractMode(if (on) "cloud" else "off")
+    }
+
+    fun setExtractIntervalTurns(turns: Int) {
+        val clamped = turns.coerceIn(1, 10)
+        _extractIntervalTurns.value = clamped
+        sp?.edit()?.putInt("extract_interval_turns", clamped)?.apply()
+    }
+
+    fun setExtractFormat(format: String) {
+        val clean = if (format == "anthropic") "anthropic" else "openai"
+        _extractFormat.value = clean
+        sp?.edit()?.putString("extract_format", clean)?.apply()
+    }
+
+    fun setExtractBaseUrl(url: String) {
+        val clean = url.trim()
+        _extractBaseUrl.value = clean
+        sp?.edit()?.putString("extract_base_url", clean)?.apply()
+    }
+
+    fun setExtractApiKey(key: String) {
+        val clean = key.trim()
+        _extractApiKey.value = clean
+        sp?.edit()?.putString("extract_api_key", clean)?.apply()
+    }
+
+    fun setExtractModel(model: String) {
+        val clean = model.trim()
+        _extractModel.value = clean
+        sp?.edit()?.putString("extract_model", clean)?.apply()
+    }
+
+    fun setLastExtractStatus(status: String) {
+        _lastExtractStatus.value = status
+    }
+
+    /** True when this chat should receive the hidden memory context block on its next user message. */
+    fun wants(chatId: String?, agent: AgentKind?): Boolean {
+        if (!_enabled.value) return false
+        if (agent != null && agent !in _agents.value) return false
+        if (chatId.isNullOrBlank()) return true
+        return synchronized(sent) { !sent.containsKey(chatId) }
+    }
+
+    fun markSent(chatId: String?) {
+        if (chatId.isNullOrBlank()) return
+        synchronized(sent) {
+            sent.remove(chatId)
+            sent[chatId] = System.currentTimeMillis()
+            while (sent.size > MAX_REMEMBERED_CHATS) {
+                sent.remove(sent.keys.first())
+            }
+        }
+        persistSent()
+    }
+
+    /** After compaction or editing the first message, re-inject memory context on the next turn. */
+    fun resendAfterCompaction(chatId: String?) {
+        if (chatId.isNullOrBlank()) return
+        val removed = synchronized(sent) { sent.remove(chatId) } != null
+        if (removed) persistSent()
+    }
+
+    private fun persistSent() {
+        val p = sp ?: return
+        val o = JSONObject()
+        synchronized(sent) { sent.forEach { (k, v) -> o.put(k, v) } }
+        p.edit().putString("sent", o.toString()).apply()
     }
 
     fun changed() = _changes.update { it + 1 }

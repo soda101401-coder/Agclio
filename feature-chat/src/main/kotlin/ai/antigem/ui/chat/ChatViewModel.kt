@@ -1552,6 +1552,40 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 includeBuiltIn = localFacts, facts = facts,
                 agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
             )
+        val wantsMemory = !nativeSlash && origin.agent != null &&
+            ai.antigem.data.memory.AgentMemory.wants(chatId, origin.agent)
+        if (wantsMemory) {
+            val agent = origin.agent!!
+            viewModelScope.launch(Dispatchers.Main) {
+                val memText = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+                        ai.antigem.data.memory.MemoryBridgeClient.context(
+                            project = ctxWorkspace,
+                            agent = agent.name.lowercase(),
+                            message = content,
+                            limit = ai.antigem.data.memory.AgentMemory.listLimit.value
+                        ).getOrNull()?.text?.takeIf { it.isNotBlank() }
+                    }
+                }
+                val finalPrompt = if (memText != null) {
+                    val hiddenMem = PromptExpansion.hidden(memText)
+                    if (agent == AgentKind.DSH) "$prompt\n\n$hiddenMem" else "$hiddenMem\n\n$prompt"
+                } else prompt
+                val ok = runCatching {
+                    backendRegistry.backendOf(agent).sendMessageWithReceipt(finalPrompt, onNotSent = recoverUnsent) { acceptedId ->
+                        if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
+                            gc.markAccepted(
+                                acceptedId, fp, includeBuiltIn = localFacts, facts = facts,
+                                agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
+                            )
+                        if (memText != null) ai.antigem.data.memory.AgentMemory.markSent(acceptedId)
+                    }
+                }.getOrDefault(false)
+                if (ok) rememberCopies(chatId, refs, origin, batchAttachments)
+                else recoverUnsent(chatId.orEmpty())
+            }
+            return SendMessageResult.SUBMITTED
+        }
         val dispatched = runCatching {
             backendRegistry.backendOf(origin.agent).sendMessageWithReceipt(prompt, onNotSent = recoverUnsent) { acceptedId ->
                 if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
@@ -1630,6 +1664,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val firstUser = backendRegistry.backendOf(agent).messages.value.firstOrNull { it.role == MessageRole.USER }?.id == targetMsg.id
         val restored: (String) -> Unit = { text ->
             if (firstUser) ai.antigem.data.context.GlobalContext.forget(conversation.id)
+            if (firstUser) ai.antigem.data.memory.AgentMemory.resendAfterCompaction(conversation.id)
             if (store.currentConversation.value?.id == conversation.id) {
                 // Keep every direct attachment in the recovery accounting, even when its
                 // payload or local original was lost. Missing files must not disappear silently.

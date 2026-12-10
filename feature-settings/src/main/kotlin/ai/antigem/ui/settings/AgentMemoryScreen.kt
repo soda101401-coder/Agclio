@@ -63,6 +63,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null, onOpenClaudeMemory: (
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AgentMemoryScopedScreen(storageScope: String,
     onOpenHistory: (() -> Unit)?, onOpenClaudeMemory: (() -> Unit)?, onOpenCodexMemory: (() -> Unit)?) {
@@ -150,104 +151,101 @@ private fun AgentMemoryScopedScreen(storageScope: String,
     val mcpEndpoint = bridgeUrl.trimEnd('/') + "/api/mcp/memory"
     var mcpCopied by remember(mcpEndpoint, remoteEndpoint) { mutableStateOf(false) }
 
+    val memEnabled by AgentMemory.enabled.collectAsState()
+    val memAgents by AgentMemory.agents.collectAsState()
+    val memWriteAgents by AgentMemory.writeAgents.collectAsState()
+    val memLimit by AgentMemory.listLimit.collectAsState()
+    val extractMode by AgentMemory.extractMode.collectAsState()
+    val opencodeModel by AgentMemory.opencodeModel.collectAsState()
+    val opencodeFallback by AgentMemory.opencodeFallback.collectAsState()
+    val extractInterval by AgentMemory.extractIntervalTurns.collectAsState()
+    val extractFormat by AgentMemory.extractFormat.collectAsState()
+    val extractBaseUrl by AgentMemory.extractBaseUrl.collectAsState()
+    val extractApiKey by AgentMemory.extractApiKey.collectAsState()
+    val extractModel by AgentMemory.extractModel.collectAsState()
+    val lastExtractStatus by AgentMemory.lastExtractStatus.collectAsState()
+    var testingExtract by remember { mutableStateOf(false) }
+    var testExtractResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var showCustomCloudEndpoint by remember { mutableStateOf(false) }
+    var showAdvanced by remember { mutableStateOf(false) }
+    var showPreview by remember { mutableStateOf(false) }
+    var previewLoading by remember { mutableStateOf(false) }
+    var previewContext by remember { mutableStateOf<MemoryBridgeClient.MemoryContext?>(null) }
+    var previewError by remember { mutableStateOf<String?>(null) }
+    val uiScope = rememberCoroutineScope()
+
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal)) {
-        DsSettingsGroup(if (remoteEndpoint) 1 else 2) { index ->
-            if (index == 0) {
-                val toggle: ((Boolean) -> Unit)? = if (remoteEndpoint) null else { checked ->
-                    if (!AuthPreferences.isRemoteEndpoint()) acpPreferences.memoryMcpAutoInject = checked
-                }
-                DsSettingsRow(
-                    title = stringResource(R.string.agent_memory_screen_mcp_auto_attach),
-                    subtitle = stringResource(
-                        if (remoteEndpoint) R.string.agent_memory_screen_mcp_remote_unavailable
-                        else R.string.agent_memory_screen_mcp_local_description
-                    ),
-                    icon = DsRoundedIcons.Hub,
-                    showChevron = false,
-                    trailing = {
-                        DsSwitch(
-                            checked = !remoteEndpoint && autoInjectMemoryMcp,
-                            onCheckedChange = toggle,
-                            enabled = !remoteEndpoint
-                        )
-                    },
-                    onClick = toggle?.let { set -> { set(!autoInjectMemoryMcp) } }
-                )
-            } else {
-                DsSettingsRow(
-                    title = stringResource(R.string.agent_memory_screen_mcp_address),
-                    subtitle = mcpEndpoint,
-                    icon = DsRoundedIcons.Copy,
-                    trailingText = stringResource(
-                        if (mcpCopied) R.string.agent_memory_screen_mcp_copied else R.string.agent_memory_screen_mcp_copy
-                    ),
-                    showChevron = false,
-                    onClick = {
-                        if (!AuthPreferences.isRemoteEndpoint() && AuthPreferences.currentBridgeHttpUrl == bridgeUrl) {
-                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(mcpEndpoint))
-                            mcpCopied = true
+        // ----- 1. Unified Memory Toggle, Per-Agent Permission (读写 / 只读 / 关) & Injection Preview -----
+        DsGroupedCard {
+            DsSettingsRow(
+                title = "智能体记忆",
+                subtitle = "新对话自动带入长期记忆，跨 Agent 共享偏好与规则",
+                icon = DsRoundedIcons.Memory,
+                showChevron = false,
+                trailing = {
+                    DsSwitch(checked = memEnabled, onCheckedChange = { AgentMemory.setEnabled(it) })
+                },
+                onClick = { AgentMemory.setEnabled(!memEnabled) }
+            )
+            DsExpandableContent(visible = memEnabled) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                    Text("各 Agent 权限（点击切换：读写 / 只读 / 关）", style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        AgentKind.entries.forEach { kind ->
+                            val name = when (kind) {
+                                AgentKind.AGY -> "AGY"
+                                AgentKind.CLAUDE -> "Claude"
+                                AgentKind.CODEX -> "Codex"
+                                AgentKind.OPENCODE -> "OpenCode"
+                                AgentKind.DSH -> "DSH"
+                            }
+                            val canRead = kind in memAgents
+                            val canWrite = canRead && kind in memWriteAgents
+                            val permLabel = when {
+                                canWrite -> "$name · 读写"
+                                canRead -> "$name · 只读"
+                                else -> "$name · 关"
+                            }
+                            ai.antigem.ui.designsystem.DsPresetChip(
+                                label = permLabel,
+                                selected = canRead,
+                                onClick = { AgentMemory.cycleAgentPermission(kind) }
+                            )
                         }
                     }
-                )
+                    Spacer(Modifier.height(10.dp))
+                    DsButton(
+                        text = "预览记忆注入内容",
+                        kind = DsButtonKind.SECONDARY,
+                        minHeight = 36.dp,
+                        onClick = {
+                            showPreview = true
+                            previewLoading = true
+                            previewError = null
+                            previewContext = null
+                            uiScope.launch {
+                                MemoryBridgeClient.context(
+                                    project = null,
+                                    agent = "preview",
+                                    message = "",
+                                    limit = memLimit,
+                                    scope = storageScope
+                                ).onSuccess {
+                                    previewContext = it
+                                }.onFailure {
+                                    previewError = it.message ?: "无法加载注入预览"
+                                }
+                                previewLoading = false
+                            }
+                        }
+                    )
+                }
             }
         }
         Spacer(Modifier.height(AntiGemDesign.spacing.md))
-        if (onOpenHistory != null) {
-            DsSettingsGroup(1) {
-                DsSettingsRow(
-                    title = stringResource(R.string.agent_memory_screen_saved_chats),
-                    icon = DsRoundedIcons.History, showChevron = true, onClick = onOpenHistory
-                )
-            }
-        }
 
-        if (onOpenClaudeMemory != null) {
-            Spacer(Modifier.height(AntiGemDesign.spacing.md))
-            DsSettingsGroup(1) {
-                DsSettingsRow(
-                    title = "Claude Code 原生记忆",
-                    subtitle = "查看原生指令、自动记忆及复制到公共项目记忆",
-                    icon = DsRoundedIcons.Memory,
-                    showChevron = true,
-                    onClick = onOpenClaudeMemory
-                )
-            }
-        }
-
-        if (onOpenCodexMemory != null) {
-            Spacer(Modifier.height(AntiGemDesign.spacing.md))
-            DsSettingsGroup(1) {
-                DsSettingsRow(
-                    title = "Codex 原生记忆",
-                    subtitle = "原生记忆状态与当前会话摘要",
-                    icon = DsRoundedIcons.Memory,
-                    showChevron = true,
-                    onClick = onOpenCodexMemory
-                )
-            }
-        }
-
-        if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
-            !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode && !loading && loadError == null) {
-            Spacer(Modifier.height(AntiGemDesign.spacing.md))
-            DsSettingsGroup(1) {
-                DsSettingsRow(title = "全局知识分发", subtitle = "选择记忆，按 Agent 发布原生索引",
-                    icon = DsRoundedIcons.Memory, showChevron = true, onClick = { publishProject = "" })
-            }
-        }
-        if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
-            !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode && !loading && loadError == null && knownProjects.isNotEmpty()) {
-            Spacer(Modifier.height(AntiGemDesign.spacing.md))
-            GroupHeader("项目知识分发", "公共及各 Agent 原生索引")
-            DsSettingsGroup(knownProjects.size) { index ->
-                val project = knownProjects[index]
-                DsSettingsRow(title = project, icon = DsRoundedIcons.Memory, showChevron = true,
-                    onClick = { publishProject = project })
-            }
-        }
-
-        // ----- the memories -----
-        Spacer(Modifier.height(22.dp))
+        // ----- 2. Memories List (Direct, Clean, Consumer-Friendly) -----
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.agent_memory_screen_memories), style = AntiGemDesign.typography.rowTitle)
@@ -308,14 +306,14 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                 .sortedBy { it.first().projectName.lowercase() }
 
             if (always.isNotEmpty()) {
-                GroupHeader("固定记忆", "旧版自动注入已停用，可手动管理")
+                GroupHeader("常驻记忆", "每次新对话自动带入全文")
                 DsSettingsGroup(always.size) { index ->
                     val m = always[index]
                     MemoryCard(m, onClick = { editing = m })
                 }
             }
             if (global.isNotEmpty()) {
-                GroupHeader("全局", "公共知识 · 不自动发送")
+                GroupHeader("全局记忆", "新对话自动列出标题，按需读取")
                 DsSettingsGroup(global.size) { index ->
                     val m = global[index]
                     MemoryCard(m, onClick = { editing = m })
@@ -329,9 +327,394 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                     MemoryCard(m, onClick = { editing = m })
                 }
             }
+        }
 
+        // ----- 3. Collapsed Advanced Settings (Extraction Engines, Cloud/Local/OpenCode, MCP, Native) -----
+        Spacer(Modifier.height(20.dp))
+        val extractModeSummary = when (extractMode) {
+            "opencode" -> "提炼：OpenCode 免费池"
+            "cloud" -> "提炼：云端模型（${extractModel.ifBlank { "未配置" }}）"
+            "local" -> "提炼：本地 GPU（规划中）"
+            else -> "提炼：仅基础模式"
+        }
+        DsGroupedCard {
+            DsDisclosureHeader(
+                title = "高级设置",
+                summary = if (showAdvanced) null else "$extractModeSummary · 索引、MCP 与原生记忆",
+                expanded = showAdvanced,
+                onToggle = { showAdvanced = !showAdvanced },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            DsExpandableContent(visible = showAdvanced) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                    // --- Background Auto-Extraction (OpenCode / Cloud / Local) ---
+                    Text("后台自动提炼模式", style = AntiGemDesign.typography.rowTitle)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "对话结束后兜底总结偏好与长期规则（仅对「读写」权限的 Agent 生效）",
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = muted
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ai.antigem.ui.designsystem.DsPresetChip(
+                            label = "仅基础模式",
+                            selected = extractMode == "off",
+                            onClick = { AgentMemory.setExtractMode("off"); testExtractResult = null }
+                        )
+                        ai.antigem.ui.designsystem.DsPresetChip(
+                            label = "OpenCode 免费池",
+                            selected = extractMode == "opencode",
+                            onClick = { AgentMemory.setExtractMode("opencode"); testExtractResult = null }
+                        )
+                        ai.antigem.ui.designsystem.DsPresetChip(
+                            label = "云端模型",
+                            selected = extractMode == "cloud",
+                            onClick = { AgentMemory.setExtractMode("cloud"); testExtractResult = null }
+                        )
+                        ai.antigem.ui.designsystem.DsPresetChip(
+                            label = "手机本地 GPU（规划中）",
+                            selected = extractMode == "local",
+                            onClick = { AgentMemory.setExtractMode("local"); testExtractResult = null }
+                        )
+                    }
+
+                    DsExpandableContent(visible = extractMode == "off") {
+                        Box(Modifier.padding(top = 8.dp)) {
+                            DsHintBanner(
+                                text = "当前不调用额外提炼模型，零额外费用与耗电；仍保留首条注入、回复记忆块和 MCP 读写。",
+                                tone = DsStatusTone.NEUTRAL
+                            )
+                        }
+                    }
+
+                    DsExpandableContent(visible = extractMode == "opencode") {
+                        Column(Modifier.padding(top = 10.dp)) {
+                            Text("免填 API Key，直接复用内置 OpenCode CLI 免费模型", style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                            Spacer(Modifier.height(8.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                AgentMemory.OPENCODE_FREE_MODELS.forEach { (id, label) ->
+                                    ai.antigem.ui.designsystem.DsPresetChip(
+                                        label = label,
+                                        selected = opencodeModel == id,
+                                        onClick = { AgentMemory.setOpencodeModel(id); testExtractResult = null }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { AgentMemory.setOpencodeFallback(!opencodeFallback) },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("限流时自动切换备选模型", style = AntiGemDesign.typography.rowTitle)
+                                    Text("首选繁忙或限流时自动尝试 Big Pickle 等备选免费模型", style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                DsSwitch(checked = opencodeFallback, onCheckedChange = { AgentMemory.setOpencodeFallback(it) })
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Text("提炼频率", style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                            Spacer(Modifier.height(6.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf(1 to "每轮", 3 to "每 3 轮", 5 to "每 5 轮").forEach { (n, label) ->
+                                    ai.antigem.ui.designsystem.DsPresetChip(
+                                        label = label,
+                                        selected = extractInterval == n,
+                                        onClick = { AgentMemory.setExtractIntervalTurns(n) }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            DsButton(
+                                text = if (testingExtract) "测试中…" else "测试 OpenCode 连接",
+                                enabled = !testingExtract,
+                                kind = DsButtonKind.SECONDARY,
+                                minHeight = 36.dp,
+                                onClick = {
+                                    testingExtract = true
+                                    testExtractResult = null
+                                    uiScope.launch {
+                                        val r = ai.antigem.data.memory.MemoryAutoExtractor.testConnection()
+                                        testExtractResult = r.fold(
+                                            onSuccess = { true to it },
+                                            onFailure = { false to (it.message ?: "连接失败") }
+                                        )
+                                        testingExtract = false
+                                    }
+                                }
+                            )
+                            testExtractResult?.let { (ok, msg) ->
+                                Spacer(Modifier.height(8.dp))
+                                DsHintBanner(text = msg, tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+                            }
+                            if (lastExtractStatus.isNotBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                DsHintBanner(text = lastExtractStatus, tone = DsStatusTone.NEUTRAL)
+                            }
+                        }
+                    }
+
+                    DsExpandableContent(visible = extractMode == "local") {
+                        Box(Modifier.padding(top = 8.dp)) {
+                            DsHintBanner(
+                                text = "端侧 GPU 本地模型接口已预留（后续可按需接入 LiteRT-LM）。当前自动回退至基础记忆模式。",
+                                tone = DsStatusTone.WARNING
+                            )
+                        }
+                    }
+
+                    DsExpandableContent(visible = extractMode == "cloud") {
+                        Column(Modifier.padding(top = 10.dp)) {
+                            Text("选择一个免费或低价预设，填好 API Key 即可使用", style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                            Spacer(Modifier.height(6.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf(
+                                    Triple("Gemini 4 Hydrogen", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-4-hydrogen"),
+                                    Triple("Gemini 3.5 Flash-Lite", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite"),
+                                    Triple("智谱 GLM-4.7-Flash", "https://open.bigmodel.cn/api/paas/v4", "glm-4.7-flash"),
+                                    Triple("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
+                                    Triple("Groq 免费", "https://api.groq.com/openai/v1", "openai/gpt-oss-20b"),
+                                    Triple("OpenRouter 免费", "https://openrouter.ai/api/v1", "google/gemma-4-31b-it:free")
+                                ).forEach { (title, url, model) ->
+                                    ai.antigem.ui.designsystem.DsPresetChip(
+                                        label = title,
+                                        selected = extractBaseUrl.trimEnd('/') == url && extractModel == model,
+                                        onClick = {
+                                            AgentMemory.setExtractFormat("openai")
+                                            AgentMemory.setExtractBaseUrl(url)
+                                            AgentMemory.setExtractModel(model)
+                                            testExtractResult = null
+                                        }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            DsTextField(
+                                value = extractApiKey,
+                                onValueChange = { AgentMemory.setExtractApiKey(it) },
+                                singleLine = true,
+                                label = "API Key",
+                                placeholder = "sk-...（本地 127.0.0.1 服务可留空）",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text("提炼频率", style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                            Spacer(Modifier.height(6.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf(1 to "每轮", 3 to "每 3 轮", 5 to "每 5 轮").forEach { (n, label) ->
+                                    ai.antigem.ui.designsystem.DsPresetChip(
+                                        label = label,
+                                        selected = extractInterval == n,
+                                        onClick = { AgentMemory.setExtractIntervalTurns(n) }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            DsDisclosureHeader(
+                                title = "自定义接口地址与模型名",
+                                summary = extractModel.ifBlank { null },
+                                expanded = showCustomCloudEndpoint,
+                                onToggle = { showCustomCloudEndpoint = !showCustomCloudEndpoint },
+                                compact = true
+                            )
+                            DsExpandableContent(visible = showCustomCloudEndpoint) {
+                                Column(Modifier.padding(top = 6.dp)) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        ai.antigem.ui.designsystem.DsPresetChip(
+                                            label = "OpenAI 兼容",
+                                            selected = extractFormat == "openai",
+                                            onClick = { AgentMemory.setExtractFormat("openai") }
+                                        )
+                                        ai.antigem.ui.designsystem.DsPresetChip(
+                                            label = "Anthropic 兼容",
+                                            selected = extractFormat == "anthropic",
+                                            onClick = { AgentMemory.setExtractFormat("anthropic") }
+                                        )
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    DsTextField(
+                                        value = extractBaseUrl,
+                                        onValueChange = { AgentMemory.setExtractBaseUrl(it) },
+                                        singleLine = true,
+                                        label = "API Base URL",
+                                        placeholder = if (extractFormat == "anthropic") "https://api.anthropic.com/v1" else "https://generativelanguage.googleapis.com/v1beta/openai",
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    DsTextField(
+                                        value = extractModel,
+                                        onValueChange = { AgentMemory.setExtractModel(it) },
+                                        singleLine = true,
+                                        label = "模型名称",
+                                        placeholder = if (extractFormat == "anthropic") "claude-haiku-4-5" else "gemini-4-hydrogen / glm-4.7-flash",
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            DsButton(
+                                text = if (testingExtract) "测试中…" else "测试连接",
+                                enabled = !testingExtract,
+                                kind = DsButtonKind.SECONDARY,
+                                minHeight = 36.dp,
+                                onClick = {
+                                    testingExtract = true
+                                    testExtractResult = null
+                                    uiScope.launch {
+                                        val r = ai.antigem.data.memory.MemoryAutoExtractor.testConnection()
+                                        testExtractResult = r.fold(
+                                            onSuccess = { true to it },
+                                            onFailure = { false to (it.message ?: "连接失败") }
+                                        )
+                                        testingExtract = false
+                                    }
+                                }
+                            )
+                            testExtractResult?.let { (ok, msg) ->
+                                Spacer(Modifier.height(8.dp))
+                                DsHintBanner(text = msg, tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+                            }
+                            if (lastExtractStatus.isNotBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                DsHintBanner(text = lastExtractStatus, tone = DsStatusTone.NEUTRAL)
+                            }
+                        }
+                    }
+
+                    // --- Index Limit, MCP & Native Memory ---
+                    Spacer(Modifier.height(16.dp))
+                    Text("新对话索引上限（按需记忆条数）", style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(5, 10, 20, 30).forEach { limit ->
+                            ai.antigem.ui.designsystem.DsPresetChip(
+                                label = "${limit} 条",
+                                selected = memLimit == limit,
+                                onClick = { AgentMemory.setListLimit(limit) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    val toggleMcp: ((Boolean) -> Unit)? = if (remoteEndpoint) null else { checked ->
+                        if (!AuthPreferences.isRemoteEndpoint()) acpPreferences.memoryMcpAutoInject = checked
+                    }
+                    DsSettingsRow(
+                        title = stringResource(R.string.agent_memory_screen_mcp_auto_attach),
+                        subtitle = stringResource(
+                            if (remoteEndpoint) R.string.agent_memory_screen_mcp_remote_unavailable
+                            else R.string.agent_memory_screen_mcp_local_description
+                        ),
+                        icon = DsRoundedIcons.Hub,
+                        showChevron = false,
+                        trailing = {
+                            DsSwitch(
+                                checked = !remoteEndpoint && autoInjectMemoryMcp,
+                                onCheckedChange = toggleMcp,
+                                enabled = !remoteEndpoint
+                            )
+                        },
+                        onClick = toggleMcp?.let { set -> { set(!autoInjectMemoryMcp) } }
+                    )
+                    if (!remoteEndpoint) {
+                        DsSettingsRow(
+                            title = stringResource(R.string.agent_memory_screen_mcp_address),
+                            subtitle = mcpEndpoint,
+                            icon = DsRoundedIcons.Copy,
+                            trailingText = stringResource(
+                                if (mcpCopied) R.string.agent_memory_screen_mcp_copied else R.string.agent_memory_screen_mcp_copy
+                            ),
+                            showChevron = false,
+                            onClick = {
+                                if (!AuthPreferences.isRemoteEndpoint() && AuthPreferences.currentBridgeHttpUrl == bridgeUrl) {
+                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(mcpEndpoint))
+                                    mcpCopied = true
+                                }
+                            }
+                        )
+                    }
+                    if (onOpenHistory != null) {
+                        DsSettingsRow(
+                            title = stringResource(R.string.agent_memory_screen_saved_chats),
+                            icon = DsRoundedIcons.History,
+                            showChevron = true,
+                            onClick = onOpenHistory
+                        )
+                    }
+                    if (onOpenClaudeMemory != null) {
+                        DsSettingsRow(
+                            title = "Claude Code 原生记忆",
+                            subtitle = "查看原生指令、自动记忆及复制到公共项目记忆",
+                            icon = DsRoundedIcons.Memory,
+                            showChevron = true,
+                            onClick = onOpenClaudeMemory
+                        )
+                    }
+                    if (onOpenCodexMemory != null) {
+                        DsSettingsRow(
+                            title = "Codex 原生记忆",
+                            subtitle = "原生记忆状态与当前会话摘要",
+                            icon = DsRoundedIcons.Memory,
+                            showChevron = true,
+                            onClick = onOpenCodexMemory
+                        )
+                    }
+                    if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
+                        !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode && !loading && loadError == null) {
+                        DsSettingsRow(
+                            title = "全局知识分发",
+                            subtitle = "选择记忆，按 Agent 发布原生索引",
+                            icon = DsRoundedIcons.Memory,
+                            showChevron = true,
+                            onClick = { publishProject = "" }
+                        )
+                        knownProjects.forEach { project ->
+                            DsSettingsRow(
+                                title = "项目分发：$project",
+                                icon = DsRoundedIcons.Memory,
+                                showChevron = true,
+                                onClick = { publishProject = project }
+                            )
+                        }
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (showPreview) {
+        AlertDialog(
+            onDismissRequest = { showPreview = false },
+            title = { Text("记忆注入预览") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                    when {
+                        previewLoading -> DsLoadingRow("正在生成注入预览…")
+                        previewError != null -> ErrorText(previewError!!)
+                        previewContext == null || previewContext!!.text.isBlank() -> {
+                            Text("当前没有会在新对话中注入的记忆。", style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                        }
+                        else -> {
+                            val ctx = previewContext!!
+                            val extra = if (ctx.more > 0) "（另有 ${ctx.more} 条未列出）" else ""
+                            Text(
+                                "常驻 ${ctx.always} 条 · 索引 ${ctx.listed} 条$extra · 约 ${ctx.text.length} 字",
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = muted
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(ctx.text, style = AntiGemDesign.typography.codeBlock)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPreview = false }) {
+                    Text("关闭")
+                }
+            }
+        )
     }
 
     editing?.let { m ->

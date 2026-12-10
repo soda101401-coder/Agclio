@@ -360,6 +360,7 @@ pub(super) async fn archive_restore(
     }).await.unwrap_or_else(|e| Err(io::Error::other(e))))
 }
 
+#[allow(dead_code)]
 fn pending(domain: &str, route: &str) -> Response {
     (StatusCode::NOT_IMPLEMENTED, Json(json!({
         "success": false, "error": format!("{domain}/{route} migration incomplete"),
@@ -376,15 +377,13 @@ pub async fn memory_dispatch(
     body: Option<Json<Value>>,
 ) -> Response {
     let route = route.trim_matches('/').to_owned();
-    if matches!((method.as_str(),route.as_str()),("POST","context"|"sync")) {
-        return pending("memory",&route);
-    }
+
     persistence_reply(tokio::task::spawn_blocking(move || persistence_scope::with_scope(&state, &headers, |state| legacy_persistence::locked(state, || {
         match (method.as_str(),route.as_str()) {
             ("GET","list") => Ok(json!({"success":true,"memories":collect_memories(&state.memory_root())?,"root":state.memory_root()})),
             ("GET","history/export") => legacy_persistence::history_export(state,&query),
             ("GET","search"|"applied"|"history/list"|"history/get") => legacy_persistence::memory_read(state,&route,&query),
-            ("POST","save"|"delete"|"history/save"|"history/delete"|"history/clear"|"history/import"|"undo/preview"|"undo") => {
+            ("POST","context"|"sync"|"save"|"delete"|"history/save"|"history/delete"|"history/clear"|"history/import"|"undo/preview"|"undo") => {
                 let value=body.map(|Json(v)|v).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing JSON body"))?;
                 legacy_persistence::memory_write(state,&route,&value)
             }
@@ -524,11 +523,11 @@ fn mcp_memory_tools_schema() -> Value {
         "tools": [
             {
                 "name": "memory_search",
-                "description": "Search shared local Markdown memories (returns compact index with id, scope, project, description, snippet). Call memory_read with an id to load full text.",
+                "description": "Search shared local Markdown memories across all agents. Call this proactively at the start of a new task or whenever user preferences, past decisions, or project conventions may apply. Returns compact index entries; call memory_read with an id to load full text.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "query": { "type": "string", "description": "Keyword or phrase to search (empty lists recent memories)" },
+                        "query": { "type": "string", "description": "Keywords or phrase to search (empty string lists recent memories)" },
                         "project": { "type": "string", "description": "Optional project name filter" },
                         "limit": { "type": "integer", "description": "Max results (default 10, max 30)" }
                     }
@@ -547,7 +546,7 @@ fn mcp_memory_tools_schema() -> Value {
             },
             {
                 "name": "memory_save",
-                "description": "Create or update a shared Markdown memory in ~/.antigem/memory so all CLIs can access it.",
+                "description": "Proactively create or update a shared Markdown memory in ~/.antigem/memory so all CLIs remember it across sessions. Save durable user preferences, explicit corrections, recurring workflow rules, or key project facts without waiting to be asked (update existing id instead of duplicating).",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -594,7 +593,7 @@ pub async fn memory_mcp(
             "protocolVersion": "2025-03-26",
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "agclio-memory", "version": "1.0.0" },
-            "instructions": "Agclio shared local Markdown memory across all CLIs. Use memory_search first to get compact IDs, memory_read for full details, and memory_save to persist durable preferences or project findings."
+            "instructions": "Agclio shared local Markdown memory across all CLIs. Proactively call memory_search when starting work that may depend on user preferences, past decisions, or project conventions (use empty query to inspect recent memories). Whenever the user states a lasting preference, corrects your behavior, or establishes a reusable project rule/workflow, proactively call memory_save (updating an existing id if one matches) without waiting to be asked."
         })),
         "ping" => mcp_json_ok(id, json!({})),
         "tools/list" => mcp_json_ok(id, mcp_memory_tools_schema()),
@@ -611,16 +610,28 @@ pub async fn memory_mcp(
                             let proj = args.get("project").and_then(Value::as_str).unwrap_or("").trim().to_lowercase();
                             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(10).clamp(1, 30) as usize;
                             let items = collect_memories(&state.memory_root())?;
-                            let hits: Vec<Value> = items.into_iter().filter(|m| {
+                            let terms: Vec<String> = q
+                                .split(|c: char| c.is_whitespace() || matches!(c, ',' | '，' | '、' | ';' | '；' | '/' | '|' | ':' | '：'))
+                                .map(str::trim)
+                                .filter(|t| !t.is_empty())
+                                .map(str::to_owned)
+                                .collect();
+                            let mut scored: Vec<(usize, MemoryItem)> = items.into_iter().filter_map(|m| {
                                 if !proj.is_empty() && m.project.to_lowercase() != proj && m.project_dir.to_lowercase() != proj {
-                                    return false;
+                                    return None;
                                 }
-                                if q.is_empty() { return true; }
-                                m.id.to_lowercase().contains(&q)
-                                    || m.description.to_lowercase().contains(&q)
-                                    || m.text.to_lowercase().contains(&q)
-                                    || m.project.to_lowercase().contains(&q)
-                            }).take(limit).map(|m| {
+                                if terms.is_empty() {
+                                    return Some((1, m));
+                                }
+                                let hay = format!("{}\n{}\n{}\n{}", m.id, m.project, m.description, m.text).to_lowercase();
+                                if hay.contains(&q) {
+                                    return Some((terms.len() + 2, m));
+                                }
+                                let matched = terms.iter().filter(|t| hay.contains(t.as_str())).count();
+                                if matched > 0 { Some((matched, m)) } else { None }
+                            }).collect();
+                            scored.sort_by(|(sa, a), (sb, b)| sb.cmp(sa).then_with(|| b.updated.cmp(&a.updated)));
+                            let hits: Vec<Value> = scored.into_iter().take(limit).map(|(_, m)| {
                                 let snippet: String = m.text.chars().take(180).collect();
                                 json!({
                                     "id": m.id,

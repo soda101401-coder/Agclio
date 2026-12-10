@@ -257,6 +257,7 @@ private fun MainSettingsMenu(
     }
 
     val acpProviders by remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context).providers }.collectAsState()
+    val memoryEnabled by ai.antigem.data.memory.AgentMemory.enabled.collectAsState()
     val deviceTools = rememberDeviceToolRows(onNavigate)
     val githubRow = rememberGitHubRow(onNavigate)
     val apiMode = if (ai.antigem.data.local.LocalEnvironmentManager.getTermuxApiProvider(context) ==
@@ -297,7 +298,17 @@ private fun MainSettingsMenu(
                 SettingsRowItem(DsRoundedIcons.Hub, MaterialTheme.colorScheme.primary, "自定义 ACP",
                     acpProviders.size.takeIf { it > 0 }?.let { "$it 个提供商" }) { onNavigate(SettingsSection.AGENTS) },
                 row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt),
-                row(SettingsSection.AGENT_MEMORY, DsRoundedIcons.Memory, c.accentAlt),
+                SettingsRowItem(
+                    icon = DsRoundedIcons.Memory,
+                    tint = c.accentAlt,
+                    title = resources.getString(SettingsSection.AGENT_MEMORY.titleRes),
+                    trailing = {
+                        ai.antigem.ui.designsystem.DsSwitch(
+                            checked = memoryEnabled,
+                            onCheckedChange = { ai.antigem.data.memory.AgentMemory.setEnabled(it) }
+                        )
+                    }
+                ) { onNavigate(SettingsSection.AGENT_MEMORY) },
                 row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt),
                 row(SettingsSection.SLASH_COMMANDS, DsRoundedIcons.Slash, c.accentAlt)
             ),

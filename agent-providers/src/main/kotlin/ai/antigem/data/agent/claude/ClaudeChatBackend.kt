@@ -2045,6 +2045,7 @@ class ClaudeChatBackend(
                             endCompactingNotice()
                             // the chat's first message (with the app's global context) was summarized away: resend it next time
                             ai.antigem.data.context.GlobalContext.forget(attachedId ?: store.currentConversation.value?.id)
+                            ai.antigem.data.memory.AgentMemory.resendAfterCompaction(attachedId ?: store.currentConversation.value?.id)
                             contextReceipts.clear()
                         }
                     }

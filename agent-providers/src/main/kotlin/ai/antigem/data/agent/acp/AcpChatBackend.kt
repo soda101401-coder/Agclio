@@ -1930,6 +1930,23 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
             )
         } else wireText to null
+        val memoryBlock = if (wireText.isNotBlank() && !wireText.trimStart().startsWith("/") &&
+            ai.antigem.data.memory.AgentMemory.wants(contextKey, current.conversation.agent)
+        ) {
+            kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+                ai.antigem.data.memory.MemoryBridgeClient.context(
+                    project = ctxWorkspace,
+                    agent = current.conversation.agent.name.lowercase(),
+                    message = wireText,
+                    limit = ai.antigem.data.memory.AgentMemory.listLimit.value
+                ).getOrNull()?.text?.takeIf { it.isNotBlank() }
+            }
+        } else null
+        val promptWithMemory = if (memoryBlock != null && context.first.isNotBlank()) {
+            val hiddenMem = ai.antigem.data.remote.PromptExpansion.hidden(memoryBlock)
+            if (current.conversation.agent == AgentKind.DSH) "${context.first}\n\n$hiddenMem"
+            else "$hiddenMem\n\n${context.first}"
+        } else context.first
         val blocks = buildJsonArray {
             if (current.continuationPending && current.provider.id != "agy") {
                 val history = current.messages.take(current.previousMessageCount).takeLast(12)
@@ -1944,7 +1961,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     put("text", "$CONTINUATION_PREFIX$context\n")
                 })
             }
-            if (context.first.isNotBlank()) add(buildJsonObject { put("type", "text"); put("text", context.first) })
+            if (promptWithMemory.isNotBlank()) add(buildJsonObject { put("type", "text"); put("text", promptWithMemory) })
             val promptCapabilities = client.capabilities.obj("promptCapabilities")
             for ((index, attachment) in prepared.withIndex()) {
                 val mime = attachment.mimeType
@@ -2062,6 +2079,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     contextKey, it, includeBuiltIn = localFacts, facts = facts,
                     agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
                 )
+            }
+            if (memoryBlock != null) {
+                ai.antigem.data.memory.AgentMemory.markSent(contextKey)
             }
         }
         transcriptStore.append(id, buildJsonObject { put("method", "session/prompt"); put("result", result) })

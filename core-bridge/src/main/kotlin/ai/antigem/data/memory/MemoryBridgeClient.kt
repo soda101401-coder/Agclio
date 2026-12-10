@@ -19,6 +19,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -83,6 +84,9 @@ object MemoryBridgeClient {
 
     data class SearchResult(val memories: List<Memory>, val history: List<HistoryHit>)
 
+    /** Hidden memory context assembled for the first user message of a chat. */
+    data class MemoryContext(val text: String, val always: Int, val listed: Int, val more: Int)
+
     /** One message of a chat for the bridge: user | assistant | summary. */
     data class Turn(val role: String, val text: String, val at: Long = 0)
 
@@ -127,6 +131,57 @@ object MemoryBridgeClient {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     // ------------------------------------------------------------------ chats
+
+    /** Builds the hidden memory block (always-on full text + top passive index + saving instructions). */
+    suspend fun context(
+        project: String?,
+        agent: String,
+        message: String,
+        limit: Int = 10,
+        history: Boolean = false,
+        scope: String = storageScope()
+    ): Result<MemoryContext> {
+        val body = JSONObject()
+            .put("project", project.orEmpty())
+            .put("agent", agent)
+            .put("message", message)
+            .put("limit", limit)
+            .put("history", history)
+        return post("/context", body, scope = scope).mapCatching { obj ->
+            MemoryContext(
+                text = obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                always = obj["always"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
+                listed = obj["listed"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
+                more = obj["more"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+            )
+        }
+    }
+
+    /** Scans assistant replies for ```antigem-memory blocks and commits any new changes atomically. */
+    suspend fun sync(
+        chatId: String,
+        agent: String,
+        project: String?,
+        title: String,
+        turns: List<Turn>,
+        history: Boolean = false,
+        scope: String = storageScope()
+    ): Result<List<Applied>> {
+        val arr = JSONArray()
+        turns.forEach { t ->
+            arr.put(JSONObject().put("role", t.role).put("text", t.text).put("at", t.at))
+        }
+        val body = JSONObject()
+            .put("chat_id", chatId)
+            .put("agent", agent)
+            .put("project", project.orEmpty())
+            .put("title", title)
+            .put("turns", arr)
+            .put("history", history)
+        return post("/sync", body, syncClient, scope).mapCatching { obj ->
+            obj.field<List<Applied>>("applied").orEmpty()
+        }
+    }
 
     /** Removes a chat's history file; that chat is not saved again (new chats are). */
     suspend fun deleteHistory(chatId: String, scope: String = storageScope(), expected: Pair<HistoryChat, String>? = null): Result<Unit> =

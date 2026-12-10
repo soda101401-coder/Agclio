@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
             android.util.Log.i("MainActivity", "[AppStartupTiming] firstPreDrawMs=$firstPreDrawMs")
             view.post {
                 runStartupStep("ChatCompletionMonitor") { ai.antigem.data.agent.ChatCompletionMonitor.start(application, chatViewModel) }
+                runStartupStep("MemorySync") { ai.antigem.data.agent.MemorySync.start(chatViewModel) }
                 lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                     kotlinx.coroutines.delay(5_000L)
                     runStartupStep("CacheJanitor") { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext) }

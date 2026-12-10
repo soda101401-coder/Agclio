@@ -79,6 +79,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import java.io.IOException
 
@@ -342,6 +344,9 @@ class DshBackendService(
                 launchToken = session.launchToken,
                 callbackOrigin = session.callbackOrigin
             )
+            scope.launch {
+                runCatching { ensureMemoryMcpAttached(force = false) }
+            }
             Result.success(Unit)
         } catch (timeout: TimeoutCancellationException) {
             val err = IOException("连接本地 DSH 引擎超时（等待服务就绪超时）", timeout)
@@ -1087,6 +1092,47 @@ class DshBackendService(
             ops = listOf(DshSettingsOp.Set(listOf("servers", name, "enabled"), JsonPrimitive(enabled))),
             expectedRevision = ns.revision
         )
+    }
+
+    /**
+     * Ensures the built-in local Agclio shared memory MCP (`agclio-memory`) is registered in DSH's
+     * `mcp-manager` settings. When [force] is false, only attaches if the global auto-attach toggle
+     * is enabled and the server is not already configured.
+     */
+    suspend fun ensureMemoryMcpAttached(force: Boolean = false): Result<Boolean> {
+        if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+            return if (force) Result.failure(IllegalStateException("远程模式下不可挂载本机共享记忆 MCP"))
+            else Result.success(false)
+        }
+        if (!force && !ai.antigem.data.agent.acp.AcpPreferences.get(context).memoryMcpAutoInject) {
+            return Result.success(false)
+        }
+        val endpoint = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl
+            .trimEnd('/') + "/api/mcp/memory"
+        return withRpc { client ->
+            val ns = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
+                ?: throw IllegalStateException("当前 DSH 引擎未启用 mcp-manager 设置命名空间")
+            val existingServers = ns.value["servers"] as? JsonObject
+            val existing = existingServers?.get(AGCLIO_MEMORY_MCP_NAME) as? JsonObject
+            if (existing != null) {
+                val existingUrl = (existing["url"] as? JsonPrimitive)?.contentOrNull
+                val existingEnabled = (existing["enabled"] as? JsonPrimitive)?.booleanOrNull ?: true
+                if (!force || (existingUrl == endpoint && existingEnabled)) {
+                    return@withRpc false
+                }
+            }
+            val cfg = buildJsonObject {
+                put("transport", JsonPrimitive("streamable-http"))
+                put("url", JsonPrimitive(endpoint))
+                put("enabled", JsonPrimitive(true))
+            }
+            client.mutateSettings(
+                ns = MCP_MANAGER_NAMESPACE,
+                ops = listOf(DshSettingsOp.Set(listOf("servers", AGCLIO_MEMORY_MCP_NAME), cfg)),
+                expectedRevision = ns.revision
+            )
+            true
+        }
     }
 
     suspend fun probeMcpServer(name: String): Result<DshMcpProbeResult> = withRpc { it.probeMcpServer(name) }
@@ -1869,7 +1915,8 @@ class DshBackendService(
     companion object {
         private const val TAG = "DshBackendService"
         private const val DEFAULT_SESSION_TITLE = "DeepSeek DSH"
-        private const val MCP_MANAGER_NAMESPACE = "mcp-manager"
+        private const val AGCLIO_MEMORY_MCP_NAME = "agclio-memory"
+private const val MCP_MANAGER_NAMESPACE = "mcp-manager"
         private val REFRESH_TRIGGER_EVENTS = setOf(
             "api-session/added",
             "api-session/removed",

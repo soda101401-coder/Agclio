@@ -657,9 +657,357 @@ fn history_import(state:&SharedStoreState,body:&Value)->Result<Value>{
     Ok(json!({"success":true,"imported":imported,"unchanged":unchanged}))
 }
 
+
+fn tokenize_query(q: &str) -> Vec<String> {
+    let lower = q.trim().to_lowercase();
+    if lower.is_empty() { return Vec::new(); }
+    let mut terms: Vec<String> = lower
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '，' | '、' | ';' | '；' | '/' | '|' | ':' | '：' | '.' | '。' | '?' | '？' | '!' | '！' | '(' | ')' | '（' | '）' | '[' | ']' | '"' | '\''))
+        .map(str::trim)
+        .filter(|t| t.chars().count() >= 2)
+        .map(str::to_owned)
+        .collect();
+    terms.sort();
+    terms.dedup();
+    terms
+}
+
+fn memory_project_dir(project: &str) -> String {
+    let base = slug(Path::new(project).file_name().and_then(|s| s.to_str()).unwrap_or(""), 40);
+    let hash = hex::encode(Sha1::digest(project.as_bytes()));
+    format!("{}-{}", if base.is_empty() { "project" } else { &base }, &hash[..8])
+}
+
+fn memory_context(state: &SharedStoreState, body: &Value) -> Result<Value> {
+    let raw_project = field(body, "project").trim();
+    let project = if raw_project.is_empty() {
+        String::new()
+    } else {
+        project_path(state, raw_project).unwrap_or_else(|_| raw_project.to_owned())
+    };
+    let proj_dir = if project.is_empty() { String::new() } else { memory_project_dir(&project) };
+    let message = field(body, "message");
+    let limit = body.get("limit").and_then(Value::as_u64).unwrap_or(10).clamp(0, 50) as usize;
+    let items = collect_memories(&state.memory_root())?;
+
+    let relevant: Vec<_> = items.into_iter().filter(|m| {
+        if m.scope != "project" { return true; }
+        if project.is_empty() { return false; }
+        m.project == project || (!proj_dir.is_empty() && m.project_dir == proj_dir)
+    }).collect();
+
+    let mut always_items: Vec<_> = relevant.iter().filter(|m| m.mode == "always").collect();
+    always_items.sort_by(|a, b| {
+        let ap = if a.scope == "project" { 1 } else { 0 };
+        let bp = if b.scope == "project" { 1 } else { 0 };
+        bp.cmp(&ap).then_with(|| b.updated.cmp(&a.updated))
+    });
+
+    let terms = tokenize_query(message);
+    let mut passive_scored: Vec<(usize, &_)> = relevant.iter()
+        .filter(|m| m.mode != "always")
+        .map(|m| {
+            let mut score = if m.scope == "project" { 2usize } else { 0usize };
+            if !terms.is_empty() {
+                let hay = format!("{}\n{}\n{}", m.id, m.description, m.text).to_lowercase();
+                for t in &terms {
+                    if hay.contains(t.as_str()) { score += 3; }
+                }
+            }
+            (score, m)
+        })
+        .collect();
+    passive_scored.sort_by(|(sa, a), (sb, b)| sb.cmp(sa).then_with(|| b.updated.cmp(&a.updated)));
+
+    let mut out = String::new();
+    out.push_str("[AntiGem agent memory: from the app, not written by the user. Shared by every agent and chat on this machine.]\n");
+
+    let mut always_count = 0usize;
+    let mut always_chars = 0usize;
+    const ALWAYS_BUDGET: usize = 6000;
+    if !always_items.is_empty() {
+        out.push_str("\n## Always-on memories (follow these in this chat)\n");
+        for m in always_items {
+            let section = format!("\n### {} ({})\n{}\n", m.id, one_line(&m.description), m.text.trim());
+            if always_chars + section.len() > ALWAYS_BUDGET && always_count > 0 { break; }
+            out.push_str(&section);
+            always_chars += section.len();
+            always_count += 1;
+        }
+    }
+
+    let total_passive = passive_scored.len();
+    let listed_items: Vec<_> = passive_scored.into_iter().take(limit).map(|(_, m)| m).collect();
+    let listed_count = listed_items.len();
+    let more = total_passive.saturating_sub(listed_count);
+    if !listed_items.is_empty() {
+        out.push_str("\n## Available memories (read full file or call memory_read if relevant)\n");
+        for m in &listed_items {
+            out.push_str(&format!("- {} · {} · {}\n", m.id, one_line(&m.description), date(m.updated)));
+        }
+        if more > 0 {
+            out.push_str(&format!("(+{more} more memories in ~/.antigem/memory/INDEX.md — use memory_search or read INDEX.md to find them)\n"));
+        }
+    }
+
+    out.push_str("\n## Saving new memories\n");
+    out.push_str("When the user states a lasting preference, corrects your behavior, or establishes a reusable project rule/workflow, save it proactively:\n");
+    out.push_str("- If `memory_save` MCP tool is available, call `memory_save` (updating an existing `id` instead of duplicating).\n");
+    out.push_str("- Otherwise (or when MCP is unavailable), emit a top-level fenced block at the end of your reply (the app extracts and stores it automatically):\n");
+    out.push_str("```antigem-memory\nfile: short-topic-name.md\nscope: global\nmode: passive\ndescription: One-line summary\n---\nConcise Markdown note\n```\n");
+    out.push_str("Use `scope: project` for repo-specific rules, `mode: always` only for concise rules that must apply to every chat, or `delete: true` with `file:` and `scope:` to remove a memory.\n");
+
+    Ok(json!({
+        "success": true,
+        "text": out,
+        "always": always_count,
+        "listed": listed_count,
+        "more": more
+    }))
+}
+
+fn extract_memory_blocks(text: &str) -> Vec<String> {
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let mut blocks = Vec::new();
+    let mut in_other_fence = false;
+    let mut other_marker = String::new();
+    let mut in_mem_fence = false;
+    let mut mem_ticks = 0usize;
+    let mut current = String::new();
+
+    for line in normalized.split('\n') {
+        let trimmed = line.trim();
+        if in_mem_fence {
+            if trimmed.chars().all(|c| c == '`') && trimmed.len() >= mem_ticks {
+                blocks.push(current.trim().to_owned());
+                current.clear();
+                in_mem_fence = false;
+            } else {
+                if !current.is_empty() { current.push('\n'); }
+                current.push_str(line);
+            }
+            continue;
+        }
+        if in_other_fence {
+            if trimmed.starts_with(&other_marker) && trimmed.chars().all(|c| c == other_marker.chars().next().unwrap_or('`')) {
+                in_other_fence = false;
+                other_marker.clear();
+            }
+            continue;
+        }
+        if trimmed.starts_with("```") {
+            let ticks = trimmed.chars().take_while(|c| *c == '`').count();
+            let info = trimmed[ticks..].trim().to_ascii_lowercase();
+            if info == "antigem-memory" || info == "agclio-memory" {
+                in_mem_fence = true;
+                mem_ticks = ticks;
+                current.clear();
+            } else {
+                in_other_fence = true;
+                other_marker = "`".repeat(ticks);
+            }
+        }
+    }
+    blocks
+}
+
+fn memory_sync(state: &SharedStoreState, body: &Value) -> Result<Value> {
+    let root = &state.home_dir;
+    let agent = one_line(field(body, "agent"));
+    let agent = if agent.is_empty() { "agent".to_owned() } else { agent.to_lowercase() };
+    let raw_project = field(body, "project").trim();
+    let default_project = if raw_project.is_empty() {
+        String::new()
+    } else {
+        project_path(state, raw_project).unwrap_or_else(|_| raw_project.to_owned())
+    };
+    let turns = body.get("turns").and_then(Value::as_array).cloned().unwrap_or_default();
+
+    let mut raw_blocks = Vec::new();
+    for turn in &turns {
+        if field(turn, "role").eq_ignore_ascii_case("assistant") {
+            let text = field(turn, "text");
+            if text.contains("antigem-memory") || text.contains("agclio-memory") {
+                raw_blocks.extend(extract_memory_blocks(text));
+            }
+        }
+    }
+    if raw_blocks.is_empty() {
+        return Ok(json!({"success": true, "applied": [], "count": 0}));
+    }
+
+    let raw_before = read(root, STATE)?;
+    let mut raw_state_val = raw_state(state)?;
+    if read(root, STATE)? != raw_before {
+        return Err(input("memory state changed during sync"));
+    }
+
+    let mut items = memory_values(state)?;
+    let mut changes: Vec<Change> = Vec::new();
+    let mut touched_paths: BTreeMap<String, Option<String>> = BTreeMap::new();
+    let mut applied_records: Vec<Value> = Vec::new();
+    let mut state_dirty = false;
+    let mut index_dirty = false;
+
+    for block in raw_blocks {
+        let trimmed = block.replace('\r', "");
+        let trimmed = trimmed.trim();
+        if trimmed.is_empty() { continue; }
+        let key = hex::encode(Sha1::digest(trimmed.as_bytes()));
+        if raw_state_val["applied"].get(&key).is_some() {
+            continue;
+        }
+
+        let (header_part, body_part) = if let Some((h, b)) = trimmed.split_once("\n---\n") {
+            (h, b.trim())
+        } else if let Some(h) = trimmed.strip_suffix("\n---") {
+            (h, "")
+        } else {
+            (trimmed, "")
+        };
+
+        let mut hdr = HashMap::new();
+        for line in header_part.lines() {
+            if let Some((k, v)) = line.split_once(':') {
+                hdr.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
+            }
+        }
+        let hget = |k: &str| hdr.get(k).map(String::as_str).unwrap_or("");
+        let is_delete = matches!(hget("delete").to_ascii_lowercase().as_str(), "true" | "yes" | "1");
+        let raw_file = if !hget("file").is_empty() { hget("file") } else { hget("name") };
+        let mut file = memory_name(raw_file);
+        if file.is_empty() { file = memory_name(hget("description")); }
+        if file.is_empty() { file = memory_name(body_part.lines().next().unwrap_or("")); }
+
+        let ts = now().div_euclid(1000) * 1000;
+        if file.is_empty() || (!is_delete && body_part.is_empty()) {
+            let err_msg = if file.is_empty() { "missing memory file name" } else { "empty memory content" };
+            let rec = json!({
+                "key": key, "found": true, "action": "error", "id": "",
+                "description": "", "error": err_msg, "undone": false, "at": ts
+            });
+            object_mut(&mut raw_state_val["applied"])?.insert(key, rec.clone());
+            applied_records.push(rec);
+            state_dirty = true;
+            continue;
+        }
+
+        let scope = match hget("scope").to_ascii_lowercase().as_str() {
+            "project" => "project",
+            _ => "global",
+        };
+        let (proj, dir) = if scope == "project" {
+            let p_raw = if !hget("project").is_empty() { hget("project") } else { default_project.as_str() };
+            if p_raw.is_empty() {
+                (String::new(), String::new())
+            } else {
+                let p = project_path(state, p_raw).unwrap_or_else(|_| p_raw.to_owned());
+                let d = memory_project_dir(&p);
+                (p, d)
+            }
+        } else {
+            (String::new(), String::new())
+        };
+        let effective_scope = if scope == "project" && !dir.is_empty() { "project" } else { "global" };
+        let mem_id = if effective_scope == "project" {
+            format!("projects/{dir}/{file}")
+        } else {
+            format!("global/{file}")
+        };
+        let rel = match memory_relative(&mem_id) {
+            Ok(r) => r,
+            Err(e) => {
+                let rec = json!({
+                    "key": key, "found": true, "action": "error", "id": mem_id,
+                    "description": "", "error": e.to_string(), "undone": false, "at": ts
+                });
+                object_mut(&mut raw_state_val["applied"])?.insert(key, rec.clone());
+                applied_records.push(rec);
+                state_dirty = true;
+                continue;
+            }
+        };
+
+        let before = if let Some(prev) = touched_paths.get(&rel) {
+            prev.clone()
+        } else {
+            read(root, &rel)?
+        };
+
+        if is_delete {
+            touched_paths.insert(rel.clone(), None);
+            items.retain(|m| field(m, "id") != mem_id);
+            index_dirty = true;
+            let rec = json!({
+                "key": key, "found": true, "action": "deleted", "id": mem_id,
+                "description": one_line(hget("description")), "error": "", "undone": false, "at": ts,
+                "changes": [{"id": mem_id, "prev": before}]
+            });
+            object_mut(&mut raw_state_val["applied"])?.insert(key, rec.clone());
+            applied_records.push(rec);
+            state_dirty = true;
+        } else {
+            let mut description = one_line(hget("description"));
+            if description.is_empty() {
+                description = body_part.lines().find(|s| !s.trim().is_empty()).unwrap_or("").trim().chars().take(120).collect();
+            }
+            let mode = match hget("mode").to_ascii_lowercase().as_str() {
+                "always" | "pinned" | "default" | "always-on" => "always",
+                _ => "passive",
+            };
+            let action = if before.is_some() { "updated" } else { "saved" };
+            let value = json!({
+                "id": mem_id, "file": file, "scope": effective_scope, "project": proj, "project_dir": dir,
+                "mode": mode, "description": description, "text": body_part, "updated": ts,
+                "agent": agent, "source": "", "path": root.join(&rel)
+            });
+            let mut rendered = String::from("---\n");
+            for k in ["description", "mode", "scope", "project", "updated", "agent"] {
+                let v = if k == "updated" { stamp(ts) } else { one_line(field(&value, k)) };
+                if !v.is_empty() { rendered.push_str(&format!("{k}: {v}\n")); }
+            }
+            rendered.push_str(&format!("---\n{body_part}\n"));
+
+            touched_paths.insert(rel.clone(), Some(rendered));
+            items.retain(|m| field(m, "id") != mem_id);
+            items.push(value);
+            index_dirty = true;
+            let rec = json!({
+                "key": key, "found": true, "action": action, "id": mem_id,
+                "description": description, "error": "", "undone": false, "at": ts,
+                "changes": [{"id": mem_id, "prev": before}]
+            });
+            object_mut(&mut raw_state_val["applied"])?.insert(key, rec.clone());
+            applied_records.push(rec);
+            state_dirty = true;
+        }
+    }
+
+    if state_dirty {
+        for (rel, after) in touched_paths {
+            changes.push(change(root, rel, after)?);
+        }
+        if index_dirty {
+            changes.push(change(root, format!("{MEM}/INDEX.md"), Some(index_text(&items)))?);
+        }
+        let mut state_change = change(root, STATE.to_owned(), Some(encode(&raw_state_val)?))?;
+        state_change.before = raw_before;
+        changes.push(state_change);
+        commit(root, changes)?;
+    }
+
+    Ok(json!({
+        "success": true,
+        "applied": applied_records,
+        "count": applied_records.len()
+    }))
+}
+
 pub(in crate::services::mcp_memory) fn memory_write(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
     object(body)?;
     match route{
+        "context"=>memory_context(state,body),
+        "sync"=>memory_sync(state,body),
         "save"|"delete"=>memory_edit(state,route,body),
         "history/save"|"history/delete"|"history/clear"=>history_edit(state,route,body),
         "history/import"=>history_import(state,body),
