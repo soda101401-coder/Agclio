@@ -83,7 +83,7 @@ pub fn is_sdk_package(name: &str) -> bool {
 }
 
 pub fn is_cli_tool(name: &str) -> bool {
-    matches!(name, "opencode" | "claude" | "codex" | "agy")
+    matches!(name, "opencode" | "claude" | "codex" | "agy" | "dsh")
 }
 
 pub fn entrypoint(name: &str) -> &'static str {
@@ -112,6 +112,7 @@ pub fn entrypoint(name: &str) -> &'static str {
         "opencode" => "opencode",
         "claude" => "claude",
         "agy" => "agy",
+        "dsh" => "bin/dsh",
         _ => "",
     }
 }
@@ -195,6 +196,22 @@ pub fn require_component(name: &str, filename: &Path) -> io::Result<()> {
                     format!("invalid Codex ACP resource: {rel}"),
                 ));
             }
+        }
+        return Ok(());
+    }
+    if name == "dsh" {
+        require_executable(filename)?;
+        let root = filename
+            .parent()
+            .and_then(|p| p.parent())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid dsh path"))?;
+        let pkg = root.join("node_modules/@deepseek-ai/dsh/package.json");
+        let meta = fs::symlink_metadata(&pkg)?;
+        if !meta.file_type().is_file() || meta.len() == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid DSH package: missing @deepseek-ai/dsh/package.json",
+            ));
         }
         return Ok(());
     }
@@ -294,6 +311,37 @@ fn cli_version_order(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
+pub(super) fn dsh_target_compatible(target: &str, query: &CliReleaseQuery) -> bool {
+    match (query.abi.as_str(), query.libc.as_str()) {
+        ("arm64-v8a", "glibc") => matches!(target, "linux-arm64" | "linux-arm64-glibc"),
+        ("arm64-v8a", "musl") => target == "linux-arm64-musl",
+        ("arm64-v8a", "bionic") => target == "android-arm64",
+        ("x86_64", "glibc") => matches!(target, "linux-x64" | "linux-x64-glibc"),
+        ("x86_64", "musl") => target == "linux-x64-musl",
+        ("x86_64", "bionic") => target == "android-x64",
+        _ => false,
+    }
+}
+
+pub(super) fn inspect_dsh_release(directory: &Path) -> Option<PathBuf> {
+    checked_marker(directory).ok()?;
+    let entry = PathBuf::from("bin/dsh");
+    let binary = directory.join(&entry);
+    if binary.canonicalize().ok().as_ref() != Some(&binary) {
+        return None;
+    }
+    require_executable(&binary).ok()?;
+    let pkg = directory.join("node_modules/@deepseek-ai/dsh/package.json");
+    let meta = fs::symlink_metadata(&pkg).ok()?;
+    if !meta.file_type().is_file() || meta.len() == 0 {
+        return None;
+    }
+    if !pkg.canonicalize().ok()?.starts_with(directory) {
+        return None;
+    }
+    Some(entry)
+}
+
 // Inventory and selection use the same package inspection. Do not advertise
 // incomplete standalone Codex bundles or omit the supported legacy static release.
 pub(super) fn inspect_cli_release(directory: &Path, tool: &str, version: &str) -> Option<(PathBuf, super::extract::CliElf)> {
@@ -313,6 +361,12 @@ pub(super) fn inspect_cli_release(directory: &Path, tool: &str, version: &str) -
 }
 
 fn release_entry(directory: &Path, tool: &str, version: &str) -> io::Result<PathBuf> {
+    if tool == "dsh" {
+        let canonical = directory.canonicalize()?;
+        let entry = inspect_dsh_release(&canonical)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Incomplete DSH release"))?;
+        return Ok(directory.join(entry));
+    }
     if is_cli_tool(tool) {
         let canonical = directory.canonicalize()?;
         let (entry, _) = inspect_cli_release(&canonical, tool, version)
@@ -348,11 +402,18 @@ impl Store {
             rank(a).cmp(&rank(b)).then_with(|| a.cmp(b))
         });
         for target in targets {
-            let target_dir = component.join(target);
+            if tool == "dsh" && !dsh_target_compatible(&target, query) {
+                continue;
+            }
+            let target_dir = component.join(&target);
             let inspect = |version: &str| -> Option<CliRelease> {
                 if !is_valid_segment(version) { return None; }
                 let directory = target_dir.join(version);
                 if !fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) { return None; }
+                if tool == "dsh" {
+                    let entry = inspect_dsh_release(&directory)?;
+                    return Some(CliRelease { directory, entry, version: version.to_owned(), requires_glibc: false });
+                }
                 let (entry, elf) = inspect_cli_release(&directory, tool, version)?;
                 if !elf.compatible(&query.abi, &query.libc, query.allow_glibc_loader) { return None; }
                 Some(CliRelease { directory, entry, version: version.to_owned(), requires_glibc: elf.libc() == Some("glibc") })

@@ -906,7 +906,8 @@ class DshBackendService(
 
     suspend fun installLocalEngine(): Result<String> {
         _error.value = null
-        return DshLocalRuntime.install(context).onFailure { err ->
+        val forceUpdate = DshLocalRuntime.status.value.installed
+        return DshLocalRuntime.install(context, forceUpdate = forceUpdate).onFailure { err ->
             _error.value = err.message ?: "安装 DSH 失败"
         }
     }

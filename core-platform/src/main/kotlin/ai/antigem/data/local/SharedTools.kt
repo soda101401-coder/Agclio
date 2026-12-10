@@ -908,8 +908,11 @@ object SharedTools {
         if (!segment.matches(version) || !generation.matches(Regex("[a-f0-9-]{36}"))) return@runCatching null
         val release = File(base, "$version/$generation")
         val packageDir = File(release, "package")
-        val payload = if (toolId == "codex" && File(packageDir, "bin/codex").isFile)
-            File(packageDir, "bin/codex") else File(packageDir, toolId)
+        val payload = when {
+            toolId == "codex" && File(packageDir, "bin/codex").isFile -> File(packageDir, "bin/codex")
+            toolId == "dsh" && File(packageDir, "bin/dsh").isFile -> File(packageDir, "bin/dsh")
+            else -> File(packageDir, toolId)
+        }
         if (resolved != payload && resolved != File(release, "launcher")) return@runCatching null
         if (!payload.isFile || !payload.canExecute() || payload.canonicalFile != payload.absoluteFile) return@runCatching null
         ManagedEntry(version, payload)
@@ -1280,6 +1283,41 @@ object SharedTools {
         results
     }
 
+    internal fun dshStoreTarget(env: EnvironmentTarget): String = when (env.abi) {
+        "x86_64" -> when (env.libc) {
+            RuntimeLibc.MUSL -> "linux-x64-musl"
+            RuntimeLibc.BIONIC -> "android-x64"
+            RuntimeLibc.GLIBC -> "linux-x64"
+        }
+        else -> when (env.libc) {
+            RuntimeLibc.MUSL -> "linux-arm64-musl"
+            RuntimeLibc.BIONIC -> "android-arm64"
+            RuntimeLibc.GLIBC -> "linux-arm64"
+        }
+    }
+
+    /** Publish a verified self-contained DSH npm package directory into the shared component store. */
+    internal suspend fun captureDshPackageToStore(
+        context: Context,
+        env: EnvironmentTarget,
+        packageDir: File,
+        version: String? = null,
+        activate: Boolean = true,
+    ): String = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        val request = JSONObject()
+            .put("source", packageDir.canonicalPath)
+            .put("target", dshStoreTarget(env))
+            .put("activate", activate)
+        if (!version.isNullOrBlank()) {
+            request.put("version", version)
+        }
+        val result = ComponentTasks.execute(app, listOf("dsh", "--capture-json=$request"),
+            3600, trimOutput = true)
+        check(result.exitCode == 0) { result.output.ifBlank { "DSH 公共仓库归档失败" } }
+        JSONObject(result.output).getString("version")
+    }
+
     /** Capture an already-installed compatible CLI from an existing environment into
      * the App Software Repository so other compatible environments can import it offline. */
     suspend fun importCliFromEnvironmentToStore(
@@ -1296,6 +1334,9 @@ object SharedTools {
                 val sourceFile = locateEnvironmentCli(app, env, toolId)?.file
                     ?: return@withUse ImportOutcome(toolId, env.id, env.title, false, message = "${env.title} 中未找到已安装的 $toolId")
                 val request = JSONObject().put("source", sourceFile.canonicalPath)
+                if (toolId == "dsh") {
+                    request.put("target", dshStoreTarget(env))
+                }
                 val result = ComponentTasks.execute(app, listOf(toolId, "--capture-json=$request"),
                     3600, trimOutput = true)
                 check(result.exitCode == 0) { result.output.ifBlank { "CLI 采集失败" } }

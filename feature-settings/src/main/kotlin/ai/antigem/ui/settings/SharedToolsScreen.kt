@@ -704,8 +704,9 @@ private fun CliRepositoryImportSection(
                                 if (isDsh) {
                                     dshInstallError = null
                                     check.clear()
+                                    val forceUpdate = installed.installed
                                     scope.launch {
-                                        DshLocalRuntime.install(context)
+                                        DshLocalRuntime.install(context, forceUpdate = forceUpdate)
                                             .onSuccess { refreshTick++ }
                                             .onFailure { err -> dshInstallError = err.message ?: "安装失败" }
                                     }

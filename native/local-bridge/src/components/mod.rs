@@ -64,7 +64,7 @@ pub const ALL_SHARED_TOOLS: &[&str] = &[
     "android-ndk-28",
 ];
 
-pub const ALL_CLI_TOOLS: &[&str] = &["codex", "claude", "opencode", "agy"];
+pub const ALL_CLI_TOOLS: &[&str] = &["codex", "claude", "opencode", "agy", "dsh"];
 
 pub fn known_tool(name: &str) -> bool {
     name == "codex-acp"
@@ -263,6 +263,9 @@ where L: FnMut(&str),
             return Ok(release);
         }
     }
+    if tool == "dsh" {
+        return Err("DSH CLI requires Node/npm installation before repository import".to_owned());
+    }
     query.version = Some(install_with_workspace(store, tool, "", work, log).await?);
     store.resolve_cli_release(tool, &query).map_err(|e| e.to_string())?
         .ok_or_else(|| "Downloaded CLI is incompatible with the requesting environment".to_owned())
@@ -379,6 +382,9 @@ async fn install_with_workspace<L>(
 where
     L: FnMut(&str),
 {
+    if name == "dsh" {
+        return Err("DSH CLI must be installed via npm and published to the component store".to_owned());
+    }
     if !requested.is_empty() {
         let key = Key {
             name: name.to_owned(),
@@ -687,7 +693,9 @@ pub async fn tool_main(args: &[String]) -> i32 {
             Ok(_) => {}
         }
         return match store.active(tool, target).and_then(|path| {
-            validate_cli_elf(&path, target)?;
+            if tool != "dsh" {
+                validate_cli_elf(&path, target)?;
+            }
             Ok(path)
         }) {
             Ok(path) => { println!("{}", path.display()); 0 }

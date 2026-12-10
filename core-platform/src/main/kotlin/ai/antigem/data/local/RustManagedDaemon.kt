@@ -61,6 +61,13 @@ internal class RustManagedDaemon(
         val defaultEnvForRuntime: ((Context, RuntimeEnvironment) -> Map<String, String>)? = null,
         val buildArgv: (binary: String, port: Int) -> List<String>,
         val buildArgvForRuntime: ((Context, RuntimeEnvironment, String, Int) -> List<String>)? = null,
+        val customInstall: (suspend (
+            context: Context,
+            runtime: RuntimeEnvironment,
+            forceUpdate: Boolean,
+            baseEnv: Map<String, String>,
+            onProgressLine: suspend (String) -> Unit,
+        ) -> Result<String>?)? = null,
     )
 
     enum class Phase { STOPPED, INSTALLING, STARTING, RUNNING, ERROR }
@@ -230,6 +237,7 @@ internal class RustManagedDaemon(
     /** Installs or updates [Spec.npmPackage] inside the active supported runtime. */
     suspend fun install(
         context: Context,
+        forceUpdate: Boolean = false,
         onProgressLine: suspend (String) -> Unit = {},
     ): Result<String> = lifecycleMutex.withLock {
         withContext(Dispatchers.IO) {
@@ -241,10 +249,14 @@ internal class RustManagedDaemon(
             appendLog("准备在 ${runtime.id} 中安装 ${spec.npmPackage}...")
             publishState(_state.value.copy(phase = Phase.INSTALLING, runtimeId = runtime.id, error = null, recentLogs = snapshotLogs()))
             binaryCache.remove(runtime.id)
-            installInRuntime(context, runtime) { line ->
+            val progress: suspend (String) -> Unit = { line ->
                 publishInstallLogLine(line)
                 onProgressLine(line)
-            }.fold(
+            }
+            val customResult = spec.customInstall?.invoke(
+                context, runtime, forceUpdate, sanitizedBaseEnv(runtime), progress
+            )
+            (customResult ?: installInRuntime(context, runtime, progress)).fold(
                 onSuccess = { binary ->
                     publishState(
                         _state.value.copy(
@@ -334,7 +346,11 @@ internal class RustManagedDaemon(
                 lastInstallLogPublishMs = 0L
                 appendLog("准备在 ${runtime.id} 中安装 ${spec.npmPackage}...")
                 publishState(_state.value.copy(phase = Phase.INSTALLING, runtimeId = runtime.id, error = null, recentLogs = snapshotLogs()))
-                binary = installInRuntime(context, runtime) { publishInstallLogLine(it) }.getOrElse { failure ->
+                val progress: suspend (String) -> Unit = { publishInstallLogLine(it) }
+                val customResult = spec.customInstall?.invoke(
+                    context, runtime, false, sanitizedBaseEnv(runtime), progress
+                )
+                binary = (customResult ?: installInRuntime(context, runtime, progress)).getOrElse { failure ->
                     if (failure is CancellationException) throw failure
                     val msg = failure.message ?: "安装 ${spec.npmPackage} 失败"
                     failInstall(msg)

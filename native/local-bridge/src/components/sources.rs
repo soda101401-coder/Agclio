@@ -1671,9 +1671,55 @@ pub fn extract_standard_tool(
     }
 }
 
+pub async fn dsh_release(client: &Client) -> Result<ToolRelease, String> {
+    let raw = tool_text(
+        client,
+        "https://registry.npmjs.org/@deepseek-ai%2fdsh/latest",
+    )
+    .await?;
+    #[derive(Deserialize)]
+    struct Dist {
+        tarball: String,
+        integrity: String,
+    }
+    #[derive(Deserialize)]
+    struct Meta {
+        name: String,
+        version: String,
+        dist: Dist,
+    }
+    let meta: Meta =
+        serde_json::from_str(&raw).map_err(|e| format!("invalid DSH JSON: {e}"))?;
+    if meta.name != "@deepseek-ai/dsh"
+        || !is_valid_segment(&meta.version)
+        || !meta
+            .dist
+            .tarball
+            .starts_with("https://registry.npmjs.org/@deepseek-ai/dsh/-/")
+        || !meta.dist.integrity.starts_with("sha512-")
+    {
+        return Err("invalid DSH package metadata".to_owned());
+    }
+    let digest = base64::engine::general_purpose::STANDARD
+        .decode(meta.dist.integrity.trim_start_matches("sha512-"))
+        .map_err(|_| "invalid DSH integrity".to_owned())?;
+    if digest.len() != 64 {
+        return Err("invalid DSH integrity".to_owned());
+    }
+    Ok(ToolRelease {
+        version: meta.version,
+        url: meta.dist.tarball,
+        sha: format!("sha512:{}", hex::encode(digest)),
+        prefix: String::new(),
+    })
+}
+
 pub async fn latest_tool(client: &Client, name: &str, target: &str) -> Result<ToolRelease, String> {
     if name == "codex-acp" {
         return codex_acp_release(client).await;
+    }
+    if name == "dsh" {
+        return dsh_release(client).await;
     }
     if is_cli_tool(name) {
         return cli_release(client, name, target).await;

@@ -5,9 +5,16 @@ import ai.antigem.domain.model.AgentKind
 import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.util.UUID
 
 /**
  * Thin facade over [RustManagedDaemon] managing the on-device DeepSeek Harness
@@ -334,6 +341,9 @@ object DshLocalRuntime {
                     add("--no-open")
                 }
             },
+            customInstall = { context, runtime, forceUpdate, baseEnv, onProgressLine ->
+                installViaSharedStore(context, runtime, forceUpdate, baseEnv, onProgressLine)
+            },
         ),
         onStateChanged = { _status.value = it.toStatus() },
     )
@@ -380,11 +390,131 @@ object DshLocalRuntime {
     /** Alias for [probe] to keep callers using `refreshInstalled` compatible. */
     suspend fun refreshInstalled(context: Context): Status = probe(context)
 
-    /** Installs or updates `@deepseek-ai/dsh` inside the active Linux/Termux environment. */
+    /** Installs or updates `@deepseek-ai/dsh` via the shared component store and imports it into the active environment. */
     suspend fun install(
         context: Context,
+        forceUpdate: Boolean = false,
         onProgressLine: suspend (String) -> Unit = {}
-    ): Result<String> = daemon.install(context, onProgressLine)
+    ): Result<String> = daemon.install(context, forceUpdate, onProgressLine)
+
+    private const val DSH_LAUNCHER_SCRIPT =
+        "#!/bin/sh\n" +
+        "set -e\n" +
+        "base=\$(CDPATH= cd -- \"\$(dirname -- \"\$0\")/..\" && pwd)\n" +
+        "entry=\"\$base/node_modules/.bin/dsh\"\n" +
+        "if [ ! -e \"\$entry\" ]; then\n" +
+        "    echo \"DeepSeek Harness (dsh) package is incomplete: missing \$entry\" >&2\n" +
+        "    exit 127\n" +
+        "fi\n" +
+        "if ! command -v node >/dev/null 2>&1; then\n" +
+        "    echo \"Node.js is required to run dsh. Install Node.js 20+ first.\" >&2\n" +
+        "    exit 127\n" +
+        "fi\n" +
+        "exec node \"\$entry\" \"\$@\"\n"
+
+    private fun deleteTreeNoFollow(dir: File) {
+        val root = dir.toPath()
+        if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) return
+        runCatching {
+            Files.walk(root).use { paths ->
+                paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+            }
+        }
+    }
+
+    private suspend fun installViaSharedStore(
+        context: Context,
+        runtime: RuntimeEnvironment,
+        forceUpdate: Boolean,
+        baseEnv: Map<String, String>,
+        onProgressLine: suspend (String) -> Unit,
+    ): Result<String>? {
+        val app = context.applicationContext
+        if (!SharedTools.supported(app)) return null
+        val env = SharedTools.installedEnvironment(app, runtime.id) ?: return null
+
+        if (!forceUpdate) {
+            onProgressLine("正在检查公共软件仓库中的 DSH 缓存…")
+            val cached = SharedTools.importCliToEnvironment(app, "dsh", env, force = true)
+            if (cached.success && !cached.executablePath.isNullOrBlank()) {
+                onProgressLine(cached.message.ifBlank { "已从公共软件仓库离线导入 dsh 到 ${env.title}" })
+                return Result.success(cached.executablePath)
+            }
+            if (cached.missingInStore) {
+                onProgressLine("公共软件仓库暂无兼容 ${env.title} 的 DSH 缓存，将下载独立包并归档…")
+            }
+        }
+
+        val installEnv = baseEnv.toMutableMap().apply {
+            if (get("NODE_OPTIONS").isNullOrBlank()) {
+                put("NODE_OPTIONS", "--max-old-space-size=2048")
+            }
+        }
+        val npm = runCatching { runtime.resolveExecutable("npm", runtime.homePath, installEnv) }.getOrNull()
+            ?: return Result.failure(IOException("未在运行环境中找到 npm，请先安装 Node.js 20+"))
+
+        val guestStagePath = "${runtime.homePath}/.cache/agclio-dsh-stage-${UUID.randomUUID()}"
+        val hostStageDir = RuntimeEnvironments.guestHostFile(app, runtime, guestStagePath)
+            ?: return Result.failure(IOException("无法解析 DSH 暂存目录：$guestStagePath"))
+
+        return try {
+            val publishedVersion = RuntimeEnvironments.withUse(runtime) {
+                Files.createDirectories(hostStageDir.toPath())
+                onProgressLine("正在下载 $NPM_PACKAGE 到独立目录（完成后自动归档至公共软件仓库）…")
+                val result = runtime.executeArgvLive(
+                    argv = listOf(
+                        npm, "install",
+                        "--prefix", guestStagePath,
+                        "--no-audit",
+                        "--no-fund",
+                        "--no-update-notifier",
+                        "--prefer-offline",
+                        "--progress=false",
+                        "--loglevel=http",
+                        "--fetch-retries=3",
+                        "--fetch-retry-mintimeout=2000",
+                        "--fetch-retry-maxtimeout=10000",
+                        "$NPM_PACKAGE@latest",
+                    ),
+                    workingDir = runtime.homePath,
+                    environment = installEnv,
+                ) { line -> onProgressLine(RustManagedDaemon.redactSensitive(line)) }
+                if (result.exitCode != 0) {
+                    throw IOException(
+                        "安装 $NPM_PACKAGE 失败 (exit=${result.exitCode}): ${RustManagedDaemon.redactSensitive(result.output).takeLast(300)}"
+                    )
+                }
+                val pkgFile = File(hostStageDir, "node_modules/@deepseek-ai/dsh/package.json")
+                val binEntry = File(hostStageDir, "node_modules/.bin/dsh")
+                if (!pkgFile.isFile || !Files.exists(binEntry.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    throw IOException("npm 安装完成但缺少 @deepseek-ai/dsh 完整包结构")
+                }
+                val detectedVersion = runCatching {
+                    JSONObject(pkgFile.readText(Charsets.UTF_8)).optString("version").takeIf { it.isNotBlank() }
+                }.getOrNull()
+                val binDir = File(hostStageDir, "bin")
+                Files.createDirectories(binDir.toPath())
+                val launcher = File(binDir, "dsh")
+                launcher.writeText(DSH_LAUNCHER_SCRIPT, Charsets.UTF_8)
+                check(launcher.setExecutable(true, true)) { "无法设置 dsh 启动脚本可执行权限" }
+                onProgressLine("下载完成（${detectedVersion ?: "unknown"}），正在归档到公共软件仓库…")
+                SharedTools.captureDshPackageToStore(app, env, hostStageDir, detectedVersion, activate = true)
+            }
+            onProgressLine("已写入公共软件仓库（$publishedVersion），正在导入到 ${env.title}…")
+            val imported = SharedTools.importCliToEnvironment(app, "dsh", env, requestedVersion = publishedVersion, force = true)
+            if (!imported.success || imported.executablePath.isNullOrBlank()) {
+                return Result.failure(IOException(imported.message.ifBlank { "导入 DSH 到 ${env.title} 失败" }))
+            }
+            onProgressLine("已导入 dsh $publishedVersion 到 ${env.title}（其他兼容环境可直接离线导入）")
+            Result.success(imported.executablePath)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        } finally {
+            deleteTreeNoFollow(hostStageDir)
+        }
+    }
 
     /**
      * Ensures the Rust-hosted `dsh web` daemon is running on loopback for the current runtime

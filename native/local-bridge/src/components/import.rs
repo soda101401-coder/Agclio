@@ -117,6 +117,12 @@ impl ExistingCli {
 #[derive(Deserialize)]
 pub(super) struct CaptureRequest {
     source: PathBuf,
+    #[serde(default)]
+    target: Option<String>,
+    #[serde(default)]
+    version: Option<String>,
+    #[serde(default)]
+    activate: bool,
 }
 
 fn invalid(message: &str) -> io::Error {
@@ -385,6 +391,8 @@ fn codex_metadata_target(target: &str) -> &'static str {
 fn retained_import(store: &Store, tool: &str, executable: &Path) -> Option<String> {
     let entry = if tool == "codex" && executable.parent()?.file_name()? == "bin" {
         PathBuf::from("bin/codex")
+    } else if tool == "dsh" && executable.parent()?.file_name()? == "bin" {
+        PathBuf::from("bin/dsh")
     } else { PathBuf::from(tool) };
     let package = executable.ancestors().nth(entry.components().count())?;
     if package.file_name()? != "package" || package.join(&entry) != executable {
@@ -400,9 +408,16 @@ fn retained_import(store: &Store, tool: &str, executable: &Path) -> Option<Strin
     for target in fs::read_dir(&component).ok()?.flatten() {
         if !target.file_type().is_ok_and(|kind| kind.is_dir()) { continue; }
         let release = target.path().join(version);
-        if canonical_directory(&release).is_err()
-            || !super::store::inspect_cli_release(&release, tool, version)
-                .is_some_and(|(selected, _)| selected == entry) {
+        if canonical_directory(&release).is_err() {
+            continue;
+        }
+        let entry_ok = if tool == "dsh" {
+            super::store::inspect_dsh_release(&release).is_some_and(|selected| selected == entry)
+        } else {
+            super::store::inspect_cli_release(&release, tool, version)
+                .is_some_and(|(selected, _)| selected == entry)
+        };
+        if !entry_ok {
             continue;
         }
         if identical_package(&release, package).unwrap_or(false) {
@@ -412,9 +427,107 @@ fn retained_import(store: &Store, tool: &str, executable: &Path) -> Option<Strin
     None
 }
 
+fn read_dsh_package_version(package_root: &Path) -> Option<String> {
+    let pkg = package_root.join("node_modules/@deepseek-ai/dsh/package.json");
+    let raw = fs::read_to_string(pkg).ok()?;
+    #[derive(Deserialize)]
+    struct Pkg { version: Option<String> }
+    serde_json::from_str::<Pkg>(&raw).ok()?.version.filter(|v| is_valid_segment(v))
+}
+
+fn capture_dsh(store: &Store, request: CaptureRequest) -> io::Result<String> {
+    let source = request.source.canonicalize()?;
+    let source_dir = if source.is_dir()
+        && source.join("node_modules/@deepseek-ai/dsh/package.json").is_file()
+    {
+        source
+    } else if source.is_file()
+        && source.parent().and_then(Path::file_name).is_some_and(|name| name == "bin")
+        && source.parent().and_then(Path::parent)
+            .is_some_and(|root| root.join("node_modules/@deepseek-ai/dsh/package.json").is_file())
+    {
+        source.parent().unwrap().parent().unwrap().to_path_buf()
+    } else {
+        return Err(invalid("仅支持采集自包含的 DSH 安装包；请先通过 Agclio 重新安装或更新 DSH 以写入公共仓库"));
+    };
+    canonical_directory(&source_dir)?;
+    let bin = source_dir.join("bin/dsh");
+    require_executable(&bin)?;
+    let target = request.target
+        .filter(|t| is_valid_segment(t))
+        .unwrap_or_else(|| super::store::TOOL_TARGET.to_owned());
+    let work = ToolWorkspace::open_wait(store, "dsh")?;
+    if !request.activate {
+        if let Some(version) = retained_import(store, "dsh", &bin) {
+            return Ok(version);
+        }
+    }
+    let stage = work.create_stage_dir()?;
+    let package = stage.join("package");
+    let result = (|| {
+        copy_package(&source_dir, &package, &source_dir)?;
+        require_executable(&package.join("bin/dsh"))?;
+        if !package.join("node_modules/@deepseek-ai/dsh/package.json").is_file() {
+            return Err(invalid("Incomplete DSH package"));
+        }
+        let digest = package_digest(&package)?;
+        let requested_version = request.version
+            .filter(|v| is_valid_segment(v))
+            .or_else(|| read_dsh_package_version(&package))
+            .unwrap_or_else(|| format!("local-{}", &digest[..10]));
+        let mut key = Key { name: "dsh".into(), target: target.clone(), version: requested_version };
+        let mut dest = store.release_dir(&key)?;
+        if dest.symlink_metadata().is_ok() {
+            let same = fs::read_to_string(dest.join(SOURCE_MARKER))
+                .ok()
+                .is_some_and(|m| m.trim() == digest)
+                && package_digest(&dest).ok().as_deref() == Some(digest.as_str());
+            if same {
+                if request.activate {
+                    store.activate(&key)?;
+                    let _ = store.prune_other_versions(&key);
+                }
+                return Ok(key.version);
+            }
+            key.version = format!("local-{}", &digest[..10]);
+            dest = store.release_dir(&key)?;
+            if dest.symlink_metadata().is_ok() {
+                let existing = package_digest(&dest)?;
+                if existing != digest {
+                    return Err(invalid("Local DSH release content differs"));
+                }
+                if request.activate {
+                    store.activate(&key)?;
+                    let _ = store.prune_other_versions(&key);
+                }
+                return Ok(key.version);
+            }
+        }
+        let marker = package.join(SOURCE_MARKER);
+        match fs::remove_file(&marker) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        fs::write(&marker, format!("{digest}\n"))?;
+        fs::create_dir_all(dest.parent().ok_or_else(|| invalid("Missing component target"))?)?;
+        fs::rename(&package, &dest)?;
+        if request.activate {
+            store.activate(&key)?;
+            let _ = store.prune_other_versions(&key);
+        }
+        Ok(key.version)
+    })();
+    let _ = fs::remove_dir_all(stage);
+    result
+}
+
 /// Capture executable content only. The repository lock and immutable release
 /// layout are shared with normal downloads; capture never changes selection.
 pub(super) fn capture_cli(store: &Store, tool: &str, request: CaptureRequest) -> io::Result<String> {
+    if tool == "dsh" {
+        return capture_dsh(store, request);
+    }
     let executable = request.source.canonicalize()?;
     let elf = super::extract::read_cli_elf(&executable)?;
     let target = elf.repository_target();
@@ -529,6 +642,9 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
         if version.starts_with("local-") && version.as_str() != format!("local-{}", package_digest(&source)?) {
             return Err(invalid("Local Codex package identity differs"));
         }
+    }
+    if tool == "dsh" && !source.join("node_modules/@deepseek-ai/dsh/package.json").is_file() {
+        return Err(invalid("DSH release is missing @deepseek-ai/dsh/package.json"));
     }
 
     let versions = request.home.join(CLI_HOME).join(tool).join(version);
@@ -739,7 +855,7 @@ mod tests {
             entry: "opencode".into(), generation: "first".into(), termux: None,
         })?;
         let executable = home.join(imported.payload);
-        let capture = || CaptureRequest { source: executable.clone() };
+        let capture = || CaptureRequest { source: executable.clone(), target: None, version: None, activate: false };
         assert_eq!(capture_cli(&store, "opencode", capture())?, "1.2.3");
         assert_eq!(fs::read_dir(release.parent().unwrap())?.count(), 1);
         let mut modified = static_arm64();
@@ -757,7 +873,7 @@ mod tests {
         let source = temp.path().join("opencode");
         fs::write(&source, static_arm64())?;
         fs::set_permissions(&source, fs::Permissions::from_mode(0o700))?;
-        let capture = || CaptureRequest { source: source.clone() };
+        let capture = || CaptureRequest { source: source.clone(), target: None, version: None, activate: false };
         let version = capture_cli(&store, "opencode", capture())?;
         assert_eq!(capture_cli(&store, "opencode", capture())?, version);
         assert!(store.active("opencode", "linux-arm64").is_err());
@@ -778,7 +894,7 @@ mod tests {
         }
         fs::write(source.join("codex-package.json"),
             br#"{"version":"1.2.3","target":"aarch64-unknown-linux-musl","entrypoint":"bin/codex"}"#)?;
-        let capture = || CaptureRequest { source: source.join("bin/codex") };
+        let capture = || CaptureRequest { source: source.join("bin/codex"), target: None, version: None, activate: false };
         let version = capture_cli(&store, "codex", capture())?;
         fs::write(source.join(SOURCE_MARKER), "old-marker")?;
         assert_eq!(capture_cli(&store, "codex", capture())?, version);
