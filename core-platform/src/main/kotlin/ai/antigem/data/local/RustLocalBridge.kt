@@ -136,7 +136,7 @@ object RustLocalBridge {
                     if (linux == null) put("execution_id", plan.ticket.executionId)
                     else put("guest", JSONObject().put("distro", linux.distro.container)
                         .put("source", checkNotNull(plan.guestSource).absolutePath)
-                        .put("destination", File(plan.accountHome, ".antigem/agy-hub-preview").absolutePath)
+                        .put("destination", checkNotNull(plan.guestDestination).absolutePath)
                         .put("execution_id", plan.ticket.executionId))
                 }, timeoutSeconds = 90)
             return agyHubBindResult(result)

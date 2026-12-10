@@ -26,6 +26,7 @@ internal object RustAgyHubRuntime {
         val framedToken: String,
         val ticket: RuntimeEnvironments.SupervisedTicket,
         val guestSource: File? = null,
+        val guestDestination: File? = null,
         val imageArgIndex: Int = 0,
         val componentVersion: String? = null,
         val cliPath: String = "",
@@ -271,7 +272,7 @@ internal object RustAgyHubRuntime {
             val home = runtime.homePath
             check(home == "/root") { "Unsupported Hub guest HOME" }
             AgyLocalSandbox.apply(context, runtime)
-            privateDirectory(root, "root/.antigem/agy-hub-preview")
+            val guestDestination = privateDirectory(root, "root/.antigem/agy-hub-preview")
             privateDirectory(root, "root/.antigem/uploads")
             privateDirectory(root, "root/.antigem/memory")
             val env = runtime.processEnvironmentDefaults() + mapOf(
@@ -299,6 +300,7 @@ internal object RustAgyHubRuntime {
                 framedToken = AuthPreferences.getInstance(context).getSecurityTokenSync(),
                 ticket = ticket,
                 guestSource = source,
+                guestDestination = guestDestination,
                 componentVersion = SharedTools.versionForResolvedCli(runtime, "agy", guestSource),
                 cliPath = guestSource,
                 executor = executor,
