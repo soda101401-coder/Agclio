@@ -12,6 +12,10 @@
 
 ## 平台边界
 
-Android 17 promoted notification 保留原生模板、权限与点击、关闭、计时。原生 SystemUI 决定实际外框、图标和计时位置；应用仅约束文字长度。比例 RemoteViews 仅在小米焦点权限明确允许时附加，是否被 ROM 渲染由 SystemUI 决定；不替换原生 promoted notification，不绕过权限。尚未在 OS 4 真机验证自定义展开态、亮暗色、动效与实际可用宽度，不能视为已验收。
+Android 17 promoted notification 保留原生模板、权限与点击、关闭、计时。原生 SystemUI 决定实际外框、图标和计时位置；应用仅约束文字长度。小米设备的 `canShowFocus` 明确允许后，单任务无显式计划通知同时携带标准 `miui.focus.param`（`param_v2`、`chatInfo`、小岛图标及大岛状态/原生计时）和自定义 `miui.focus.param.custom`（亮暗横幅及长按展开 RemoteViews）；大字体仅提供标准模板。标准与 DIY 共用图标、任务起点和状态，不替换 Android promoted notification，不绕过认证；系统可选用标准或自定义视图或回退到原生通知，并决定标准视图的实际外框和大小。尚未在 OS 4 真机验证自定义展开态、亮暗色、动效与实际可用宽度，不能视为已验收。
 
-大字体超过比例卡片容纳范围时保留原生布局；不以固定尺寸裁切无障碍文字。定稿比例是目标而非 ROM 接口的承诺。
+沿用同一通知 ID 与生命周期；首次浮出，后续更新不强制再次浮出。刷新去重包含焦点权限、布局模式、屏幕配置、动效开关、计时起点及 Android 推广许可，只有提交成功才记录；本地自定义视图构造失败保留标准参数并在下一次状态事件重试，不新增轮询。诊断日志仅记录路径及参数是否存在，不能证明系统实际接受或渲染。
+
+参考社区 [HyperIsland-ToolKit](https://github.com/D4vidDf/HyperIsland-ToolKit/tree/73010c1e59d75a8d89cf4cdfa6ff887b7645037c) 和 [HyperBridge](https://github.com/D4vidDf/HyperBridge/tree/50d07a213c80081ef417c1fa7f1ff46ad110a932) 的标准/自定义协议及计时、生命周期实现。
+
+大字体超过比例卡片容纳范围时保留系统标准布局；不以固定尺寸裁切无障碍文字。定稿比例是目标而非 ROM 接口的承诺。

@@ -24,7 +24,7 @@ import android.view.View
 import android.widget.RemoteViews
 import ai.antigem.core.resources.R
 import ai.antigem.core.resources.AppleChatPalette
-import org.json.JSONObject
+import android.util.Log
 
 /**
  * Approved single-run live card design: 654 x 164 reference units.
@@ -51,59 +51,103 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
         return TextUtils.ellipsize(singleLine, paint, width.coerceAtLeast(1f), TextUtils.TruncateAt.END).toString()
     }
 
+    enum class FocusMode { NOT_XIAOMI, DENIED, UNAVAILABLE, STANDARD, CUSTOM }
+
+    data class FocusPresentation(
+        val mode: FocusMode,
+        val night: Boolean,
+        val animatorsEnabled: Boolean,
+        val cardWidthDp: Float,
+        val fontScale: Float
+    ) {
+        val allowed get() = mode == FocusMode.STANDARD || mode == FocusMode.CUSTOM
+    }
+
+    fun focusPresentation(): FocusPresentation {
+        val config = resources.configuration
+        val xiaomi = Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) ||
+            Build.BRAND.equals("Redmi", ignoreCase = true)
+        val mode = if (!xiaomi) FocusMode.NOT_XIAOMI else {
+            val allowed = runCatching {
+                context.contentResolver.call(
+                    Uri.parse("content://miui.statusbar.notification.public"),
+                    "canShowFocus", null, Bundle().apply { putString("package", context.packageName) }
+                )?.getBoolean("canShowFocus", false)
+            }.getOrNull()
+            when (allowed) {
+                null -> FocusMode.UNAVAILABLE
+                false -> FocusMode.DENIED
+                true -> if (config.fontScale > 1.15f) FocusMode.STANDARD else FocusMode.CUSTOM
+            }
+        }
+        return FocusPresentation(
+            mode,
+            config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
+            mode == FocusMode.CUSTOM && ValueAnimator.areAnimatorsEnabled(),
+            cardWidthDp, config.fontScale
+        )
+    }
+
+    /**
+     * Attach the standard payload first. A local DIY construction failure leaves
+     * the standard focus template intact and permits retry on the next state event.
+     * SystemUI still decides whether it accepts either payload.
+     */
     fun addFocusExtras(
         notification: Notification,
+        presentation: FocusPresentation,
         title: String,
         detail: String,
+        chip: String,
         iconRes: Int,
         accent: Int,
         lightAccent: Int,
         appleStyle: Boolean,
         startedAt: Long,
         animate: Boolean,
+        firstPost: Boolean,
         openIntent: PendingIntent?
-    ) {
-        if (!Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) &&
-            !Build.BRAND.equals("Redmi", ignoreCase = true)) return
-        // Do not assume the OEM's proprietary renderer is available merely from the ROM version.
-        val allowed = context.contentResolver.call(
-            Uri.parse("content://miui.statusbar.notification.public"),
-            "canShowFocus", null, Bundle().apply { putString("package", context.packageName) }
-        )?.getBoolean("canShowFocus", false) == true
-        if (!allowed || resources.configuration.fontScale > 1.15f) return
+    ): Boolean {
+        if (!presentation.allowed) return true
 
-        val picKey = "miui.focus.pic_ticker"
-        val light = view(title, detail, iconRes, lightAccent, appleStyle, startedAt, animate, false, openIntent)
-        val dark = view(title, detail, iconRes, accent, appleStyle, startedAt, animate, true, openIntent)
-        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-            Configuration.UI_MODE_NIGHT_YES
-        val params = JSONObject()
-            .put("ticker", title)
-            .put("tickerPic", picKey)
-            .put("enableFloat", true)
-            .put("updatable", true)
-            .put("isShowNotification", true)
-            .put("islandFirstFloat", true)
-            .put("param_island", JSONObject().put("islandProperty", 1))
-        // Optional focus DIY transport; SystemUI can ignore it and render the native notification.
+        val now = System.currentTimeMillis()
+        val params = AgentLiveUpdateFocusParams.create(
+            if (presentation.mode == FocusMode.CUSTOM) fitText(title) else title,
+            if (presentation.mode == FocusMode.CUSTOM) fitText(detail) else detail,
+            chip, startedAt, now, firstPost
+        )
+        val lightGlyph = statusGlyph(iconRes, lightAccent)
+        val darkGlyph = statusGlyph(iconRes, accent)
         notification.extras.putAll(Bundle().apply {
-            putString("miui.focus.param.custom", params.toString())
+            putString(AgentLiveUpdateFocusParams.STANDARD_KEY, params.standard)
             putString("miui.focus.ticker", title)
             putBundle("miui.focus.pics", Bundle().apply {
-                putParcelable(picKey, Icon.createWithResource(context, iconRes))
+                putParcelable(AgentLiveUpdateFocusParams.LIGHT_PIC, Icon.createWithBitmap(lightGlyph))
+                putParcelable(AgentLiveUpdateFocusParams.DARK_PIC, Icon.createWithBitmap(darkGlyph))
             })
-            putParcelable("miui.focus.rv", light)
-            putParcelable("miui.focus.rvNight", dark)
-            putParcelable("miui.focus.rv.island.expand", if (night) dark else light)
         })
+        if (presentation.mode != FocusMode.CUSTOM) return true
+
+        return runCatching {
+            val moving = animate && presentation.animatorsEnabled
+            val light = view(title, detail, lightGlyph, appleStyle, startedAt, moving, false, openIntent)
+            val dark = view(title, detail, darkGlyph, appleStyle, startedAt, moving, true, openIntent)
+            notification.extras.putAll(Bundle().apply {
+                putString(AgentLiveUpdateFocusParams.CUSTOM_KEY, params.custom)
+                putParcelable("miui.focus.rv", light)
+                putParcelable("miui.focus.rvNight", dark)
+                putParcelable("miui.focus.rv.island.expand", if (presentation.night) dark else light)
+            })
+            true
+        }.onFailure { Log.w("AgentLiveUpdate", "Focus DIY construction failed; standard payload retained", it) }
+            .getOrDefault(false)
     }
 
     private fun view(
-        title: String, detail: String, iconRes: Int, accent: Int, appleStyle: Boolean, startedAt: Long,
-        animate: Boolean, dark: Boolean, openIntent: PendingIntent?
+        title: String, detail: String, glyph: Bitmap, appleStyle: Boolean, startedAt: Long,
+        moving: Boolean, dark: Boolean, openIntent: PendingIntent?
     ): RemoteViews {
         val unit = cardWidthDp / 654f
-        val moving = animate && ValueAnimator.areAnimatorsEnabled()
         val apple = AppleChatPalette.colors(dark).takeIf { appleStyle }
         val foreground = apple?.activity?.toInt() ?: if (dark) Color.WHITE else 0xFF202124.toInt()
         val secondary = apple?.secondary?.toInt() ?: if (dark) 0xFFD0D0D0.toInt() else 0xFF45464A.toInt()
@@ -122,7 +166,7 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
             setTextColor(R.id.live_ratio_title, foreground)
             setTextColor(R.id.live_ratio_model, secondary)
             setTextColor(R.id.live_ratio_clock, foreground)
-            setImageViewBitmap(R.id.live_ratio_icon, statusGlyph(iconRes, accent))
+            setImageViewBitmap(R.id.live_ratio_icon, glyph)
             if (appleStyle) {
                 setColorStateList(R.id.live_ratio_wave, "setIndeterminateTintList", ColorStateList.valueOf(secondary))
                 setInt(R.id.live_ratio_wave_static, "setColorFilter", secondary)

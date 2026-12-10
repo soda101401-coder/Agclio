@@ -89,8 +89,9 @@ internal object AgentLiveUpdateNotification {
     )
 
     private var lastCount = -1
-    private var lastSummaryKey = ""
+    private var lastSummaryKey: String? = null
     private var generation: String? = null
+    private var postedGeneration: String? = null
     private var dismissed = false
     private var startedAt = 0L
 
@@ -132,33 +133,45 @@ internal object AgentLiveUpdateNotification {
         val contentText = if (fixedCard) layout.fitText(rawContent) else rawContent
         val chipText = buildShortChipText(app, active)
         val subText = buildSubText(active)
-        val summaryKey = when (count) {
+        val contentKey = when (count) {
             0 -> ""
             1 -> "${primary!!.conversationId}|${primary.phase}|${primary.completedSteps}/${primary.totalSteps}|$badgeColor|$lightBadgeColor|${darkPalette.apple}|$rawTitle|$rawContent|$titleText|$contentText|$chipText"
             else -> "multi|$count|$badgeColor|$lightBadgeColor|${darkPalette.apple}|$titleText|$contentText|$subText"
         }
-        if (count == lastCount && summaryKey == lastSummaryKey) return
-        val wasIdle = lastCount <= 0
+        val previousCount = lastCount
+        val wasIdle = previousCount <= 0
+        // Track the task lifecycle separately from the last successfully posted presentation.
         lastCount = count
-        lastSummaryKey = summaryKey
         runCatching {
             val manager = app.getSystemService(NotificationManager::class.java) ?: return
             if (count == 0) {
                 generation = null
+                postedGeneration = null
                 dismissed = false
                 startedAt = 0L
-                manager.cancel(NOTIFICATION_ID)
+                if (previousCount != 0 || lastSummaryKey != "") manager.cancel(NOTIFICATION_ID)
+                lastSummaryKey = ""
                 return
             }
             val earliestStart = active.mapNotNull { it.startedAtMs?.takeIf { ts -> ts > 0L } }.minOrNull()
-            if (wasIdle) {
+            if (wasIdle || generation == null) {
                 generation = UUID.randomUUID().toString()
                 startedAt = earliestStart ?: System.currentTimeMillis()
                 dismissed = false
+                lastSummaryKey = null
             } else if (earliestStart != null && (startedAt == 0L || earliestStart < startedAt)) {
                 startedAt = earliestStart
             }
-            if (dismissed || !manager.areNotificationsEnabled()) return
+            if (dismissed) return
+            if (!manager.areNotificationsEnabled()) {
+                lastSummaryKey = null
+                return
+            }
+            // Check OEM capability on existing state events, not on an added polling timer.
+            val focus = if (fixedCard) layout.focusPresentation() else null
+            val promotedAllowed = runCatching { manager.canPostPromotedNotifications() }.getOrDefault(false)
+            val summaryKey = "$contentKey|$startedAt|$focus|$promotedAllowed"
+            if (previousCount == count && summaryKey == lastSummaryKey) return
             val token = generation ?: return
             val dismissIntent = Intent(app, AgentLiveUpdateDismissReceiver::class.java).apply {
                 data = Uri.parse("antigem://agent-live-update/$token")
@@ -197,22 +210,29 @@ internal object AgentLiveUpdateNotification {
                 }
 
             val notification = builder.build()
-            // ui-native: the proportional view is optional; keep Android 17 promotion intact.
-            // Explicit plan and multi-task templates retain their native progress/summary.
-            if (primary != null && fixedCard) {
+            // ui-native: OEM standard + DIY extras are optional; explicit plans and
+            // multi-task summaries retain native progress/summary without fake steps.
+            val focusReady = if (primary != null && focus?.allowed == true) {
                 runCatching {
-                    layout.addFocusExtras(notification, rawTitle, rawContent, actionIconOf(singlePhase),
-                        badgeColor, lightBadgeColor, darkPalette.apple, startedAt, !primary.phase.needsAttention, openPendingIntent)
-                }.onFailure { Log.d(TAG, "Optional focus layout unavailable", it) }
-            }
+                    layout.addFocusExtras(notification, focus, rawTitle,
+                        rawContent, chipText, actionIconOf(singlePhase),
+                        badgeColor, lightBadgeColor, darkPalette.apple, startedAt,
+                        !primary.phase.needsAttention, postedGeneration != token, openPendingIntent)
+                }.onFailure { Log.w(TAG, "Focus payload unavailable; native notification retained", it) }
+                    .getOrDefault(false)
+            } else true
             manager.notify(NOTIFICATION_ID, notification)
-            if (wasIdle) {
-                Log.d(
-                    TAG,
-                    "promotable=${notification.hasPromotableCharacteristics()}, allowed=${manager.canPostPromotedNotifications()}"
-                )
-            }
-        }.onFailure { Log.w(TAG, "Could not update agent notification", it) }
+            postedGeneration = token
+            // Never suppress a retry after a failed post or local DIY construction.
+            lastSummaryKey = if (focusReady) summaryKey else null
+            Log.d(TAG, "posted focus=${focus?.mode ?: "NATIVE_PLAN_OR_MULTI"}, " +
+                "standard=${notification.extras.containsKey(AgentLiveUpdateFocusParams.STANDARD_KEY)}, " +
+                "custom=${notification.extras.containsKey(AgentLiveUpdateFocusParams.CUSTOM_KEY)}, " +
+                "promotable=${notification.hasPromotableCharacteristics()}, allowed=$promotedAllowed")
+        }.onFailure {
+            lastSummaryKey = null
+            Log.w(TAG, "Could not update agent notification", it)
+        }
     }
 
     /**
@@ -235,6 +255,7 @@ internal object AgentLiveUpdateNotification {
         lastCount = 0
         lastSummaryKey = ""
         generation = null
+        postedGeneration = null
         dismissed = false
         startedAt = 0L
         runCatching {
@@ -361,11 +382,12 @@ internal object AgentLiveUpdateNotification {
         val snap = active.singleOrNull()
         if (snap != null) {
             val agent = if (conversation?.paseo == true) "Paseo" else agentShortLabel(snap.agent)
-            val source = snap.displayName.ifBlank { agent }
-            val model = conversation?.modelId?.trim()?.takeIf { it.isNotEmpty() }
-            if (model != null && snap.displayName.isBlank()) return "$agent · $model"
+            // The fixed second line is Agent + actual returned model/display label.
+            val model = snap.displayName.trim().takeIf { it.isNotEmpty() && !it.equals(agent, ignoreCase = true) }
+                ?: conversation?.modelId?.trim()?.takeIf { it.isNotEmpty() && !it.equals(agent, ignoreCase = true) }
+            if (model != null) return if (model.startsWith("$agent · ", ignoreCase = true)) model else "$agent · $model"
             val ops = buildCompactOperationsText(app, snap, maxItems = 1)
-            return if (ops.isNotBlank()) "$source · $ops" else source
+            return if (ops.isNotBlank()) "$agent · $ops" else agent
         }
         return active.take(2).joinToString(" · ") {
             "${it.displayName.ifBlank { agentShortLabel(it.agent) }}: ${it.phase.compactLabel()}"
