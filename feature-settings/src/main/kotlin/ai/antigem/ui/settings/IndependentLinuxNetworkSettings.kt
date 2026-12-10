@@ -103,7 +103,11 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
             DsSectionHeader(stringResource(R.string.linux_dns_inspect))
             DsSettingsGroup(policies.size, containerColor = cardBg) { index ->
                 val policy = policies[index]
-                val backend = if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest"
+                val backend = when (policy) {
+                    LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
+                    LinuxExecPolicy.BURROW -> "Burrow"
+                    LinuxExecPolicy.DEFAULT -> "Crest"
+                }
                 DsSettingsRow(title = backend, icon = DsRoundedIcons.Search, enabled = !busy, onClick = {
                     apply { report = backend to LinuxEnvironmentManager.inspectNetwork(context, selected, policy) }
                 })

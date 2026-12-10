@@ -5,7 +5,8 @@ import java.io.File
 
 enum class LinuxExecutor(val id: String, val title: String) {
     PROOT("proot", "PRoot"),
-    CREST("crest", "Crest-Chroot")
+    CREST("crest", "Crest-Chroot"),
+    BURROW("burrow", "Burrow (实验性)")
 }
 
 /**
@@ -57,6 +58,7 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
             LinuxExecutor.PROOT -> """exec "${'$'}pd" login --isolated '$container'""" +
                 if (argv.isEmpty()) "" else " -- $commandArguments"
             LinuxExecutor.CREST -> crestCommand(commandArguments.ifEmpty { "/bin/sh -l" })
+            LinuxExecutor.BURROW -> error("Burrow is available only for independent Linux environments")
         }
         val preflight = if (executor == LinuxExecutor.CREST) crestPreflight(requireNotNull(crestExecutable)) else ""
         return listOf("set -e", preflight, prepare, command).filter(String::isNotEmpty).joinToString("\n")
@@ -97,6 +99,7 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
                     File(it, "proot").canExecute() && File(it, "proot-distro").canExecute()
                 }
                 LinuxExecutor.CREST -> isExecutorPackaged(context, executor) && RustProcessRuntime.packaged(context)
+                LinuxExecutor.BURROW -> false
             }
     }
 

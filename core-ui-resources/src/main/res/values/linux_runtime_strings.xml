@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="linux_independent_title">Linux environments</string>
-    <string name="linux_independent_detail">Independent Linux uses a distribution base image and an available Crest or PRoot executor, with app-managed processes. It is managed separately from built-in Termux.</string>
+    <string name="linux_independent_detail">Independent Linux uses a distribution base image and an available Crest, PRoot, or explicit experimental Burrow executor, with app-managed processes. It is managed separately from built-in Termux.</string>
     <string name="linux_independent_unavailable">This APK does not contain the required ARM64 native executors.</string>
     <string name="linux_independent_open">Installed · Open terminal</string>
     <string name="linux_independent_install">Download and install</string>
@@ -132,6 +132,8 @@
     <string name="linux_catalog_builtin">Built-in Termux</string>
     <string name="linux_catalog_unsupported">ARM64 is required to install this distribution</string>
     <string name="linux_executor_title">Linux executor</string>
+    <string name="linux_executor_burrow_experimental">Burrow (experimental)</string>
+    <string name="linux_executor_burrow_limitations">Experimental: explicit only; no read-only mount guarantee; PRoot hardlink metadata is refused until device compatibility evidence exists.</string>
     <string name="linux_executor_not_available">Not available in this installation</string>
     <string name="linux_executor_auto_description">Automatically select a compatible executor</string>
     <string name="linux_executor_explicit_description">Use this executor without automatic fallback</string>

@@ -194,7 +194,11 @@ class RuntimeHostService : Service() {
             require(jobs.values.count { it.active } < RuntimeHostProtocol.MAX_ACTIVE) { "Active command limit reached" }
             check(claims.claim(id))
             val entry = Entry(RuntimeHostSession(id, generation, if (termuxTmux || termuxPty) "termux" else distro?.container ?: "android",
-                if (termuxTmux) "tmux" else if (termuxPty) "Termux" else if (distro == null) "Android" else if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest",
+                if (termuxTmux) "tmux" else if (termuxPty) "Termux" else if (distro == null) "Android" else when (policy) {
+                    LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
+                    LinuxExecPolicy.BURROW -> "Burrow"
+                    LinuxExecPolicy.DEFAULT -> "Crest"
+                },
                 android.os.Process.myPid(), RuntimeHostPhase.STARTING,
                 kind = if (termuxTmux) RuntimeHostKind.TERMUX else if (!interactive) RuntimeHostKind.COMMAND else
                     if (termuxPty) RuntimeHostKind.TERMUX_PTY else if (distro == null) RuntimeHostKind.ANDROID_PTY else RuntimeHostKind.LINUX_PTY,

@@ -25,8 +25,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private data class BackgroundTarget(val distro: LinuxTerminalRuntime?, val policy: LinuxExecPolicy) {
-    val title: String get() = distro?.let { it.title + " · " +
-        if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest" } ?: "Android Native"
+    val title: String get() = distro?.let { it.title + " · " + when (policy) {
+        LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
+        LinuxExecPolicy.BURROW -> "Burrow"
+        LinuxExecPolicy.DEFAULT -> "Crest"
+    } } ?: "Android Native"
 }
 
 @Composable

@@ -157,6 +157,18 @@ class LinuxSystemBindingsTest {
         assertEquals(LinuxCompatibility.HardlinkState.UNKNOWN, LinuxCompatibility.hardlinkState(clear, null))
     }
 
+    @Test fun burrowHardlinkStoreStaysInsideRootfsUntilCompatibilityIsAccepted() {
+        val parent = Files.createTempDirectory("agclio-burrow-l2s").toFile().canonicalFile
+        try {
+            val root = parent.resolve("rootfs").apply { mkdir() }
+            val store = LinuxSystemBindings.ensureProotL2sStore(root)
+            assertEquals(root.resolve(".l2s").canonicalFile, store.canonicalFile)
+            assertFalse(parent.resolve("proot-hardlinks-v1").exists())
+            assertNull(LinuxSystemBindings.executorOwner(root))
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.hardlinkMetadata(root))
+        } finally { parent.deleteRecursively() }
+    }
+
     @Test fun dematerializeHardlinkMetadataConvertsL2sSymlinksAndPreservesRegularSymlinks() {
         val parent = Files.createTempDirectory("agclio-demat").toFile().canonicalFile
         try {

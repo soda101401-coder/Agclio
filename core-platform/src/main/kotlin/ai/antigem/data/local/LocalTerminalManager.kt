@@ -1468,8 +1468,11 @@ object LocalTerminalManager {
             RuntimeHostKind.ANDROID_PTY -> HostTerminalTarget.Android to "Android · Shell"
             RuntimeHostKind.TERMUX_PTY -> HostTerminalTarget.Termux to "Termux"
             RuntimeHostKind.LINUX_PTY -> HostTerminalTarget.Linux(
-                checkNotNull(distro), policy = if (record.executor.equals("proot", true))
-                    LinuxExecPolicy.KERNEL_EXEC else LinuxExecPolicy.DEFAULT) to "${distro.title} · ${record.executor}"
+                checkNotNull(distro), policy = when {
+                    record.executor.equals("proot", true) -> LinuxExecPolicy.KERNEL_EXEC
+                    record.executor.equals("burrow", true) -> LinuxExecPolicy.BURROW
+                    else -> LinuxExecPolicy.DEFAULT
+                }) to "${distro.title} · ${record.executor}"
             else -> error("Runtime record is not a terminal")
         }
         return LocalPtySession("hosted-${record.requestId}", titleOverride ?: title, app, hostTarget = target,
@@ -1991,10 +1994,18 @@ object LocalTerminalManager {
             HostTerminalTarget.Android -> "android-shell" to "Android · Shell"
             HostTerminalTarget.Termux -> "termux-shell" to "Termux"
             is HostTerminalTarget.Linux -> {
-                val proot = target.policy == LinuxExecPolicy.KERNEL_EXEC
-                val suffix = if (proot) "-proot" else ""
+                val suffix = when (target.policy) {
+                    LinuxExecPolicy.KERNEL_EXEC -> "-proot"
+                    LinuxExecPolicy.BURROW -> "-burrow"
+                    LinuxExecPolicy.DEFAULT -> ""
+                }
+                val title = when (target.policy) {
+                    LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
+                    LinuxExecPolicy.BURROW -> "Burrow"
+                    LinuxExecPolicy.DEFAULT -> "Crest"
+                }
                 "standalone-linux-${target.distro.container}$suffix" to
-                    "${target.distro.title} · ${if (proot) "PRoot" else "Crest"}"
+                    "${target.distro.title} · $title"
             }
         }
         localCreation.withLock {

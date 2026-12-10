@@ -317,6 +317,7 @@ private fun IndependentLinuxDetail(
                 LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
                 LinuxExecutorPreference.CREST -> "Crest"
                 LinuxExecutorPreference.PROOT -> "PRoot"
+                LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
             }
             DsSettingsRow(title = title,
                 modifier = Modifier.semantics {
@@ -329,8 +330,13 @@ private fun IndependentLinuxDetail(
                     !available -> stringResource(R.string.linux_executor_format_incompatible)
                     choice == LinuxExecutorPreference.AUTO -> if (preference == choice && openPolicy != null)
                         stringResource(R.string.linux_executor_auto_resolved,
-                            if (openPolicy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest")
+                            when (openPolicy) {
+                                LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
+                                LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
+                                LinuxExecPolicy.DEFAULT -> "Crest"
+                            })
                     else stringResource(R.string.linux_executor_auto_description)
+                    choice == LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_limitations)
                     else -> stringResource(R.string.linux_executor_explicit_description)
                 },
                 trailing = {
@@ -456,7 +462,11 @@ private fun IndependentLinuxDetail(
                 DsSettingsGroup(targets.size, containerColor = cardBg) { index ->
                     val target = targets[index]
                     val (distro, policy) = target
-                    val backend = if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest"
+                    val backend = when (policy) {
+                        LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
+                        LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
+                        LinuxExecPolicy.DEFAULT -> "Crest"
+                    }
                     DsSettingsRow(title = backend,
                         subtitle = stringResource(if (running == target) R.string.linux_tool_probe_running else R.string.linux_tool_probe_start),
                         icon = DsRoundedIcons.Terminal, enabled = running == null, showChevron = false,
@@ -474,7 +484,11 @@ private fun IndependentLinuxDetail(
                         })
                 }
                 last?.let { (target, report) ->
-                    val backend = if (target.second == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest"
+                    val backend = when (target.second) {
+                        LinuxExecPolicy.KERNEL_EXEC -> "PRoot"
+                        LinuxExecPolicy.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
+                        LinuxExecPolicy.DEFAULT -> "Crest"
+                    }
                     Text("${target.first.title} · $backend",
                         style = AntiGemDesign.typography.rowSubtitle)
                     Text(stringResource(if (report.complete) R.string.linux_tool_probe_complete else R.string.linux_tool_probe_incomplete),
@@ -499,6 +513,7 @@ private fun IndependentLinuxDetail(
                 LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
                 LinuxExecutorPreference.CREST -> "Crest"
                 LinuxExecutorPreference.PROOT -> "PRoot"
+                LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
             }
             DsConfirmDialog(
                 title = stringResource(R.string.linux_executor_migration_title),
@@ -541,6 +556,7 @@ private fun IndependentLinuxDetail(
                 LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
                 LinuxExecutorPreference.CREST -> "Crest"
                 LinuxExecutorPreference.PROOT -> "PRoot"
+                LinuxExecutorPreference.BURROW -> stringResource(R.string.linux_executor_burrow_experimental)
             }
             DsConfirmDialog(
                 title = stringResource(R.string.linux_executor_in_use_title),

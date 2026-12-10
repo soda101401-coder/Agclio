@@ -54,7 +54,7 @@ internal object LinuxCompatibility {
         if (files.isEmpty()) return null
         val key = key(context, *(files + File(files.first().parentFile, "libagclio_runtime_core.so")).toTypedArray())
         return hostChecks[key]?.lineSequence()?.firstOrNull { line ->
-            line.contains("version", ignoreCase = true) || Regex("(?i)\\b(?:proot|crest)\\s+v?[0-9]+\\.[0-9]+").containsMatchIn(line)
+            line.contains("version", ignoreCase = true) || Regex("(?i)\\b(?:proot|crest|burrow)\\s+v?[0-9]+\\.[0-9]+").containsMatchIn(line)
         }?.take(256)
     }
 
@@ -203,7 +203,7 @@ internal object LinuxCompatibility {
     // launches still use the normal supervisor and report their real failures.
     // Never persist a failed or incompletely reaped probe.
     private fun resultFile(context: Context, distro: LinuxTerminalRuntime?, kind: String): File? {
-        require(kind in setOf("host-crest", "host-proot", "crest", "proot"))
+        require(kind in setOf("host-crest", "host-proot", "host-burrow", "crest", "proot"))
         if (distro == null && !kind.startsWith("host-")) return null
         val root = File(context.cacheDir.canonicalFile, "linux-probe-hints-v1")
         val nofollow = java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -274,6 +274,8 @@ internal object LinuxCompatibility {
                 ?.let(::decodeProotResult)
                 ?.also { environmentModes.putIfAbsent(key, it) }
             if (observed?.compatibilityMode == false) LinuxExecutorMode.PROOT_NORMAL else LinuxExecutorMode.PROOT_COMPATIBLE
+        } else if (executor == LinuxExecutor.BURROW) {
+            LinuxExecutorMode.BURROW_NORMAL
         } else {
             val binary = binaries[0]
             val key = crestKey(context, root, binary)

@@ -8,17 +8,22 @@ import org.junit.rules.TemporaryFolder
 class LinuxExecutorSelectionTest {
     @get:Rule val temp = TemporaryFolder()
 
-    private fun availability(crest: Boolean = true, proot: Boolean = true,
+    private fun availability(crest: Boolean = true, proot: Boolean = true, burrow: Boolean = true,
         metadata: String = "CLEAR", installed: Boolean = true, libc: RuntimeLibc = RuntimeLibc.GLIBC) =
-        LinuxExecutorAvailability(installed, true, true, crest, proot, metadata,
+        LinuxExecutorAvailability(installed, true, true, crest, proot, burrow, metadata,
             "arm64-v8a", 37, "6.12", 16384L, "image", libc)
 
     private fun success(executor: LinuxExecutor) = LinuxExecutorAttempt(executor,
-        if (executor == LinuxExecutor.CREST) LinuxExecutorMode.CREST_FILE_BACKED else LinuxExecutorMode.PROOT_NORMAL)
+        when (executor) {
+            LinuxExecutor.CREST -> LinuxExecutorMode.CREST_FILE_BACKED
+            LinuxExecutor.PROOT -> LinuxExecutorMode.PROOT_NORMAL
+            LinuxExecutor.BURROW -> LinuxExecutorMode.BURROW_NORMAL
+        })
 
     @Test fun oldPoliciesAreStrict() {
         assertEquals(LinuxExecutorPreference.CREST, LinuxExecutorSelector.preference(LinuxExecPolicy.DEFAULT))
         assertEquals(LinuxExecutorPreference.PROOT, LinuxExecutorSelector.preference(LinuxExecPolicy.KERNEL_EXEC))
+        assertEquals(LinuxExecutorPreference.BURROW, LinuxExecutorSelector.preference(LinuxExecPolicy.BURROW))
         val explicit = LinuxExecutorSelector.select(availability(crest = false),
             LinuxExecutorPreference.CREST, LinuxExecutorRequirements()) { error("must not probe") }
         assertNull(explicit.executor)
@@ -32,6 +37,26 @@ class LinuxExecutorSelectionTest {
             assertEquals(if (crest) LinuxExecutor.CREST else if (proot) LinuxExecutor.PROOT else null, result.executor)
             assertTrue(result.availability.rootfsInstalled)
         }
+    }
+
+    @Test fun automaticSelectionNeverChoosesExperimentalBurrow() {
+        for (crest in listOf(false, true)) for (proot in listOf(false, true)) {
+            val result = LinuxExecutorSelector.select(availability(crest = crest, proot = proot, burrow = true),
+                LinuxExecutorPreference.AUTO, LinuxExecutorRequirements(), ::success)
+            assertNotEquals(LinuxExecutor.BURROW, result.executor)
+        }
+    }
+
+    @Test fun explicitBurrowHasItsOwnPolicyAndDoesNotProbeOtherExecutors() {
+        val seen = mutableListOf<LinuxExecutor>()
+        val result = LinuxExecutorSelector.select(availability(), LinuxExecutorPreference.BURROW,
+            LinuxExecutorRequirements()) {
+            seen += it
+            success(it)
+        }
+        assertEquals(LinuxExecutor.BURROW, result.executor)
+        assertEquals(listOf(LinuxExecutor.BURROW), seen)
+        assertEquals(LinuxExecPolicy.BURROW, LinuxExecutorSelector.policy(LinuxExecutor.BURROW))
     }
 
     @Test fun fallbackOnlyDuringPreflight() {
@@ -68,6 +93,15 @@ class LinuxExecutorSelectionTest {
             assertNull(result.executor)
             assertEquals(LinuxExecutorFailure.HARDLINK_METADATA, result.attempts.single().failure)
         }
+    }
+
+    @Test fun burrowDoesNotClaimProotMetadataBeforeCompatibilityEvidence() {
+        val prootOwned = availability(metadata = "PROOT").copy(executorOwner = LinuxExecutor.PROOT)
+        val result = LinuxExecutorSelector.select(prootOwned, LinuxExecutorPreference.BURROW,
+            LinuxExecutorRequirements()) { error("unverified PRoot metadata must not be probed by Burrow") }
+        assertEquals(LinuxExecutorFailure.HARDLINK_METADATA, result.attempts.single().failure)
+        assertFalse(LinuxExecutorSelector.acceptsFormat("PROOT", LinuxExecutor.PROOT, LinuxExecutor.BURROW))
+        assertTrue(LinuxExecutorSelector.acceptsFormat("CLEAR", null, LinuxExecutor.BURROW))
     }
 
     @Test fun crestOwnedRootfsRestartsAndCannotFallBackToProot() {
@@ -119,9 +153,16 @@ class LinuxExecutorSelectionTest {
         assertNull(musl.executor)
     }
 
+    @Test fun burrowRejectsReadOnlyMappingsWithoutFakingMountSemantics() {
+        val result = LinuxExecutorSelector.select(availability(), LinuxExecutorPreference.BURROW,
+            LinuxExecutorRequirements(readOnlyMappings = true)) { error("Burrow must not emulate read-only mounts") }
+        assertEquals(LinuxExecutorFailure.READ_ONLY_MAPPING, result.attempts.single().failure)
+    }
+
     @Test fun componentSnapshotRejectsWrongExecutorAndMissingRequiredTool() {
         val mount = SharedTools.Binding(listOf(SharedTools.Mount("/host", "/guest")))
         assertFalse(mount.compatibleWith(LinuxExecPolicy.KERNEL_EXEC, RuntimeLibc.GLIBC))
+        assertFalse(mount.compatibleWith(LinuxExecPolicy.BURROW, RuntimeLibc.GLIBC))
         assertFalse(mount.compatibleWith(LinuxExecPolicy.DEFAULT, RuntimeLibc.MUSL))
         assertTrue(mount.compatibleWith(LinuxExecPolicy.DEFAULT, RuntimeLibc.GLIBC))
         val empty = SharedTools.Binding(emptyList())

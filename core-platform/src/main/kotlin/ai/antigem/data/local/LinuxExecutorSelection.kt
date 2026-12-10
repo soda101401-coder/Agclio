@@ -1,7 +1,7 @@
 package ai.antigem.data.local
 
-enum class LinuxExecutorPreference { AUTO, CREST, PROOT }
-enum class LinuxExecutorMode { CREST_FILE_BACKED, CREST_NORMAL, PROOT_NORMAL, PROOT_COMPATIBLE }
+enum class LinuxExecutorPreference { AUTO, CREST, PROOT, BURROW }
+enum class LinuxExecutorMode { CREST_FILE_BACKED, CREST_NORMAL, PROOT_NORMAL, PROOT_COMPATIBLE, BURROW_NORMAL }
 enum class LinuxExecutorFailure {
     ROOTFS_MISSING, ROOTFS_INCOMPATIBLE, HOST_ABI, SUPERVISOR_MISSING, EXECUTOR_MISSING,
     EXECUTOR_INCOMPATIBLE, HOST_PROBE_FAILED,
@@ -18,13 +18,17 @@ data class LinuxExecutorAttempt(val executor: LinuxExecutor, val mode: LinuxExec
 data class LinuxExecutorArtifact(val name: String, val path: String, val size: Long, val modified: Long)
 data class LinuxExecutorAvailability(
     val rootfsInstalled: Boolean, val arm64: Boolean, val rustPackaged: Boolean,
-    val crestPackaged: Boolean, val prootPackaged: Boolean, val hardlinkMetadata: String,
+    val crestPackaged: Boolean, val prootPackaged: Boolean, val burrowPackaged: Boolean, val hardlinkMetadata: String,
     val abi: String?, val api: Int, val kernel: String?, val pageSize: Long?,
     val image: String?, val libc: RuntimeLibc,
     val artifacts: Map<LinuxExecutor, List<LinuxExecutorArtifact>> = emptyMap(),
     val executorOwner: LinuxExecutor? = null
 ) {
-    fun packaged(executor: LinuxExecutor) = if (executor == LinuxExecutor.CREST) crestPackaged else prootPackaged
+    fun packaged(executor: LinuxExecutor) = when (executor) {
+        LinuxExecutor.CREST -> crestPackaged
+        LinuxExecutor.PROOT -> prootPackaged
+        LinuxExecutor.BURROW -> burrowPackaged
+    }
 }
 data class LinuxExecutorSelection(
     val preference: LinuxExecutorPreference, val requirements: LinuxExecutorRequirements,
@@ -44,17 +48,24 @@ internal object LinuxExecutorSelector {
     fun preference(policy: LinuxExecPolicy) = when (policy) {
         LinuxExecPolicy.DEFAULT -> LinuxExecutorPreference.CREST
         LinuxExecPolicy.KERNEL_EXEC -> LinuxExecutorPreference.PROOT
+        LinuxExecPolicy.BURROW -> LinuxExecutorPreference.BURROW
     }
     fun policy(executor: LinuxExecutor) = when (executor) {
         LinuxExecutor.CREST -> LinuxExecPolicy.DEFAULT
         LinuxExecutor.PROOT -> LinuxExecPolicy.KERNEL_EXEC
+        LinuxExecutor.BURROW -> LinuxExecPolicy.BURROW
     }
 
-    fun acceptsFormat(metadata: String, owner: LinuxExecutor?, executor: LinuxExecutor): Boolean =
-        (owner == null || owner == executor) &&
-            (metadata == "CLEAR" ||
-                (metadata == "CREST" && executor == LinuxExecutor.CREST) ||
-                (metadata == "PROOT" && executor == LinuxExecutor.PROOT))
+    fun acceptsFormat(metadata: String, owner: LinuxExecutor?, executor: LinuxExecutor): Boolean = when (executor) {
+        // Burrow has no accepted runtime evidence for consuming existing PRoot
+        // chains yet. A clean rootfs is safe because no format is claimed or
+        // converted on this path.
+        LinuxExecutor.BURROW -> owner == null && metadata == "CLEAR"
+        LinuxExecutor.CREST -> (owner == null || owner == executor) &&
+            (metadata == "CLEAR" || metadata == "CREST")
+        LinuxExecutor.PROOT -> (owner == null || owner == executor) &&
+            (metadata == "CLEAR" || metadata == "PROOT")
+    }
 
     /** Preflight only; no user argv or execution handle enters selection. */
     fun select(availability: LinuxExecutorAvailability, preference: LinuxExecutorPreference,
@@ -64,6 +75,7 @@ internal object LinuxExecutorSelector {
                 ?: listOf(LinuxExecutor.CREST, LinuxExecutor.PROOT)
             LinuxExecutorPreference.CREST -> listOf(LinuxExecutor.CREST)
             LinuxExecutorPreference.PROOT -> listOf(LinuxExecutor.PROOT)
+            LinuxExecutorPreference.BURROW -> listOf(LinuxExecutor.BURROW)
         }
         val attempts = mutableListOf<LinuxExecutorAttempt>()
         for (executor in order) {
@@ -73,9 +85,9 @@ internal object LinuxExecutorSelector {
                 !availability.rustPackaged -> LinuxExecutorFailure.SUPERVISOR_MISSING
                 !acceptsFormat(availability.hardlinkMetadata, availability.executorOwner, executor) -> LinuxExecutorFailure.HARDLINK_METADATA
                 !availability.packaged(executor) -> LinuxExecutorFailure.EXECUTOR_MISSING
-                requirements.readOnlyMappings && executor == LinuxExecutor.PROOT -> LinuxExecutorFailure.READ_ONLY_MAPPING
+                requirements.readOnlyMappings && executor in setOf(LinuxExecutor.PROOT, LinuxExecutor.BURROW) -> LinuxExecutorFailure.READ_ONLY_MAPPING
                 (requirements.sharedSdk || requirements.sharedTools.isNotEmpty()) && availability.libc != RuntimeLibc.GLIBC -> LinuxExecutorFailure.COMPONENT_MAPPING
-                requirements.nativeHardlinks && executor == LinuxExecutor.CREST -> LinuxExecutorFailure.NATIVE_HARDLINKS
+                requirements.nativeHardlinks && executor in setOf(LinuxExecutor.CREST, LinuxExecutor.BURROW) -> LinuxExecutorFailure.NATIVE_HARDLINKS
                 else -> null
             }
             val result = if (failure != null) LinuxExecutorAttempt(executor, failure = failure) else preflight(executor)

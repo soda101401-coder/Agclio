@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="linux_independent_title">Linux 运行环境</string>
-    <string name="linux_independent_detail">独立 Linux 环境使用各发行版的基础镜像，由可用的 Crest 或 PRoot 执行器运行，应用管理进程。与内置 Termux 环境分开管理。</string>
+    <string name="linux_independent_detail">独立 Linux 环境使用各发行版的基础镜像，由可用的 Crest、PRoot 或需显式选择的实验性 Burrow 执行器运行，应用管理进程。与内置 Termux 环境分开管理。</string>
     <string name="linux_independent_unavailable">此 APK 缺少所需的 ARM64 原生执行器。</string>
     <string name="linux_independent_open">已安装 · 打开终端</string>
     <string name="linux_independent_install">下载并安装</string>
@@ -132,6 +132,8 @@
     <string name="linux_catalog_builtin">Termux · 内置环境</string>
     <string name="linux_catalog_unsupported">此发行版需要 ARM64 设备才能安装</string>
     <string name="linux_executor_title">Linux 执行器</string>
+    <string name="linux_executor_burrow_experimental">Burrow（实验性）</string>
+    <string name="linux_executor_burrow_limitations">实验性：仅支持显式选择；不保证只读挂载；在取得真机兼容性证据前拒绝读取 PRoot 模拟硬链接元数据。</string>
     <string name="linux_executor_not_available">当前安装包不支持</string>
     <string name="linux_executor_auto_description">自动选择兼容的执行器</string>
     <string name="linux_executor_explicit_description">固定使用此执行器，不自动回退</string>

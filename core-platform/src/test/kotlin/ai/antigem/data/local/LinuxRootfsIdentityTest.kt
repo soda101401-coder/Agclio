@@ -87,7 +87,7 @@ class LinuxRootfsIdentityTest {
     }
 
     @Test fun invalidRootfsDoesNotFallbackEvenWhenHostWorks() {
-        val availability = LinuxExecutorAvailability(true, true, true, true, true, "CLEAR",
+        val availability = LinuxExecutorAvailability(true, true, true, true, true, true, "CLEAR",
             "arm64-v8a", 37, "6.12", 16384L, "image", RuntimeLibc.GLIBC)
         val result = LinuxExecutorSelector.select(availability, LinuxExecutorPreference.AUTO,
             LinuxExecutorRequirements()) {

@@ -38,7 +38,7 @@ import java.util.zip.GZIPInputStream
 import org.tukaani.xz.XZInputStream
 
 /** Requirements are bound before starting the requested command. */
-enum class LinuxExecPolicy { DEFAULT, KERNEL_EXEC }
+enum class LinuxExecPolicy { DEFAULT, KERNEL_EXEC, BURROW }
 
 enum class LinuxInstallPhase {
     DOWNLOADING, EXTRACTING, VERIFYING, MAINTAINING, READY, FAILED, CANCELLED;
@@ -94,6 +94,7 @@ object LinuxEnvironmentManager {
             LinuxExecutorPreference.AUTO -> null
             LinuxExecutorPreference.CREST -> LinuxExecutor.CREST
             LinuxExecutorPreference.PROOT -> LinuxExecutor.PROOT
+            LinuxExecutorPreference.BURROW -> LinuxExecutor.BURROW
         }
         val root = rootfs(context, distro)
         fun publishPreference() = synchronized(lock) {
@@ -129,7 +130,11 @@ object LinuxEnvironmentManager {
                             "This Linux filesystem already uses a different hardlink format"
                         }
                         LinuxSystemBindings.deleteEmptyL2sStore(root)
-                        LinuxSystemBindings.writeExecutorOwner(root, requested)
+                        // Burrow has no accepted shared-format evidence yet;
+                        // never persist it as a new or PRoot owner format.
+                        if (requested != LinuxExecutor.BURROW) {
+                            LinuxSystemBindings.writeExecutorOwner(root, requested)
+                        }
                     }
                 } else if (convert) {
                     Files.deleteIfExists(LinuxSystemBindings.executorOwnerFile(root).toPath())
@@ -204,15 +209,24 @@ object LinuxEnvironmentManager {
         LinuxExecutorPreference.AUTO -> supported(context)
         LinuxExecutorPreference.CREST -> canExecute(context, LinuxExecPolicy.DEFAULT)
         LinuxExecutorPreference.PROOT -> canExecute(context, LinuxExecPolicy.KERNEL_EXEC)
+        LinuxExecutorPreference.BURROW -> canExecute(context, LinuxExecPolicy.BURROW)
     }
 
     fun canSelectExecutor(context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference): Boolean {
         if (!canExecute(context, preference)) return false
         if (!installed(context, distro)) return true
-        val metadata = LinuxSystemBindings.hardlinkMetadata(rootfs(context, distro))
-        return metadata == LinuxSystemBindings.HardlinkMetadata.CLEAR ||
-            (metadata == LinuxSystemBindings.HardlinkMetadata.CREST && preference != LinuxExecutorPreference.PROOT) ||
-            (metadata == LinuxSystemBindings.HardlinkMetadata.PROOT && preference != LinuxExecutorPreference.CREST)
+        val root = rootfs(context, distro)
+        val metadata = LinuxSystemBindings.hardlinkMetadata(root).name
+        if (preference == LinuxExecutorPreference.AUTO) {
+            return metadata in setOf("CLEAR", "CREST", "PROOT")
+        }
+        val executor = when (preference) {
+            LinuxExecutorPreference.CREST -> LinuxExecutor.CREST
+            LinuxExecutorPreference.PROOT -> LinuxExecutor.PROOT
+            LinuxExecutorPreference.BURROW -> LinuxExecutor.BURROW
+            LinuxExecutorPreference.AUTO -> error("AUTO handled above")
+        }
+        return LinuxExecutorSelector.acceptsFormat(metadata, LinuxSystemBindings.executorOwner(root), executor)
     }
 
     fun requiresHardlinkMigration(context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference): Boolean {
@@ -238,6 +252,13 @@ object LinuxEnvironmentManager {
     }
 
     private fun claimExecutorFormat(context: Context, distro: LinuxTerminalRuntime, root: File, executor: LinuxExecutor) {
+        if (executor == LinuxExecutor.BURROW) {
+            require(LinuxSystemBindings.executorOwner(root) == null &&
+                LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
+                "Burrow requires a clean, unclaimed Linux filesystem until hardlink compatibility is verified"
+            }
+            return
+        }
         val metadata = LinuxSystemBindings.hardlinkMetadata(root).name
         val crestStoreReady = executor != LinuxExecutor.CREST ||
             !Files.notExists(File(root, ".l2s").toPath(), NOFOLLOW_LINKS)
@@ -1525,6 +1546,7 @@ object LinuxEnvironmentManager {
             LinuxExecutor.CREST -> listOf(File(native, "libcrest_chroot.so"))
             LinuxExecutor.PROOT -> listOf("libagclio_proot.so", "libagclio_proot_loader.so",
                 "libagclio_proot_talloc.so", "libagclio_proot_shmem.so").map { File(native, it) }
+            LinuxExecutor.BURROW -> listOf(File(native, "libburrow.so"))
         }
     }
 
@@ -1536,13 +1558,18 @@ object LinuxEnvironmentManager {
     fun canExecute(context: Context, policy: LinuxExecPolicy): Boolean =
         canInstall() && RustProcessRuntime.packaged(context) &&
             LinuxTerminalRuntime.isExecutorPackaged(context,
-                if (policy == LinuxExecPolicy.DEFAULT) LinuxExecutor.CREST else LinuxExecutor.PROOT)
+                when (policy) {
+                    LinuxExecPolicy.DEFAULT -> LinuxExecutor.CREST
+                    LinuxExecPolicy.KERNEL_EXEC -> LinuxExecutor.PROOT
+                    LinuxExecPolicy.BURROW -> LinuxExecutor.BURROW
+                })
 
     fun executorAvailability(context: Context, distro: LinuxTerminalRuntime): LinuxExecutorAvailability {
         val image = installedImage(context, distro)
         return LinuxExecutorAvailability(image != null, canInstall(), RustProcessRuntime.packaged(context),
             LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.CREST),
             LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.PROOT),
+            LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.BURROW),
             LinuxSystemBindings.hardlinkMetadata(rootfs(context, distro)).name,
             Build.SUPPORTED_ABIS.firstOrNull(), Build.VERSION.SDK_INT, System.getProperty("os.version"),
             runCatching { Os.sysconf(android.system.OsConstants._SC_PAGESIZE) }.getOrNull(), image, distro.libc, LinuxExecutor.entries.associateWith { executor ->
@@ -1598,11 +1625,21 @@ object LinuxEnvironmentManager {
                     return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.EXECUTOR_INCOMPATIBLE,
                         detail = "PRoot host ELF role mismatch")
                 val hostEnv = AndroidHostRuntime.environment(context) +
-                    (if (executor == LinuxExecutor.PROOT) mapOf("PROOT_LOADER" to binaries[1].absolutePath,
-                        "LD_LIBRARY_PATH" to binary.parentFile!!.absolutePath)
-                    else mapOf("TMPDIR" to LinuxSystemBindings.executorScratch(context.cacheDir, distro.container).absolutePath))
+                    when (executor) {
+                        LinuxExecutor.PROOT -> mapOf("PROOT_LOADER" to binaries[1].absolutePath,
+                            "LD_LIBRARY_PATH" to binary.parentFile!!.absolutePath)
+                        else -> mapOf("TMPDIR" to LinuxSystemBindings.executorScratch(context.cacheDir, distro.container).absolutePath)
+                    }
+                val hostArgs = when (executor) {
+                    LinuxExecutor.CREST -> arrayOf(binary.absolutePath, "--probe")
+                    LinuxExecutor.PROOT -> arrayOf(binary.absolutePath, "-V")
+                    // Burrow has no --probe/-V interface. This is the smallest
+                    // real guest command that exercises its launcher and exit path.
+                    LinuxExecutor.BURROW -> arrayOf(binary.absolutePath, "-r", root.absolutePath,
+                        "-w", "/", "--", "/bin/sh", "-c", "exit 0")
+                }
                 val hostPlan = LocalPtyLaunch(binary.absolutePath, context.filesDir.absolutePath,
-                    arrayOf(binary.absolutePath, if (executor == LinuxExecutor.CREST) "--probe" else "-V"),
+                    hostArgs,
                     hostEnv.map { it.key + "=" + it.value }.toTypedArray())
                 LinuxCompatibility.hostCheck(context, executor, binaries, hostPlan)
                 hostReady = true
@@ -1629,6 +1666,13 @@ object LinuxEnvironmentManager {
                     }
                     capabilities = observed.capabilities
                     observed.mode
+                } else if (executor == LinuxExecutor.BURROW) {
+                    capabilities = mapOf(
+                        "hardlinks" to "UNVERIFIED",
+                        "guestDiagnostics" to "DEFERRED",
+                        "readOnlyMappings" to "UNSUPPORTED",
+                    )
+                    LinuxExecutorMode.BURROW_NORMAL
                 } else {
                     val loader = binaries[1]
                     LinuxSystemBindings.prepareGuestDevices(root)
@@ -1732,6 +1776,39 @@ object LinuxEnvironmentManager {
             args.toTypedArray(), environment.map { "${it.key}=${it.value}" }.toTypedArray())
     }
 
+    private fun burrowPlan(
+        context: Context, root: File, argv: List<String>, workspace: String, projects: String,
+        guestCwd: String, guestEnv: Map<String, String>, isolatedProbe: Boolean = false,
+        browserDirectory: File? = null,
+        agentDataMounts: List<Pair<String, String>> = emptyList()
+    ): LocalPtyLaunch {
+        require(!isolatedProbe) { "Burrow launch probes use the minimal host command" }
+        val executable = executorFiles(context, LinuxExecutor.BURROW).first()
+        require(executable.isFile && executable.canExecute()) { "This command requires the packaged Burrow backend" }
+        val procBinds = LinuxSystemBindings.prepareProcFallbacks(
+            root, File("/proc"), LinuxSystemBindings.bootTimeSeconds)
+        // Burrow discovers the same rootfs-local .l2s store as PRoot. This
+        // creates no owner marker and is only reachable after the CLEAR gate.
+        LinuxSystemBindings.ensureProotL2sStore(root)
+        val args = buildList {
+            addAll(listOf("burrow", "-r", root.absolutePath))
+            LinuxSystemBindings.deviceBinds(File("/dev")).forEach { addAll(listOf("-b", it)) }
+            addAll(listOf("-b", "/proc"))
+            procBinds.forEach { addAll(listOf("-b", it)) }
+            addAll(listOf("-b", "$projects:$GUEST_PROJECTS"))
+            agentDataMounts.forEach { (hostPath, guestPath) -> addAll(listOf("-b", "$hostPath:$guestPath")) }
+            if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
+            browserDirectory?.let { addAll(listOf("-b", "${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}")) }
+            addAll(listOf("-w", guestCwd, "--", "/usr/bin/env", "-i"))
+            addAll(guestEnv.map { (key, value) -> "$key=$value" })
+            addAll(listOf("/bin/sh", "-c", "umask 022; exec \"\$@\"", "sh"))
+            addAll(argv)
+        }
+        return LocalPtyLaunch(executable.absolutePath, context.filesDir.absolutePath,
+            args.toTypedArray(), AndroidHostRuntime.environment(context)
+                .map { "${it.key}=${it.value}" }.toTypedArray())
+    }
+
     internal fun launchPlan(
         context: Context, distro: LinuxTerminalRuntime, request: RuntimeLaunchRequest,
         mode: LinuxExecutorMode, tools: SharedTools.Binding,
@@ -1753,8 +1830,11 @@ object LinuxEnvironmentManager {
         // Small browser/proc compatibility files are published atomically. Do not
         // queue a normal launch behind a package install or executor diagnostic.
         val root = rootfs(context, distro)
-        val executor = if (mode == LinuxExecutorMode.PROOT_NORMAL || mode == LinuxExecutorMode.PROOT_COMPATIBLE)
-            LinuxExecutor.PROOT else LinuxExecutor.CREST
+        val executor = when (mode) {
+            LinuxExecutorMode.PROOT_NORMAL, LinuxExecutorMode.PROOT_COMPATIBLE -> LinuxExecutor.PROOT
+            LinuxExecutorMode.BURROW_NORMAL -> LinuxExecutor.BURROW
+            else -> LinuxExecutor.CREST
+        }
         claimExecutorFormat(context, distro, root, executor)
         val workspace = request.workspace?.canonicalFile?.also {
             require(it.parentFile != null && it.isDirectory && it.canExecute() &&
@@ -1846,6 +1926,10 @@ object LinuxEnvironmentManager {
             return prootPlan(context, root, request.argv, workspace, projects, guestCwd,
                 finalIdentity, mode == LinuxExecutorMode.PROOT_COMPATIBLE, distro.libc,
                 browserDirectory = browserDirectory, agentDataMounts = agentMounts)
+        }
+        if (mode == LinuxExecutorMode.BURROW_NORMAL) {
+            return burrowPlan(context, root, request.argv, workspace, projects, guestCwd,
+                finalIdentity, browserDirectory = browserDirectory, agentDataMounts = agentMounts)
         }
         val crest = distro.crestExecutable(context)
         fun crestPlan(argv: List<String>, environment: Map<String, String>, cwd: String, mappedWorkspace: String): LocalPtyLaunch {
