@@ -130,13 +130,14 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
 
         return runCatching {
             val moving = animate && presentation.animatorsEnabled
-            val light = view(title, detail, lightGlyph, appleStyle, startedAt, moving, false, openIntent)
-            val dark = view(title, detail, darkGlyph, appleStyle, startedAt, moving, true, openIntent)
+            // The DIY surface is always opaque near-black; use its dark-surface
+            // foreground palette for both day and night. Native fallback keeps both glyphs.
+            val card = view(title, detail, darkGlyph, appleStyle, startedAt, moving, openIntent)
             notification.extras.putAll(Bundle().apply {
                 putString(AgentLiveUpdateFocusParams.CUSTOM_KEY, params.custom)
-                putParcelable("miui.focus.rv", light)
-                putParcelable("miui.focus.rvNight", dark)
-                putParcelable("miui.focus.rv.island.expand", if (presentation.night) dark else light)
+                putParcelable("miui.focus.rv", card)
+                putParcelable("miui.focus.rvNight", card)
+                putParcelable("miui.focus.rv.island.expand", card)
             })
             true
         }.onFailure { Log.w("AgentLiveUpdate", "Focus DIY construction failed; standard payload retained", it) }
@@ -145,14 +146,15 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
 
     private fun view(
         title: String, detail: String, glyph: Bitmap, appleStyle: Boolean, startedAt: Long,
-        moving: Boolean, dark: Boolean, openIntent: PendingIntent?
+        moving: Boolean, openIntent: PendingIntent?
     ): RemoteViews {
         val unit = cardWidthDp / 654f
-        val apple = AppleChatPalette.colors(dark).takeIf { appleStyle }
-        val foreground = apple?.activity?.toInt() ?: if (dark) Color.WHITE else 0xFF202124.toInt()
-        val secondary = apple?.secondary?.toInt() ?: if (dark) 0xFFD0D0D0.toInt() else 0xFF45464A.toInt()
+        val apple = AppleChatPalette.colors(dark = true).takeIf { appleStyle }
+        val foreground = apple?.activity?.toInt() ?: Color.WHITE
+        val secondary = apple?.secondary?.toInt() ?: 0xFFD0D0D0.toInt()
         val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
         return RemoteViews(context.packageName, R.layout.agent_live_update_ratio).apply {
+            setInt(R.id.live_ratio_root, "setBackgroundColor", 0xFF121212.toInt())
             setViewLayoutHeight(R.id.live_ratio_root, 164 * unit, TypedValue.COMPLEX_UNIT_DIP)
             setViewLayoutHeight(R.id.live_ratio_text_gap, 22 * unit, TypedValue.COMPLEX_UNIT_DIP)
             setViewLayoutHeight(R.id.live_ratio_wave_box, 42 * unit, TypedValue.COMPLEX_UNIT_DIP)
