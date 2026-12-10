@@ -1159,31 +1159,46 @@ class DshBackendService(
      * is enabled and the server is not already configured.
      */
     suspend fun ensureMemoryMcpAttached(force: Boolean = false): Result<Boolean> {
-        if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+        if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() || DshLocalRuntime.usesRemoteEndpoint(context)) {
             return if (force) Result.failure(IllegalStateException("远程模式下不可挂载本机共享记忆 MCP"))
             else Result.success(false)
         }
-        if (!force && !ai.antigem.data.agent.acp.AcpPreferences.get(context).memoryMcpAutoInject) {
-            return Result.success(false)
-        }
-        val endpoint = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl
-            .trimEnd('/') + "/api/mcp/memory"
+        val autoInject = ai.antigem.data.agent.acp.AcpPreferences.get(context).memoryMcpAutoInject
         return withRpc { client ->
             val ns = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
                 ?: throw IllegalStateException("当前 DSH 引擎未启用 mcp-manager 设置命名空间")
             val existingServers = ns.value["servers"] as? JsonObject
             val existing = existingServers?.get(AGCLIO_MEMORY_MCP_NAME) as? JsonObject
-            if (existing != null) {
-                val existingUrl = (existing["url"] as? JsonPrimitive)?.contentOrNull
-                val existingEnabled = (existing["enabled"] as? JsonPrimitive)?.booleanOrNull ?: true
-                if (!force || (existingUrl == endpoint && existingEnabled)) {
-                    return@withRpc false
-                }
+            if (existing == null && !force && !autoInject) {
+                return@withRpc false
+            }
+            val runtimeId = DshLocalRuntime.currentSession()?.runtimeId
+            val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(context, runtimeId)
+                ?: if (force) throw IllegalStateException("本地共享记忆 MCP 服务当前不可用")
+                else return@withRpc false
+            val existingUrl = (existing?.get("url") as? JsonPrimitive)?.contentOrNull
+            val existingEnabled = (existing?.get("enabled") as? JsonPrimitive)?.booleanOrNull ?: true
+            val existingHeaders = (existing?.get("headers") as? JsonObject)?.entries
+                ?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }
+                ?.toMap()
+                .orEmpty()
+            val targetEnabled = if (force) true else existingEnabled
+            if (existing != null &&
+                existingUrl == endpoint.url &&
+                existingEnabled == targetEnabled &&
+                existingHeaders == endpoint.headers
+            ) {
+                return@withRpc false
             }
             val cfg = buildJsonObject {
                 put("transport", JsonPrimitive("streamable-http"))
-                put("url", JsonPrimitive(endpoint))
-                put("enabled", JsonPrimitive(true))
+                put("url", JsonPrimitive(endpoint.url))
+                put("enabled", JsonPrimitive(targetEnabled))
+                if (endpoint.headers.isNotEmpty()) {
+                    put("headers", buildJsonObject {
+                        endpoint.headers.forEach { (k, v) -> put(k, JsonPrimitive(v)) }
+                    })
+                }
             }
             client.mutateSettings(
                 ns = MCP_MANAGER_NAMESPACE,
@@ -1194,9 +1209,25 @@ class DshBackendService(
         }
     }
 
-    suspend fun probeMcpServer(name: String): Result<DshMcpProbeResult> = withRpc { it.probeMcpServer(name) }
+    suspend fun probeMcpServer(name: String): Result<DshMcpProbeResult> = withRpc { client ->
+        if (name == AGCLIO_MEMORY_MCP_NAME &&
+            !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
+            !DshLocalRuntime.usesRemoteEndpoint(context)
+        ) {
+            runCatching { ensureMemoryMcpAttached(force = false) }
+        }
+        client.probeMcpServer(name)
+    }
 
-    suspend fun restartMcpServer(name: String): Result<Unit> = withRpc { it.restartMcpServer(name) }
+    suspend fun restartMcpServer(name: String): Result<Unit> = withRpc { client ->
+        if (name == AGCLIO_MEMORY_MCP_NAME &&
+            !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
+            !DshLocalRuntime.usesRemoteEndpoint(context)
+        ) {
+            runCatching { ensureMemoryMcpAttached(force = false) }
+        }
+        client.restartMcpServer(name)
+    }
 
     suspend fun refreshSlashCommandsAndSkills(sessionId: String? = _currentConversation.value?.sessionId) {
         val client = rpc ?: return

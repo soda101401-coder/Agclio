@@ -40,6 +40,10 @@ object RustPublicServices {
     object ExplorerRequest
     data class MemoryRequest(val scope: String)
     data class CheckpointRequest(val scope: String)
+    data class MemoryMcpEndpoint(
+        val url: String,
+        val headers: Map<String, String> = emptyMap(),
+    )
     object AttachmentRequest
     @Volatile private var app: Context? = null
     fun initialize(context: Context) { app = context.applicationContext }
@@ -60,6 +64,42 @@ object RustPublicServices {
             }
 
     fun active(): Boolean = app?.let(::managesLocal) == true
+
+    /**
+     * Resolves the real loopback HTTP endpoint and required auth/scope headers for external
+     * local CLI processes (such as DSH and ACP) to reach the built-in `/api/mcp/memory` server.
+     *
+     * External CLI processes connect directly over TCP rather than through OkHttp's [route]
+     * interceptor. When the Rust local bridge is active, it binds an ephemeral `--port 0` with
+     * a per-launch framed auth header and requires `X-Agclio-Persistence-Environment` to target
+     * the active runtime's HOME directory.
+     */
+    suspend fun localMemoryMcpEndpoint(
+        context: Context,
+        runtimeId: String? = null,
+    ): MemoryMcpEndpoint? {
+        if (AuthPreferences.isRemoteEndpoint()) return null
+        val appContext = context.applicationContext
+        val runtime = if (runtimeId.isNullOrBlank()) RuntimeEnvironments.current(appContext)
+        else RuntimeEnvironments.byId(appContext, runtimeId) ?: RuntimeEnvironments.current(appContext)
+        if (localServicesAvailable(appContext, runtime)) {
+            val session = LocalServerManager.ensureRustHost(appContext)
+            val environment = RuntimeEnvironments.independentDistro(runtime)?.container
+                ?: if (runtime is RuntimeEnvironment.Termux) "termux" else null
+            val headers = linkedMapOf(session.authHeaderName to "1").apply {
+                if (!environment.isNullOrBlank()) {
+                    put("X-Agclio-Persistence-Environment", environment)
+                }
+            }
+            return MemoryMcpEndpoint(
+                url = session.baseUrl.trimEnd('/') + "/api/mcp/memory",
+                headers = headers,
+            )
+        }
+        return MemoryMcpEndpoint(
+            url = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/mcp/memory",
+        )
+    }
 
     /** Stable runtime-visible location for a new app-owned attachment. */
     fun chatUploadFolder(id: String, runtimeId: String? = null): String? {

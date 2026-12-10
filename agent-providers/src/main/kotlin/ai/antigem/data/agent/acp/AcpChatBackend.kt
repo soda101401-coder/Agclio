@@ -730,12 +730,18 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
         val alreadyPresent = withShared.any { (it as? JsonObject)?.str("name") == "agclio-memory" }
         if (alreadyPresent) return withShared
-        val url = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/mcp/memory"
+        val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(app, runtimeId)
+            ?: return withShared
         val entry = buildJsonObject {
             put("type", "http")
             put("name", "agclio-memory")
-            put("url", url)
-            put("headers", JsonArray(emptyList()))
+            put("url", endpoint.url)
+            put("headers", JsonArray(endpoint.headers.map { (name, value) ->
+                buildJsonObject {
+                    put("name", name)
+                    put("value", value)
+                }
+            }))
         }
         return JsonArray(withShared + entry)
     }
