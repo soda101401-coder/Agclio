@@ -390,15 +390,43 @@ object DshExtensionsProtocol {
     fun decodePermissionPresets(element: JsonElement): List<DshPermissionPreset> {
         val arr = when (element) {
             is JsonArray -> element
-            is JsonObject -> (element["presets"] as? JsonArray) ?: (element["items"] as? JsonArray)
+            is JsonObject -> (element["presets"] as? JsonArray)
+                ?: (element["items"] as? JsonArray)
+                ?: (element["catalog"] as? JsonArray)
+                ?: (element["options"] as? JsonArray)
+                ?: (element["values"] as? JsonArray)
+                ?: (element["entries"] as? JsonArray)
             else -> null
+        }
+        if (arr != null) {
+            return arr.mapNotNull { item ->
+                when (item) {
+                    is JsonPrimitive -> item.contentOrNull?.trim()?.takeIf { it.isNotBlank() }?.let { id ->
+                        DshPermissionPreset(id = id, label = id)
+                    }
+                    is JsonObject -> {
+                        val id = (item.str("id") ?: item.str("value") ?: item.str("key") ?: item.str("name"))
+                            ?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        DshPermissionPreset(
+                            id = id,
+                            label = localizedText(item["label"]) ?: localizedText(item["title"]) ?: localizedText(item["name"]) ?: id,
+                            description = localizedText(item["description"]).orEmpty()
+                        )
+                    }
+                    else -> null
+                }
+            }
+        }
+        val mapObj = (element as? JsonObject)?.let { root ->
+            (root["presets"] as? JsonObject) ?: (root["catalog"] as? JsonObject) ?: root
         } ?: return emptyList()
-        return arr.mapNotNull { item ->
-            val obj = item as? JsonObject ?: return@mapNotNull null
-            val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        return mapObj.entries.mapNotNull { (key, value) ->
+            val obj = value as? JsonObject ?: return@mapNotNull null
+            val id = (obj.str("id") ?: obj.str("value") ?: key).trim().takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
             DshPermissionPreset(
                 id = id,
-                label = localizedText(obj["label"]) ?: localizedText(obj["name"]) ?: id,
+                label = localizedText(obj["label"]) ?: localizedText(obj["title"]) ?: localizedText(obj["name"]) ?: id,
                 description = localizedText(obj["description"]).orEmpty()
             )
         }

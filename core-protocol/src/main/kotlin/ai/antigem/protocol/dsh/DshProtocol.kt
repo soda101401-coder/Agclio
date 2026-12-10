@@ -384,8 +384,24 @@ object DshProtocol {
             val models = (pObj["models"] as? JsonArray).orEmpty().mapNotNull { mEl ->
                 val mObj = mEl as? JsonObject ?: return@mapNotNull null
                 val modelId = mObj.str("id") ?: return@mapNotNull null
-                val efforts = (mObj["reasoningEfforts"] as? JsonArray).orEmpty()
-                    .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                val rawEfforts = (mObj["reasoningEfforts"] as? JsonArray)
+                    ?: (mObj["reasoning_efforts"] as? JsonArray)
+                    ?: (mObj["thinkingLevels"] as? JsonArray)
+                    ?: (mObj["effortLevels"] as? JsonArray)
+                val parsedEfforts = rawEfforts.orEmpty().mapNotNull { el ->
+                    when (el) {
+                        is JsonPrimitive -> el.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+                        is JsonObject -> (el.str("id") ?: el.str("value") ?: el.str("level"))?.trim()?.takeIf { it.isNotBlank() }
+                        else -> null
+                    }
+                }
+                val efforts = if (parsedEfforts.isNotEmpty()) {
+                    parsedEfforts
+                } else if (mObj.bool("reasoning") == true || mObj.bool("supportsReasoning") == true || mObj.bool("thinking") == true) {
+                    listOf("off", "low", "medium", "high")
+                } else {
+                    emptyList()
+                }
                 val inputs = (mObj["input"] as? JsonArray).orEmpty()
                     .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
                 DshModelSpec(

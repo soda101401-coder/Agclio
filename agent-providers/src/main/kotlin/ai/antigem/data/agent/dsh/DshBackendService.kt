@@ -312,6 +312,67 @@ class DshBackendService(
     @Volatile
     private var lastFollowRunning: Boolean = false
 
+    private data class PendingOptimisticMessage(
+        val id: String,
+        val sessionId: String,
+        val message: ChatMessage,
+        val baseUserCount: Int
+    )
+
+    @Volatile
+    private var pendingOptimisticMessage: PendingOptimisticMessage? = null
+
+    fun stageOptimisticUserMessage(
+        sessionId: String,
+        text: String,
+        attachments: List<ai.antigem.domain.model.ChatAttachment>
+    ): String {
+        val id = "dsh-opt-${java.util.UUID.randomUUID()}"
+        val now = System.currentTimeMillis()
+        val effectiveSessionId = sessionId.ifBlank { _currentConversation.value?.id.orEmpty() }
+        val currentMsgs = _messages.value
+        val baseUserCount = currentMsgs.count { it.role == MessageRole.USER && !it.id.startsWith("dsh-opt-") }
+        val msg = ChatMessage(
+            id = id,
+            conversationId = effectiveSessionId,
+            role = MessageRole.USER,
+            content = text,
+            attachments = attachments,
+            createdAt = now
+        )
+        pendingOptimisticMessage = PendingOptimisticMessage(
+            id = id,
+            sessionId = effectiveSessionId,
+            message = msg,
+            baseUserCount = baseUserCount
+        )
+        _messages.value = currentMsgs.filterNot { it.id.startsWith("dsh-opt-") } + msg
+        _isStreaming.value = true
+        _runState.value = AgentRunSnapshot(
+            conversationId = effectiveSessionId,
+            agent = AgentKind.DSH,
+            phase = AgentRunPhase.WAITING_MODEL,
+            startedAtMs = now,
+            updatedAtMs = now
+        )
+        return id
+    }
+
+    fun clearOptimisticUserMessage(optimisticId: String) {
+        val current = pendingOptimisticMessage
+        if (current != null && current.id == optimisticId) {
+            pendingOptimisticMessage = null
+        }
+        val filtered = _messages.value.filterNot { it.id == optimisticId }
+        if (filtered.size != _messages.value.size) {
+            _messages.value = filtered
+        }
+        if (activeTranscript?.isRunning != true) {
+            _isStreaming.value = false
+            refreshRunState(_currentConversation.value?.id)
+        }
+    }
+
     init {
         scope.launch {
             DshLocalRuntime.status.collect { status ->
@@ -503,8 +564,8 @@ class DshBackendService(
                 client.selectModel(created.sessionId, provider = provider, model = model, reasoningEffort = effort)
             }.onFailure { Log.w(TAG, "apply initial model $desiredModel failed: ${it.message}") }
         }
-        refreshCatalogAndSessions()
         selectSession(created.sessionId)
+        scope.launch { refreshCatalogAndSessions() }
         created.sessionId
     }
 
@@ -550,6 +611,7 @@ class DshBackendService(
         followJob?.cancel()
         followJob = null
         activeTranscript = null
+        pendingOptimisticMessage = null
         _currentConversation.value = null
         _messages.value = emptyList()
         _queuedMessages.value = emptyList()
@@ -1494,7 +1556,18 @@ class DshBackendService(
             resolveCachedImagePath = { attId -> resolveHydratedImagePath(sessionId, attId) }
         )
         activeTranscript = transcript
-        _messages.value = emptyList()
+        val opt = pendingOptimisticMessage
+        if (opt != null && (opt.sessionId.isBlank() || opt.sessionId == sessionId)) {
+            val rebound = opt.copy(
+                sessionId = sessionId,
+                message = opt.message.copy(conversationId = sessionId)
+            )
+            pendingOptimisticMessage = rebound
+            _messages.value = listOf(rebound.message)
+        } else {
+            pendingOptimisticMessage = null
+            _messages.value = emptyList()
+        }
         _queuedMessages.value = emptyList()
         _planModeActive.value = false
         _actionCards.value = emptyList()
@@ -1552,13 +1625,26 @@ class DshBackendService(
         includeHeavyMetadata: Boolean
     ) {
         val rawMsgs = transcript.toChatMessages()
-        val msgs = enrichMessagesWithTurnCosts(sessionId, rawMsgs)
+        val enrichedMsgs = enrichMessagesWithTurnCosts(sessionId, rawMsgs)
+        val pendingOpt = pendingOptimisticMessage
+        val msgs = if (pendingOpt != null && (pendingOpt.sessionId.isBlank() || pendingOpt.sessionId == sessionId)) {
+            val durableUserCount = enrichedMsgs.count { it.role == MessageRole.USER }
+            val echoed = durableUserCount > pendingOpt.baseUserCount
+            if (echoed) {
+                pendingOptimisticMessage = null
+                enrichedMsgs
+            } else {
+                enrichedMsgs + pendingOpt.message.copy(conversationId = sessionId)
+            }
+        } else {
+            enrichedMsgs
+        }
         _messages.value = msgs
-        bindPendingCheckpoints(sessionId, msgs)
+        bindPendingCheckpoints(sessionId, enrichedMsgs)
         val nowRunning = transcript.isRunning
         val justFinished = lastFollowRunning && !nowRunning
         lastFollowRunning = nowRunning
-        _isStreaming.value = nowRunning
+        _isStreaming.value = nowRunning || (pendingOptimisticMessage != null)
         if (justFinished) {
             val beforeSnap = if (pendingBeforeSessionId == sessionId) pendingBeforeBalance else null
             if (pendingBeforeSessionId == sessionId) {
@@ -1692,14 +1778,21 @@ class DshBackendService(
         )
     }
 
-    private suspend fun captureBeforeTurnBalance(sessionId: String) {
+    private fun captureBeforeTurnBalance(sessionId: String) {
         val existing = extractBalanceSnapshot(accountManager.state.value.balance)
-        val snap = existing ?: kotlinx.coroutines.withTimeoutOrNull(1_800L) {
-            extractBalanceSnapshot(accountManager.refreshBalanceOnly())
-        }
-        if (snap != null) {
-            pendingBeforeBalance = snap
+        if (existing != null) {
+            pendingBeforeBalance = existing
             pendingBeforeSessionId = sessionId
+            return
+        }
+        scope.launch {
+            val snap = kotlinx.coroutines.withTimeoutOrNull(1_800L) {
+                extractBalanceSnapshot(accountManager.refreshBalanceOnly())
+            }
+            if (snap != null && pendingBeforeBalance == null) {
+                pendingBeforeBalance = snap
+                pendingBeforeSessionId = sessionId
+            }
         }
     }
 
@@ -1820,9 +1913,16 @@ class DshBackendService(
                 }
             }
         _availableModels.value = models
-        if (_selectedModelId.value.isBlank()) {
+        val currentSelected = _selectedModelId.value
+        if (currentSelected.isBlank()) {
             val def = catalog.defaultSelection?.compositeId ?: models.firstOrNull()?.id.orEmpty()
             if (def.isNotBlank()) _selectedModelId.value = def
+        } else if (!currentSelected.contains(':')) {
+            models.firstOrNull {
+                it.id.substringAfter(':', it.id).equals(currentSelected, ignoreCase = true)
+            }?.let { matched ->
+                _selectedModelId.value = matched.id
+            }
         }
         if (preferences.reasoningEffort.value.isBlank()) {
             catalog.defaultSelection?.reasoningEffort?.takeIf { it.isNotBlank() }?.let {

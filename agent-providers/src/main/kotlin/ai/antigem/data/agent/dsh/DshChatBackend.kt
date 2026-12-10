@@ -73,10 +73,14 @@ import kotlinx.coroutines.launch
  */
 class DshChatBackend(
     context: Context,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    parentScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val store: ChatSessionStore? = null,
     private val onCurrentConversationChanged: (Conversation?) -> Unit = {}
 ) : AgentChatBackend, AgentChatOptionsBackend {
+
+    private val scope: CoroutineScope = CoroutineScope(
+        parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[kotlinx.coroutines.Job]) + Dispatchers.IO
+    )
 
     @Volatile
     private var attached = false
@@ -393,14 +397,16 @@ class DshChatBackend(
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
         combine(
             combine(modelCatalog, reasoningEffort) { a, b -> a to b },
-            combine(permissionPresets, activePermissionPreset) { a, b -> a to b },
+            combine(permissionPresets, activePermissionPreset, connected) { a, b, c -> Triple(a, b, c) },
             combine(agentPresets, activeAgentPreset) { a, b -> a to b }
-        ) { (catalog, selectedEffort), (permPresets, activePerm), (aPresets, activeAgent) ->
+        ) { (catalog, selectedEffort), (permPresets, activePerm, isConnected), (aPresets, activeAgent) ->
             val controls = ArrayList<AgentControl>(3)
-            val spec = catalog.providers
-                .asSequence()
-                .flatMap { it.models.asSequence() }
-                .firstOrNull { it.compositeId == modelId }
+            val allModels = catalog.providers.asSequence().flatMap { it.models.asSequence() }
+            val spec = allModels.firstOrNull { it.compositeId.equals(modelId, ignoreCase = true) }
+                ?: allModels.firstOrNull { it.modelId.equals(modelId, ignoreCase = true) }
+                ?: catalog.defaultSelection?.compositeId?.let { defId ->
+                    allModels.firstOrNull { it.compositeId.equals(defId, ignoreCase = true) }
+                }
             val efforts = spec?.reasoningEfforts.orEmpty()
             if (efforts.isNotEmpty()) {
                 val active = selectedEffort.takeIf { it in efforts } ?: efforts.firstOrNull()
@@ -424,13 +430,16 @@ class DshChatBackend(
                     category = "thought_level"
                 )
             }
-            if (permPresets.isNotEmpty()) {
-                val active = activePerm.takeIf { id -> permPresets.any { it.id == id } }
+            val effectivePermPresets = permPresets.ifEmpty {
+                if (isConnected) DEFAULT_PERMISSION_PRESETS else emptyList()
+            }
+            if (effectivePermPresets.isNotEmpty()) {
+                val active = activePerm.takeIf { id -> effectivePermPresets.any { it.id == id } }
                 controls += AgentControl(
                     id = "permission_preset",
                     label = "权限",
                     selectedId = active,
-                    choices = permPresets.map { preset ->
+                    choices = effectivePermPresets.map { preset ->
                         AgentControlChoice(
                             id = preset.id,
                             label = permissionPresetLabel(preset),
@@ -458,6 +467,15 @@ class DshChatBackend(
             }
             controls
         }
+
+    private companion object {
+        val DEFAULT_PERMISSION_PRESETS = listOf(
+            DshPermissionPreset(id = "read-only", label = "只读"),
+            DshPermissionPreset(id = "workspace-write", label = "工作区可写"),
+            DshPermissionPreset(id = "auto", label = "自动允许"),
+            DshPermissionPreset(id = "danger-full-access", label = "完全访问")
+        )
+    }
 
     private fun permissionPresetLabel(preset: DshPermissionPreset): String = when (preset.id.lowercase()) {
         "read-only" -> "只读"
@@ -610,8 +628,19 @@ class DshChatBackend(
         if (store != null && atts.isNotEmpty()) {
             store.attachments.value = emptyList()
         }
+        val firstTokenPreview = text.substringBefore(' ').substringBefore('\n')
+        val isLikelyHostSlash = atts.isEmpty() && firstTokenPreview.startsWith("/") &&
+            service.slashCommands.value.any { it.type == "command" && it.command.equals(firstTokenPreview, ignoreCase = true) }
+        val optimisticId = if (!isLikelyHostSlash && !service.isStreaming.value) {
+            service.stageOptimisticUserMessage(
+                sessionId = targetConversationId,
+                text = text,
+                attachments = atts
+            )
+        } else null
         scope.launch {
             fun failSend(message: String) {
+                optimisticId?.let { service.clearOptimisticUserMessage(it) }
                 if (store != null && atts.isNotEmpty() && store.attachments.value.isEmpty()) {
                     store.attachments.value = atts
                 }
