@@ -1,5 +1,6 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshModelCatalog
 import ai.antigem.protocol.dsh.DshSettingsNamespace
@@ -11,6 +12,7 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsChoiceRow
 import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -55,6 +57,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,6 +121,7 @@ fun DshEngineSettingsPage(
     val connected by backend.connected.collectAsState()
     val modelCatalog by backend.modelCatalog.collectAsState()
     val defaultPermissionPreset by backend.defaultPermissionPreset.collectAsState()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var namespaces by remember { mutableStateOf<Map<String, DshSettingsNamespace>>(emptyMap()) }
@@ -166,24 +171,25 @@ fun DshEngineSettingsPage(
         // 0. Permanent default permission preset (saved locally + synced to DSH host & live session)
         DefaultPermissionPresetCard(
             selectedPreset = defaultPermissionPreset,
-            connected = connected,
-            saving = savingSection == "permission_default",
+            saving = savingSection != null,
             onSelect = { preset, label ->
                 scope.launch {
                     savingSection = "permission_default"
                     feedback = null
                     backend.setDefaultPermissionPreset(preset)
                         .onSuccess {
-                            feedback = (if (preset.isBlank()) {
-                                "已恢复跟随 DSH 宿主默认权限"
-                            } else if (connected) {
-                                "已永久设为「$label」，当前及后续新建会话将自动生效"
+                            val message = if (preset.isBlank()) {
+                                context.getString(R.string.dsh_preset_override_cleared)
                             } else {
-                                "已保存默认权限「$label」，连接并新建会话后将自动生效"
-                            }) to true
+                                context.getString(R.string.dsh_preset_saved, label)
+                            }
+                            feedback = message to true
                         }
                         .onFailure { err ->
-                            feedback = ("本地已保存，但同步到当前会话失败：${err.message ?: "未知错误"}") to false
+                            feedback = context.getString(
+                                R.string.dsh_preset_sync_failed,
+                                err.localizedMessage ?: context.getString(R.string.dsh_preset_unknown_error)
+                            ) to false
                         }
                     savingSection = null
                 }
@@ -196,13 +202,13 @@ fun DshEngineSettingsPage(
                     text = msg,
                     icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
                     tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
-                    actionLabel = "关闭",
+                    actionLabel = stringResource(R.string.dsh_preset_dismiss),
                     onAction = { feedback = null }
                 )
             }
             DshNotConnectedCard(
                 backend = backend,
-                subtitle = "其余引擎运行参数需要连接到本地或远程 DSH 引擎后才能读取和修改。"
+                subtitle = stringResource(R.string.dsh_preset_other_settings_offline)
             )
             return@Column
         }
@@ -240,7 +246,7 @@ fun DshEngineSettingsPage(
                 text = msg,
                 icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
                 tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
-                actionLabel = "关闭",
+                actionLabel = stringResource(R.string.dsh_preset_dismiss),
                 onAction = { feedback = null }
             )
         }
@@ -1466,62 +1472,34 @@ private fun JsonObject?.routeListField(key: String): List<SubagentModelRoute> {
 @Composable
 private fun DefaultPermissionPresetCard(
     selectedPreset: String,
-    connected: Boolean,
     saving: Boolean,
     onSelect: (preset: String, label: String) -> Unit
 ) {
     val options = listOf(
-        Triple("danger-full-access", "完全访问（永久免审批）", "放开沙箱且执行命令与改文件不再弹窗确认，适合免打扰使用"),
-        Triple("workspace-write", "工作区可写", "工作区内允许写入，越界或提权命令仍需确认"),
-        Triple("read-only", "只读", "仅允许读取文件，所有修改与命令都需要确认"),
-        Triple("", "跟随 DSH 默认", "不覆盖 DSH 宿主自身配置的默认权限")
+        Triple("danger-full-access", R.string.dsh_preset_full_access, R.string.dsh_preset_full_access_detail),
+        Triple("workspace-write", R.string.dsh_preset_workspace, R.string.dsh_preset_workspace_detail),
+        Triple("read-only", R.string.dsh_preset_read_only, R.string.dsh_preset_read_only_detail),
+        Triple("", R.string.dsh_preset_follow_host, R.string.dsh_preset_follow_host_detail)
     )
     DsCard {
         SectionHeader(
             icon = DsRoundedIcons.Security,
-            title = "默认权限模式",
-            subtitle = if (connected) "一次性配置，自动同步到当前会话及后续所有新建 DSH 会话。"
-            else "本地永久保存，连接并新建 DSH 会话时自动应用。",
-            badge = when (selectedPreset.lowercase()) {
-                "danger-full-access" -> "免审批" to DsStatusTone.WARNING
-                "workspace-write" -> "工作区可写" to DsStatusTone.NEUTRAL
-                "read-only" -> "只读" to DsStatusTone.NEUTRAL
-                else -> null
-            }
+            title = stringResource(R.string.dsh_preset_title),
+            subtitle = stringResource(R.string.dsh_preset_scope)
         )
 
         DsHairlineDivider()
 
-        options.forEachIndexed { idx, (presetId, title, desc) ->
-            if (idx > 0) DsHairlineDivider()
+        options.forEach { (presetId, title, description) ->
+            val label = stringResource(title)
             val selected = selectedPreset.equals(presetId, ignoreCase = true)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = !saving) { onSelect(presetId, title) }
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                DsRadioButton(
-                    selected = selected,
-                    onClick = { if (!saving) onSelect(presetId, title) }
-                )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = AntiGemDesign.typography.rowTitle
-                    )
-                    Text(
-                        text = desc,
-                        style = AntiGemDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            DsChoiceRow(
+                title = label,
+                subtitle = stringResource(description),
+                selected = selected,
+                enabled = !saving,
+                onClick = { if (!selected) onSelect(presetId, label) }
+            )
         }
     }
 }
