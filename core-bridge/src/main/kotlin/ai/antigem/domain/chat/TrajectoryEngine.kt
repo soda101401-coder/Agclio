@@ -16,6 +16,7 @@ import ai.antigem.domain.model.MetricValue
 import ai.antigem.domain.model.ModelRequestUsage
 import ai.antigem.domain.model.ModelUsageRecord
 import ai.antigem.domain.model.OperationSummaryCount
+import ai.antigem.domain.model.PlanStepItem
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ToolSemanticCategory
@@ -40,8 +41,12 @@ import exa.language_server_pb.CortexErrorDetails
 import exa.language_server_pb.CortexStepErrorMessage
 import exa.language_server_pb.CortexStepStatus
 import exa.language_server_pb.CortexStepType
+import exa.language_server_pb.BrainEntryType
 import exa.language_server_pb.CortexStepUserInput
 import exa.language_server_pb.Duration
+import exa.language_server_pb.TaskDelta
+import exa.language_server_pb.TaskDeltaType
+import exa.language_server_pb.TaskStatus
 import exa.language_server_pb.ExecutorTerminationReason
 import exa.language_server_pb.Step
 import exa.language_server_pb.Timestamp
@@ -62,6 +67,9 @@ class TrajectoryEngine(private val attachmentContext: android.content.Context? =
 
     companion object {
         const val CLIENT_MSG_TAG_PREFIX = "client_msg:"
+        private val CHECKLIST_LINE_REGEX = Regex("^\\s*(?:[-*+]|\\d+\\.)\\s*\\[([ xX/~-])\\]\\s+(.+)$")
+        private val HTML_COMMENT_REGEX = Regex("<!--.*?-->")
+        private val TASK_ID_REGEX = Regex("<!--\\s*id:\\s*([^\\s]+)\\s*-->")
     }
 
     /** Model enum name → display name for the usage pill under a reply (set by the AGY backend from its model list). */
@@ -1072,7 +1080,9 @@ class TrajectoryEngine(private val attachmentContext: android.content.Context? =
                 step.type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT ||
                 step.type == CortexStepType.CORTEX_STEP_TYPE_SYSTEM_MESSAGE ||
                 step.type == CortexStepType.CORTEX_STEP_TYPE_ERROR_MESSAGE ||
-                step.type == CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT
+                step.type == CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT ||
+                step.type == CortexStepType.CORTEX_STEP_TYPE_TASK_BOUNDARY ||
+                step.type == CortexStepType.CORTEX_STEP_TYPE_BRAIN_UPDATE
             ) {
                 continue
             }
@@ -1547,6 +1557,18 @@ class TrajectoryEngine(private val attachmentContext: android.content.Context? =
                                     )
                                 )
                             }
+                            is TurnBlock.Plan -> {
+                                structuredBlocks.add(
+                                    StructuredBlock.PlanProgress(
+                                        id = "${aId}_plan_${block.stepIndex}",
+                                        sequence = structuredBlocks.size,
+                                        status = block.status,
+                                        nativeEventId = block.stepIndex.toString(),
+                                        title = block.title,
+                                        steps = block.items.map { it.step }
+                                    )
+                                )
+                            }
                             is TurnBlock.SystemNotice -> {
                                 if (block.content.isNotBlank()) {
                                     val noticeToolId = "notice_${block.stepIndex}"
@@ -1617,6 +1639,11 @@ class TrajectoryEngine(private val attachmentContext: android.content.Context? =
         blocks: MutableList<TurnBlock>
     ) {
         if (step.type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || step.user_input != null) {
+            return
+        }
+
+        if (step.type == CortexStepType.CORTEX_STEP_TYPE_BRAIN_UPDATE || step.brain_update != null) {
+            extractBrainUpdatePlan(step, stepIndex, blocks)?.let { blocks.add(it) }
             return
         }
 
@@ -1721,6 +1748,135 @@ class TrajectoryEngine(private val attachmentContext: android.content.Context? =
         if (toolCall != null) {
             blocks.add(TurnBlock.Tool(stepIndex = stepIndex, toolCall = toolCall))
         }
+    }
+
+    private fun extractBrainUpdatePlan(
+        step: Step,
+        stepIndex: Int,
+        existingBlocks: List<TurnBlock>
+    ): TurnBlock.Plan? {
+        val update = step.brain_update ?: return null
+        var latest: TurnBlock.Plan? = null
+        for (delta in update.deltas) {
+            val entry = delta.after ?: delta.before
+            val type = entry?.type?.takeUnless { it == BrainEntryType.BRAIN_ENTRY_TYPE_UNSPECIFIED }
+                ?: update.entry_type
+            if (type != BrainEntryType.BRAIN_ENTRY_TYPE_TASK && type != BrainEntryType.BRAIN_ENTRY_TYPE_PLAN) continue
+
+            val id = entry?.id?.takeIf { it.isNotBlank() }
+            val previous = latest?.takeIf { it.entryType == type && (id == null || it.entryId == id) }
+                ?: existingBlocks.asReversed().filterIsInstance<TurnBlock.Plan>()
+                    .firstOrNull { it.entryType == type && (id == null || it.entryId == id) }
+            val after = delta.after?.content
+            val snapshot = after?.let(::parseMarkdownChecklist).orEmpty()
+            val before = delta.before?.content?.let(::parseMarkdownChecklist).orEmpty()
+            val items = (previous?.items ?: before).toMutableList()
+            val taskChanges = delta.summary?.task?.deltas.orEmpty()
+            val planChanges = delta.summary?.plan
+            val hasDeltas = taskChanges.isNotEmpty() ||
+                (planChanges != null && (planChanges.items_added.isNotEmpty() || planChanges.items_completed.isNotEmpty()))
+            val didChange = if (snapshot.isNotEmpty() ||
+                (after != null && !hasDeltas && (before.isNotEmpty() || items.isNotEmpty()))
+            ) {
+                items.clear()
+                items.addAll(snapshot)
+                true
+            } else if (type == BrainEntryType.BRAIN_ENTRY_TYPE_TASK) {
+                taskChanges.fold(false) { changed, task -> applyNativeTaskDelta(items, task) || changed }
+            } else {
+                val plan = planChanges ?: continue
+                for (text in plan.items_added.map(::stripHtmlComments).map(String::trim).filter(String::isNotEmpty)) {
+                    if (items.none { it.step.text == text }) items.add(TurnBlock.Plan.Item(null, PlanStepItem(text)))
+                }
+                for (text in plan.items_completed.map(::stripHtmlComments).map(String::trim).filter(String::isNotEmpty)) {
+                    val index = items.indexOfFirst { it.step.text == text }
+                    val item = TurnBlock.Plan.Item(null, PlanStepItem(text, "completed"))
+                    if (index >= 0) items[index] = item else items.add(item)
+                }
+                items.isNotEmpty() && (plan.items_added.isNotEmpty() || plan.items_completed.isNotEmpty())
+            }
+            if (!didChange) continue
+            latest = TurnBlock.Plan(
+                stepIndex = stepIndex,
+                entryType = type,
+                entryId = id ?: previous?.entryId,
+                title = after?.let(::extractMarkdownHeading) ?: previous?.title.orEmpty(),
+                items = items,
+                status = planExecutionState(step.status, items.map { it.step })
+            )
+        }
+        return latest
+    }
+
+    private fun applyNativeTaskDelta(items: MutableList<TurnBlock.Plan.Item>, task: TaskDelta): Boolean {
+        val id = task.id.takeIf(String::isNotBlank)
+        val text = stripHtmlComments(task.content).trim()
+        val byId = if (id != null) items.indexOfFirst { it.id == id } else -1
+        val index = if (byId >= 0) byId else items.indices.singleOrNull {
+            text.isNotBlank() && items[it].step.text == text && (id == null || items[it].id == null)
+        } ?: -1
+        val status = when (task.status) {
+            TaskStatus.TASK_STATUS_DONE -> "completed"
+            TaskStatus.TASK_STATUS_IN_PROGRESS -> "in_progress"
+            TaskStatus.TASK_STATUS_TODO -> "pending"
+            TaskStatus.TASK_STATUS_UNSPECIFIED -> items.getOrNull(index)?.step?.status ?: "pending"
+        }
+        when (task.type) {
+            TaskDeltaType.TASK_DELTA_TYPE_ADD, TaskDeltaType.TASK_DELTA_TYPE_UPDATE -> {
+                val label = text.ifBlank { items.getOrNull(index)?.step?.text.orEmpty() }
+                if (label.isBlank() || (index < 0 && task.type == TaskDeltaType.TASK_DELTA_TYPE_UPDATE)) return false
+                val item = TurnBlock.Plan.Item(id ?: items.getOrNull(index)?.id, PlanStepItem(label, status))
+                if (index >= 0) items[index] = item else items.add(item)
+            }
+            TaskDeltaType.TASK_DELTA_TYPE_DELETE, TaskDeltaType.TASK_DELTA_TYPE_PRUNE -> {
+                if (index < 0) return false
+                items.removeAt(index)
+            }
+            TaskDeltaType.TASK_DELTA_TYPE_MOVE, TaskDeltaType.TASK_DELTA_TYPE_UNSPECIFIED -> return false
+        }
+        return true
+    }
+
+    private fun parseMarkdownChecklist(markdown: String): List<TurnBlock.Plan.Item> {
+        val items = mutableListOf<TurnBlock.Plan.Item>()
+        for (rawLine in markdown.lineSequence()) {
+            val match = CHECKLIST_LINE_REGEX.matchEntire(rawLine) ?: continue
+            val mark = match.groupValues[1]
+            val text = stripHtmlComments(match.groupValues[2]).trim()
+            if (text.isBlank()) continue
+            val status = when (mark) {
+                "x", "X" -> "completed"
+                "/", "-", "~" -> "in_progress"
+                else -> "pending"
+            }
+            val id = TASK_ID_REGEX.find(match.groupValues[2])?.groupValues?.get(1)
+            items.add(TurnBlock.Plan.Item(id, PlanStepItem(text, status)))
+        }
+        return items
+    }
+
+    private fun extractMarkdownHeading(markdown: String): String? {
+        for (rawLine in markdown.lineSequence()) {
+            val trimmed = rawLine.trim()
+            if (trimmed.startsWith("#")) {
+                val heading = stripHtmlComments(trimmed.trimStart('#')).trim()
+                if (heading.isNotBlank()) return heading.take(80)
+            }
+        }
+        return null
+    }
+
+    private fun stripHtmlComments(text: String): String =
+        HTML_COMMENT_REGEX.replace(text, "")
+
+    private fun planExecutionState(stepStatus: CortexStepStatus, steps: List<PlanStepItem>): ExecutionState = when {
+        stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_ERROR -> ExecutionState.FAILED
+        stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_CANCELED ||
+            stepStatus == CortexStepStatus.CORTEX_STEP_STATUS_INTERRUPTED -> ExecutionState.CANCELED
+        steps.isNotEmpty() && steps.all { it.executionState == ExecutionState.SUCCESS } -> ExecutionState.SUCCESS
+        steps.any { it.executionState == ExecutionState.RUNNING || it.executionState == ExecutionState.QUEUED } -> ExecutionState.RUNNING
+        isStepStatusActive(stepStatus) -> ExecutionState.RUNNING
+        else -> ExecutionState.SUCCESS
     }
 
     /**

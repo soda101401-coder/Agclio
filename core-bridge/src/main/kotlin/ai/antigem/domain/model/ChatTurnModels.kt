@@ -1,6 +1,7 @@
 package ai.antigem.domain.model
 
 import ai.antigem.data.remote.dto.CortexRequestedInteractionDto
+import exa.language_server_pb.BrainEntryType
 import kotlinx.serialization.Serializable
 
 /**
@@ -86,6 +87,18 @@ sealed interface TurnBlock {
         val content: String
     ) : TurnBlock {
         override val key: String get() = "notice_$stepIndex"
+    }
+
+    data class Plan(
+        override val stepIndex: Int,
+        val entryType: BrainEntryType,
+        val entryId: String?,
+        val title: String,
+        val items: List<Item>,
+        val status: ExecutionState
+    ) : TurnBlock {
+        data class Item(val id: String?, val step: PlanStepItem)
+        override val key: String get() = "plan_$stepIndex"
     }
 
     data class ErrorNotice(
