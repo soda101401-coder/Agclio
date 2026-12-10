@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.acp
 
 import android.content.Context
+import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.GitHubNetworkHelper
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
@@ -117,9 +118,9 @@ object AcpAgentInstaller {
         cancel(key)
         scope.launch {
             val installDir = provider.managedInstallDir
-            if (!installDir.isNullOrBlank() && installDir.contains("/.agclio/acp/")) {
+            if (!installDir.isNullOrBlank() && isManagedInstallPath(installDir)) {
                 val runtime = RuntimeEnvironments.current(app)
-                val hostDir = RuntimeEnvironments.guestHostFile(app, runtime, installDir)
+                val hostDir = resolveManagedHostDir(app, runtime, installDir)
                 if (hostDir != null && hostDir.exists()) {
                     runCatching { hostDir.deleteRecursively() }
                 } else if (runtime.isInstalled && runtime.supportsStdio) {
@@ -150,18 +151,22 @@ object AcpAgentInstaller {
         }
 
         val safeVersion = entry.version.ifBlank { "latest" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val guestBaseDir = "${runtime.homePath.trimEnd('/')}/.agclio/acp/${entry.id}"
-        val guestVersionDir = "$guestBaseDir/$safeVersion"
+        val targetBucket = resolveTargetBucket(entry, libc, chosenBinary, useBinaryFirst)
+            ?: throw IOException("${entry.name} 暂未提供 ARM64 Linux 或 npx/uvx 分发包。")
+        val guestRootDir = AgentPersistentStorage.guestAcpToolsRoot(app, runtime).trimEnd('/')
+        val guestBaseDir = "$guestRootDir/${entry.id}"
+        val guestTargetDir = "$guestBaseDir/$targetBucket"
+        val guestVersionDir = "$guestTargetDir/$safeVersion"
 
         val installed: Pair<List<String>, Map<String, String>> = when {
             useBinaryFirst && chosenBinary != null ->
-                installBinary(app, runtime, entry, chosenBinary, guestBaseDir, guestVersionDir)
+                installBinary(app, runtime, entry, chosenBinary, guestTargetDir, guestVersionDir)
             entry.npx != null ->
-                installNpx(app, runtime, entry, entry.npx, guestBaseDir, guestVersionDir)
+                installNpx(app, runtime, entry, entry.npx, guestTargetDir, guestVersionDir)
             entry.uvx != null ->
-                installUvx(app, runtime, entry, entry.uvx, guestBaseDir, guestVersionDir)
+                installUvx(app, runtime, entry, entry.uvx, guestTargetDir, guestVersionDir)
             chosenBinary != null ->
-                installBinary(app, runtime, entry, chosenBinary, guestBaseDir, guestVersionDir)
+                installBinary(app, runtime, entry, chosenBinary, guestTargetDir, guestVersionDir)
             else ->
                 throw IOException("${entry.name} 暂未提供 ARM64 Linux 或 npx/uvx 分发包。")
         }
@@ -519,6 +524,48 @@ object AcpAgentInstaller {
             clean.endsWith(".bz2") -> ".bz2"
             else -> ".bin"
         }
+    }
+
+    internal fun resolveTargetBucket(
+        entry: AcpCatalogEntry,
+        libc: RuntimeLibc,
+        chosenBinary: AcpBinaryDist? = selectBinary(entry, libc),
+        useBinaryFirst: Boolean = when {
+            chosenBinary == null -> false
+            libc == RuntimeLibc.MUSL && chosenBinary.platform == "linux-aarch64" && (entry.npx != null || entry.uvx != null) -> false
+            else -> true
+        },
+    ): String? = when {
+        useBinaryFirst && chosenBinary != null -> chosenBinary.platform
+        entry.npx != null -> "npx"
+        entry.uvx != null -> "uvx-${libc.name.lowercase()}"
+        chosenBinary != null -> chosenBinary.platform
+        else -> null
+    }
+
+    internal fun isManagedInstallPath(path: String): Boolean {
+        val trimmed = path.trim()
+        if (trimmed.isEmpty() || !trimmed.startsWith("/")) return false
+        val segments = trimmed.split('/').filter { it.isNotEmpty() }
+        if (segments.any { it == "." || it == ".." }) return false
+        val acpToolsIdx = segments.indexOf(AgentPersistentStorage.ACP_TOOLS_DIR_NAME)
+        if (acpToolsIdx >= 1 && segments[acpToolsIdx - 1] == AgentPersistentStorage.HOST_DIR_NAME && acpToolsIdx < segments.lastIndex) {
+            return true
+        }
+        val legacyIdx = segments.indexOf(".agclio")
+        return legacyIdx >= 0 && legacyIdx + 2 <= segments.lastIndex && segments[legacyIdx + 1] == "acp"
+    }
+
+    private fun resolveManagedHostDir(app: Context, runtime: RuntimeEnvironment, installDir: String): File? {
+        val guestSharedPrefix = "${AgentPersistentStorage.GUEST_AGENT_DATA}/${AgentPersistentStorage.ACP_TOOLS_DIR_NAME}/"
+        if (installDir.startsWith(guestSharedPrefix)) {
+            val hostRoot = AgentPersistentStorage.hostAcpToolsRoot(app).canonicalFile
+            val rel = installDir.removePrefix(guestSharedPrefix).trimStart('/')
+            if (rel.isEmpty()) return null
+            val target = File(hostRoot, rel).canonicalFile
+            return target.takeIf { it.path.startsWith(hostRoot.path + File.separator) }
+        }
+        return RuntimeEnvironments.guestHostFile(app, runtime, installDir)
     }
 
     private fun updateState(id: String, transform: (AcpInstallState) -> AcpInstallState) {

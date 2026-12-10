@@ -44,6 +44,7 @@ object AgentPersistentStorage {
     const val HOST_CACHE_DIR_NAME = "agent-xdg-cache"
     const val GUEST_AGENT_DATA = "/opt/agclio/agent-data"
     const val GUEST_AGENT_CACHE = "/opt/agclio/agent-cache"
+    const val ACP_TOOLS_DIR_NAME = "acp-tools"
     const val DEFAULT_PROFILE = "default"
     private const val PREFS_NAME = "agent_persistent_storage"
     private const val KEY_ACTIVE_PROFILE = "active_profile"
@@ -154,6 +155,23 @@ object AgentPersistentStorage {
 
     fun hostDshNodeCompileCacheDir(context: Context): File =
         ensurePrivateDir(File(hostCacheRoot(context), DSH_NODE_CACHE_SUBDIR))
+
+    /**
+     * Shared root for managed third-party ACP registry installations (binaries, npx/uvx tools).
+     * Stored outside per-distro rootfs and outside per-profile state so installed ACP agents
+     * survive distro switches, rootfs reinstalls, and profile switches.
+     */
+    fun hostAcpToolsRoot(context: Context): File =
+        ensurePrivateDir(File(hostRoot(context), ACP_TOOLS_DIR_NAME))
+
+    fun guestAcpToolsRoot(context: Context, runtime: RuntimeEnvironment): String {
+        val hostDir = hostAcpToolsRoot(context)
+        return when (runtime) {
+            is RuntimeEnvironment.IndependentLinux -> "$GUEST_AGENT_DATA/$ACP_TOOLS_DIR_NAME"
+            is RuntimeEnvironment.Termux, is RuntimeEnvironment.Native -> hostDir.absolutePath
+            else -> "${runtime.homePath.trimEnd('/')}/.agclio/acp"
+        }
+    }
 
     fun guestProfileRoot(context: Context, runtime: RuntimeEnvironment, profile: String = activeProfile(context)): String {
         val norm = normalizeProfile(profile)
