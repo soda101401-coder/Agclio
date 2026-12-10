@@ -366,6 +366,9 @@ object LinuxEnvironmentManager {
     private const val MAX_ENTRIES = 250_000
     /** Bound the persisted bind-source list so a long-lived install stays small. */
     private const val MAX_RECORDED_BINDS = 64
+    /** Status scans are a hint, never a gate; keep them short enough for the
+     *  settings inspection timeout on a large workspace. */
+    private const val INSPECTION_LINK_BUDGET_MILLIS = 1_500L
 
     private fun base(context: Context) = File(context.filesDir.canonicalFile, "linux-runtimes")
     private fun location(context: Context, distro: LinuxTerminalRuntime) = File(base(context), distro.container)
@@ -498,8 +501,21 @@ object LinuxEnvironmentManager {
                             }
                         val cleanup: (LinuxMaintenanceOperation) -> Unit = { cleanupCommitted(app, distro, it) }
                         if (operation == LinuxMaintenanceOperation.RECOVER) {
-                            if (LinuxMaintenanceTransaction.pending(app, distro))
+                            if (LinuxMaintenanceTransaction.pending(app, distro)) {
+                                // Best effort for a journal written before persistent
+                                // links were materialized; publication may replace the
+                                // store, and a missing rootfs simply skips this.
+                                // A failure here must not block journal recovery.
+                                try {
+                                    recoverPersistentLinks(app, distro, "recovery")
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    android.util.Log.w("LinuxEnvironmentManager",
+                                        "Cannot materialize persistent links before recovery", failure)
+                                }
                                 LinuxMaintenanceTransaction.load(app, distro).recover(::deleteStage, cleanup)
+                            }
                         } else {
                             if (operation == LinuxMaintenanceOperation.REPAIR) {
                                 require(LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) in setOf(
@@ -1254,8 +1270,12 @@ object LinuxEnvironmentManager {
         val root = rootfs(context, distro)
         if (Files.notExists(root.toPath(), NOFOLLOW_LINKS)) return 0
         val store = LinuxSystemBindings.l2sStore(root)
-        val backed = Files.isDirectory(store.toPath(), NOFOLLOW_LINKS) &&
-            Files.newDirectoryStream(store.toPath()).use { it.iterator().hasNext() }
+        // An unreadable store must not be mistaken for an unused one: attempt
+        // the strict recovery and surface the failure instead of skipping it.
+        val backed = runCatching {
+            Files.isDirectory(store.toPath(), NOFOLLOW_LINKS) &&
+                Files.newDirectoryStream(store.toPath()).use { it.iterator().hasNext() }
+        }.getOrDefault(true)
         if (!backed) {
             // Nothing can be recovered here; damaged links are reported by
             // inspectEnvironment instead of being silently rewritten.
@@ -1270,16 +1290,21 @@ object LinuxEnvironmentManager {
     }
 
     /** Report persistent files whose executor backing is already gone. A store
-     *  with entries proves the environment was never converted and cannot have
-     *  stranded links, so only the retired/empty case needs a full scan. */
+     *  with entries normally means the environment was never converted, so the
+     *  common case stays cheap; the rebuildable cache is not user data and is
+     *  skipped, and the remaining walk is bounded so it cannot trip the
+     *  settings timeout. */
     private fun persistentLinkProblem(context: Context, distro: LinuxTerminalRuntime): String? {
         val root = rootfs(context, distro)
         val store = LinuxSystemBindings.l2sStore(root)
-        val backed = Files.isDirectory(store.toPath(), NOFOLLOW_LINKS) &&
-            Files.newDirectoryStream(store.toPath()).use { it.iterator().hasNext() }
+        val backed = runCatching {
+            Files.isDirectory(store.toPath(), NOFOLLOW_LINKS) &&
+                Files.newDirectoryStream(store.toPath()).use { it.iterator().hasNext() }
+        }.getOrDefault(false)
         if (backed) return null
+        val dirs = persistentLinkDirs(context, distro) - AgentPersistentStorage.hostCacheRoot(context)
         val residue = runCatching {
-            LinuxSystemBindings.scanPersistentLinks(root, persistentLinkDirs(context, distro))
+            LinuxSystemBindings.scanPersistentLinks(root, dirs, INSPECTION_LINK_BUDGET_MILLIS)
         }.getOrNull() ?: return null
         if (!residue.damaged) return null
         return "Persistent files reference a missing executor backing: " +

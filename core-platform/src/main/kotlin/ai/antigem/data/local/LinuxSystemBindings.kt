@@ -295,20 +295,27 @@ internal object LinuxSystemBindings {
         runCatching { if (file.startsWith(root)) root.relativize(file).toString() else file.toString() }
             .getOrDefault(file.toString())
 
+    /** [access] is only supplied on the maintenance path, where directory
+     *  modes may be widened and restored; a status scan passes null and never
+     *  touches the tree. [deadlineNanos] bounds a status scan so it cannot
+     *  stall on a large workspace. */
     private fun collectPersistentLinks(canonicalRoot: Path, dirs: Collection<File>,
-        access: MigrationDirectoryAccess): PersistentLinks {
+        access: MigrationDirectoryAccess?, deadlineNanos: Long? = null): PersistentLinks {
         val store = canonicalRoot.resolve(".l2s")
         val links = PersistentLinks()
+        fun expired() = deadlineNanos != null && System.nanoTime() > deadlineNanos
         for (dir in persistentRoots(dirs)) {
             Files.walkFileTree(dir, object : SimpleFileVisitor<Path>() {
                 override fun preVisitDirectory(current: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (expired()) return FileVisitResult.TERMINATE
                     if (current == store) return FileVisitResult.SKIP_SUBTREE
                     // Guest-owned modes can survive in a shared directory.
-                    if (!Files.isExecutable(current)) access.grant(current, 320)
+                    if (access != null && !Files.isExecutable(current)) access.grant(current, 320)
                     return FileVisitResult.CONTINUE
                 }
 
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (expired()) return FileVisitResult.TERMINATE
                     if (!attrs.isSymbolicLink) return FileVisitResult.CONTINUE
                     val target = storeTarget(canonicalRoot, store, file, Files.readSymbolicLink(file))
                         ?: return FileVisitResult.CONTINUE
@@ -319,11 +326,14 @@ internal object LinuxSystemBindings {
                 }
 
                 override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
-                    if (exc is AccessDeniedException && Files.isDirectory(file, NOFOLLOW_LINKS) &&
-                        access.grant(file, 320)) {
+                    if (access != null && exc is AccessDeniedException &&
+                        Files.isDirectory(file, NOFOLLOW_LINKS) && access.grant(file, 320)) {
                         Files.walkFileTree(file, this)
                         return FileVisitResult.CONTINUE
                     }
+                    // An unreadable subtree only hides a status hint; conversion
+                    // must not delete the store on an incomplete traversal.
+                    if (access == null) return FileVisitResult.CONTINUE
                     throw IOException("Cannot inspect persistent path: ${describe(canonicalRoot, file)}", exc)
                 }
             })
@@ -331,13 +341,17 @@ internal object LinuxSystemBindings {
         return links
     }
 
-    /** Report executor link2symlink residue in persistent bind directories. */
-    internal fun scanPersistentLinks(root: File, dirs: Collection<File>): PersistentLinkResidue {
+    /**
+     * Report executor link2symlink residue in persistent bind directories.
+     * Read-only and best effort: no directory modes change, unreadable
+     * subtrees are skipped, and [budgetMillis] bounds the walk.
+     */
+    internal fun scanPersistentLinks(root: File, dirs: Collection<File>,
+        budgetMillis: Long? = null): PersistentLinkResidue {
         val canonicalRoot = root.canonicalFile.toPath()
-        return MigrationDirectoryAccess().use { access ->
-            val links = collectPersistentLinks(canonicalRoot, dirs, access)
-            PersistentLinkResidue(links.total, links.dangling.toList())
-        }
+        val deadlineNanos = budgetMillis?.let { System.nanoTime() + it * 1_000_000L }
+        val links = collectPersistentLinks(canonicalRoot, dirs, null, deadlineNanos)
+        return PersistentLinkResidue(links.total, links.dangling.toList())
     }
 
     /**
