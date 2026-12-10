@@ -69,6 +69,12 @@ internal object LinuxExecutorSelector {
             ((owner == null || owner == executor) && metadata == "PROOT")
     }
 
+    // Changing an existing owner requires the exclusive settings/maintenance
+    // path, even when the backing store is empty. Execution and diagnostics
+    // only consume that decision; they must not silently take over a rootfs.
+    fun acceptsLaunch(metadata: String, owner: LinuxExecutor?, executor: LinuxExecutor): Boolean =
+        (owner == null || owner == executor) && acceptsFormat(metadata, owner, executor)
+
     fun candidates(preference: LinuxExecutorPreference, owner: LinuxExecutor?): List<LinuxExecutor> = when {
         preference == LinuxExecutorPreference.AUTO ->
             owner?.takeIf { it != LinuxExecutor.BURROW }?.let(::listOf)
@@ -89,7 +95,7 @@ internal object LinuxExecutorSelector {
                 !availability.rootfsInstalled -> LinuxExecutorFailure.ROOTFS_MISSING
                 !availability.arm64 -> LinuxExecutorFailure.HOST_ABI
                 !availability.rustPackaged -> LinuxExecutorFailure.SUPERVISOR_MISSING
-                !acceptsFormat(availability.hardlinkMetadata, availability.executorOwner, executor) -> LinuxExecutorFailure.HARDLINK_METADATA
+                !acceptsLaunch(availability.hardlinkMetadata, availability.executorOwner, executor) -> LinuxExecutorFailure.HARDLINK_METADATA
                 !availability.packaged(executor) -> LinuxExecutorFailure.EXECUTOR_MISSING
                 requirements.readOnlyMappings && executor in setOf(LinuxExecutor.PROOT, LinuxExecutor.BURROW) -> LinuxExecutorFailure.READ_ONLY_MAPPING
                 (requirements.sharedSdk || requirements.sharedTools.isNotEmpty()) && availability.libc != RuntimeLibc.GLIBC -> LinuxExecutorFailure.COMPONENT_MAPPING

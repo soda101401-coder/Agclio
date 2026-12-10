@@ -133,6 +133,23 @@ class LinuxExecutorSelectionTest {
         assertTrue(LinuxExecutorSelector.acceptsFormat("CLEAR", LinuxExecutor.PROOT, LinuxExecutor.BURROW))
     }
 
+    @Test fun clearRootfsMustReleaseBurrowOwnerBeforeAutoLaunch() {
+        val owned = availability().copy(executorOwner = LinuxExecutor.BURROW)
+        val refused = LinuxExecutorSelector.select(owned, LinuxExecutorPreference.AUTO,
+            LinuxExecutorRequirements()) { error("Unreleased Burrow owner must not be probed") }
+        assertEquals(LinuxExecutorFailure.HARDLINK_METADATA, refused.attempts.single().failure)
+        assertTrue(LinuxExecutorSelector.acceptsFormat("CLEAR", LinuxExecutor.BURROW, LinuxExecutor.CREST))
+        assertFalse(LinuxExecutorSelector.acceptsLaunch("CLEAR", LinuxExecutor.BURROW, LinuxExecutor.CREST))
+        assertFalse(LinuxExecutorSelector.acceptsLaunch("CLEAR", LinuxExecutor.CREST, LinuxExecutor.PROOT))
+        val released = owned.copy(executorOwner = null)
+        assertEquals(LinuxExecutor.CREST,
+            LinuxExecutorSelector.select(released, LinuxExecutorPreference.AUTO,
+                LinuxExecutorRequirements(), ::success).executor)
+        assertEquals(LinuxExecutor.PROOT,
+            LinuxExecutorSelector.select(released.copy(crestPackaged = false), LinuxExecutorPreference.AUTO,
+                LinuxExecutorRequirements(), ::success).executor)
+    }
+
     @Test fun crestOwnedRootfsRestartsAndCannotFallBackToProot() {
         val owned = availability(metadata = "CREST").copy(executorOwner = LinuxExecutor.CREST)
         for (preference in listOf(LinuxExecutorPreference.AUTO, LinuxExecutorPreference.CREST)) {

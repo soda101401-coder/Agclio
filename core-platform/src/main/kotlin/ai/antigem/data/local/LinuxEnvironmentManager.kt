@@ -111,7 +111,8 @@ object LinuxEnvironmentManager {
         }
         val needsExclusive = installed(context, distro) && (
             needsMigration ||
-            (requested != null && LinuxSystemBindings.executorOwner(root) != requested)
+            (requested != null && LinuxSystemBindings.executorOwner(root) != requested) ||
+            (preference == LinuxExecutorPreference.AUTO && LinuxSystemBindings.executorOwner(root) == LinuxExecutor.BURROW)
         )
         if (needsExclusive) {
             // A format change or hardlink migration must not race an already-pinned terminal or Agent.
@@ -135,7 +136,13 @@ object LinuxEnvironmentManager {
                         // compatibility has been verified.
                         LinuxSystemBindings.writeExecutorOwner(root, requested)
                     }
-                } else if (convert) {
+                } else if (convert || LinuxSystemBindings.executorOwner(root) == LinuxExecutor.BURROW) {
+                    // AUTO never launches Burrow. Clear its owner only while
+                    // idle and only if there is no executor-specific backing.
+                    require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
+                        "This Linux filesystem already uses a different hardlink format"
+                    }
+                    LinuxSystemBindings.deleteEmptyL2sStore(root)
                     Files.deleteIfExists(LinuxSystemBindings.executorOwnerFile(root).toPath())
                 }
                 publishPreference()
@@ -244,7 +251,7 @@ object LinuxEnvironmentManager {
         val metadata = LinuxSystemBindings.hardlinkMetadata(root).name
         val owner = runCatching { LinuxSystemBindings.executorOwner(root) }.getOrNull()
         return LinuxExecutorSelector.candidates(preference, owner).any { executor ->
-                LinuxExecutorSelector.acceptsFormat(metadata, owner, executor) &&
+                LinuxExecutorSelector.acceptsLaunch(metadata, owner, executor) &&
                 canExecute(context, LinuxExecutorSelector.policy(executor))
         }
     }
@@ -259,7 +266,7 @@ object LinuxEnvironmentManager {
         }
         LinuxPreparationGate.withLock(context, distro) {
             val owner = LinuxSystemBindings.executorOwner(root)
-            require(LinuxExecutorSelector.acceptsFormat(LinuxSystemBindings.hardlinkMetadata(root).name, owner, executor)) {
+            require(LinuxExecutorSelector.acceptsLaunch(LinuxSystemBindings.hardlinkMetadata(root).name, owner, executor)) {
                 "Linux filesystem is bound to another executor; change it in settings while idle"
             }
             if (owner == null) LinuxSystemBindings.writeExecutorOwner(root, executor)
@@ -1592,7 +1599,7 @@ object LinuxEnvironmentManager {
             LinuxExecutorSelector.select(availability, preference, mappedRequirements) { executor ->
             var hostReady: Boolean? = null
             try {
-                if (!LinuxExecutorSelector.acceptsFormat(LinuxSystemBindings.hardlinkMetadata(root).name,
+                if (!LinuxExecutorSelector.acceptsLaunch(LinuxSystemBindings.hardlinkMetadata(root).name,
                         LinuxSystemBindings.executorOwner(root), executor))
                     return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.HARDLINK_METADATA)
                 if (requirements.sharedTools.isNotEmpty() || requirements.sharedSdk) {
