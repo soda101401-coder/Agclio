@@ -270,8 +270,12 @@ object MemoryAutoExtractor {
         val quotedBin = "'" + opencodeBin.replace("'", "'\\''") + "'"
         val env = buildMap {
             put("OPENCODE_DISABLE_AUTOUPDATE", "1")
+            val persistentConfig = ai.antigem.data.local.AgentPersistentStorage.guestOpenCodeConfigFile(ctx, runtime)
             val bridgeConfig = "$home/.antigem_bridge/opencode/opencode.json"
-            if (runtime.isRegularFile(bridgeConfig)) put("OPENCODE_CONFIG", bridgeConfig)
+            when {
+                runtime.isRegularFile(persistentConfig) -> put("OPENCODE_CONFIG", persistentConfig)
+                runtime.isRegularFile(bridgeConfig) -> put("OPENCODE_CONFIG", bridgeConfig)
+            }
         }
 
         val combinedPrompt = "$systemPrompt\n\n---\n\n$userPrompt"

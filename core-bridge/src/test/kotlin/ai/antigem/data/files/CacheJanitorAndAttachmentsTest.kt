@@ -110,4 +110,68 @@ class CacheJanitorAndAttachmentsTest {
             base.deleteRecursively()
         }
     }
+
+    @Test fun draftHoldsPreventDuplicateMisDeletionAndProtectLiveDraftsFromOrphanGc() {
+        val root = Files.createTempDirectory("agclio-draft-holds").toFile()
+        AttachedFiles.clearDraftHoldsForTest()
+        try {
+            val now = System.currentTimeMillis()
+            val oldTime = now - AttachedFiles.ORPHAN_GRACE_PERIOD_MS - 120_000L
+            val blobs = File(root, AttachedFiles.BLOBS_SUBDIR).apply { mkdirs() }
+            val blob = AttachedFiles.saveBlobToDir(blobs, ByteArrayInputStream("shared-draft".toByteArray()), "doc.txt")
+            blob.setLastModified(oldTime)
+            val key = AttachedFiles.BLOB_PREFIX + blob.name
+
+            AttachedFiles.acquireDraftHold(key, "draft-1")
+            AttachedFiles.acquireDraftHold(key, "draft-2")
+            assertTrue(AttachedFiles.hasDraftHold(key))
+
+            // Discarding draft-1 must keep the hold alive for draft-2.
+            assertFalse(AttachedFiles.releaseDraftHold(key, "draft-1"))
+            assertTrue(AttachedFiles.hasDraftHold(key))
+
+            // Live draft must not be reported as an orphan even past grace period.
+            val whileHeld = AttachedFiles.scanOrphansInDirectory(root, AttachedFiles.activeDraftKeys(), nowMs = now)
+            assertEquals(0, whileHeld.fileCount)
+
+            // Releasing the last draft hold allows orphan GC past grace period.
+            assertTrue(AttachedFiles.releaseDraftHold(key, "draft-2"))
+            assertFalse(AttachedFiles.hasDraftHold(key))
+            val afterRelease = AttachedFiles.scanOrphansInDirectory(root, AttachedFiles.activeDraftKeys(), nowMs = now)
+            assertEquals(1, afterRelease.fileCount)
+        } finally {
+            AttachedFiles.clearDraftHoldsForTest()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun clearSafeCacheProtectsActiveCliCacheAndRecentTransfers() {
+        val base = Files.createTempDirectory("agclio-active-cli-cache").toFile()
+        try {
+            val now = System.currentTimeMillis()
+            val cacheDir = File(base, "cache").apply { mkdirs() }
+            val preview = File(cacheDir, "attachment-preview/abc/pic.png").apply { parentFile!!.mkdirs(); writeText("preview") }
+            val recentTransfer = File(cacheDir, "bridge-media/in-flight.bin").apply { parentFile!!.mkdirs(); writeText("live") }
+            recentTransfer.setLastModified(now - 5_000L)
+            val staleTransfer = File(cacheDir, "bridge-media/stale.bin").apply { parentFile!!.mkdirs(); writeText("stale") }
+            staleTransfer.setLastModified(now - CacheJanitor.ACTIVE_TRANSFER_GRACE_MS - 30_000L)
+            val xdgChild = File(cacheDir, "agent-xdg-cache/node-compile/a.bin").apply { parentFile!!.mkdirs(); writeText("jit") }
+
+            CacheJanitor.clearSafeCacheDirs(
+                cacheDir = cacheDir,
+                codeCacheDir = null,
+                externalCacheDir = null,
+                skipActiveCliCache = true,
+                now = now,
+            )
+
+            // Active CLI cache and in-flight transfer must survive; previews and stale transfers are reclaimed.
+            assertTrue(xdgChild.isFile)
+            assertTrue(recentTransfer.isFile)
+            assertFalse(preview.exists())
+            assertFalse(staleTransfer.exists())
+        } finally {
+            base.deleteRecursively()
+        }
+    }
 }

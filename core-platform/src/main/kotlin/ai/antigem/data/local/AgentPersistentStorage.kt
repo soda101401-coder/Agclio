@@ -45,9 +45,12 @@ object AgentPersistentStorage {
     const val GUEST_AGENT_DATA = "/opt/agclio/agent-data"
     const val GUEST_AGENT_CACHE = "/opt/agclio/agent-cache"
     const val DEFAULT_PROFILE = "default"
+    private const val PREFS_NAME = "agent_persistent_storage"
+    private const val KEY_ACTIVE_PROFILE = "active_profile"
     private const val OPENCODE_CONFIG_SUBDIR = "opencode-agclio"
     private const val DSH_NODE_CACHE_SUBDIR = "dsh-node-compile-cache"
     private val PROFILE_PATTERN = Regex("[a-z0-9][a-z0-9_-]{0,47}")
+    private val SQLITE_SIDECAR_SUFFIXES = listOf("-wal", "-shm", "-journal")
 
     enum class AgentScope(val dirName: String) {
         CODEX("codex"),
@@ -71,12 +74,32 @@ object AgentPersistentStorage {
 
     private val migrationLock = Any()
     private val completedMigrations = ConcurrentHashMap<String, Boolean>()
+    private val completedRuntimeMigrations = ConcurrentHashMap<String, Boolean>()
 
     fun normalizeProfile(profile: String?): String {
         val candidate = profile?.trim()?.lowercase().orEmpty()
         if (candidate.isEmpty()) return DEFAULT_PROFILE
         require(PROFILE_PATTERN.matches(candidate)) { "Invalid agent storage profile: $profile" }
         return candidate
+    }
+
+    /** Active storage profile for isolating native Agent state, logins, and configs. */
+    fun activeProfile(context: Context): String = runCatching {
+        val raw = context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_ACTIVE_PROFILE, DEFAULT_PROFILE)
+        normalizeProfile(raw)
+    }.getOrDefault(DEFAULT_PROFILE)
+
+    /** Persist active storage profile synchronously; callers should stop running CLIs before switching. */
+    fun setActiveProfile(context: Context, profile: String): String {
+        val norm = normalizeProfile(profile)
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_ACTIVE_PROFILE, norm)
+            .commit()
+        return norm
     }
 
     /** Root directory of decoupled persistent Agent data under Android `filesDir`. */
@@ -87,37 +110,37 @@ object AgentPersistentStorage {
     fun hostCacheRoot(context: Context): File =
         ensurePrivateDir(File(context.applicationContext.cacheDir, HOST_CACHE_DIR_NAME))
 
-    fun hostProfileRoot(context: Context, profile: String = DEFAULT_PROFILE): File =
+    fun hostProfileRoot(context: Context, profile: String = activeProfile(context)): File =
         ensurePrivateDir(File(ensurePrivateDir(File(hostRoot(context), "profiles")), normalizeProfile(profile)))
 
-    fun hostAgentDir(context: Context, scope: AgentScope, profile: String = DEFAULT_PROFILE): File =
+    fun hostAgentDir(context: Context, scope: AgentScope, profile: String = activeProfile(context)): File =
         ensurePrivateDir(File(hostProfileRoot(context, profile), scope.dirName))
 
-    fun hostAgyHome(context: Context, profile: String = DEFAULT_PROFILE): File {
+    fun hostAgyHome(context: Context, profile: String = activeProfile(context)): File {
         val home = hostAgentDir(context, AgentScope.AGY, profile)
         ensurePrivateDir(File(home, ".gemini"))
         return home
     }
 
-    fun hostAgyGeminiDir(context: Context, profile: String = DEFAULT_PROFILE): File =
+    fun hostAgyGeminiDir(context: Context, profile: String = activeProfile(context)): File =
         ensurePrivateDir(File(hostAgyHome(context, profile), ".gemini"))
 
-    fun hostXdgConfigDir(context: Context, profile: String = DEFAULT_PROFILE): File =
+    fun hostXdgConfigDir(context: Context, profile: String = activeProfile(context)): File =
         ensurePrivateDir(File(hostAgentDir(context, AgentScope.OPENCODE, profile), "config"))
 
-    fun hostXdgDataDir(context: Context, profile: String = DEFAULT_PROFILE): File =
+    fun hostXdgDataDir(context: Context, profile: String = activeProfile(context)): File =
         ensurePrivateDir(File(hostAgentDir(context, AgentScope.OPENCODE, profile), "data"))
 
-    fun hostXdgStateDir(context: Context, profile: String = DEFAULT_PROFILE): File =
+    fun hostXdgStateDir(context: Context, profile: String = activeProfile(context)): File =
         ensurePrivateDir(File(hostAgentDir(context, AgentScope.OPENCODE, profile), "state"))
 
-    fun hostOpenCodeConfigDir(context: Context, profile: String = DEFAULT_PROFILE): File =
+    fun hostOpenCodeConfigDir(context: Context, profile: String = activeProfile(context)): File =
         ensurePrivateDir(File(hostXdgConfigDir(context, profile), OPENCODE_CONFIG_SUBDIR))
 
     fun hostDshNodeCompileCacheDir(context: Context): File =
         ensurePrivateDir(File(hostCacheRoot(context), DSH_NODE_CACHE_SUBDIR))
 
-    fun guestProfileRoot(context: Context, runtime: RuntimeEnvironment, profile: String = DEFAULT_PROFILE): String {
+    fun guestProfileRoot(context: Context, runtime: RuntimeEnvironment, profile: String = activeProfile(context)): String {
         val norm = normalizeProfile(profile)
         return when (runtime) {
             is RuntimeEnvironment.IndependentLinux -> "$GUEST_AGENT_DATA/profiles/$norm"
@@ -129,25 +152,25 @@ object AgentPersistentStorage {
         context: Context,
         runtime: RuntimeEnvironment,
         scope: AgentScope,
-        profile: String = DEFAULT_PROFILE,
+        profile: String = activeProfile(context),
     ): String = when (runtime) {
         is RuntimeEnvironment.IndependentLinux -> "${guestProfileRoot(context, runtime, profile)}/${scope.dirName}"
         else -> hostAgentDir(context, scope, profile).absolutePath
     }
 
-    fun guestXdgConfigDir(context: Context, runtime: RuntimeEnvironment, profile: String = DEFAULT_PROFILE): String =
+    fun guestXdgConfigDir(context: Context, runtime: RuntimeEnvironment, profile: String = activeProfile(context)): String =
         when (runtime) {
             is RuntimeEnvironment.IndependentLinux -> "${guestAgentDir(context, runtime, AgentScope.OPENCODE, profile)}/config"
             else -> hostXdgConfigDir(context, profile).absolutePath
         }
 
-    fun guestXdgDataDir(context: Context, runtime: RuntimeEnvironment, profile: String = DEFAULT_PROFILE): String =
+    fun guestXdgDataDir(context: Context, runtime: RuntimeEnvironment, profile: String = activeProfile(context)): String =
         when (runtime) {
             is RuntimeEnvironment.IndependentLinux -> "${guestAgentDir(context, runtime, AgentScope.OPENCODE, profile)}/data"
             else -> hostXdgDataDir(context, profile).absolutePath
         }
 
-    fun guestXdgStateDir(context: Context, runtime: RuntimeEnvironment, profile: String = DEFAULT_PROFILE): String =
+    fun guestXdgStateDir(context: Context, runtime: RuntimeEnvironment, profile: String = activeProfile(context)): String =
         when (runtime) {
             is RuntimeEnvironment.IndependentLinux -> "${guestAgentDir(context, runtime, AgentScope.OPENCODE, profile)}/state"
             else -> hostXdgStateDir(context, profile).absolutePath
@@ -162,7 +185,7 @@ object AgentPersistentStorage {
     fun guestOpenCodeConfigFile(
         context: Context,
         runtime: RuntimeEnvironment,
-        profile: String = DEFAULT_PROFILE,
+        profile: String = activeProfile(context),
     ): String {
         hostOpenCodeConfigDir(context, profile)
         return "${guestXdgConfigDir(context, runtime, profile)}/$OPENCODE_CONFIG_SUBDIR/opencode.json"
@@ -177,7 +200,7 @@ object AgentPersistentStorage {
     fun guestXdgEnvironment(
         context: Context,
         runtime: RuntimeEnvironment,
-        profile: String = DEFAULT_PROFILE,
+        profile: String = activeProfile(context),
     ): Map<String, String> = mapOf(
         "XDG_CONFIG_HOME" to guestXdgConfigDir(context, runtime, profile),
         "XDG_DATA_HOME" to guestXdgDataDir(context, runtime, profile),
@@ -189,7 +212,7 @@ object AgentPersistentStorage {
     fun guestAgentEnvironment(
         context: Context,
         runtime: RuntimeEnvironment,
-        profile: String = DEFAULT_PROFILE,
+        profile: String = activeProfile(context),
     ): Map<String, String> = guestXdgEnvironment(context, runtime, profile) + mapOf(
         "CODEX_HOME" to guestAgentDir(context, runtime, AgentScope.CODEX, profile),
         "CLAUDE_CONFIG_DIR" to guestAgentDir(context, runtime, AgentScope.CLAUDE, profile),
@@ -205,7 +228,7 @@ object AgentPersistentStorage {
     fun prepareForLinuxLaunch(
         context: Context,
         distro: LinuxTerminalRuntime,
-        profile: String = DEFAULT_PROFILE,
+        profile: String = activeProfile(context),
     ): Pair<File, File> {
         val dataRoot = hostRoot(context)
         val cacheRoot = hostCacheRoot(context)
@@ -218,53 +241,76 @@ object AgentPersistentStorage {
         hostXdgStateDir(context, norm)
         hostOpenCodeConfigDir(context, norm)
 
+        val runtimeKey = "linux:${distro.container}"
+        val migrationsDir = ensurePrivateDir(File(dataRoot, "migrations"))
+        if (isRuntimeMigrationDone(migrationsDir, runtimeKey, norm)) {
+            return dataRoot to cacheRoot
+        }
+
         val rootfs = LinuxEnvironmentManager.rootfs(context, distro)
         val legacyHome = File(rootfs, "root")
+        var allOk = true
         if (legacyHome.isDirectory) {
-            migrateLegacyHome(context, legacyHome, "linux:${distro.container}", norm)
+            allOk = migrateLegacyHome(context, legacyHome, runtimeKey, norm) && allOk
         }
         val legacyPaseo = File(rootfs, "opt/agclio/services/paseo-${distro.container}/state")
         if (legacyPaseo.isDirectory) {
-            migrateDirectoryNonDestructive(
+            val receipt = migrateDirectoryNonDestructive(
                 context = context,
                 sourceDir = legacyPaseo,
                 targetDir = hostAgentDir(context, AgentScope.PASEO, norm),
-                sourceKey = "linux:${distro.container}:paseo-service:$norm",
+                sourceKey = "$runtimeKey:paseo-service:$norm",
             )
+            if (receipt?.verified == false) allOk = false
+        }
+        if (allOk) {
+            markRuntimeMigrationDone(migrationsDir, runtimeKey, norm)
         }
         return dataRoot to cacheRoot
     }
 
-    /** Idempotent non-destructive migration for Termux or Linux runtime on demand. */
+    /** Idempotent non-destructive migration for Termux or Linux runtime on demand; O(1) no-op once done. */
     fun ensureMigrated(
         context: Context,
         runtime: RuntimeEnvironment,
         scope: AgentScope? = null,
-        profile: String = DEFAULT_PROFILE,
+        profile: String = activeProfile(context),
     ) {
         val norm = normalizeProfile(profile)
+        val runtimeKey = when (runtime) {
+            is RuntimeEnvironment.IndependentLinux -> "linux:${runtime.distro.container}"
+            is RuntimeEnvironment.Termux -> "termux"
+            else -> return
+        }
+        val migrationsDir = ensurePrivateDir(File(hostRoot(context), "migrations"))
+        if (isRuntimeMigrationDone(migrationsDir, runtimeKey, norm)) return
+
         val legacyHome = when (runtime) {
             is RuntimeEnvironment.IndependentLinux -> File(LinuxEnvironmentManager.rootfs(context, runtime.distro), "root")
             is RuntimeEnvironment.Termux -> File(runtime.homePath)
             else -> return
         }
-        if (!legacyHome.isDirectory) return
-        val runtimeKey = when (runtime) {
-            is RuntimeEnvironment.IndependentLinux -> "linux:${runtime.distro.container}"
-            is RuntimeEnvironment.Termux -> "termux"
-            else -> runtime.id
+        if (!legacyHome.isDirectory) {
+            if (runtime is RuntimeEnvironment.Termux) markRuntimeMigrationDone(migrationsDir, runtimeKey, norm)
+            return
         }
         if (scope == null) {
-            migrateLegacyHome(context, legacyHome, runtimeKey, norm)
+            if (migrateLegacyHome(context, legacyHome, runtimeKey, norm)) {
+                markRuntimeMigrationDone(migrationsDir, runtimeKey, norm)
+            }
         } else {
             migrateScopeFromHome(context, legacyHome, runtimeKey, scope, norm)
         }
     }
 
-    private fun migrateLegacyHome(context: Context, legacyHome: File, runtimeKey: String, profile: String) {
+    private fun migrateLegacyHome(context: Context, legacyHome: File, runtimeKey: String, profile: String): Boolean {
+        var allOk = true
         AgentScope.entries.forEach { scope ->
-            migrateScopeFromHome(context, legacyHome, runtimeKey, scope, profile)
+            if (!migrateScopeFromHome(context, legacyHome, runtimeKey, scope, profile)) {
+                allOk = false
+            }
         }
+        return allOk
     }
 
     private fun migrateScopeFromHome(
@@ -273,55 +319,68 @@ object AgentPersistentStorage {
         runtimeKey: String,
         scope: AgentScope,
         profile: String,
-    ) {
-        when (scope) {
-            AgentScope.CODEX -> migrateDirectoryNonDestructive(
-                context, File(legacyHome, ".codex"), hostAgentDir(context, AgentScope.CODEX, profile),
-                "$runtimeKey:codex:$profile",
+    ): Boolean = when (scope) {
+        AgentScope.CODEX -> {
+            val targetDir = hostAgentDir(context, AgentScope.CODEX, profile)
+            val receipt = migrateDirectoryNonDestructive(
+                context, File(legacyHome, ".codex"), targetDir, "$runtimeKey:codex:$profile",
             )
-            AgentScope.CLAUDE -> migrateDirectoryNonDestructive(
-                context, File(legacyHome, ".claude"), hostAgentDir(context, AgentScope.CLAUDE, profile),
-                "$runtimeKey:claude:$profile",
-            )
-            AgentScope.DSH -> migrateDirectoryNonDestructive(
-                context, File(legacyHome, ".dsh"), hostAgentDir(context, AgentScope.DSH, profile),
-                "$runtimeKey:dsh:$profile",
-            )
-            AgentScope.AGY -> migrateDirectoryNonDestructive(
-                context, File(legacyHome, ".gemini"), hostAgyGeminiDir(context, profile),
-                "$runtimeKey:agy:$profile",
-            )
-            AgentScope.PASEO -> {
-                val legacyPaseo = File(legacyHome, ".paseo")
-                if (legacyPaseo.isDirectory) {
-                    migrateDirectoryNonDestructive(
-                        context, legacyPaseo, hostAgentDir(context, AgentScope.PASEO, profile),
-                        "$runtimeKey:paseo-home:$profile",
-                    )
+            if (receipt?.verified == true) {
+                val canonicalGuest = if (runtimeKey.startsWith("linux:")) {
+                    "$GUEST_AGENT_DATA/profiles/$profile/codex"
+                } else {
+                    targetDir.absolutePath
                 }
+                val legacyPrefixes = buildList {
+                    add("/root/.codex")
+                    add(File(legacyHome, ".codex").absolutePath)
+                }.distinct()
+                rewriteCodexStateRolloutPaths(targetDir, legacyPrefixes, canonicalGuest)
             }
-            AgentScope.OPENCODE -> {
-                migrateDirectoryNonDestructive(
-                    context, File(legacyHome, ".config/opencode"),
-                    ensurePrivateDir(File(hostXdgConfigDir(context, profile), "opencode")),
-                    "$runtimeKey:opencode-config:$profile",
-                )
-                migrateDirectoryNonDestructive(
-                    context, File(legacyHome, ".local/share/opencode"),
-                    ensurePrivateDir(File(hostXdgDataDir(context, profile), "opencode")),
-                    "$runtimeKey:opencode-data:$profile",
-                )
-                migrateDirectoryNonDestructive(
-                    context, File(legacyHome, ".local/state/opencode"),
-                    ensurePrivateDir(File(hostXdgStateDir(context, profile), "opencode")),
-                    "$runtimeKey:opencode-state:$profile",
-                )
-                migrateDirectoryNonDestructive(
-                    context, File(legacyHome, ".antigem_bridge/opencode"),
-                    hostOpenCodeConfigDir(context, profile),
-                    "$runtimeKey:opencode-bridge:$profile",
-                )
-            }
+            receipt?.verified != false
+        }
+        AgentScope.CLAUDE -> migrateDirectoryNonDestructive(
+            context, File(legacyHome, ".claude"), hostAgentDir(context, AgentScope.CLAUDE, profile),
+            "$runtimeKey:claude:$profile",
+        )?.verified != false
+        AgentScope.DSH -> migrateDirectoryNonDestructive(
+            context, File(legacyHome, ".dsh"), hostAgentDir(context, AgentScope.DSH, profile),
+            "$runtimeKey:dsh:$profile",
+        )?.verified != false
+        AgentScope.AGY -> migrateDirectoryNonDestructive(
+            context, File(legacyHome, ".gemini"), hostAgyGeminiDir(context, profile),
+            "$runtimeKey:agy:$profile",
+        )?.verified != false
+        AgentScope.PASEO -> {
+            val legacyPaseo = File(legacyHome, ".paseo")
+            if (!legacyPaseo.isDirectory) true
+            else migrateDirectoryNonDestructive(
+                context, legacyPaseo, hostAgentDir(context, AgentScope.PASEO, profile),
+                "$runtimeKey:paseo-home:$profile",
+            )?.verified != false
+        }
+        AgentScope.OPENCODE -> {
+            val r1 = migrateDirectoryNonDestructive(
+                context, File(legacyHome, ".config/opencode"),
+                ensurePrivateDir(File(hostXdgConfigDir(context, profile), "opencode")),
+                "$runtimeKey:opencode-config:$profile",
+            )
+            val r2 = migrateDirectoryNonDestructive(
+                context, File(legacyHome, ".local/share/opencode"),
+                ensurePrivateDir(File(hostXdgDataDir(context, profile), "opencode")),
+                "$runtimeKey:opencode-data:$profile",
+            )
+            val r3 = migrateDirectoryNonDestructive(
+                context, File(legacyHome, ".local/state/opencode"),
+                ensurePrivateDir(File(hostXdgStateDir(context, profile), "opencode")),
+                "$runtimeKey:opencode-state:$profile",
+            )
+            val r4 = migrateDirectoryNonDestructive(
+                context, File(legacyHome, ".antigem_bridge/opencode"),
+                hostOpenCodeConfigDir(context, profile),
+                "$runtimeKey:opencode-bridge:$profile",
+            )
+            listOf(r1, r2, r3, r4).none { it?.verified == false }
         }
     }
 
@@ -381,7 +440,7 @@ object AgentPersistentStorage {
     fun <T> withAgentLock(
         context: Context,
         scope: AgentScope,
-        profile: String = DEFAULT_PROFILE,
+        profile: String = activeProfile(context),
         action: () -> T,
     ): T = withFileLock(context, "${scope.dirName}-${normalizeProfile(profile)}", action)
 
@@ -425,6 +484,35 @@ object AgentPersistentStorage {
             var skipped = 0
             var totalBytes = 0L
             val copiedPairs = mutableListOf<Pair<Path, Path>>()
+            val copiedRelPaths = HashSet<Path>()
+            val skippedRelPaths = HashSet<Path>()
+            val deferredSidecars = mutableListOf<Triple<Path, Path, BasicFileAttributes>>()
+
+            fun copyRegularFile(file: Path, rel: Path, attrs: BasicFileAttributes) {
+                val dest = targetRoot.resolve(rel)
+                if (Files.exists(dest, NOFOLLOW_LINKS)) {
+                    skipped++
+                    skippedRelPaths.add(rel)
+                    return
+                }
+                dest.parent?.let { if (Files.notExists(it, NOFOLLOW_LINKS)) Files.createDirectories(it) }
+                val temp = Files.createTempFile(dest.parent, ".agclio-mig-", ".tmp")
+                try {
+                    val srcDigest = copyWithSha256(file, temp)
+                    val destDigest = fileSha256(temp)
+                    if (srcDigest != destDigest || Files.size(temp) != Files.size(file)) {
+                        throw IOException("Migration checksum mismatch for $rel")
+                    }
+                    Files.move(temp, dest, ATOMIC_MOVE, REPLACE_EXISTING)
+                    runCatching { Files.setLastModifiedTime(dest, attrs.lastModifiedTime()) }
+                    copied++
+                    totalBytes += Files.size(dest)
+                    copiedPairs.add(file to dest)
+                    copiedRelPaths.add(rel)
+                } finally {
+                    runCatching { Files.deleteIfExists(temp) }
+                }
+            }
 
             try {
                 Files.walkFileTree(sourceRoot, object : SimpleFileVisitor<Path>() {
@@ -441,30 +529,28 @@ object AgentPersistentStorage {
                     override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                         if (attrs.isSymbolicLink || !attrs.isRegularFile) return FileVisitResult.CONTINUE
                         val rel = sourceRoot.relativize(file)
-                        val dest = targetRoot.resolve(rel)
-                        if (Files.exists(dest, NOFOLLOW_LINKS)) {
-                            skipped++
+                        // Defer SQLite sidecars (-wal/-shm/-journal) until after their base DB is resolved
+                        // so we never graft a legacy sidecar onto an already-existing target database.
+                        if (sqliteBasePath(rel) != null) {
+                            deferredSidecars.add(Triple(file, rel, attrs))
                             return FileVisitResult.CONTINUE
                         }
-                        dest.parent?.let { if (Files.notExists(it, NOFOLLOW_LINKS)) Files.createDirectories(it) }
-                        val temp = Files.createTempFile(dest.parent, ".agclio-mig-", ".tmp")
-                        try {
-                            val srcDigest = copyWithSha256(file, temp)
-                            val destDigest = fileSha256(temp)
-                            if (srcDigest != destDigest || Files.size(temp) != Files.size(file)) {
-                                throw IOException("Migration checksum mismatch for $rel")
-                            }
-                            Files.move(temp, dest, ATOMIC_MOVE, REPLACE_EXISTING)
-                            runCatching { Files.setLastModifiedTime(dest, attrs.lastModifiedTime()) }
-                            copied++
-                            totalBytes += Files.size(dest)
-                            copiedPairs.add(file to dest)
-                        } finally {
-                            runCatching { Files.deleteIfExists(temp) }
-                        }
+                        copyRegularFile(file, rel, attrs)
                         return FileVisitResult.CONTINUE
                     }
                 })
+
+                for ((sidecarFile, sidecarRel, sidecarAttrs) in deferredSidecars) {
+                    val baseRel = sqliteBasePath(sidecarRel) ?: continue
+                    val targetBase = targetRoot.resolve(baseRel)
+                    val targetAlreadyHadBase = baseRel in skippedRelPaths ||
+                        (baseRel !in copiedRelPaths && Files.exists(targetBase, NOFOLLOW_LINKS))
+                    if (targetAlreadyHadBase) {
+                        skipped++
+                        continue
+                    }
+                    copyRegularFile(sidecarFile, sidecarRel, sidecarAttrs)
+                }
 
                 val allVerified = copiedPairs.all { (src, dst) ->
                     Files.isRegularFile(dst, NOFOLLOW_LINKS) &&
@@ -515,9 +601,108 @@ object AgentPersistentStorage {
         }
     }
 
+    internal fun sqliteBasePath(relativePath: Path): Path? {
+        val name = relativePath.fileName?.toString() ?: return null
+        val suffix = SQLITE_SIDECAR_SUFFIXES.firstOrNull { name.endsWith(it) && name.length > it.length }
+            ?: return null
+        val baseName = name.removeSuffix(suffix)
+        return relativePath.parent?.resolve(baseName) ?: relativePath.fileSystem.getPath(baseName)
+    }
+
+    internal fun runtimeMigrationDoneFile(migrationsDir: File, runtimeKey: String, profile: String): File =
+        File(migrationsDir, "done-${sha256Hex("$runtimeKey:$profile").take(24)}.ok")
+
+    internal fun isRuntimeMigrationDone(migrationsDir: File, runtimeKey: String, profile: String): Boolean {
+        val key = "$runtimeKey:$profile"
+        if (completedRuntimeMigrations[key] == true) return true
+        val done = runtimeMigrationDoneFile(migrationsDir, runtimeKey, profile).isFile
+        if (done) completedRuntimeMigrations[key] = true
+        return done
+    }
+
+    internal fun markRuntimeMigrationDone(migrationsDir: File, runtimeKey: String, profile: String) {
+        ensurePrivateDir(migrationsDir)
+        val marker = runtimeMigrationDoneFile(migrationsDir, runtimeKey, profile)
+        val temp = Files.createTempFile(migrationsDir.toPath(), ".done-", ".tmp")
+        try {
+            Files.write(temp, "ok\n".toByteArray(Charsets.UTF_8))
+            Files.move(temp, marker.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            completedRuntimeMigrations["$runtimeKey:$profile"] = true
+        } finally {
+            runCatching { Files.deleteIfExists(temp) }
+        }
+    }
+
+    /**
+     * Rewrites stale `threads.rollout_path` prefixes inside the migrated target Codex `state_5.sqlite`
+     * copy (never modifying the legacy source) so Codex CLI resume/archive stays valid across distros.
+     */
+    internal fun rewriteCodexStateRolloutPaths(
+        targetCodexDir: File,
+        legacyPrefixes: List<String>,
+        canonicalGuestCodexDir: String,
+    ): Int {
+        val dbFile = File(targetCodexDir, "state_5.sqlite")
+        if (!dbFile.isFile || legacyPrefixes.isEmpty()) return 0
+        val canonicalPrefix = canonicalGuestCodexDir.trimEnd('/') + "/"
+        return runCatching {
+            val db = android.database.sqlite.SQLiteDatabase.openDatabase(
+                dbFile.absolutePath,
+                null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READWRITE,
+            )
+            db.use { sqlite ->
+                val hasColumn = sqlite.rawQuery("PRAGMA table_info(threads)", null).use { cursor ->
+                    var found = false
+                    val nameIdx = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) {
+                        if (nameIdx >= 0 && cursor.getString(nameIdx) == "rollout_path") {
+                            found = true
+                            break
+                        }
+                    }
+                    found
+                }
+                if (!hasColumn) return@use 0
+
+                var updated = 0
+                sqlite.beginTransaction()
+                try {
+                    val stmt = sqlite.compileStatement(
+                        "UPDATE threads SET rollout_path = ? || substr(rollout_path, ?) WHERE rollout_path LIKE ? ESCAPE '\\'"
+                    )
+                    stmt.use { statement ->
+                        for (rawPrefix in legacyPrefixes) {
+                            val oldPrefix = rawPrefix.trimEnd('/') + "/"
+                            if (oldPrefix == canonicalPrefix) continue
+                            val likePattern = oldPrefix
+                                .replace("\\", "\\\\")
+                                .replace("%", "\\%")
+                                .replace("_", "\\_") + "%"
+                            statement.clearBindings()
+                            statement.bindString(1, canonicalPrefix)
+                            statement.bindLong(2, (oldPrefix.length + 1).toLong())
+                            statement.bindString(3, likePattern)
+                            updated += statement.executeUpdateDelete()
+                        }
+                    }
+                    sqlite.setTransactionSuccessful()
+                } finally {
+                    sqlite.endTransaction()
+                }
+                if (updated > 0) {
+                    runCatching { sqlite.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() } }
+                }
+                updated
+            }
+        }.onFailure { err ->
+            runCatching { Log.w(TAG, "Skipped Codex state_5.sqlite rollout_path rewrite: ${err.message}") }
+        }.getOrDefault(0)
+    }
+
     internal fun isReceiptVerified(receiptFile: File): Boolean = runCatching {
         if (!receiptFile.isFile) return false
-        Regex("\"verified\"\s*:\s*true").containsMatchIn(receiptFile.readText(Charsets.UTF_8))
+        Regex("\"verified\"\\s*:\\s*true").containsMatchIn(receiptFile.readText(Charsets.UTF_8))
     }.getOrDefault(false)
 
     private fun jsonEscape(value: String): String = buildString(value.length + 2) {

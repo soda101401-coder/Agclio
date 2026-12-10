@@ -20,7 +20,10 @@ object RustAcpHistory {
             "/api/local/acp/agy/history",
             JSONObject().put("root", root).put("selected", selected).put("tasks", tasks),
             timeoutSeconds = 20,
-            headers = mapOf("x-agclio-persistence-environment" to environment),
+            headers = mapOf(
+                "x-agclio-persistence-environment" to environment,
+                "x-agclio-agent-profile" to AgentPersistentStorage.activeProfile(context),
+            ),
         )
     }
 }

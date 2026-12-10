@@ -84,7 +84,20 @@ Cargo workspace 成员固定为三个 crate，edition 2024，Rust 版本继承�
 | Rust 宿主入口 | `native/local-bridge/src/main.rs`（参数表见 `--help`） |
 | 原生执行器入口 | `native/runtime-core/src/main.rs` |
 
-## 5. 版本与产物
+## 5. 持久化存储、附件与缓存职责边界
+
+执行器、Linux 运行环境、Agent 进程、持久化数据与附件缓存严格按生命周期解耦：
+
+| 层级 | 宿主路径 / 机制 | 生命周期与职责边界 |
+|---|---|---|
+| **执行器（PRoot / Crest）** | 仅负责进程与 rootfs 虚拟化 | 不承载用户会话、认证或配置；切换执行器前释放当前环境绑定，不影响持久化数据。 |
+| **Linux 运行环境（rootfs）** | `filesDir/linux-runtimes/<distro>/rootfs` | 可随时停止、重启、重装或备份；`/opt/agclio/agent-data`、`/opt/agclio/agent-cache` 与 `/root/.gemini` 通过 bind mount 挂载，且从 rootfs 快照与备份归档中排除。 |
+| **Agent 进程与 CLI 安装** | `filesDir/components/`、`RustManagedDaemon` | 由 `LocalServerManager` 与 `local-bridge` 按 `runtimeId` 管理；升级 CLI 或重启进程不修改持久化数据目录结构。 |
+| **持久化 Agent 数据** | `filesDir/agent-data/profiles/<profile>/{codex,claude,dsh,paseo,agy-home,xdg}` | 由 `AgentPersistentStorage` 统一分配并按 `profile` 隔离；通过 `CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`DSH_HOME`、`PASEO_HOME`、`XDG_{CONFIG,DATA,STATE}_HOME` 与固定 guest 挂载点 `/opt/agclio/agent-data` 注入，原生数据读写完全由各 CLI 负责。宿主机侧写配置通过 `withAgentLock` 串行化；历史旧目录一次性无损迁移并写入完成标记后退出日常启动链路（SQLite `-wal`/`-shm`/`-journal` 仅随新迁移主库成对复制，禁止覆盖已有目标库）。 |
+| **持久化聊天附件** | `filesDir/chat_attachments/blobs/` | 由 `AttachedFiles` 按 SHA-256 内容哈希去重，并同时受持久化会话引用表（`chat_uploads`）与内存草稿引用表（`draftHolds`）保护；仅在最后一条会话引用与草稿引用均释放后回收，孤立文件扫描遵守宽限期与活跃草稿保护。原生历史中已保存的附件按需预览，不重复持久化。 |
+| **临时缓存与预览** | `cacheDir/{attachment-preview,image_cache,shared_open,bridge-media,agent-xdg-cache,...}` | 由 `CacheJanitor` 统一统计与清理；清理缓存绝不触碰持久化数据、有效附件、`lx/`、`linux-image-cache-v1/` 与 `rust-bridge-*.token`。当本地 CLI 或终端活跃运行时，安全清理自动跳过 `agent-xdg-cache` 及 60 秒内活跃中转文件。 |
+
+## 6. 版本与产物
 
 | 文件 | 用途 |
 |---|---|
@@ -100,7 +113,7 @@ Cargo workspace 成员固定为三个 crate，edition 2024，Rust 版本继承�
 
 应用内更新从 `soda101401-coder/Agclio` 的 releases 读取，版本清单来自 `raw.githubusercontent.com/soda101401-coder/Agclio/main/version.json`。
 
-## 6. 修改指引
+## 7. 修改指引
 
 - 新增 UI：先读 [ui-design-system-v1.md](ui-design-system-v1.md)，复用公共组件，提交前跑 `scripts/check_ui_design_system.py --base <基线条目>`。
 - 新增 Agent 能力：汇入 `:agent-providers` 的公共能力入口，不按 Agent 复制 UI 或匹配规则。

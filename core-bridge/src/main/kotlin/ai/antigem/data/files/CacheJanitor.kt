@@ -1,6 +1,7 @@
 package ai.antigem.data.files
 
 import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.LocalServerManager
 import android.content.Context
 import java.io.File
 import java.nio.file.Files
@@ -23,6 +24,8 @@ object CacheJanitor {
     /** An unfinished download this old was abandoned (the app was killed mid-way). */
     private const val PART_MAX_AGE_MS = 60L * 60 * 1000
     private const val MIN_INTERVAL_MS = 60_000L
+    /** Recent transfer/temp files spared during cache clear while local CLIs are active. */
+    internal const val ACTIVE_TRANSFER_GRACE_MS = 60_000L
 
     /** Rebuildable on-demand previews, thumbnails, and image decode caches. */
     val PREVIEW_FOLDERS = listOf("attachment-preview", "image_cache", "shared_open")
@@ -184,35 +187,72 @@ object CacheJanitor {
      * user config, `lx/` runtime scratch, or live `rust-bridge-*.token` files.
      */
     @Synchronized
-    fun clearSafeCache(context: Context, onClearRamCache: (() -> Unit)? = null): Long {
-        val reclaimed = clearSafeCacheDirs(context.cacheDir, context.codeCacheDir, context.externalCacheDir)
+    fun clearSafeCache(
+        context: Context,
+        onClearRamCache: (() -> Unit)? = null,
+        skipActiveCliCache: Boolean = runCatching { LocalServerManager.hasActiveLocalRuntime() }.getOrDefault(false),
+    ): Long {
+        val reclaimed = clearSafeCacheDirs(
+            cacheDir = context.cacheDir,
+            codeCacheDir = context.codeCacheDir,
+            externalCacheDir = context.externalCacheDir,
+            skipActiveCliCache = skipActiveCliCache,
+        )
         runCatching { onClearRamCache?.invoke() }
         return reclaimed
     }
 
     @Synchronized
-    internal fun clearSafeCacheDirs(cacheDir: File, codeCacheDir: File?, externalCacheDir: File?): Long {
+    internal fun clearSafeCacheDirs(
+        cacheDir: File,
+        codeCacheDir: File?,
+        externalCacheDir: File?,
+        skipActiveCliCache: Boolean = false,
+        now: Long = System.currentTimeMillis(),
+    ): Long {
         var reclaimed = 0L
+        fun isRecentlyModified(file: File): Boolean =
+            skipActiveCliCache && (now - file.lastModified()) in 0L until ACTIVE_TRANSFER_GRACE_MS
+
         if (cacheDir.isDirectory) {
-            (PREVIEW_FOLDERS + TRANSFER_FOLDERS).forEach { folder ->
+            PREVIEW_FOLDERS.forEach { folder ->
                 val dir = File(cacheDir, folder)
                 if (dir.exists()) {
                     reclaimed += safeDirSize(dir)
                     dir.deleteRecursively()
                 }
             }
-            // Keep agent-xdg-cache root directory intact (it may be bind-mounted into Linux), clear its children.
-            AGENT_CACHE_FOLDERS.forEach { folder ->
+            TRANSFER_FOLDERS.forEach { folder ->
                 val dir = File(cacheDir, folder)
-                if (dir.isDirectory) {
-                    dir.listFiles().orEmpty().forEach { child ->
-                        reclaimed += safeDirSize(child)
-                        child.deleteRecursively()
+                if (!dir.exists()) return@forEach
+                if (!skipActiveCliCache) {
+                    reclaimed += safeDirSize(dir)
+                    dir.deleteRecursively()
+                } else {
+                    dir.walkBottomUp().forEach { entry ->
+                        if (entry.isFile && !isRecentlyModified(entry)) {
+                            val sz = entry.length()
+                            if (entry.delete()) reclaimed += sz
+                        }
+                    }
+                    pruneEmptyDirs(dir)
+                }
+            }
+            // Keep agent-xdg-cache root directory intact (it may be bind-mounted into Linux).
+            // Skip clearing CLI cache children while local CLIs/daemons are actively running.
+            if (!skipActiveCliCache) {
+                AGENT_CACHE_FOLDERS.forEach { folder ->
+                    val dir = File(cacheDir, folder)
+                    if (dir.isDirectory) {
+                        dir.listFiles().orEmpty().forEach { child ->
+                            reclaimed += safeDirSize(child)
+                            child.deleteRecursively()
+                        }
                     }
                 }
             }
             cacheDir.listFiles().orEmpty().forEach { entry ->
-                if (entry.isFile && isLooseTempFile(entry.name)) {
+                if (entry.isFile && isLooseTempFile(entry.name) && !isRecentlyModified(entry)) {
                     val sz = entry.length()
                     if (entry.delete()) reclaimed += sz
                 }
@@ -226,7 +266,7 @@ object CacheJanitor {
         }
         if (externalCacheDir != null && externalCacheDir.isDirectory) {
             externalCacheDir.listFiles().orEmpty().forEach { entry ->
-                if (entry.isFile && (isLooseTempFile(entry.name) || entry.name.endsWith(".apk"))) {
+                if (entry.isFile && (isLooseTempFile(entry.name) || entry.name.endsWith(".apk")) && !isRecentlyModified(entry)) {
                     val sz = entry.length()
                     if (entry.delete()) reclaimed += sz
                 }

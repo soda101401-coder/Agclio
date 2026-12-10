@@ -32,7 +32,7 @@ internal object TermuxProcessEnvironment {
         put("LANG", "en_US.UTF-8")
         put("LC_ALL", "en_US.UTF-8")
         runCatching {
-            val profile = AgentPersistentStorage.DEFAULT_PROFILE
+            val profile = AgentPersistentStorage.activeProfile(context)
             put("XDG_CONFIG_HOME", AgentPersistentStorage.hostXdgConfigDir(context, profile).absolutePath)
             put("XDG_DATA_HOME", AgentPersistentStorage.hostXdgDataDir(context, profile).absolutePath)
             put("XDG_STATE_HOME", AgentPersistentStorage.hostXdgStateDir(context, profile).absolutePath)

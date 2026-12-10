@@ -356,7 +356,7 @@ object RustOpenCodeRuntime {
                     val startMs = android.os.SystemClock.elapsedRealtime()
                     val executable = resolve(runtime) ?: error("当前运行环境未找到 OpenCode CLI。")
                     val resolveMs = android.os.SystemClock.elapsedRealtime() - startMs
-                    AgentPersistentStorage.ensureMigrated(app, runtime, AgentPersistentStorage.AgentScope.OPENCODE)
+                    val configDir = configDirectory(runtime)
                     val configPath = AgentPersistentStorage.guestOpenCodeConfigFile(app, runtime)
                     // The runtime adapts the argv/env to Android or the guest;
                     // Rust materializes its own private endpoint at admission.
@@ -385,7 +385,7 @@ object RustOpenCodeRuntime {
                             .put("executable", executable)
                             .put("argv", JSONArray(launch.execArgv))
                             .put("cwd", launch.cwd).put("env", JSONObject(launch.envMap))
-                        body.put("config_directory", configDirectory(runtime))
+                        body.put("config_directory", configDir)
                         warmupHost?.invoke()
                         ticket.arm()
                         val bindStartMs = android.os.SystemClock.elapsedRealtime()

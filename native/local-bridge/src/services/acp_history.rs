@@ -17,6 +17,44 @@ use std::{
 };
 
 const LOG_LIMIT: u64 = 65_536;
+const PROFILE_HEADER: &str = "x-agclio-agent-profile";
+const DEFAULT_PROFILE: &str = "default";
+const NOT_FOUND_ERR: &str = "未找到当前会话的原生记录。";
+
+fn valid_profile(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 48
+        && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-' || *b == b'_')
+}
+
+fn persistent_agy_home(files_dir: &Path, profile: &str) -> PathBuf {
+    files_dir
+        .join("agent-data")
+        .join("profiles")
+        .join(profile)
+        .join("agy-home")
+}
+
+fn read_with_persistent_fallback(
+    state: &SharedStoreState,
+    headers: &HeaderMap,
+    profile: &str,
+    request: &Request,
+) -> io::Result<Value> {
+    let decoupled = persistent_agy_home(&state.home_dir, profile);
+    if directory(&decoupled)? {
+        match read(&decoupled, request) {
+            Ok(body) => return Ok(body),
+            Err(error) if error.kind() == io::ErrorKind::InvalidData && error.to_string() == NOT_FOUND_ERR => {}
+            Err(error) => return Err(error),
+        }
+    }
+    with_scope(state, headers, |scoped| read(&scoped.home_dir, request))
+}
 
 #[derive(Deserialize)]
 struct Request {
@@ -35,8 +73,15 @@ async fn history(State(state): State<SharedStoreState>, headers: HeaderMap, Json
         || request.selected.as_deref().is_some_and(|id| !native_id(id)) {
         return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "无效的 AGY 会话或运行环境。"}))).into_response();
     }
+    let profile = match headers.get(PROFILE_HEADER).and_then(|value| value.to_str().ok()) {
+        Some(raw) if valid_profile(raw) => raw.to_owned(),
+        Some(_) => {
+            return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "无效的配置档案名称。"}))).into_response();
+        }
+        None => DEFAULT_PROFILE.to_owned(),
+    };
     match tokio::task::spawn_blocking(move || {
-        with_scope(&state, &headers, |scoped| read(&scoped.home_dir, &request))
+        read_with_persistent_fallback(&state, &headers, &profile, &request)
     }).await {
         Ok(Ok(body)) => Json(body).into_response(),
         Ok(Err(error)) => (StatusCode::UNPROCESSABLE_ENTITY,
@@ -85,7 +130,7 @@ fn root_dir(home: &Path, id: &str) -> io::Result<PathBuf> {
             }
         }
     }
-    found.ok_or_else(|| invalid("未找到当前会话的原生记录。"))
+    found.ok_or_else(|| invalid(NOT_FOUND_ERR))
 }
 
 fn json_files(path: &Path) -> io::Result<impl Iterator<Item = PathBuf> + use<>> {
@@ -277,5 +322,29 @@ mod tests {
         assert!(!native_id("../foreign"));
         fs::create_dir_all(home.path().join(".gemini/antigravity-cli/brain").join(ROOT)).unwrap();
         assert!(read(home.path(), &tasks).is_err());
+    }
+
+    #[test]
+    fn reads_decoupled_persistent_agy_home_when_rootfs_stub_is_empty() {
+        let files_dir = tempfile::tempdir().unwrap();
+        // Empty bind-mount stub inside Linux rootfs
+        fs::create_dir_all(files_dir.path().join("linux-runtimes/agclio-ubuntu/rootfs/root/.gemini")).unwrap();
+        // Real decoupled persistent store
+        let brain = files_dir
+            .path()
+            .join("agent-data/profiles/work/agy-home/.gemini/antigravity-acp/brain");
+        let root_logs = brain.join(ROOT).join(".system_generated/logs");
+        fs::create_dir_all(&root_logs).unwrap();
+        fs::write(root_logs.join("transcript_full.jsonl"), b"{\"decoupled\":true}\n").unwrap();
+
+        let state = SharedStoreState { home_dir: files_dir.path().to_path_buf() };
+        let mut headers = HeaderMap::new();
+        headers.insert("x-agclio-persistence-environment", "agclio-ubuntu".parse().unwrap());
+        let request = Request { root: ROOT.into(), selected: None, tasks: true };
+
+        let response = read_with_persistent_fallback(&state, &headers, "work", &request).unwrap();
+        assert_eq!(response["history"], json!([{"decoupled": true}]));
+        assert!(valid_profile("work-1_prod"));
+        assert!(!valid_profile("../escape"));
     }
 }

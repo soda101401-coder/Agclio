@@ -1761,9 +1761,10 @@ object LinuxEnvironmentManager {
                 ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
         }?.path.orEmpty()
         val projects = sharedProjects(context)
+        val activeProfile = AgentPersistentStorage.activeProfile(context)
         val agentMounts = runCatching {
-            val (dataRoot, cacheRoot) = AgentPersistentStorage.prepareForLinuxLaunch(context, distro)
-            val agyGemini = AgentPersistentStorage.hostAgyGeminiDir(context)
+            val (dataRoot, cacheRoot) = AgentPersistentStorage.prepareForLinuxLaunch(context, distro, activeProfile)
+            val agyGemini = AgentPersistentStorage.hostAgyGeminiDir(context, activeProfile)
             // Ensure /root/.gemini mountpoint exists inside rootfs before bind-mounting.
             LinuxRootfsIdentity.resolve(root, "/root")?.let { guestRootHome ->
                 val geminiMount = File(guestRootHome, ".gemini")
@@ -1778,7 +1779,7 @@ object LinuxEnvironmentManager {
             android.util.Log.w("LinuxEnvironmentManager", "Persistent agent volume setup degraded", failure)
         }.getOrDefault(emptyList())
         val persistentEnv = if (agentMounts.isNotEmpty()) {
-            val profileRoot = "${AgentPersistentStorage.GUEST_AGENT_DATA}/profiles/${AgentPersistentStorage.DEFAULT_PROFILE}"
+            val profileRoot = "${AgentPersistentStorage.GUEST_AGENT_DATA}/profiles/$activeProfile"
             mapOf(
                 "XDG_CONFIG_HOME" to "$profileRoot/xdg/config",
                 "XDG_DATA_HOME" to "$profileRoot/xdg/data",

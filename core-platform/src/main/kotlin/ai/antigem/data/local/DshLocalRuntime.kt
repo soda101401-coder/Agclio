@@ -271,24 +271,26 @@ object DshLocalRuntime {
         val guestDshHome = AgentPersistentStorage.guestAgentDir(context, runtime, AgentPersistentStorage.AgentScope.DSH)
         val guestPatchPath = "$guestDshHome/$STARTUP_PATCH_FILENAME"
         return runCatching {
-            val hostDir = AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.DSH)
-            val hostFile = java.io.File(hostDir, STARTUP_PATCH_FILENAME)
-            val existing = if (hostFile.isFile) runCatching { hostFile.readText(Charsets.UTF_8) }.getOrNull() else null
-            if (existing != yaml) {
-                val temp = java.nio.file.Files.createTempFile(hostDir.toPath(), ".patch-", ".tmp")
-                try {
-                    java.nio.file.Files.write(temp, yaml.toByteArray(Charsets.UTF_8))
-                    java.nio.file.Files.move(
-                        temp,
-                        hostFile.toPath(),
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    )
-                } finally {
-                    runCatching { java.nio.file.Files.deleteIfExists(temp) }
+            AgentPersistentStorage.withAgentLock(context, AgentPersistentStorage.AgentScope.DSH) {
+                val hostDir = AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.DSH)
+                val hostFile = java.io.File(hostDir, STARTUP_PATCH_FILENAME)
+                val existing = if (hostFile.isFile) runCatching { hostFile.readText(Charsets.UTF_8) }.getOrNull() else null
+                if (existing != yaml) {
+                    val temp = java.nio.file.Files.createTempFile(hostDir.toPath(), ".patch-", ".tmp")
+                    try {
+                        java.nio.file.Files.write(temp, yaml.toByteArray(Charsets.UTF_8))
+                        java.nio.file.Files.move(
+                            temp,
+                            hostFile.toPath(),
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        )
+                    } finally {
+                        runCatching { java.nio.file.Files.deleteIfExists(temp) }
+                    }
                 }
+                if (hostFile.isFile) guestPatchPath else null
             }
-            if (hostFile.isFile) guestPatchPath else null
         }.onFailure { err ->
             Log.w(TAG, "Failed to materialize DSH startup patch overlay for ${runtime.id}: ${err.message}")
         }.getOrNull()
@@ -305,7 +307,6 @@ object DshLocalRuntime {
             defaultPort = DEFAULT_PORT,
             strippedEnvKeys = setOf(DEEPSEEK_API_KEY_ENV),
             defaultEnv = { runtime ->
-                AgentPersistentStorage.ensureMigrated(runtime.context, runtime, AgentPersistentStorage.AgentScope.DSH)
                 mapOf(
                     "DSH_HOME" to AgentPersistentStorage.guestAgentDir(runtime.context, runtime, AgentPersistentStorage.AgentScope.DSH),
                     "NODE_COMPILE_CACHE" to AgentPersistentStorage.guestDshNodeCompileCacheDir(runtime.context, runtime),

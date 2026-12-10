@@ -58,4 +58,49 @@ class AgentPersistentStorageTest {
             base.deleteRecursively()
         }
     }
+
+    @Test fun migrationSkipsSqliteSidecarsWhenTargetDbExistsAndCopiesPairedSidecarsForNewDb() {
+        val base = Files.createTempDirectory("agclio-sqlite-mig").toFile().canonicalFile
+        try {
+            val source = base.resolve("legacy-codex").apply { mkdirs() }
+            source.resolve("state_5.sqlite").writeText("old-db")
+            source.resolve("state_5.sqlite-wal").writeText("old-wal")
+            source.resolve("state_5.sqlite-shm").writeText("old-shm")
+            source.resolve("fresh.db").writeText("new-db")
+            source.resolve("fresh.db-wal").writeText("new-wal")
+
+            val target = base.resolve("persistent-codex").apply { mkdirs() }
+            // Target already has a live state_5.sqlite -> its sidecars must NOT be grafted from legacy source.
+            target.resolve("state_5.sqlite").writeText("current-db")
+
+            val receiptFile = base.resolve("migrations/codex-sqlite.json")
+            val lockFile = base.resolve("locks/codex-sqlite.lock")
+
+            val receipt = AgentPersistentStorage.migrateTreeNonDestructive(source, target, receiptFile, lockFile)
+            assertNotNull(receipt)
+            assertTrue(receipt!!.verified)
+            assertEquals("current-db", target.resolve("state_5.sqlite").readText())
+            assertFalse(target.resolve("state_5.sqlite-wal").exists())
+            assertFalse(target.resolve("state_5.sqlite-shm").exists())
+            assertEquals("new-db", target.resolve("fresh.db").readText())
+            assertEquals("new-wal", target.resolve("fresh.db-wal").readText())
+        } finally {
+            base.deleteRecursively()
+        }
+    }
+
+    @Test fun runtimeMigrationDoneMarkerExitsDailyStartupPath() {
+        val migrationsDir = Files.createTempDirectory("agclio-mig-done").toFile().canonicalFile
+        try {
+            val runtimeKey = "linux:agclio-ubuntu-test"
+            val profile = "work"
+            assertFalse(AgentPersistentStorage.isRuntimeMigrationDone(migrationsDir, runtimeKey, profile))
+            AgentPersistentStorage.markRuntimeMigrationDone(migrationsDir, runtimeKey, profile)
+            assertTrue(AgentPersistentStorage.isRuntimeMigrationDone(migrationsDir, runtimeKey, profile))
+            assertTrue(AgentPersistentStorage.runtimeMigrationDoneFile(migrationsDir, runtimeKey, profile).isFile)
+            assertFalse(AgentPersistentStorage.isRuntimeMigrationDone(migrationsDir, runtimeKey, "other"))
+        } finally {
+            migrationsDir.deleteRecursively()
+        }
+    }
 }

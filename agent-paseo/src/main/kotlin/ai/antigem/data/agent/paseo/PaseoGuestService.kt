@@ -33,20 +33,13 @@ internal class PaseoGuestService(private val context: Context) {
         if (distro.libc != RuntimeLibc.GLIBC) return null
         val name = "paseo-${distro.container}"
         val directory = LinuxEnvironmentManager.serviceDirectory(context, distro, name) ?: return null
+        val profile = ai.antigem.data.local.AgentPersistentStorage.activeProfile(context)
         val persistentHome = ai.antigem.data.local.AgentPersistentStorage.hostAgentDir(
             context,
             ai.antigem.data.local.AgentPersistentStorage.AgentScope.PASEO,
+            profile,
         )
-        val legacyState = File(directory, "state")
-        if (legacyState.isDirectory) {
-            ai.antigem.data.local.AgentPersistentStorage.migrateDirectoryNonDestructive(
-                context = context,
-                sourceDir = legacyState,
-                targetDir = persistentHome,
-                sourceKey = "linux:${distro.container}:paseo-service:${ai.antigem.data.local.AgentPersistentStorage.DEFAULT_PROFILE}",
-            )
-        }
-        val guestHome = "${ai.antigem.data.local.AgentPersistentStorage.GUEST_AGENT_DATA}/profiles/${ai.antigem.data.local.AgentPersistentStorage.DEFAULT_PROFILE}/paseo"
+        val guestHome = "${ai.antigem.data.local.AgentPersistentStorage.GUEST_AGENT_DATA}/profiles/$profile/paseo"
         return Location(distro, directory, "/opt/agclio/services/$name", persistentHome, guestHome)
     }
 

@@ -792,8 +792,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
             if (provider.id == "opencode") {
                 put("OPENCODE_DISABLE_AUTOUPDATE", "1")
-                val config = "$home/.antigem_bridge/opencode/opencode.json"
-                if (runtime.isRegularFile(config)) put("OPENCODE_CONFIG", config)
+                val persistentConfig = ai.antigem.data.local.AgentPersistentStorage.guestOpenCodeConfigFile(app, runtime)
+                val legacyConfig = "$home/.antigem_bridge/opencode/opencode.json"
+                when {
+                    runtime.isRegularFile(persistentConfig) -> put("OPENCODE_CONFIG", persistentConfig)
+                    runtime.isRegularFile(legacyConfig) -> put("OPENCODE_CONFIG", legacyConfig)
+                }
             }
             rustPerms?.extraEnv?.let { putAll(it) }
             if (provider.id != "agy") putAll(provider.environment)

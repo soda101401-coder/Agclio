@@ -19,9 +19,36 @@ pub(crate) struct RolloutPaths {
 }
 
 impl RolloutPaths {
+    fn relative_rollout_path(&self, supplied: &Path) -> Option<PathBuf> {
+        if let Ok(relative) = supplied.strip_prefix(&self.guest) {
+            return Some(relative.to_path_buf());
+        }
+        // Compatibility for Codex SQLite rows migrated from legacy HOME/.codex paths:
+        // safely extract `sessions/...` or `archived_sessions/...` after a `.codex` segment.
+        let mut iter = supplied.components().peekable();
+        while let Some(part) = iter.next() {
+            if matches!(part, Component::Normal(name) if name == ".codex")
+                && matches!(
+                    iter.peek(),
+                    Some(Component::Normal(dir)) if *dir == "sessions" || *dir == "archived_sessions"
+                )
+            {
+                let mut rel = PathBuf::new();
+                for next in iter {
+                    match next {
+                        Component::Normal(seg) => rel.push(seg),
+                        _ => return None,
+                    }
+                }
+                return Some(rel);
+            }
+        }
+        None
+    }
+
     pub(crate) fn read(&self, supplied: &Path) -> io::Result<BTreeMap<String, Value>> {
         let invalid = || io::Error::other("Codex rollout is outside its session directories");
-        let relative = supplied.strip_prefix(&self.guest).map_err(|_| invalid())?;
+        let relative = self.relative_rollout_path(supplied).ok_or_else(invalid)?;
         let mut components = relative.components();
         let directory = components.next().ok_or_else(invalid)?;
         if !matches!(directory, Component::Normal(name) if name == "sessions" || name == "archived_sessions")
@@ -139,5 +166,34 @@ mod tests {
                 "model": "codex", "effort": "high", "usage": {"total_tokens": 7}, "duration_ms": 42
             })
         );
+    }
+
+    #[test]
+    fn resolves_canonical_and_legacy_codex_rollout_paths_safely() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = dir.path().join("sessions/2026/05/rollout.jsonl");
+        std::fs::create_dir_all(session.parent().unwrap()).unwrap();
+        std::fs::write(
+            &session,
+            r#"{"type":"turn_context","payload":{"turn_id":"t1","model":"gpt-5","effort":"medium"}}"#,
+        )
+        .unwrap();
+
+        let paths = RolloutPaths {
+            guest: PathBuf::from("/opt/agclio/agent-data/profiles/default/codex"),
+            host: dir.path().to_path_buf(),
+        };
+        let canonical = paths
+            .read(Path::new("/opt/agclio/agent-data/profiles/default/codex/sessions/2026/05/rollout.jsonl"))
+            .unwrap();
+        assert_eq!(canonical["t1"]["model"], "gpt-5");
+
+        let legacy = paths
+            .read(Path::new("/root/.codex/sessions/2026/05/rollout.jsonl"))
+            .unwrap();
+        assert_eq!(legacy["t1"]["effort"], "medium");
+
+        assert!(paths.read(Path::new("/root/.codex/sessions/../auth.json")).is_err());
+        assert!(paths.read(Path::new("/root/.codex/config.toml")).is_err());
     }
 }

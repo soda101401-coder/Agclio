@@ -238,8 +238,7 @@ object LocalServerManager {
                 }
                 try {
                     val home = when (runtime) {
-                        is RuntimeEnvironment.IndependentLinux -> File(
-                            LinuxEnvironmentManager.rootfs(context, runtime.distro), runtime.homePath.removePrefix("/"))
+                        is RuntimeEnvironment.IndependentLinux -> AgentPersistentStorage.hostAgyHome(context)
                         else -> File(runtime.homePath)
                     }.canonicalFile
                     check(home.isDirectory) { "AGY environment HOME unavailable" }
@@ -484,6 +483,10 @@ object LocalServerManager {
         }
 
     internal fun activeRustHost(): RustLocalBridge.Session? = rustHost?.takeIf(::isCurrentRustHost)
+
+    /** True when local CLI host or local terminal sessions are actively running. */
+    fun hasActiveLocalRuntime(): Boolean =
+        activeRustHost() != null || LocalTerminalManager.sessions.value.isNotEmpty()
 
     // Explicit local retirement also works after the UI selects remote mode.
     internal fun localHostForCleanup(): RustLocalBridge.Session? = rustHost?.takeIf { it.isAlive }

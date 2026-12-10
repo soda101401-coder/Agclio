@@ -43,6 +43,37 @@ object AttachedFiles {
     private val EXT_SAFE = Regex("[a-z0-9]{1,16}")
     private val recordJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
+    /** In-memory draft references (`blob/local key -> attachment IDs`) preventing duplicate-draft mis-deletion and orphan GC. */
+    private val draftHolds = mutableMapOf<String, MutableSet<String>>()
+
+    @Synchronized
+    internal fun acquireDraftHold(key: String, holderId: String) {
+        if (key.isBlank() || holderId.isBlank()) return
+        draftHolds.getOrPut(key) { mutableSetOf() }.add(holderId)
+    }
+
+    @Synchronized
+    internal fun releaseDraftHold(key: String, holderId: String): Boolean {
+        val holders = draftHolds[key] ?: return true
+        holders.remove(holderId)
+        if (holders.isEmpty()) {
+            draftHolds.remove(key)
+            return true
+        }
+        return false
+    }
+
+    @Synchronized
+    internal fun hasDraftHold(key: String): Boolean = !draftHolds[key].isNullOrEmpty()
+
+    @Synchronized
+    internal fun activeDraftKeys(): Set<String> = draftHolds.keys.toSet()
+
+    @Synchronized
+    internal fun clearDraftHoldsForTest() {
+        draftHolds.clear()
+    }
+
     @kotlinx.serialization.Serializable
     private data class MessageCopy(val attachment: ChatAttachment, val payloadHash: String?)
 
@@ -140,6 +171,7 @@ object AttachedFiles {
         maxBytes: Long = Long.MAX_VALUE,
     ): ChatAttachment {
         val file = saveBlobToDir(blobsDir(context), source, originalName, maxBytes)
+        acquireDraftHold(BLOB_PREFIX + file.name, attachment.id)
         val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         return attachment.copy(
             localUri = uri.toString(),
@@ -203,7 +235,9 @@ object AttachedFiles {
                 atomic.failWrite(stream)
                 throw failure
             }
-            rememberKeys(context, chatId, copies.mapNotNull { localKey(context, it) }.toSet() + (MESSAGE_PREFIX + hash))
+            val keys = copies.mapNotNull { att -> localKey(context, att)?.let { it to att.id } }
+            rememberKeys(context, chatId, keys.map { it.first }.toSet() + (MESSAGE_PREFIX + hash))
+            keys.forEach { (key, holderId) -> releaseDraftHold(key, holderId) }
         } catch (failure: Exception) {
             android.util.Log.w("AttachedFiles", "Could not associate native message attachments", failure)
         }
@@ -330,6 +364,8 @@ object AttachedFiles {
     @Synchronized
     fun discardLocal(context: Context, attachment: ChatAttachment) {
         val key = localKey(context, attachment) ?: return
+        releaseDraftHold(key, attachment.id)
+        if (hasDraftHold(key)) return
         if (index(context).all.values.any { key in (it as? Set<*>).orEmpty() }) return
         if (key.startsWith(BLOB_PREFIX)) {
             val blobName = key.removePrefix(BLOB_PREFIX)
@@ -380,7 +416,7 @@ object AttachedFiles {
             key.startsWith(BLOB_PREFIX) -> {
                 val blobName = key.removePrefix(BLOB_PREFIX)
                 if (BLOB_NAME.matches(blobName)) synchronized(this) {
-                    if (index(context).all.values.none { key in (it as? Set<*>).orEmpty() })
+                    if (!hasDraftHold(key) && index(context).all.values.none { key in (it as? Set<*>).orEmpty() })
                         blobFile(context, blobName).delete()
                 }
                 false
@@ -388,7 +424,7 @@ object AttachedFiles {
             key.startsWith(LOCAL_PREFIX) -> {
                 val id = key.removePrefix(LOCAL_PREFIX)
                 if (LOCAL_ID.matches(id)) synchronized(this) {
-                    if (index(context).all.values.none { key in (it as? Set<*>).orEmpty() })
+                    if (!hasDraftHold(key) && index(context).all.values.none { key in (it as? Set<*>).orEmpty() })
                         localDirectory(context, id).deleteRecursively()
                 }
                 false
@@ -407,7 +443,7 @@ object AttachedFiles {
      */
     @Synchronized
     fun scanOrphans(context: Context, gracePeriodMs: Long = ORPHAN_GRACE_PERIOD_MS): OrphanReport {
-        val referenced = referencedKeys(context)
+        val referenced = referencedKeys(context) + activeDraftKeys()
         return scanOrphansInDirectory(rootDir(context), referenced, System.currentTimeMillis(), gracePeriodMs)
     }
 
@@ -638,9 +674,10 @@ object AttachedFiles {
     /** Remembers the copies [refs] use under chat [chatId]. */
     @Synchronized
     fun rememberCopies(context: Context, chatId: String, refs: List<Ref>, attachments: List<ChatAttachment> = emptyList()) {
-        val folders = (refs.mapNotNull { uploadFolderOf(it.path) } +
-            attachments.mapNotNull { localKey(context, it) }).toSet()
+        val attachmentKeys = attachments.mapNotNull { att -> localKey(context, att)?.let { it to att.id } }
+        val folders = (refs.mapNotNull { uploadFolderOf(it.path) } + attachmentKeys.map { it.first }).toSet()
         rememberKeys(context, chatId, folders)
+        attachmentKeys.forEach { (key, holderId) -> releaseDraftHold(key, holderId) }
     }
 
     private fun rememberKeys(context: Context, chatId: String, keys: Set<String>) {
