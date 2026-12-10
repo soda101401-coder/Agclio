@@ -6,6 +6,8 @@ import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -762,9 +764,12 @@ object RustClaudeRuntime {
                 val executable = try { RustClaudeLinux.executable(runtime) } catch (_: java.io.IOException) {
                     return@withLock JSONObject().put("success", true).put("installed", false).toString()
                 }
-                val version = runtime.executeArgv(listOf(executable, "--version"), timeoutSeconds = 15)
+                val (version, auth) = coroutineScope {
+                    val versionDeferred = async { runtime.executeArgv(listOf(executable, "--version"), timeoutSeconds = 15) }
+                    val authDeferred = async { runtime.executeArgv(listOf(executable, "auth", "status"), timeoutSeconds = 20) }
+                    versionDeferred.await() to authDeferred.await()
+                }
                 check(version.exitCode == 0) { "Claude version probe failed." }
-                val auth = runtime.executeArgv(listOf(executable, "auth", "status"), timeoutSeconds = 20)
                 check(auth.exitCode in setOf(0, 1)) { "Claude authentication status failed." }
                 check(stillRuntime())
                 return@withLock JSONObject().put("success", true).put("installed", true)
@@ -810,11 +815,18 @@ object RustClaudeRuntime {
                     .put("error", "Claude executable not found in the selected runtime.").toString()
             }
             val result = if (operation == "status") {
-                val version = runtime.executeArgv(listOf(executable.absolutePath, "--version"),
-                    timeoutSeconds = 15, workingDir = directory.absolutePath, environment = environment)
+                val (version, auth) = coroutineScope {
+                    val versionDeferred = async {
+                        runtime.executeArgv(listOf(executable.absolutePath, "--version"),
+                            timeoutSeconds = 15, workingDir = directory.absolutePath, environment = environment)
+                    }
+                    val authDeferred = async {
+                        runtime.executeArgv(listOf(executable.absolutePath, "auth", "status"),
+                            timeoutSeconds = 20, workingDir = directory.absolutePath, environment = environment)
+                    }
+                    versionDeferred.await() to authDeferred.await()
+                }
                 check(version.exitCode == 0 && version.output.trim().length in 1..512) { "Claude version probe failed." }
-                val auth = runtime.executeArgv(listOf(executable.absolutePath, "auth", "status"),
-                    timeoutSeconds = 20, workingDir = directory.absolutePath, environment = environment)
                 check(auth.exitCode in setOf(0, 1)) { "Claude authentication status failed." }
                 JSONObject().put("success", true).put("installed", true)
                     .put("version", version.output.trim()).put("auth", JSONObject(auth.output))

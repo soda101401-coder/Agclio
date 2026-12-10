@@ -376,8 +376,9 @@ class DshTranscript(
                     val sourceKind = (data["source"] as? JsonObject)?.str("kind")
                     if (sourceKind != null && sourceKind != "user") continue
                     val parts = data["content"] as? JsonArray
-                    val text = extractPartsByType(parts, "text")
-                    val attachments = extractAttachments(parts, seq)
+                    val rawText = extractPartsByType(parts, "text")
+                    val (text, refAttachments) = ai.antigem.data.files.AttachedFiles.extract(rawText, "dsh-u-$seq")
+                    val attachments = extractAttachments(parts, seq) + refAttachments
                     if (text.isBlank() && attachments.isEmpty()) continue
                     result += ChatMessage(
                         id = "dsh-u-$seq",

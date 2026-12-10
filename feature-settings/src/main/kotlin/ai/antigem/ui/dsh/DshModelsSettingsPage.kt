@@ -268,20 +268,10 @@ fun DshModelsSettingsPage(
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         if (!connected) {
-            DsCard {
-                Text("DSH 引擎尚未连接", style = AntiGemDesign.typography.rowTitle)
-                Text(
-                    "接入和管理第三方模型提供方需要先连接本地或远程 DSH 引擎。",
-                    style = AntiGemDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(4.dp))
-                DsButton(
-                    text = "连接本地 DSH 引擎",
-                    leadingIcon = DsRoundedIcons.Play,
-                    onClick = { backend.start(autoInstallIfMissing = false) }
-                )
-            }
+            DshNotConnectedCard(
+                backend = backend,
+                subtitle = "接入和管理第三方模型提供方需要先连接本地或远程 DSH 引擎。"
+            )
             return@Column
         }
 

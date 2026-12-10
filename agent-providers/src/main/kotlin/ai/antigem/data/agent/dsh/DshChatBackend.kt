@@ -636,13 +636,39 @@ class DshChatBackend(
                     fileReceiptIds += receiptId
                 }
             }
+            val refs = ai.antigem.data.files.AttachedFiles.refsOf(atts)
+            val wireText = if (refs.isEmpty()) text else listOf(text, ai.antigem.data.files.AttachedFiles.block(refs))
+                .filter { it.isNotBlank() }.joinToString("\n\n")
             val firstToken = text.substringBefore(' ').substringBefore('\n')
-            val isHostSlashCommand = images.isEmpty() && fileReceiptIds.isEmpty() && firstToken.startsWith("/") &&
+            val isHostSlashCommand = images.isEmpty() && fileReceiptIds.isEmpty() && refs.isEmpty() && firstToken.startsWith("/") &&
                 service.slashCommands.value.any { it.type == "command" && it.command.equals(firstToken, ignoreCase = true) }
+            if (!isHostSlashCommand) {
+                val conv = service.currentConversation.value
+                val workspaceUri = conv?.workspaceUri
+                val checkpointRuntime = if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) null else service.nativeRuntimeId()
+                val checkpointStorage = if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() || checkpointRuntime != null) {
+                    ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(checkpointRuntime)
+                } else null
+                if (checkpointStorage != null && ai.antigem.data.checkpoint.ProjectCheckpoints.mayCheckpoint(workspaceUri, checkpointStorage)) {
+                    val sessionId = service.ensureActiveSessionId().getOrNull()
+                    if (sessionId != null) {
+                        val afterSeq = service.messages.value.lastOrNull { it.role == ai.antigem.domain.model.MessageRole.USER }?.sequence ?: 0
+                        val tempKey = "dsh-pending-${java.util.UUID.randomUUID()}"
+                        val checkpoint = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(
+                                AgentKind.DSH, sessionId, workspaceUri, tempKey, text, storage = checkpointStorage
+                            )
+                        }
+                        if (checkpoint != null) {
+                            service.registerPendingCheckpoint(sessionId, workspaceUri, afterSeq, checkpoint)
+                        }
+                    }
+                }
+            }
             val result = if (isHostSlashCommand) {
                 service.executeSlashCommand(text).map { "cmd-${System.currentTimeMillis()}" }
             } else {
-                service.sendMessage(text, images = images, fileReceiptIds = fileReceiptIds)
+                service.sendMessage(wireText, images = images, fileReceiptIds = fileReceiptIds)
             }
             result.onSuccess { reqId -> onAccepted(reqId) }
                 .onFailure { err ->
@@ -665,6 +691,9 @@ class DshChatBackend(
             name = name.takeIf { it.isNotBlank() }
         )
     }
+
+    override fun checkpointKey(message: ChatMessage): String? =
+        message.id.takeIf { it.startsWith("dsh-u-") }
 
     override fun stopStreaming() {
         scope.launch { service.stopStreaming() }

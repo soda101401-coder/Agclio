@@ -1564,20 +1564,48 @@ internal fun DshSkillsPage(backend: DshChatBackend) {
 }
 
 @Composable
-private fun DshNotConnectedCard(backend: DshChatBackend) {
+internal fun DshNotConnectedCard(
+    backend: DshChatBackend,
+    subtitle: String = "插件管理、插件市场和实时 MCP 管理器需要连接到本地或远程 DSH 引擎后才能使用。",
+    fullWidthButton: Boolean = false
+) {
+    val runtimeStatus by backend.runtimeStatus.collectAsState()
+    val isStarting = runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.STARTING
+    val isInstalling = runtimeStatus.phase == ai.antigem.data.local.DshLocalRuntime.Phase.INSTALLING
+    val isBusy = isStarting || isInstalling
     SettingsContentCard {
-        Text("DSH 引擎尚未连接", style = AntiGemDesign.typography.rowTitle)
+        Text(
+            text = when {
+                isInstalling -> "正在安装本地 DSH 引擎"
+                isStarting -> "正在启动本地 DSH 引擎"
+                else -> "DSH 引擎尚未连接"
+            },
+            style = AntiGemDesign.typography.rowTitle
+        )
         Spacer(Modifier.height(4.dp))
         Text(
-            "插件管理、插件市场和实时 MCP 管理器需要连接到本地或远程 DSH 引擎后才能使用。",
+            text = when {
+                isInstalling -> "正在本地运行环境中安装 @deepseek-ai/dsh，完成后将自动连接。"
+                isStarting -> "本地 DSH 引擎正在后台预热加载，就绪后会自动连接并刷新此页面。"
+                !runtimeStatus.error.isNullOrBlank() -> "$subtitle
+最近错误：${runtimeStatus.error}"
+                else -> subtitle
+            },
             style = AntiGemDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(10.dp))
         DsButton(
-            text = "连接本地 DSH 引擎",
-            leadingIcon = DsRoundedIcons.Play,
-            onClick = { backend.start(autoInstallIfMissing = false) }
+            text = when {
+                isInstalling -> "正在安装…"
+                isStarting -> "正在启动…"
+                else -> "连接本地 DSH 引擎"
+            },
+            leadingIcon = if (isBusy) null else DsRoundedIcons.Play,
+            loading = isBusy,
+            enabled = !isBusy,
+            onClick = { backend.start(autoInstallIfMissing = false) },
+            modifier = if (fullWidthButton) Modifier.fillMaxWidth() else Modifier
         )
     }
 }

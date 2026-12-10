@@ -842,13 +842,20 @@ object LocalServerManager {
             }
             host
         }
-        if (RuntimeExecutionAgent.AGY in services && supportsAgyHub(app, runtime)) {
+        val startingAgyHub = RuntimeExecutionAgent.AGY in services && supportsAgyHub(app, runtime)
+        if (startingAgyHub) {
             launchAgyHubStart(app, runtime.id, restart, warmupHost, runtime)
         }
         if (!runtime.supportsStdio) return
-        if (RuntimeExecutionAgent.CODEX in services && RustCodexRuntime.managesLocal(app) && RustCodexRuntime.isAgentEnabled(app)) {
+        val startingCodex = RuntimeExecutionAgent.CODEX in services &&
+            RustCodexRuntime.managesLocal(app) && RustCodexRuntime.isAgentEnabled(app)
+        val startingOpenCode = RuntimeExecutionAgent.OPENCODE in services &&
+            (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux) &&
+            RustOpenCodeRuntime.isAgentEnabled(app)
+        if (startingCodex) {
             managerScope.launch {
                 try {
+                    if (startingAgyHub) delay(600L)
                     RustCodexRuntime.bind(app, restart, runtime.id, warmupHost, runtime)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -859,11 +866,15 @@ object LocalServerManager {
                 }
             }
         }
-        if (RuntimeExecutionAgent.OPENCODE in services &&
-            (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux) &&
-            RustOpenCodeRuntime.isAgentEnabled(app)) {
+        if (startingOpenCode) {
             managerScope.launch {
                 try {
+                    val openCodeDelayMs = when {
+                        startingAgyHub && startingCodex -> 1_200L
+                        startingAgyHub || startingCodex -> 600L
+                        else -> 0L
+                    }
+                    if (openCodeDelayMs > 0L) delay(openCodeDelayMs)
                     RustOpenCodeRuntime.bind(app, restart, runtime.id, warmupHost, runtime)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -878,6 +889,7 @@ object LocalServerManager {
             !DshLocalRuntime.usesRemoteEndpoint(app)) {
             managerScope.launch {
                 try {
+                    if (startingAgyHub || startingCodex || startingOpenCode) delay(1_800L)
                     DshLocalRuntime.prewarmIfInstalled(app, restart = restart, hostProvider = warmupHost)
                 } catch (cancelled: CancellationException) {
                     throw cancelled

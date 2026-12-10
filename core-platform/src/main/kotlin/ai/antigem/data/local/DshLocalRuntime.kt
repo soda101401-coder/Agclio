@@ -3,6 +3,7 @@ package ai.antigem.data.local
 import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.domain.model.AgentKind
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,9 +13,158 @@ import kotlinx.coroutines.flow.asStateFlow
  * (`@deepseek-ai/dsh`, `dsh web`) lifecycle and reactive UI/service [status].
  */
 object DshLocalRuntime {
+    private const val TAG = "DshLocalRuntime"
     private const val DEFAULT_PORT = 3080
     private const val DEEPSEEK_API_KEY_ENV = "DEEPSEEK_API_KEY"
+    private const val PREFS_NAME = "dsh_prefs"
+    private const val KEY_HEADLESS_FAST_BOOT = "headless_fast_boot"
+    private const val KEY_DISABLED_OPTIONAL_MODULES = "disabled_optional_modules"
+    private const val STARTUP_PATCH_FILENAME = "agclio-startup-trim.patch.yml"
     const val NPM_PACKAGE = "@deepseek-ai/dsh"
+
+    /**
+     * Optional built-in DSH tool/feature groups from `@deepseek-ai/dsh-base` and
+     * `@deepseek-ai/dsh-web-app` that users may disable via `--patch` to reduce startup
+     * latency and tool-list noise. All modules remain enabled by default.
+     */
+    enum class OptionalModule(
+        val id: String,
+        val label: String,
+        val description: String,
+        val rowIds: List<String>
+    ) {
+        OFFICE(
+            id = "office",
+            label = "办公套件与技能",
+            description = "Office 文档处理及工作区依赖工具",
+            rowIds = listOf("office-kit", "skill-office", "workspace-dependencies")
+        ),
+        WEB_SEARCH(
+            id = "web_search",
+            label = "内置联网搜索",
+            description = "DeepSeek 网页搜索与网页抓取工具",
+            rowIds = listOf("tool-web", "web-search-deepseek")
+        ),
+        SUBAGENT(
+            id = "subagent",
+            label = "子智能体与团队",
+            description = "多 Agent 派发、分叉与团队协作工具",
+            rowIds = listOf("tool-subagent", "tool-subagent-fork", "tool-subagent-control", "tool-agent-team")
+        ),
+        WORKFLOW(
+            id = "workflow",
+            label = "工作流引擎",
+            description = "结构化工作流与 PTC 编排工具",
+            rowIds = listOf("tool-workflow", "workflow-ptc")
+        ),
+        GOAL_TODO(
+            id = "goal_todo",
+            label = "目标与待办清单",
+            description = "长周期目标追踪与任务清单工具",
+            rowIds = listOf("tool-goal", "command-goal", "goal", "tool-todo")
+        ),
+        PLAN_MODE(
+            id = "plan_mode",
+            label = "计划模式",
+            description = "执行前先规划确认的 Plan 模式",
+            rowIds = listOf("plan-mode")
+        ),
+        SCHEDULE(
+            id = "schedule",
+            label = "定时任务引擎",
+            description = "周期、单次与 Cron 定时执行调度器",
+            rowIds = listOf("schedule")
+        );
+
+        companion object {
+            fun fromId(id: String): OptionalModule? = entries.firstOrNull { it.id == id }
+        }
+    }
+
+    /**
+     * Cordis `--patch` rows disabling browser-only and desktop-GUI plugins from
+     * `@deepseek-ai/dsh-web-app/cordis.patch.yml` when [isHeadlessFastBootEnabled] is on.
+     *
+     * `@deepseek-ai/cordis-plugin-include`'s `applyPatches` skips unknown IDs with a warning,
+     * so this overlay stays forward/backward-compatible across `@deepseek-ai/dsh` versions.
+     */
+    /**
+     * Always-safe rows disabled even when full official Web UI is kept enabled:
+     * - `client-hmr`: dev-only 500ms `statSync` file poller for live-reloading edited frontend bundles
+     *   (burns PRoot `ptrace` CPU/battery continuously on Android with zero user-facing function).
+     * - `desktop-product-telemetry`: desktop OTEL product telemetry.
+     */
+    private val ALWAYS_SAFE_DISABLED_ROW_IDS = listOf(
+        "client-hmr",
+        "desktop-product-telemetry",
+    )
+
+    private val HEADLESS_WEB_DISABLED_ROW_IDS = listOf(
+        "modules",
+        "open-in-app",
+        "directory-picker",
+        "product-analytics",
+        "cordis-client-runner",
+        "locale",
+        "shortcuts",
+        "resources",
+        "entry-customization",
+        "ui-file-actions",
+        "ui-context-menu",
+        "ui-open-in-app",
+        "ui-settings-account",
+        "ui-account-notifications",
+        "ui-theme",
+        "ui-shortcuts",
+        "ui-layout",
+        "ui-renderer",
+        "ui-session",
+        "ui-sidebar",
+        "ui-sidebar-right",
+        "ui-sidebar-documentpreview",
+        "ui-sidebar-browser",
+        "ui-sidebar-terminal",
+        "ui-sidebar-files",
+        "ui-settings",
+        "ui-settings-general",
+        "ui-settings-models",
+        "ui-plugin-manager",
+        "ui-settings-plugin-inventory",
+        "ui-conversation",
+        "ui-approval",
+        "ui-chat",
+        "ui-brand-official",
+        "ui-attachment",
+        "ui-file-drag",
+        "ui-tool",
+        "ui-cordis",
+        "ui-deliverables",
+        "ui-workspace",
+        "ui-workflow-run",
+        "ui-input-trigger",
+        "ui-commands",
+        "ui-skill",
+        "ui-agent-team",
+        "ui-subagent",
+        "ui-reference",
+        "ui-secret-mask",
+        "ui-jobs",
+        "ui-schedule",
+        "ui-goal",
+        "ui-message-feedback",
+        "ui-model-selection",
+        "ui-permission",
+        "ui-agent-preset",
+        "ui-settings-session-log",
+        "ui-settings-plugins",
+        "ui-settings-shell",
+        "ui-settings-agent-loop",
+        "ui-settings-subagent",
+        "ui-settings-web-search",
+        "ui-plan",
+        "ui-user-questions",
+        "ui-trajectory",
+    )
 
     enum class Phase {
         STOPPED,
@@ -51,6 +201,67 @@ object DshLocalRuntime {
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status.asStateFlow()
 
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    /** Opt-in headless fast boot (default OFF to preserve full official Web UI). */
+    fun isHeadlessFastBootEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_HEADLESS_FAST_BOOT, false)
+
+    fun setHeadlessFastBootEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_HEADLESS_FAST_BOOT, enabled).apply()
+    }
+
+    /** Optional built-in modules disabled by the user (default empty = all enabled). */
+    fun disabledOptionalModules(context: Context): Set<OptionalModule> =
+        prefs(context).getStringSet(KEY_DISABLED_OPTIONAL_MODULES, emptySet())
+            .orEmpty()
+            .mapNotNullTo(linkedSetOf()) { OptionalModule.fromId(it) }
+
+    fun setOptionalModuleDisabled(context: Context, module: OptionalModule, disabled: Boolean) {
+        val updated = disabledOptionalModules(context).mapTo(linkedSetOf()) { it.id }
+        if (disabled) updated.add(module.id) else updated.remove(module.id)
+        prefs(context).edit().putStringSet(KEY_DISABLED_OPTIONAL_MODULES, updated).apply()
+    }
+
+    private fun prepareStartupPatchGuestPath(context: Context, runtime: RuntimeEnvironment): String? {
+        val guestCacheDir = "${runtime.homePath}/.cache/dsh-node-compile-cache"
+        runCatching {
+            RuntimeEnvironments.guestHostFile(context, runtime, guestCacheDir)?.mkdirs()
+        }
+        val disabledRows = buildList {
+            addAll(ALWAYS_SAFE_DISABLED_ROW_IDS)
+            if (isHeadlessFastBootEnabled(context)) {
+                addAll(HEADLESS_WEB_DISABLED_ROW_IDS)
+            }
+            for (module in disabledOptionalModules(context)) {
+                addAll(module.rowIds)
+            }
+        }.distinct()
+        if (disabledRows.isEmpty()) return null
+
+        val yaml = buildString {
+            appendLine("# Generated by Agclio: user-selected dsh web startup trim overlay.")
+            for (rowId in disabledRows) {
+                appendLine("- id: $rowId")
+                appendLine("  disabled: true")
+            }
+        }
+        val guestPatchPath = "${runtime.homePath}/.dsh/$STARTUP_PATCH_FILENAME"
+        return runCatching {
+            val hostFile = RuntimeEnvironments.guestHostFile(context, runtime, guestPatchPath)
+                ?: return null
+            hostFile.parentFile?.mkdirs()
+            val existing = if (hostFile.isFile) runCatching { hostFile.readText(Charsets.UTF_8) }.getOrNull() else null
+            if (existing != yaml) {
+                hostFile.writeText(yaml, Charsets.UTF_8)
+            }
+            if (hostFile.isFile) guestPatchPath else null
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to materialize DSH startup patch overlay for ${runtime.id}: ${err.message}")
+        }.getOrNull()
+    }
+
     private val daemon = RustManagedDaemon(
         spec = RustManagedDaemon.Spec(
             id = "dsh",
@@ -61,9 +272,31 @@ object DshLocalRuntime {
             apiPrefix = "/api/local/dsh",
             defaultPort = DEFAULT_PORT,
             strippedEnvKeys = setOf(DEEPSEEK_API_KEY_ENV),
-            defaultEnv = { runtime -> mapOf("DSH_HOME" to "${runtime.homePath}/.dsh") },
+            defaultEnv = { runtime ->
+                mapOf(
+                    "DSH_HOME" to "${runtime.homePath}/.dsh",
+                    "NODE_COMPILE_CACHE" to "${runtime.homePath}/.cache/dsh-node-compile-cache",
+                    "DSH_TELEMETRY_DISABLED" to "1",
+                )
+            },
             buildArgv = { binary, port ->
                 listOf(binary, "web", "--host", "127.0.0.1", "--port", port.toString(), "--no-open")
+            },
+            buildArgvForRuntime = { context, runtime, binary, port ->
+                val patchPath = prepareStartupPatchGuestPath(context, runtime)
+                buildList {
+                    add(binary)
+                    add("web")
+                    if (!patchPath.isNullOrBlank()) {
+                        add("--patch")
+                        add(patchPath)
+                    }
+                    add("--host")
+                    add("127.0.0.1")
+                    add("--port")
+                    add(port.toString())
+                    add("--no-open")
+                }
             },
         ),
         onStateChanged = { _status.value = it.toStatus() },
@@ -75,8 +308,7 @@ object DshLocalRuntime {
         !AgentPreferences.hasChosenSync(context) || AgentKind.DSH in AgentPreferences.enabledSync(context)
 
     fun usesRemoteEndpoint(context: Context): Boolean =
-        context.applicationContext
-            .getSharedPreferences("dsh_prefs", Context.MODE_PRIVATE)
+        prefs(context)
             .getString("remote_base_url", "")
             .orEmpty()
             .isNotBlank()

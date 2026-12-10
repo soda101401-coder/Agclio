@@ -1601,7 +1601,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             AgentKind.CODEX -> codexBackend.deleteQueued(id)
             AgentKind.AGY -> agyBackend.deleteQueued(id)
             AgentKind.DSH -> dshBackend.deleteQueued(id)
-            AgentKind.CLAUDE, AgentKind.OPENCODE -> Unit
+            AgentKind.CLAUDE -> claudeBackend.deleteQueued(id)
+            AgentKind.OPENCODE -> Unit
         }
     }
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) {

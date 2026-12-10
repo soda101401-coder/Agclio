@@ -27,6 +27,7 @@ import java.net.ServerSocket
 import java.net.URI
 import java.net.URLDecoder
 import java.util.ArrayDeque
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -58,6 +59,7 @@ internal class RustManagedDaemon(
         val strippedEnvKeys: Set<String> = emptySet(),
         val defaultEnv: (RuntimeEnvironment) -> Map<String, String> = { emptyMap() },
         val buildArgv: (binary: String, port: Int) -> List<String>,
+        val buildArgvForRuntime: ((Context, RuntimeEnvironment, String, Int) -> List<String>)? = null,
     )
 
     enum class Phase { STOPPED, INSTALLING, STARTING, RUNNING, ERROR }
@@ -117,6 +119,7 @@ internal class RustManagedDaemon(
     private val lifecycleMutex = Mutex()
     private val logLock = Any()
     private val logRing = ArrayDeque<String>(spec.maxRecentLogLines)
+    private val binaryCache = ConcurrentHashMap<String, String>()
     @Volatile
     private var lastInstallLogPublishMs = 0L
 
@@ -142,10 +145,36 @@ internal class RustManagedDaemon(
         }
     }
 
-    fun resolveBinary(runtime: RuntimeEnvironment): String? {
-        RuntimeEnvironments.resolveManagedCli(runtime, spec.cliName)?.let { return it }
+    fun resolveBinary(context: Context, runtime: RuntimeEnvironment): String? {
+        binaryCache[runtime.id]?.let { cached ->
+            val host = RuntimeEnvironments.guestHostFile(context, runtime, cached)
+            if (host != null && host.isFile && host.canExecute()) return cached
+            binaryCache.remove(runtime.id, cached)
+        }
+        RuntimeEnvironments.resolveManagedCli(runtime, spec.cliName)?.let {
+            binaryCache[runtime.id] = it
+            return it
+        }
+        // Fast host-side check for standard global npm/pnpm/system bin locations to avoid
+        // spawning a PRoot subprocess just to run PATH lookup on every prewarm/probe.
+        if (runtime is RuntimeEnvironment.IndependentLinux) {
+            val candidates = listOf(
+                "${runtime.homePath}/.local/bin/${spec.cliName}",
+                "${runtime.homePath}/.npm-global/bin/${spec.cliName}",
+                "/usr/local/bin/${spec.cliName}",
+                "/usr/bin/${spec.cliName}",
+            )
+            for (guestPath in candidates) {
+                val host = RuntimeEnvironments.guestHostFile(context, runtime, guestPath)
+                if (host != null && host.isFile && host.canExecute()) {
+                    binaryCache[runtime.id] = guestPath
+                    return guestPath
+                }
+            }
+        }
         return try {
             runtime.resolveExecutable(spec.cliName, runtime.homePath, sanitizedBaseEnv(runtime))
+                .also { binaryCache[runtime.id] = it }
         } catch (_: RuntimeExecutableNotFound) {
             null
         }
@@ -155,7 +184,7 @@ internal class RustManagedDaemon(
     suspend fun probe(context: Context): State = withContext(Dispatchers.IO) {
         val runtime = currentSupportedRuntime(context)
 
-        val binary = runtime?.let(::resolveBinary)
+        val binary = runtime?.let { resolveBinary(context, it) }
         val nativeStatus = runtime?.let {
             runCatching { queryStatus(context, it.id, ensureHost = false) }.getOrNull()
         }
@@ -210,7 +239,8 @@ internal class RustManagedDaemon(
             lastInstallLogPublishMs = 0L
             appendLog("准备在 ${runtime.id} 中安装 ${spec.npmPackage}...")
             publishState(_state.value.copy(phase = Phase.INSTALLING, runtimeId = runtime.id, error = null, recentLogs = snapshotLogs()))
-            installInRuntime(runtime) { line ->
+            binaryCache.remove(runtime.id)
+            installInRuntime(context, runtime) { line ->
                 publishInstallLogLine(line)
                 onProgressLine(line)
             }.fold(
@@ -251,7 +281,7 @@ internal class RustManagedDaemon(
         hostProvider: (suspend () -> RustLocalBridge.Session)? = null,
     ): NativeSession? = withContext(Dispatchers.IO) {
         val runtime = currentSupportedRuntime(context) ?: return@withContext null
-        if (resolveBinary(runtime) == null) return@withContext null
+        if (resolveBinary(context, runtime) == null) return@withContext null
         if (restart) {
             restart(context, preferredPort = preferredPort, hostProvider = hostProvider)
         } else {
@@ -284,7 +314,7 @@ internal class RustManagedDaemon(
             val existingSession = existingStatus?.takeIf { it.running }?.session
             val existingHost = existingStatus?.host
             if (existingSession != null && existingHost != null) {
-                val binary = resolveBinary(runtime)
+                val binary = resolveBinary(context, runtime)
                 val binding = syncBinding(context, existingHost, existingSession)
                 publishState(
                     runningState(
@@ -297,7 +327,7 @@ internal class RustManagedDaemon(
                 return@withContext existingSession
             }
 
-            var binary = resolveBinary(runtime)
+            var binary = resolveBinary(context, runtime)
             if (binary == null && autoInstallIfMissing) {
                 clearLogs()
                 lastInstallLogPublishMs = 0L
@@ -403,6 +433,7 @@ internal class RustManagedDaemon(
     }
 
     private suspend fun installInRuntime(
+        context: Context,
         runtime: RuntimeEnvironment,
         onProgressLine: suspend (String) -> Unit,
     ): Result<String> = RuntimeEnvironments.withUse(runtime) {
@@ -433,7 +464,7 @@ internal class RustManagedDaemon(
                     environment = pnpmEnv,
                 ) { line -> onProgressLine(redactSensitive(line)) }
                 if (pnpmResult.exitCode == 0) {
-                    val binary = resolveBinary(runtime)
+                    val binary = resolveBinary(context, runtime)
                     if (binary != null) {
                         return@withUse Result.success(binary)
                     }
@@ -468,7 +499,7 @@ internal class RustManagedDaemon(
                     IOException("安装 ${spec.npmPackage} 失败 (exit=${result.exitCode}): ${redactSensitive(result.output).takeLast(300)}")
                 )
             }
-            val binary = resolveBinary(runtime) ?: return@withUse Result.failure(
+            val binary = resolveBinary(context, runtime) ?: return@withUse Result.failure(
                 IOException("安装完成但未找到 ${spec.cliName} 可执行文件，请检查 npm 全局 bin 路径")
             )
             Result.success(binary)
@@ -499,7 +530,8 @@ internal class RustManagedDaemon(
                 val pendingHost = async { hostProvider?.invoke() ?: LocalServerManager.ensureRustHost(app) }
                 val builtPlan = runtime.buildLaunchPlan(
                     RuntimeLaunchRequest(
-                        argv = spec.buildArgv(binary, port),
+                        argv = spec.buildArgvForRuntime?.invoke(app, runtime, binary, port)
+                            ?: spec.buildArgv(binary, port),
                         workingDirectory = runtime.homePath,
                         environment = sanitizedBaseEnv(runtime),
                     )

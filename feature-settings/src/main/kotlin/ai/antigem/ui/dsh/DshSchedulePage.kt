@@ -100,22 +100,11 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         if (!connected) {
-            SettingsContentCard {
-                Text("DSH 引擎尚未连接", style = AntiGemDesign.typography.rowTitle)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "定时任务需要连接到本地或远程 DSH 引擎后才能查看与管理。",
-                    style = AntiGemDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                DsButton(
-                    text = "连接本地 DSH 引擎",
-                    leadingIcon = Icons.Outlined.PlayArrow,
-                    onClick = { backend.start(autoInstallIfMissing = false) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            DshNotConnectedCard(
+                backend = backend,
+                subtitle = "定时任务需要连接到本地或远程 DSH 引擎后才能查看与管理。",
+                fullWidthButton = true
+            )
             return@Column
         }
 

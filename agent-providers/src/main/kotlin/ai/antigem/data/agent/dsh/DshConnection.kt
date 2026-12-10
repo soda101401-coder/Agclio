@@ -247,16 +247,20 @@ class DshConnection(
             }
         }
 
-        fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .proxy(Proxy.NO_PROXY)
-            // Keep idle timeout below Node.js http.Server's 5s keepAliveTimeout to avoid
-            // stale keep-alive sockets raising "unexpected end of stream" on loopback.
-            .connectionPool(ConnectionPool(5, 3, TimeUnit.SECONDS))
-            .retryOnConnectionFailure(true)
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS)
-            .writeTimeout(60, TimeUnit.SECONDS)
-            .pingInterval(15, TimeUnit.SECONDS)
-            .build()
+        private val sharedHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .proxy(Proxy.NO_PROXY)
+                // Keep idle timeout below Node.js http.Server's 5s keepAliveTimeout to avoid
+                // stale keep-alive sockets raising "unexpected end of stream" on loopback.
+                .connectionPool(ConnectionPool(5, 3, TimeUnit.SECONDS))
+                .retryOnConnectionFailure(true)
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(120, TimeUnit.SECONDS)
+                .writeTimeout(60, TimeUnit.SECONDS)
+                .pingInterval(15, TimeUnit.SECONDS)
+                .build()
+        }
+
+        fun defaultHttpClient(): OkHttpClient = sharedHttpClient
     }
 }

@@ -105,13 +105,13 @@ class AgyBridgeService(
         }
         .build()
 
-    // Dedicated WebSocket client for live bridge monitoring with 1s connect timeout and 1s heartbeat ping
-    // (remote: 10s connect and a 15s heartbeat, so mobile-network hiccups reconnect instead of flapping Offline)
+    // Dedicated WebSocket client for live bridge monitoring with 1s local / 10s remote connect timeout
+    // and a 15s heartbeat ping (loopback process exits deliver immediate TCP FIN/RST without 1s wakeups).
     val wsClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(if (AuthPreferences.isRemoteEndpoint()) 10000 else 1000, TimeUnit.MILLISECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .writeTimeout(if (AuthPreferences.isRemoteEndpoint()) 10 else 3, TimeUnit.SECONDS)
-        .pingInterval(if (AuthPreferences.isRemoteEndpoint()) 15 else 1, TimeUnit.SECONDS)
+        .pingInterval(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
         .addInterceptor { chain ->
             val b = chain.request().newBuilder()

@@ -49,7 +49,7 @@
     <string name="settings_section_opencode_page_subtitle">"服务器、提供商、端点、MCP 与审批"</string>
     <string name="settings_section_codex_title">"Codex"</string>
     <string name="settings_section_codex_subtitle">Codex 专属账号、额度、权限、MCP、原生记忆与 CLI</string>
-    <string name="settings_section_dsh_title">"DSH"</string>
+    <string name="settings_section_dsh_title">"DeepSeek DSH"</string>
     <string name="settings_section_dsh_subtitle">DeepSeek 官方账号登录、本地引擎、模型与技能</string>
     <string name="settings_section_agents_title">启用与 ACP 管理</string>
     <string name="settings_section_agents_subtitle">开关已启用的 Agent 并切换各 Agent 的 ACP / 原生模式</string>

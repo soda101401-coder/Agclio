@@ -163,20 +163,10 @@ fun DshEngineSettingsPage(
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         if (!connected) {
-            DsCard {
-                Text("DSH 引擎尚未连接", style = AntiGemDesign.typography.rowTitle)
-                Text(
-                    "引擎与运行参数需要连接到本地或远程 DSH 引擎后才能读取和修改。",
-                    style = AntiGemDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(4.dp))
-                DsButton(
-                    text = "连接本地 DSH 引擎",
-                    leadingIcon = DsRoundedIcons.Play,
-                    onClick = { backend.start(autoInstallIfMissing = false) }
-                )
-            }
+            DshNotConnectedCard(
+                backend = backend,
+                subtitle = "引擎与运行参数需要连接到本地或远程 DSH 引擎后才能读取和修改。"
+            )
             return@Column
         }
 

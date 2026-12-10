@@ -13,6 +13,9 @@ import ai.antigem.domain.model.ChoiceOption
 import ai.antigem.domain.model.ChoiceQuestion
 import ai.antigem.domain.model.ChoiceQuestionnaire
 import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.MetricSource
+import ai.antigem.domain.model.ModelUsageRecord
+import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.TokenUsage
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
@@ -131,6 +134,8 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
     /** Cumulative session cost reported by the last `result`. */
     var sessionCostUsd: Double = 0.0
         private set
+    var compactionCount: Int = 0
+        private set
     /** True while the chat runs on a custom provider's model: its errors are the provider's, not a Claude sign-in problem. */
     var isCustomProvider: () -> Boolean = { false }
 
@@ -172,6 +177,7 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
         cacheInfo = null
         rateLimits = emptyMap()
         sessionCostUsd = 0.0
+        compactionCount = 0
         needsLogin = false
     }
 
@@ -719,6 +725,68 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
         runCatching { ClaudeJson.decodeFromJsonElement<T>(obj) }.getOrNull()
 
     // ------------------------------------------------------------------ output
+
+    fun buildSessionUsageSummary(conversationId: String): SessionUsageSummary {
+        var totalInput = 0L
+        var totalOutput = 0L
+        var totalCacheRead = 0L
+        var totalCacheWrite = 0L
+        var totalRequests = 0
+        var totalDurationMs = 0L
+        var turnCostSum = 0.0
+        var hasTurnCost = false
+        val byModel = LinkedHashMap<String, ModelUsageRecord>()
+        for (t in turns) {
+            if (t !is AssistantTurn) continue
+            val u = t.resultUsage ?: t.lastMessageUsage?.toTokenUsage() ?: continue
+            totalInput += u.promptTokens
+            totalOutput += u.outputTokens
+            totalCacheRead += u.cachedTokens
+            totalCacheWrite += u.cacheCreationTokens
+            totalRequests += if (u.requestCount > 0) u.requestCount else 1
+            totalDurationMs += u.durationMs
+            if (u.costUsd != null && u.costUsd > 0.0) {
+                turnCostSum += u.costUsd
+                hasTurnCost = true
+            }
+            val modelId = t.model?.takeIf { it.isNotBlank() } ?: sessionModel?.takeIf { it.isNotBlank() }
+            if (modelId != null) {
+                val prev = byModel[modelId]
+                byModel[modelId] = ModelUsageRecord(
+                    modelId = modelId,
+                    requestCount = (prev?.requestCount ?: 0) + (if (u.requestCount > 0) u.requestCount else 1),
+                    inputTokens = (prev?.inputTokens ?: 0) + u.promptTokens,
+                    outputTokens = (prev?.outputTokens ?: 0) + u.outputTokens,
+                    cacheReadTokens = (prev?.cacheReadTokens ?: 0) + u.cachedTokens,
+                    cacheWriteTokens = (prev?.cacheWriteTokens ?: 0) + u.cacheCreationTokens,
+                    costUsd = when {
+                        prev?.costUsd != null && u.costUsd != null -> prev.costUsd + u.costUsd
+                        prev?.costUsd != null -> prev.costUsd
+                        else -> u.costUsd
+                    }
+                )
+            }
+        }
+        val finalCost = when {
+            sessionCostUsd > 0.0 -> sessionCostUsd
+            hasTurnCost -> turnCostSum
+            else -> null
+        }
+        if (totalRequests == 0 && finalCost == null) return SessionUsageSummary.EMPTY
+        return SessionUsageSummary(
+            conversationId = conversationId,
+            totalInputTokens = totalInput,
+            totalOutputTokens = totalOutput,
+            totalCacheReadTokens = totalCacheRead,
+            totalCacheWriteTokens = totalCacheWrite,
+            totalRequests = totalRequests,
+            totalDurationMs = totalDurationMs,
+            totalCostUsd = finalCost,
+            source = MetricSource.EXACT,
+            modelRecords = byModel.values.toList(),
+            updatedAtMs = System.currentTimeMillis()
+        )
+    }
 
     fun toChatMessages(): List<ChatMessage> {
         val sessionTasks = linkedMapOf<String, PlanStepItem>()

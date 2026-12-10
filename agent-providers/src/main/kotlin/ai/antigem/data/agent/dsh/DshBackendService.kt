@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.dsh
 
+import ai.antigem.data.agent.AgentCoalescingTask
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
@@ -55,6 +56,7 @@ import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import ai.antigem.protocol.dsh.DshSkillInfo
 import ai.antigem.protocol.dsh.DshUserQuestionRequest
 import kotlinx.serialization.json.JsonElement
@@ -108,7 +110,10 @@ class DshBackendService(
     val runtimeStatus: StateFlow<DshLocalRuntime.Status> = DshLocalRuntime.status
     val accountState: StateFlow<DshAccountManager.State> = accountManager.state
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val transcriptWorker = Dispatchers.IO.limitedParallelism(1)
     private val connectMutex = Mutex()
+    private val userDisconnected = AtomicBoolean(false)
 
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
@@ -206,6 +211,46 @@ class DshBackendService(
 
     private val dismissedNotificationIds = ConcurrentHashMap.newKeySet<String>()
     private val sessionReadStates = ConcurrentHashMap<String, DshSessionReadState>()
+    private data class PendingCheckpoint(
+        val workspaceUri: String?,
+        val afterSeq: Int,
+        val summary: ai.antigem.data.checkpoint.CheckpointSummary
+    )
+    private val pendingCheckpoints = ConcurrentHashMap<String, ArrayDeque<PendingCheckpoint>>()
+
+    fun registerPendingCheckpoint(
+        sessionId: String,
+        workspaceUri: String?,
+        afterSeq: Int,
+        summary: ai.antigem.data.checkpoint.CheckpointSummary
+    ) {
+        val queue = pendingCheckpoints.computeIfAbsent(sessionId) { ArrayDeque() }
+        synchronized(queue) {
+            queue.addLast(PendingCheckpoint(workspaceUri, afterSeq, summary))
+            while (queue.size > 16) queue.removeFirst()
+        }
+    }
+
+    private fun bindPendingCheckpoints(sessionId: String, msgs: List<ChatMessage>) {
+        val queue = pendingCheckpoints[sessionId] ?: return
+        val toBind = mutableListOf<Pair<PendingCheckpoint, String>>()
+        synchronized(queue) {
+            while (queue.isNotEmpty()) {
+                val head = queue.first()
+                val match = msgs.firstOrNull {
+                    it.role == MessageRole.USER && (it.sequence ?: 0) > head.afterSeq
+                } ?: break
+                queue.removeFirst()
+                toBind += head to match.id
+            }
+            if (queue.isEmpty()) pendingCheckpoints.remove(sessionId, queue)
+        }
+        for ((pending, messageId) in toBind) {
+            scope.launch {
+                ai.antigem.data.checkpoint.ProjectCheckpoints.bind(pending.workspaceUri, pending.summary, messageId)
+            }
+        }
+    }
 
     @Volatile
     private var sessionStatusWatchJob: Job? = null
@@ -236,12 +281,28 @@ class DshBackendService(
 
     private val hydratedImagePaths = ConcurrentHashMap<String, String>()
     private val inFlightImageFetches = ConcurrentHashMap.newKeySet<String>()
+
+    init {
+        scope.launch {
+            DshLocalRuntime.status.collect { status ->
+                if (status.phase == DshLocalRuntime.Phase.RUNNING &&
+                    !_connected.value &&
+                    !userDisconnected.get() &&
+                    !DshLocalRuntime.usesRemoteEndpoint(context)
+                ) {
+                    connectLocal(autoInstallIfMissing = false)
+                }
+            }
+        }
+    }
+
     /**
      * Connects to the on-device `dsh web` engine (starting it if needed, and optionally
      * installing `@deepseek-ai/dsh` if missing), performs launch-token -> Cookie login,
      * establishes `/api/remote.mux`, attaches [accountManager], and loads sessions + models.
      */
     suspend fun connectLocal(autoInstallIfMissing: Boolean = false): Result<Unit> = connectMutex.withLock {
+        userDisconnected.set(false)
         if (_connected.value && rpc != null && DshLocalRuntime.currentSession() != null) {
             return@withLock Result.success(Unit)
         }
@@ -702,6 +763,7 @@ class DshBackendService(
     }
 
     suspend fun disconnect(stopLocalEngine: Boolean = false) {
+        if (stopLocalEngine) userDisconnected.set(true)
         followJob?.cancel()
         followJob = null
         hostEventsJob?.cancel()
@@ -1345,64 +1407,99 @@ class DshBackendService(
         _contextState.value = ContextWindowState.EMPTY
         _sessionUsage.value = SessionUsageSummary.EMPTY
 
-        followJob = scope.launch {
-            while (true) {
-                val client = rpc ?: break
-                try {
-                    val handle = client.openSessionFollow(sessionId)
-                    handle.asFlow().collect { frame ->
-                        transcript.applyFollowFrame(frame)
-                        val msgs = transcript.toChatMessages()
-                        _messages.value = msgs
-                        _queuedMessages.value = transcript.queuedMessages()
-                        _planModeActive.value = transcript.isPlanModeActive
-                        _actionCards.value = transcript.activeActionCards()
-                        _goalState.value = transcript.currentGoal
-                        _agentTeamState.value = transcript.currentAgentTeam
-                        val missingImages = transcript.missingImageRefs()
-                        if (missingImages.isNotEmpty()) {
-                            hydrateHistoricalImages(sessionId, missingImages, transcript)
-                        }
-                        _isStreaming.value = transcript.isRunning
-                        refreshRunState(sessionId)
-                        transcript.currentPermissionPreset?.takeIf { it.isNotBlank() }?.let {
-                            _activePermissionPreset.value = it
-                        }
-                        transcript.currentAgentPreset?.takeIf { it.isNotBlank() }?.let {
-                            _activeAgentPreset.value = it
-                        }
-                        updateTelemetry(sessionId, msgs)
-                        _trajectory.value = transcript.buildTrajectorySnapshot()
-                        val updatedTitle = transcript.sessionTitle
-                        if (updatedTitle != null) {
-                            _currentConversation.value = _currentConversation.value?.copy(
-                                title = updatedTitle,
-                                isRunning = transcript.isRunning
-                            )
-                        } else {
-                            val cur = _currentConversation.value
-                            if (cur != null && cur.id == sessionId && cur.isRunning != transcript.isRunning) {
-                                _currentConversation.value = cur.copy(isRunning = transcript.isRunning)
+        followJob = scope.launch(transcriptWorker) {
+            val streamPublisher = AgentCoalescingTask(
+                scope = this,
+                context = transcriptWorker,
+                intervalMs = 50L
+            ) {
+                publishFollowTranscript(sessionId, transcript, includeHeavyMetadata = false)
+            }
+            var reconnectBackoffMs = 500L
+            try {
+                while (true) {
+                    val client = rpc ?: break
+                    var receivedFrame = false
+                    try {
+                        val handle = client.openSessionFollow(sessionId)
+                        handle.asFlow().collect { frame ->
+                            receivedFrame = true
+                            reconnectBackoffMs = 500L
+                            val frameType = (frame as? JsonObject)
+                                ?.get("type")
+                                ?.let { (it as? JsonPrimitive)?.contentOrNull }
+                            transcript.applyFollowFrame(frame)
+                            if (frameType == "assistant-stream") {
+                                streamPublisher.schedule()
+                            } else {
+                                streamPublisher.cancel()
+                                publishFollowTranscript(sessionId, transcript, includeHeavyMetadata = true)
                             }
                         }
-                        val list = _conversations.value
-                        val idx = list.indexOfFirst { it.id == sessionId }
-                        if (idx >= 0) {
-                            val existing = list[idx]
-                            val nextTitle = updatedTitle ?: existing.title
-                            if (existing.isRunning != transcript.isRunning || existing.title != nextTitle) {
-                                _conversations.value = list.toMutableList().also {
-                                    it[idx] = existing.copy(isRunning = transcript.isRunning, title = nextTitle)
-                                }
-                            }
-                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        Log.w(TAG, "session/follow interrupted for $sessionId: ${e.message}")
                     }
-                    delay(500L)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (e: Exception) {
-                    Log.w(TAG, "session/follow interrupted for $sessionId: ${e.message}")
-                    delay(1_000L)
+                    streamPublisher.cancel()
+                    delay(reconnectBackoffMs)
+                    reconnectBackoffMs = if (receivedFrame) 500L else (reconnectBackoffMs * 2).coerceAtMost(8_000L)
+                }
+            } finally {
+                streamPublisher.cancel()
+            }
+        }
+    }
+
+    private fun publishFollowTranscript(
+        sessionId: String,
+        transcript: DshTranscript,
+        includeHeavyMetadata: Boolean
+    ) {
+        val msgs = transcript.toChatMessages()
+        _messages.value = msgs
+        bindPendingCheckpoints(sessionId, msgs)
+        _isStreaming.value = transcript.isRunning
+        refreshRunState(sessionId)
+        if (!includeHeavyMetadata) return
+
+        _queuedMessages.value = transcript.queuedMessages()
+        _planModeActive.value = transcript.isPlanModeActive
+        _actionCards.value = transcript.activeActionCards()
+        _goalState.value = transcript.currentGoal
+        _agentTeamState.value = transcript.currentAgentTeam
+        val missingImages = transcript.missingImageRefs()
+        if (missingImages.isNotEmpty()) {
+            hydrateHistoricalImages(sessionId, missingImages, transcript)
+        }
+        transcript.currentPermissionPreset?.takeIf { it.isNotBlank() }?.let {
+            _activePermissionPreset.value = it
+        }
+        transcript.currentAgentPreset?.takeIf { it.isNotBlank() }?.let {
+            _activeAgentPreset.value = it
+        }
+        updateTelemetry(sessionId, msgs)
+        _trajectory.value = transcript.buildTrajectorySnapshot()
+        val updatedTitle = transcript.sessionTitle
+        if (updatedTitle != null) {
+            _currentConversation.value = _currentConversation.value?.copy(
+                title = updatedTitle,
+                isRunning = transcript.isRunning
+            )
+        } else {
+            val cur = _currentConversation.value
+            if (cur != null && cur.id == sessionId && cur.isRunning != transcript.isRunning) {
+                _currentConversation.value = cur.copy(isRunning = transcript.isRunning)
+            }
+        }
+        val list = _conversations.value
+        val idx = list.indexOfFirst { it.id == sessionId }
+        if (idx >= 0) {
+            val existing = list[idx]
+            val nextTitle = updatedTitle ?: existing.title
+            if (existing.isRunning != transcript.isRunning || existing.title != nextTitle) {
+                _conversations.value = list.toMutableList().also {
+                    it[idx] = existing.copy(isRunning = transcript.isRunning, title = nextTitle)
                 }
             }
         }

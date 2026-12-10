@@ -23,6 +23,7 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.SettingsRowItem
 import ai.antigem.ui.designsystem.SettingsRowList
@@ -42,6 +43,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -585,6 +588,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
 
 @Composable
 private fun DshServerPage(backend: DshChatBackend) {
+    val context = LocalContext.current
     val runtimeStatus by backend.runtimeStatus.collectAsState()
     val connected by backend.connected.collectAsState()
     val models by backend.availableModels.collectAsState()
@@ -594,6 +598,10 @@ private fun DshServerPage(backend: DshChatBackend) {
 
     var remoteUrlInput by remember(remoteBaseUrl) { mutableStateOf(remoteBaseUrl) }
     var remoteHostInput by remember(remoteHostHeader) { mutableStateOf(remoteHostHeader) }
+    var headlessFastBoot by remember { mutableStateOf(DshLocalRuntime.isHeadlessFastBootEnabled(context)) }
+    var disabledModules by remember { mutableStateOf(DshLocalRuntime.disabledOptionalModules(context)) }
+    var showModuleTrimming by remember { mutableStateOf(disabledModules.isNotEmpty()) }
+    var startupOptionsDirty by remember { mutableStateOf(false) }
 
     LaunchedEffect(backend) {
         backend.probeLocalEngine()
@@ -720,6 +728,119 @@ private fun DshServerPage(backend: DshChatBackend) {
                     enabled = !busy && (runtimeStatus.isRunning || connected),
                     destructive = true,
                     onClick = { backend.stop(stopLocalEngine = true) }
+                )
+            }
+        }
+
+        // 2.5 Optional Startup Acceleration & Built-in Module Trimming (default OFF)
+        SettingsContentCard {
+            Text("启动加速与模块裁剪（可选）", style = AntiGemDesign.typography.rowTitle)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "默认保留完整官方功能。按需开启以下优化可在启动时跳过对应模块，缩短冷启动耗时并降低内存占用。",
+                style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("无头加速启动（跳过 Web 界面插件）", style = AntiGemDesign.typography.rowTitle)
+                    Text(
+                        "禁用浏览器页面、500ms 热更新轮询与桌面弹窗探测。不影响 Agclio 原生功能，但无法直接在浏览器访问 127.0.0.1:3080。",
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                DsSwitch(
+                    checked = headlessFastBoot,
+                    onCheckedChange = { enabled ->
+                        headlessFastBoot = enabled
+                        DshLocalRuntime.setHeadlessFastBootEnabled(context, enabled)
+                        if (runtimeStatus.isRunning || connected) startupOptionsDirty = true
+                    }
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showModuleTrimming = !showModuleTrimming }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("内置工具裁剪", style = AntiGemDesign.typography.rowTitle)
+                    Text(
+                        if (disabledModules.isEmpty()) "当前全部启用（点击按需关闭用不到的模块）"
+                        else "已关闭 ${disabledModules.size} 个可选模块，核心 Shell / 文件 / 技能工具始终保留",
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = if (showModuleTrimming) "收起" else "展开",
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = AppColors.primary
+                )
+            }
+
+            if (showModuleTrimming) {
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (module in DshLocalRuntime.OptionalModule.entries) {
+                        val isEnabled = module !in disabledModules
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(module.label, style = AntiGemDesign.typography.rowTitle)
+                                Text(
+                                    module.description,
+                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            DsSwitch(
+                                checked = isEnabled,
+                                onCheckedChange = { enabled ->
+                                    DshLocalRuntime.setOptionalModuleDisabled(context, module, disabled = !enabled)
+                                    disabledModules = DshLocalRuntime.disabledOptionalModules(context)
+                                    if (runtimeStatus.isRunning || connected) startupOptionsDirty = true
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (startupOptionsDirty && (runtimeStatus.isRunning || connected)) {
+                Spacer(Modifier.height(12.dp))
+                DsHintBanner(
+                    text = "启动裁剪配置已更新，重启本地 DSH 引擎后生效。",
+                    tone = DsStatusTone.WARNING
+                )
+                Spacer(Modifier.height(8.dp))
+                DsButton(
+                    text = "立即重启本地引擎",
+                    leadingIcon = DsRoundedIcons.Refresh,
+                    enabled = !busy,
+                    loading = starting,
+                    onClick = {
+                        startupOptionsDirty = false
+                        backend.restartLocalEngine()
+                    },
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }

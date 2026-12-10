@@ -7,5 +7,5 @@ fun AgentKind.label(): String = when (this) {
     AgentKind.CLAUDE -> "Claude Code"
     AgentKind.OPENCODE -> "OpenCode"
     AgentKind.CODEX -> "Codex"
-    AgentKind.DSH -> "DSH"
+    AgentKind.DSH -> "DeepSeek DSH"
 }

@@ -96,6 +96,9 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 
 enum class ScrollDirection { UP, DOWN }
 
+private val AGY_MODEL_SUFFIX_REGEX =
+    Regex("\\s*\\((Extra Low|Extra High|XHigh|Extra|Max|High|Medium|Low|Med|Thinking)\\)", RegexOption.IGNORE_CASE)
+
 /** ACP and Paseo own their controls; a new native chat defaults to AGY. */
 internal fun nativeChatAgent(agent: AgentKind?, acp: Boolean, paseo: Boolean): AgentKind? =
     if (acp || paseo) null else agent ?: AgentKind.AGY
@@ -181,7 +184,7 @@ private fun chatDisplayModel(
     }
     if (!mode.isAgy || mode.isAcp) return model
     val cleanName = model.displayName
-        .replace(Regex("\\s*\\((Extra Low|Extra High|XHigh|Extra|Max|High|Medium|Low|Med|Thinking)\\)", RegexOption.IGNORE_CASE), "")
+        .replace(AGY_MODEL_SUFFIX_REGEX, "")
         .trim()
     return if (cleanName.isNotBlank() && cleanName != model.displayName) model.copy(displayName = cleanName) else model
 }
@@ -526,13 +529,13 @@ private fun rememberChatAgentStatuses(
     val openCodePending = if (mode.isOpenCode) openCodeBackend.pendingPermissions.collectAsStateWithLifecycle().value else emptyList()
     val openCodeState by openCodeBackend.state.collectAsStateWithLifecycle()
     val openCodeStatus by openCodeBackend.status.collectAsStateWithLifecycle()
-    val openCodeModelsError by openCodeBackend.chatModelsError.collectAsStateWithLifecycle()
+    val openCodeModelsError = if (mode.isOpenCode) openCodeBackend.chatModelsError.collectAsStateWithLifecycle().value else null
     val codexPending = if (mode.isCodex) codexBackend.pendingApprovals.collectAsStateWithLifecycle().value else emptyList()
     val codexState by codexBackend.state.collectAsStateWithLifecycle()
     val codexStatus by codexBackend.status.collectAsStateWithLifecycle()
     val codexAccount by codexBackend.account.collectAsStateWithLifecycle()
-    val codexModelsError by codexBackend.modelsError.collectAsStateWithLifecycle()
-    val focusedCodexAccount by codexBackend.focusedNativeAccount.collectAsStateWithLifecycle()
+    val codexModelsError = if (mode.isCodex) codexBackend.modelsError.collectAsStateWithLifecycle().value else null
+    val focusedCodexAccount = if (mode.isCodex) codexBackend.focusedNativeAccount.collectAsStateWithLifecycle().value else null
     val runtimeSelection by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val codexOwner = currentConv?.id?.takeIf { mode.isCodex }?.let(codexBackend::nativeRuntimeId)
@@ -589,11 +592,11 @@ private fun rememberChatAgentStatuses(
     val claudePending = if (mode.isClaude) claudeBackend.pendingPermissions.collectAsStateWithLifecycle().value else emptyList()
     val claudeStatus by viewModel.claudeAccount.status.collectAsStateWithLifecycle()
     val claudeStartup by claudeBackend.startupStatus.collectAsStateWithLifecycle()
-    val claudeModelsError by claudeBackend.modelsError.collectAsStateWithLifecycle()
+    val claudeModelsError = if (mode.isClaude) claudeBackend.modelsError.collectAsStateWithLifecycle().value else null
     val claudeState by viewModel.claudeAccount.state.collectAsStateWithLifecycle()
-    val claudeNativeAccount by viewModel.claudeAccount.sessionAccount.collectAsStateWithLifecycle()
+    val claudeNativeAccount = if (mode.isClaude) viewModel.claudeAccount.sessionAccount.collectAsStateWithLifecycle().value else null
     val claudeStatusError by viewModel.claudeAccount.statusError.collectAsStateWithLifecycle()
-    val claudeNeedsLogin by claudeBackend.needsLogin.collectAsStateWithLifecycle()
+    val claudeNeedsLogin = if (mode.isClaude) claudeBackend.needsLogin.collectAsStateWithLifecycle().value else false
     val claudeSessionOwner = currentConv?.id?.takeIf { mode.isClaude }?.let(claudeBackend::nativeRuntimeId)
     val claudeBound = mode.isClaude && currentConv?.id?.let(claudeBackend::requiresNativeAccount) == true
     val claudeSessionAccount = claudeNativeAccount?.takeIf { it.sessionId == currentConv?.id && it.runtimeId == claudeSessionOwner }

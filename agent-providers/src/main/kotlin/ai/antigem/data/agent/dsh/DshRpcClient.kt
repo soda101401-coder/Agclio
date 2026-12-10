@@ -93,19 +93,33 @@ class DshRpcClient(
      * Subscribes to `account/watch` on `/api/remote.mux`. Automatically re-subscribes
      * across socket generations until cancelled.
      */
-    fun watchAccount(): Flow<DshAccountView> = flow {
+    private fun <T> watchStream(
+        endpoint: String,
+        args: JsonObject? = null,
+        initialBackoffMs: Long = 500L,
+        maxBackoffMs: Long = 8_000L,
+        decode: (JsonElement) -> T?
+    ): Flow<T> = flow {
+        var backoffMs = initialBackoffMs
         while (true) {
-            val handle = mux.openStream("account/watch")
+            val handle = if (args != null) mux.openStream(endpoint, args) else mux.openStream(endpoint)
+            var receivedFrame = false
             try {
                 handle.asFlow().collect { item ->
-                    emit(DshProtocol.decodeAccountView(item))
+                    receivedFrame = true
+                    backoffMs = initialBackoffMs
+                    decode(item)?.let { emit(it) }
                 }
-                delay(500L)
             } catch (_: IOException) {
-                delay(500L)
+                // Reconnect with bounded exponential backoff below.
             }
+            delay(backoffMs)
+            backoffMs = if (receivedFrame) initialBackoffMs else (backoffMs * 2).coerceAtMost(maxBackoffMs)
         }
     }
+
+    fun watchAccount(): Flow<DshAccountView> =
+        watchStream("account/watch", initialBackoffMs = 500L) { DshProtocol.decodeAccountView(it) }
 
     /**
      * Starts an official DeepSeek browser OAuth PKCE sign-in attempt (supports
@@ -650,19 +664,8 @@ class DshRpcClient(
     // ── MCP Manager & Settings (`mcpManager/*`, `settings/*`) ───────────────
 
     /** Subscribes to `mcpManager/watch` on `/api/remote.mux`. */
-    fun watchMcpServers(): Flow<List<DshMcpServerView>> = flow {
-        while (true) {
-            val handle = mux.openStream("mcpManager/watch")
-            try {
-                handle.asFlow().collect { item ->
-                    emit(DshExtensionsProtocol.decodeMcpServerViews(item))
-                }
-                delay(1_000L)
-            } catch (_: IOException) {
-                delay(1_000L)
-            }
-        }
-    }
+    fun watchMcpServers(): Flow<List<DshMcpServerView>> =
+        watchStream("mcpManager/watch", initialBackoffMs = 1_000L) { DshExtensionsProtocol.decodeMcpServerViews(it) }
 
     // ── Goals, Agent Teams, Background Jobs, Connector Accounts & @session ──
 
@@ -726,22 +729,12 @@ class DshRpcClient(
         )
     }
 
-    fun watchJobs(sessionId: String): Flow<List<DshBackgroundJob>> = flow {
-        while (true) {
-            val handle = mux.openStream(
-                "job/list",
-                requestArgs { put("sessionId", JsonPrimitive(sessionId)) }
-            )
-            try {
-                handle.asFlow().collect { item ->
-                    DshExtensionsProtocol.decodeJobListFrame(item)?.let { emit(it) }
-                }
-                delay(1_000L)
-            } catch (_: IOException) {
-                delay(1_000L)
-            }
-        }
-    }
+    fun watchJobs(sessionId: String): Flow<List<DshBackgroundJob>> =
+        watchStream(
+            endpoint = "job/list",
+            args = requestArgs { put("sessionId", JsonPrimitive(sessionId)) },
+            initialBackoffMs = 1_000L
+        ) { DshExtensionsProtocol.decodeJobListFrame(it) }
 
     fun followJobOutput(sessionId: String?, jobId: String, from: Long? = null): Flow<DshJobOutputFrame> = flow {
         val handle = mux.openStream(
@@ -768,19 +761,8 @@ class DshRpcClient(
         return res?.str("outcome") ?: "requested"
     }
 
-    fun watchConnectorAccounts(): Flow<List<DshConnectorAccount>> = flow {
-        while (true) {
-            val handle = mux.openStream("connectorAccounts/watch")
-            try {
-                handle.asFlow().collect { item ->
-                    emit(DshExtensionsProtocol.decodeConnectorAccounts(item))
-                }
-                delay(1_000L)
-            } catch (_: IOException) {
-                delay(1_000L)
-            }
-        }
-    }
+    fun watchConnectorAccounts(): Flow<List<DshConnectorAccount>> =
+        watchStream("connectorAccounts/watch", initialBackoffMs = 1_000L) { DshExtensionsProtocol.decodeConnectorAccounts(it) }
 
     suspend fun startConnectorOperation(key: String, operation: String): String {
         val res = call(
@@ -990,19 +972,8 @@ class DshRpcClient(
     suspend fun getAccountNotifications(): List<DshAccountNotification> =
         DshExtensionsProtocol.decodeAccountNotifications(call("account/getNotifications", clientArgs()))
 
-    fun followSessionStatus(): Flow<DshSessionReadFrame> = flow {
-        while (true) {
-            val handle = mux.openStream("sessionStatus/follow")
-            try {
-                handle.asFlow().collect { item ->
-                    DshExtensionsProtocol.decodeSessionReadFrame(item)?.let { emit(it) }
-                }
-                delay(500L)
-            } catch (_: IOException) {
-                delay(1_000L)
-            }
-        }
-    }
+    fun followSessionStatus(): Flow<DshSessionReadFrame> =
+        watchStream("sessionStatus/follow", initialBackoffMs = 500L) { DshExtensionsProtocol.decodeSessionReadFrame(it) }
 
     suspend fun markSessionRead(sessionId: String, throughTurn: Int) {
         call(

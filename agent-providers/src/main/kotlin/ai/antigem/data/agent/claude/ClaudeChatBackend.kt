@@ -22,6 +22,11 @@ import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.domain.model.ContextTokenGroup
+import ai.antigem.domain.model.ContextWindowState
+import ai.antigem.domain.model.MetricSource
+import ai.antigem.domain.model.MetricValue
+import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
@@ -56,6 +61,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
@@ -100,6 +106,10 @@ class ClaudeChatBackend(
 
     private val _runState = MutableStateFlow(AgentRunSnapshot.IDLE)
     override val runState: StateFlow<AgentRunSnapshot> = _runState.asStateFlow()
+    private val _contextState = MutableStateFlow(ContextWindowState.EMPTY)
+    override val contextState: StateFlow<ContextWindowState> = _contextState.asStateFlow()
+    private val _sessionUsage = MutableStateFlow(SessionUsageSummary.EMPTY)
+    override val sessionUsage: StateFlow<SessionUsageSummary> = _sessionUsage.asStateFlow()
 
     private val _isTurnActive = MutableStateFlow(false)
     /** A turn is in progress (including while waiting for an approval). */
@@ -501,6 +511,8 @@ class ClaudeChatBackend(
         applyChatDefaults()
         _cacheInfo.value = null
         _contextUsage.value = null
+        _contextState.value = ContextWindowState.EMPTY
+        _sessionUsage.value = SessionUsageSummary.EMPTY
         backendScope.launch(worker) {
             detachLocked()
             transcript.reset(id)
@@ -522,6 +534,9 @@ class ClaudeChatBackend(
     override fun selectConversation(id: String) {
         val conv = _conversations.value.find { it.id == id }
             ?: Conversation(id = id, title = "Claude 聊天", sessionId = id, agent = AgentKind.CLAUDE, readOnly = ClaudeTranscript.isSubagentId(id))
+        _contextUsage.value = null
+        _contextState.value = ContextWindowState.EMPTY
+        _sessionUsage.value = SessionUsageSummary.EMPTY
         showConversation(conv, loading = true)
         backendScope.launch(worker) {
             detachLocked()
@@ -610,7 +625,7 @@ class ClaudeChatBackend(
                         text = displayText,
                         attachmentCount = atts.size,
                         canSendNow = true, // interrupts the current reply; the CLI then runs the queued message
-                        canDelete = false,
+                        canDelete = true,
                         interruptsCurrentTurn = true
                     )
                 }
@@ -682,6 +697,34 @@ class ClaudeChatBackend(
             if (attachedId != chatId || store.currentConversation.value?.id != chatId) return@launch
             if (synchronized(queuedByChat) { queuedByChat[chatId]?.containsKey(id) == true })
                 interruptAttachedTurn()
+        }
+    }
+
+    /** Removes a pending queued user message via Claude Code's `cancel_async_message` control request. */
+    fun deleteQueued(id: String) {
+        val chatId = store.currentConversation.value?.takeIf { it.agent == AgentKind.CLAUDE }?.id ?: return
+        backendScope.launch(worker) {
+            if (attachedId != chatId || store.currentConversation.value?.id != chatId) return@launch
+            if (synchronized(queuedByChat) { queuedByChat[chatId]?.containsKey(id) != true }) return@launch
+            val reply = request(
+                ClaudeControlRequestBody(subtype = "cancel_async_message", message_uuid = id),
+                timeoutMs = 10_000
+            )
+            when {
+                reply == null -> _controlMessages.tryEmit("取消排队消息超时，请稍后重试")
+                reply.subtype == "error" -> _controlMessages.tryEmit(
+                    reply.error?.takeIf { it.isNotBlank() } ?: "当前 Claude Code CLI 版本暂不支持取消排队消息"
+                )
+                else -> {
+                    val cancelled = reply.response?.get("cancelled")?.jsonPrimitive?.booleanOrNull
+                    if (cancelled == false) {
+                        _controlMessages.tryEmit("该排队消息已进入执行，无法取消")
+                    } else {
+                        contextReceipts.remove(id)
+                        dequeue(chatId, id)
+                    }
+                }
+            }
         }
     }
 
@@ -792,6 +835,9 @@ class ClaudeChatBackend(
         _runState.value = AgentRunSnapshot.IDLE
         _isLoadingConversation.value = false
         _pendingPermissions.value = emptyList()
+        _contextUsage.value = null
+        _contextState.value = ContextWindowState.EMPTY
+        _sessionUsage.value = SessionUsageSummary.EMPTY
         backendScope.launch(worker) { detachLocked() }
     }
 
@@ -1333,6 +1379,7 @@ class ClaudeChatBackend(
             request(ClaudeControlRequestBody(subtype = "get_context_usage"))?.response?.let {
                 _contextUsage.value = runCatching { ClaudeJson.decodeFromJsonElement<ClaudeContextUsage>(it) }.getOrNull()
                     ?.withRealWindow(contextLengthOf(_selectedModelId.value))
+                publishContextState()
             }
         }
     }
@@ -2187,6 +2234,61 @@ class ClaudeChatBackend(
         if (transcript.sessionCostUsd > 0) _sessionCost.value = transcript.sessionCostUsd
         _needsLogin.value = transcript.needsLogin
         transcript.sessionModel?.let { _activeModel.value = it }
+        _sessionUsage.value = transcript.buildSessionUsageSummary(id)
+        publishContextState()
+    }
+
+    private fun publishContextState() {
+        val now = System.currentTimeMillis()
+        val usage = _contextUsage.value
+        val activeModelId = _activeModel.value?.takeIf { it.isNotBlank() }
+            ?: _selectedModelId.value.takeIf { it.isNotBlank() }
+        val compacting = _isCompacting.value
+        val compactions = transcript.compactionCount
+        if (usage != null && (usage.totalTokens > 0 || usage.maxTokens > 0 || usage.categories.isNotEmpty())) {
+            val groups = usage.categories
+                .filter { it.tokens > 0 && it.kind != "free" && !it.name.startsWith("Free space", ignoreCase = true) }
+                .map {
+                    ContextTokenGroup(
+                        name = it.name,
+                        tokens = it.tokens.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                        category = it.kind ?: it.name
+                    )
+                }
+            _contextState.value = ContextWindowState(
+                currentTokens = if (usage.totalTokens > 0) {
+                    MetricValue.exact(usage.totalTokens.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), now)
+                } else MetricValue.unknown(),
+                maxContextTokens = if (usage.maxTokens > 0) {
+                    MetricValue.exact(usage.maxTokens.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), now)
+                } else MetricValue.unknown(),
+                isCompacting = compacting,
+                compactionCount = compactions,
+                tokenGroups = groups,
+                modelId = activeModelId,
+                updatedAtMs = now
+            )
+            return
+        }
+        val recache = _cacheInfo.value?.recacheTokens?.takeIf { it > 0 }
+        val configuredMax = contextLengthOf(_selectedModelId.value).takeIf { it > 0 }
+            ?: _availableModels.value.find { it.id == _selectedModelId.value }?.nativeMaxTokens?.toLong()?.takeIf { it > 0 }
+        if (recache == null && configuredMax == null && !compacting && compactions == 0) {
+            _contextState.value = ContextWindowState.EMPTY
+            return
+        }
+        _contextState.value = ContextWindowState(
+            currentTokens = if (recache != null) {
+                MetricValue.lastKnown(recache.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), now)
+            } else MetricValue.unknown(),
+            maxContextTokens = if (configuredMax != null) {
+                MetricValue.exact(configuredMax.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), now)
+            } else MetricValue.unknown(),
+            isCompacting = compacting,
+            compactionCount = compactions,
+            modelId = activeModelId,
+            updatedAtMs = now
+        )
     }
 
     private fun upsertLocal(conv: Conversation) {

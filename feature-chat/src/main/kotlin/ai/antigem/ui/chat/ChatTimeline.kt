@@ -161,6 +161,7 @@ internal fun ChatTimeline(
     val currentConv = state.currentConv
     val conversations = state.conversations
     val messages = state.messages
+    val lastMessageId = messages.lastOrNull()?.id
     val canonicalMessages = state.canonicalMessages
     val canonicalMessageIds = remember(canonicalMessages) { canonicalMessages.mapTo(HashSet()) { it.id } }
     val feedItems = state.feedItems
@@ -338,7 +339,7 @@ internal fun ChatTimeline(
                                         }
                                         is ChatFeedItem.Divider -> DsLabeledDivider(label = feedItem.label)
                                         is ChatFeedItem.User -> {
-                                            val willDeleteOutput = messages.lastOrNull()?.id != feedItem.message.id
+                                            val willDeleteOutput = lastMessageId != feedItem.message.id
                                             val submission = paseoSubmissions[feedItem.message.id]
                                                 ?.takeIf { it.id !in canonicalMessageIds }
                                             UserMessageBubble(
