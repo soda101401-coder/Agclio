@@ -14,6 +14,9 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +35,7 @@ import okhttp3.Request
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.json.JSONObject
 import java.util.zip.GZIPInputStream
+import org.tukaani.xz.XZInputStream
 
 /** Requirements are bound before starting the requested command. */
 enum class LinuxExecPolicy { DEFAULT, KERNEL_EXEC }
@@ -45,9 +49,9 @@ data class LinuxInstallStatus(val phase: LinuxInstallPhase, val percent: Int = 0
     val detail: String? = null)
 
 /**
- * Independent official single-layer OCI rootfs provisioning.
+ * Independent Linux rootfs provisioning from pinned OCI or checksum-verified HTTPS archives.
  * Existing PRoot-Distro directories are never modified. No guest code runs during installation.
- * Only the fixed official images in LinuxTerminalRuntime are accepted, not arbitrary OCI imports.
+ * Only catalogued distributions, releases and ARM64 archives are accepted, not arbitrary imports.
  */
 object LinuxEnvironmentManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -333,6 +337,7 @@ object LinuxEnvironmentManager {
         .dns(GitHubNetworkHelper.ipv4PreferredDns)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
+        .followSslRedirects(false)
         .build()
     private const val MAX_COMPRESSED = 200L * 1024 * 1024
     private const val MAX_EXPANDED = 2L * 1024 * 1024 * 1024
@@ -481,7 +486,10 @@ object LinuxEnvironmentManager {
                             try {
                                 when (operation) {
                                     LinuxMaintenanceOperation.REPAIR -> repairManaged(app, distro)
-                                    LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET -> provision(app, distro, txn.stage)
+                                    LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET -> {
+                                        val image = provision(app, distro, txn.stage)
+                                        txn.recordProvisionedImage(image)
+                                    }
                                     LinuxMaintenanceOperation.DELETE -> Unit
                                     LinuxMaintenanceOperation.RECOVER, LinuxMaintenanceOperation.RESTORE -> error("Use the dedicated recovery/restore entry")
                                 }
@@ -531,8 +539,14 @@ object LinuxEnvironmentManager {
         synchronized(lock) {
             if (_states.value[distro]?.phase?.cancellable != true) return
             jobs[distro]?.let { job ->
+                val calls = mutableListOf<okhttp3.Call>()
+                fun collectCalls(owner: Job) {
+                    activeCalls[owner]?.let(calls::add)
+                    owner.children.forEach(::collectCalls)
+                }
+                collectCalls(job)
                 job.cancel()
-                activeCalls[job]?.cancel()
+                calls.forEach { it.cancel() }
             }
         }
     }
@@ -550,10 +564,10 @@ object LinuxEnvironmentManager {
         else RegistryTransportFailure(host, cause)
 
     private suspend fun <T> withRegistryResponse(request: Request, metadata: Boolean = false,
-        block: suspend (okhttp3.Response) -> T): T {
+        metadataTimeout: Long = 10, block: suspend (okhttp3.Response) -> T): T {
         val job = checkNotNull(currentCoroutineContext()[Job])
         val call = http.newCall(request)
-        if (metadata) call.timeout().timeout(10, TimeUnit.SECONDS)
+        if (metadata) call.timeout().timeout(metadataTimeout, TimeUnit.SECONDS)
         synchronized(lock) {
             job.ensureActive()
             check(job !in activeCalls)
@@ -590,15 +604,57 @@ object LinuxEnvironmentManager {
         return JSONObject(String(readSmall(url), Charsets.UTF_8)).getString("token")
     }
 
-    private suspend fun provision(context: Context, distro: LinuxTerminalRuntime, stage: Path) {
+    private suspend fun provision(context: Context, distro: LinuxTerminalRuntime, stage: Path): String {
         require(Files.isDirectory(stage, NOFOLLOW_LINKS))
-        run {
+        val country = runCatching {
+            context.getSystemService(android.telephony.TelephonyManager::class.java)?.networkCountryIso
+        }.getOrNull()
+        val domestic = LinuxImageSources.preferDomestic(country, java.util.Locale.getDefault().country)
+        val repo = "library/" + distro.image.substringBefore(':')
+        val (localRegistries, globalRegistries) = registrySources(repo).partition {
+            it.label in setOf("DaoCloud Mirror", "1ms Mirror")
+        }
+        val routes: List<suspend () -> Pair<String, String?>> = if (domestic) listOf(
+            { provisionArchives(context, distro, stage, LinuxImageSources.domestic(distro)) },
+            { provisionRegistry(context, distro, stage, localRegistries) to null },
+            { provisionArchives(context, distro, stage, LinuxImageSources.international(distro)) },
+            { provisionRegistry(context, distro, stage, globalRegistries) to null },
+        ) else listOf(
+            { provisionRegistry(context, distro, stage, globalRegistries) to null },
+            { provisionArchives(context, distro, stage, LinuxImageSources.international(distro)) },
+            { provisionArchives(context, distro, stage, LinuxImageSources.domestic(distro)) },
+            { provisionRegistry(context, distro, stage, localRegistries) to null },
+        )
+        var result: Pair<String, String?>? = null
+        var last: Exception? = null
+        for (route in routes) {
+            currentCoroutineContext().ensureActive()
+            try {
+                result = route()
+                break
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                currentCoroutineContext().ensureActive()
+                last = failure
+                android.util.Log.w("LinuxEnvironmentManager", "Image route failed", failure)
+                val root = stage.resolve("rootfs")
+                if (Files.exists(root, NOFOLLOW_LINKS)) deleteStage(root)
+            }
+        }
+        val (image, source) = result ?: throw (last ?: IOException("All image sources failed"))
+        finishProvision(context, distro, stage, image, source)
+        return image
+    }
+
+    private suspend fun provisionRegistry(
+        context: Context, distro: LinuxTerminalRuntime, stage: Path, sources: List<RegistrySource>
+    ): String {
             val repo = "library/" + distro.image.substringBefore(':')
             val digest = distro.image.substringAfter('@')
             require(repo.matches(Regex("library/[a-z]+")) && validDigest(digest))
             fun stage(detail: String, percent: Int = 0) =
                 update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, percent, detail = detail))
-            val sources = registrySources(repo)
             var activeSource: RegistrySource? = null
             var token: String? = null
             var manifest: JSONObject? = null
@@ -697,9 +753,14 @@ object LinuxEnvironmentManager {
             cache.listFiles()?.filter { it.name != archive.name &&
                 it.name.matches(Regex("[a-f0-9]{64}\\.blob(\\.partial)?")) &&
                 Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }?.forEach { Files.deleteIfExists(it.toPath()) }
-            update(distro, LinuxInstallStatus(LinuxInstallPhase.VERIFYING))
             require(rootfsProblem(root.toFile(), distro) == null) { rootfsProblem(root.toFile(), distro) ?: "Invalid guest" }
-            val guest = root.toFile()
+            return distro.image
+    }
+
+    private suspend fun finishProvision(context: Context, distro: LinuxTerminalRuntime, stage: Path,
+        image: String, source: String?) {
+            update(distro, LinuxInstallStatus(LinuxInstallPhase.VERIFYING))
+            val guest = stage.resolve("rootfs").toFile()
             LinuxSystemBindings.prepareGuestDevices(guest)
             prepareCertificates(guest)
             LinuxGuestDnsFiles.writePolicy(guest, null)
@@ -717,9 +778,196 @@ object LinuxEnvironmentManager {
                     else -> Unit
                 }
             }
-            LinuxInstalledImageReceipt.create(stage, distro, distro.image)
-            LinuxInstalledImageReceipt.writeMarker(stage, distro.image)
+            LinuxInstalledImageReceipt.create(stage, distro, image, archiveSource = source)
+            LinuxInstalledImageReceipt.writeMarker(stage, image)
             currentCoroutineContext().ensureActive()
+    }
+
+
+    private suspend fun resolveArchive(source: LinuxImageSources.Source): LinuxImageSources.Candidate {
+        val directory = source.base + source.directory
+        val paths = if (source.rolling) LinuxImageSources.snapshots(
+            readSmall(directory, timeout = 5).toString(Charsets.UTF_8)).map { directory + it + "/" }
+        else listOf(directory)
+        var last: Exception? = null
+        for (path in paths) {
+            try {
+                val sha = LinuxImageSources.checksum(readSmall(path + source.checksum, timeout = 5).toString(Charsets.UTF_8), source.filename)
+                    ?: throw IOException("Missing or ambiguous SHA-256")
+                val url = path + source.filename
+                val started = System.nanoTime()
+                val req = request(url).newBuilder().header("Range", "bytes=0-262143").build()
+                return withRegistryResponse(req, metadata = true, metadataTimeout = 6) { response ->
+                    val body = response.body ?: throw IOException("Missing archive")
+                    val size = when (response.code) {
+                        206 -> {
+                            val range = Regex("""bytes 0-(\d+)/(\d+)""").matchEntire(response.header("Content-Range").orEmpty())
+                                ?: throw IOException("Invalid archive range")
+                            val total = range.groupValues[2].toLong()
+                            require(range.groupValues[1].toLong() == minOf(total - 1, 262143L))
+                            total
+                        }
+                        200 -> body.contentLength()
+                        else -> throw IOException("Archive HTTP " + response.code)
+                    }
+                    require(size in 1..MAX_COMPRESSED)
+                    val sample = body.byteStream().readNBytes(minOf(size, 262144L).toInt())
+                    require(sample.size == minOf(size, 262144L).toInt()) { "Incomplete archive probe" }
+                    LinuxImageSources.Candidate(source, url, sha, size,
+                        (System.nanoTime() - started).coerceAtLeast(1), sample.size)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                currentCoroutineContext().ensureActive()
+                last = failure
+            }
+        }
+        throw last ?: IOException("No matching ARM64 archive: " + source.label)
+    }
+
+    private suspend fun provisionArchives(context: Context, distro: LinuxTerminalRuntime, stage: Path,
+        sources: List<LinuxImageSources.Source>): Pair<String, String?> {
+        update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, detail = "Testing image sources"))
+        val candidates = coroutineScope {
+            sources.map { source ->
+                async(Dispatchers.IO) {
+                    try { resolveArchive(source) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (failure: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        android.util.Log.w("LinuxEnvironmentManager", "Archive unavailable: " + source.label, failure)
+                        null
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }.sortedByDescending { it.sampleBytes.toDouble() / it.sampleNanos }
+        var last: Exception? = null
+        val cache = imageCache(context, distro)
+        for (candidate in candidates) {
+            currentCoroutineContext().ensureActive()
+            val source = candidate.source
+            val archive = File(cache, candidate.digest.substringAfter(':') + ".blob")
+            val root = stage.resolve("rootfs")
+            try {
+                val extra = if (source.format == LinuxImageSources.Format.OCI) MAX_EXPANDED else 0L
+                check(stage.toFile().usableSpace >= MAX_EXPANDED + extra + candidate.size + 64L * 1024 * 1024 &&
+                    cache.usableSpace >= candidate.size + 64L * 1024 * 1024) { "Insufficient archive storage" }
+                val partial = File(cache, archive.name + ".partial")
+                val before = partial.length()
+                fun progress(percent: Int) = update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING,
+                    percent, detail = source.label + " · image archive"))
+                try {
+                    downloadVerified(candidate.url, null, candidate.digest, candidate.size, archive, ::progress)
+                } catch (failure: RegistryTransportFailure) {
+                    currentCoroutineContext().ensureActive()
+                    if (partial.length() <= before) throw failure
+                    downloadVerified(candidate.url, null, candidate.digest, candidate.size, archive, ::progress)
+                }
+                update(distro, LinuxInstallStatus(LinuxInstallPhase.EXTRACTING, detail = source.label))
+                Files.createDirectory(root)
+                if (source.format == LinuxImageSources.Format.OCI) extractOciArchive(archive, root)
+                else extract(archive, root, allowGuestDevices = true)
+                val release = LinuxRootfsIdentity.resolve(root.toFile(), "/etc/os-release")
+                require(release != null && release.isFile && release.length() in 1..16384 &&
+                    LinuxImageSources.releaseMatches(distro, release.readText())) { "Archive distribution/release mismatch" }
+                val problem = rootfsProblem(root.toFile(), distro)
+                require(problem == null) { problem ?: "Invalid guest" }
+                cache.listFiles()?.filter { it.name != archive.name &&
+                    it.name.matches(Regex("[a-f0-9]{64}\\.blob(\\.partial)?")) &&
+                    Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }?.forEach { Files.deleteIfExists(it.toPath()) }
+                return LinuxImageSources.archiveImage(distro, candidate.digest) to source.label
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                currentCoroutineContext().ensureActive()
+                last = failure
+                android.util.Log.w("LinuxEnvironmentManager", "Archive failed: " + source.label, failure)
+                if (Files.exists(root, NOFOLLOW_LINKS)) deleteStage(root)
+            }
+        }
+        throw last ?: IOException("No HTTPS image archive passed the network probe")
+    }
+
+    private fun openImageArchive(file: File): java.io.InputStream {
+        val input = file.inputStream().buffered()
+        try {
+            input.mark(6)
+            val magic = input.readNBytes(6)
+            input.reset()
+            return when {
+                magic.size >= 2 && magic[0] == 0x1f.toByte() && magic[1] == 0x8b.toByte() -> GZIPInputStream(input)
+                magic.contentEquals(byteArrayOf(0xfd.toByte(), 0x37, 0x7a, 0x58, 0x5a, 0x00)) -> XZInputStream(input, 128 * 1024)
+                else -> input
+            }
+        } catch (failure: Exception) {
+            input.close()
+            throw failure
+        }
+    }
+
+    /** Unwrap a distribution-issued OCI layout, checking its manifest, config and layer. */
+    private suspend fun extractOciArchive(archive: File, root: Path) {
+        val layout = Files.createTempDirectory(root.parent, ".oci-")
+        try {
+            var total = 0L
+            var count = 0
+            TarArchiveInputStream(openImageArchive(archive)).use { tar ->
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val entry = tar.nextTarEntry ?: break
+                    require(++count <= 1024)
+                    val name = archivePath(entry.name)
+                    if (entry.isDirectory) continue
+                    require(entry.isFile && !entry.isSparse && !entry.isLink && !entry.isSymbolicLink)
+                    require(entry.size in 0..(MAX_EXPANDED - total))
+                    total += entry.size
+                    if (name != "index.json" && !name.matches(Regex("blobs/sha256/[a-f0-9]{64}"))) continue
+                    val target = layout.resolve(name)
+                    Files.createDirectories(target.parent)
+                    Files.newOutputStream(target, java.nio.file.StandardOpenOption.CREATE_NEW).buffered().use { out ->
+                        val buffer = ByteArray(64 * 1024)
+                        var remaining = entry.size
+                        while (remaining > 0) {
+                            currentCoroutineContext().ensureActive()
+                            val n = tar.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+                            require(n > 0) { "Truncated OCI archive" }
+                            out.write(buffer, 0, n)
+                            remaining -= n
+                        }
+                    }
+                }
+            }
+            fun json(file: File): JSONObject {
+                require(file.length() in 1..(1024 * 1024L))
+                return JSONObject(file.readText())
+            }
+            suspend fun blob(descriptor: JSONObject): File {
+                val sha = descriptor.getString("digest")
+                val size = descriptor.getLong("size")
+                require(validDigest(sha) && size in 1..MAX_EXPANDED)
+                val file = layout.resolve("blobs/sha256/" + sha.substringAfter(':')).toFile()
+                require(verifiedFile(file, sha, size)) { "OCI archive blob checksum mismatch" }
+                return file
+            }
+            val manifests = json(layout.resolve("index.json").toFile()).getJSONArray("manifests")
+            val descriptors = (0 until manifests.length()).map { manifests.getJSONObject(it) }
+            val descriptor = descriptors.firstOrNull {
+                it.optJSONObject("platform")?.optString("architecture") == "arm64" &&
+                    it.optJSONObject("platform")?.optString("os") == "linux"
+            } ?: descriptors.single()
+            val manifest = json(blob(descriptor))
+            require(manifest.getInt("schemaVersion") == 2)
+            val config = json(blob(manifest.getJSONObject("config")))
+            require(config.getString("architecture") == "arm64" && config.getString("os") == "linux")
+            val layers = manifest.getJSONArray("layers")
+            require(layers.length() == 1) { "Unsupported multi-layer archive" }
+            val layer = layers.getJSONObject(0)
+            require(layer.getString("mediaType") in listOf("application/vnd.oci.image.layer.v1.tar+gzip",
+                "application/vnd.docker.image.rootfs.diff.tar.gzip", "application/vnd.oci.image.layer.v1.tar"))
+            extract(blob(layer), root, allowGuestDevices = true)
+        } finally {
+            deleteStage(layout)
         }
     }
 
@@ -794,6 +1042,9 @@ object LinuxEnvironmentManager {
                             LinuxSystemBindings.HardlinkMetadata.PROOT,
                         )
                     }?.let { "Hardlink metadata: $it" }
+            val provenance = if (image != null) runCatching {
+                LinuxInstalledImageReceipt.source(location(app, distro).toPath(), distro)
+            }.getOrNull() else null
             val state = when {
                 admission.state == "MAINTENANCE" -> "MAINTENANCE"
                 admission.state == "IN_USE_OR_MAINTENANCE" -> admission.state
@@ -802,14 +1053,16 @@ object LinuxEnvironmentManager {
                 !exists -> "NOT_INSTALLED"
                 problem != null -> "DAMAGED"
                 !supported(app) -> "EXECUTOR_UNAVAILABLE"
-                image != distro.image -> "OLD_IMAGE"
+                image != distro.image && provenance?.startsWith("https-archive:") != true -> "OLD_IMAGE"
                 else -> "INSTALLED"
             }
-            val sourceDetail = if (image != null) runCatching {
-                LinuxInstalledImageReceipt.source(location(app, distro).toPath(), distro)
-            }.getOrNull()?.takeIf { it == "backup-unverified" }?.let {
-                "Restored backup: base image is declared by the archive, not independently verified OCI provenance"
-            } else null
+            val sourceDetail = when {
+                provenance == "backup-unverified" ->
+                    "Restored backup: base image is declared by the archive, not independently verified OCI provenance"
+                provenance?.startsWith("https-archive:") == true ->
+                    "HTTPS archive SHA-256 verified against source checksum: " + provenance.substringAfter(':')
+                else -> null
+            }
             EnvironmentReport(state, image, distro.image, admission.state, transaction ?: problem ?: sourceDetail,
                 admission.tickets,
                 runCatching { LinuxMaintenanceTransaction.environmentIdentity(app, distro) }.getOrNull())
@@ -871,8 +1124,9 @@ object LinuxEnvironmentManager {
             header("Accept-Encoding", "identity")
         }.build()
 
-    private suspend fun readSmall(url: String, token: String? = null, manifest: Boolean = false): ByteArray =
-        withRegistryResponse(request(url, token, manifest), metadata = true) { response ->
+    private suspend fun readSmall(url: String, token: String? = null, manifest: Boolean = false,
+        timeout: Long = 10): ByteArray =
+        withRegistryResponse(request(url, token, manifest), metadata = true, metadataTimeout = timeout) { response ->
             if (!response.isSuccessful) throw IOException("Registry HTTP ${response.code} (${response.request.url.host})")
             val body = response.body ?: throw IOException("Empty registry metadata")
             val bytes = try { body.byteStream().readNBytes(1024 * 1024 + 1) }
@@ -1008,13 +1262,13 @@ object LinuxEnvironmentManager {
     }
 
     private data class Link(val path: Path, val target: String, val hard: Boolean)
-    private suspend fun extract(archive: File, root: Path) {
+    private suspend fun extract(archive: File, root: Path, allowGuestDevices: Boolean = false) {
         val links = mutableListOf<Link>()
         val modes = mutableMapOf<Path, Int>()
         val occupied = mutableSetOf<Path>()
         var entries = 0
         var expanded = 0L
-        TarArchiveInputStream(GZIPInputStream(archive.inputStream().buffered())).use { tar ->
+        TarArchiveInputStream(openImageArchive(archive)).use { tar ->
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val entry = tar.nextTarEntry ?: break
@@ -1025,6 +1279,11 @@ object LinuxEnvironmentManager {
                 require(path.startsWith(root))
                 Files.createDirectories(path.parent)
                 when {
+                    // LXC/base tarballs may carry standard guest devices; the existing
+                    // runtime binds these from Android. Never create privileged nodes.
+                    allowGuestDevices && entry.isCharacterDevice && name in setOf(
+                        "dev/null", "dev/zero", "dev/full", "dev/random", "dev/urandom", "dev/tty", "dev/ptmx"
+                    ) -> Unit
                     entry.isDirectory -> {
                         require(!occupied.contains(path))
                         Files.createDirectories(path)

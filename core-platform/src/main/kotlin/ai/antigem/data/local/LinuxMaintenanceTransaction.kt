@@ -23,7 +23,7 @@ internal class LinuxMaintenanceTransaction private constructor(
     private val parent: Path, private val journal: Path, private val distro: LinuxTerminalRuntime,
     private val id: String, private val operation: LinuxMaintenanceOperation,
     private val oldIdentity: String?, private var candidateIdentity: String?, private var phase: String,
-    private val recordedImage: String
+    private var recordedImage: String
 ) {
     val destination: Path = parent.resolve(distro.container)
     val stage: Path = parent.resolve(".stage-" + id)
@@ -126,6 +126,19 @@ internal class LinuxMaintenanceTransaction private constructor(
         require(identity(from) == expected && identity(to) == null) { "Maintenance path identity changed" }
         Files.move(from, to, ATOMIC_MOVE)
         syncDirectory(parent)
+    }
+
+    /** Bind the selected verified artifact to the existing journal before publication. */
+    fun recordProvisionedImage(image: String) {
+        require(phase == "PREPARING" && operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET))
+        require(candidateIdentity != null && identity(stage) == candidateIdentity)
+        require(LinuxSystemBindings.validInstalledImage(image, distro.image) &&
+            LinuxInstalledImageReceipt.read(stage, distro) == image &&
+            Files.readString(stage.resolve("image")).trim() == image)
+        if (image != recordedImage) {
+            recordedImage = image
+            persist()
+        }
     }
 
     /** Cancellation is checked by the installer before this non-suspending boundary. */

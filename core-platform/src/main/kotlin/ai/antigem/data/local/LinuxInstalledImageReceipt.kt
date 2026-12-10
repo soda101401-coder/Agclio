@@ -36,7 +36,8 @@ internal object LinuxInstalledImageReceipt {
             it.readNBytes(1025).decodeToString().trimEnd('\n').split('\n')
         }
         require((lines.size == 4 && lines[0] == "v1" ||
-            lines.size == 5 && lines[0] == "v2" && lines[4] == "backup-unverified") &&
+            lines.size == 5 && lines[0] == "v2" &&
+                (lines[4] == "backup-unverified" || validArchiveSource(lines[4]))) &&
             LinuxSystemBindings.validInstalledImage(lines[1], distro.image) &&
             lines[2] == identity(env) && lines[3] == identity(env.resolve("rootfs"))) {
             "Image provenance does not match this environment"
@@ -44,10 +45,18 @@ internal object LinuxInstalledImageReceipt {
         return lines
     }
 
-    fun create(env: Path, distro: LinuxTerminalRuntime, image: String, fromBackup: Boolean = false) {
+    internal fun validArchiveSource(source: String): Boolean =
+        source in setOf("https-archive:Aliyun", "https-archive:NJU", "https-archive:Tsinghua",
+            "https-archive:CERNET", "https-archive:Linux Containers")
+
+    fun create(env: Path, distro: LinuxTerminalRuntime, image: String, fromBackup: Boolean = false,
+        archiveSource: String? = null) {
         require(LinuxSystemBindings.validInstalledImage(image, distro.image))
-        val version = if (fromBackup) "v2" else "v1"
-        val source = if (fromBackup) "backup-unverified\n" else ""
+        require(!fromBackup || archiveSource == null)
+        val recordSource = if (fromBackup) "backup-unverified" else archiveSource?.let { "https-archive:" + it }
+        require(recordSource == null || recordSource == "backup-unverified" || validArchiveSource(recordSource))
+        val version = if (recordSource != null) "v2" else "v1"
+        val source = if (recordSource != null) recordSource + "\n" else ""
         val bytes = "$version\n$image\n${identity(env)}\n${identity(env.resolve("rootfs"))}\n$source".toByteArray()
         writeNew(path(env), bytes)
     }

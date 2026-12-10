@@ -103,7 +103,7 @@ object LinuxEnvironmentBackups {
         val rootTime = j.getLong("rootTime")
         require(bytes in 0..LinuxBackupTar.MAX_BYTES && entries in 1..LinuxBackupTar.MAX_ENTRIES &&
             archiveBytes == length - HEADER && checksum.matches(Regex("[0-9a-f]{64}")) &&
-            createdAt > 0 && source in setOf("local-marker", "backup-unverified") && rootMode in 0..1023)
+            createdAt > 0 && (source in setOf("local-marker", "backup-unverified") || LinuxInstalledImageReceipt.validArchiveSource(source)) && rootMode in 0..1023)
         require(j.getString("compatibility") == "same-distro-arm64-clear-hardlinks-v1" &&
             j.getJSONArray("included").toString() == JSONArray(included).toString() &&
             j.getJSONArray("excluded").toString() == JSONArray(excluded).toString()) {
