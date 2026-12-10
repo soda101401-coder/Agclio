@@ -31,6 +31,17 @@ internal object TermuxProcessEnvironment {
         put("ANDROID_ROOT", "/system")
         put("LANG", "en_US.UTF-8")
         put("LC_ALL", "en_US.UTF-8")
+        runCatching {
+            val profile = AgentPersistentStorage.DEFAULT_PROFILE
+            put("XDG_CONFIG_HOME", AgentPersistentStorage.hostXdgConfigDir(context, profile).absolutePath)
+            put("XDG_DATA_HOME", AgentPersistentStorage.hostXdgDataDir(context, profile).absolutePath)
+            put("XDG_STATE_HOME", AgentPersistentStorage.hostXdgStateDir(context, profile).absolutePath)
+            put("XDG_CACHE_HOME", AgentPersistentStorage.hostCacheRoot(context).absolutePath)
+            put("CODEX_HOME", AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.CODEX, profile).absolutePath)
+            put("CLAUDE_CONFIG_DIR", AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.CLAUDE, profile).absolutePath)
+            put("DSH_HOME", AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.DSH, profile).absolutePath)
+            put("PASEO_HOME", AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.PASEO, profile).absolutePath)
+        }
     }
 
     /** Runtime-only networking: never persist a proxy port or its credentials in profiles. */

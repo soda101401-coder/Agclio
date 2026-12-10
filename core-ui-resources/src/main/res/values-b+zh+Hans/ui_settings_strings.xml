@@ -196,7 +196,7 @@
     <string name="manage_space_activity_total_app_footprint">"应用程序总占用空间"</string>
     <string name="manage_space_activity_calculating_storage">"正在计算存储…"</string>
     <string name="manage_space_activity_temporary_cache">"临时缓存"</string>
-    <string name="manage_space_activity_safe_to_clear_removes_temporary_logs_and">"安全清除。删除临时日志和缓存的资产，而不触及你的代码或数据库。"</string>
+    <string name="manage_space_activity_safe_to_clear_removes_temporary_logs_and">"安全清除：仅清理可重建的预览缩略图、临时下载中转文件与 CLI 缓存，不影响历史对话、有效附件、登录状态及个人配置。"</string>
     <string name="manage_space_activity_clear_temporary_cache">"清除临时缓存"</string>
     <string name="manage_space_activity_danger_zone_factory_reset">"危险区域：恢复出厂设置"</string>
     <string name="manage_space_activity_performs_a_complete_wipe_of_all_app">"彻底擦除所有应用程序数据，删除 Linux 程序包、帐户和聊天记录。"</string>
@@ -712,6 +712,17 @@
     <string name="manage_space_activity_confirm_all_body">将清理 %1$d 项旧版 CLI、下载缓存与临时安装残留，释放约 %2$s 空间。</string>
     <string name="manage_space_activity_clean_all">全部清理</string>
     <string name="manage_space_activity_reset_countdown">%1$s（%2$d 秒）</string>
+    <string name="manage_space_activity_agent_persistent_data">Agent 持久化数据</string>
+    <string name="manage_space_activity_agent_persistent_data_sub">历史对话、登录态与个人配置 · 受保护</string>
+    <string name="manage_space_activity_chat_attachments">持久化附件</string>
+    <string name="manage_space_activity_chat_attachments_sub">按内容哈希去重 · 受保护</string>
+    <string name="manage_space_activity_preview_cache">预览与缩略图缓存</string>
+    <string name="manage_space_activity_transfer_cache">临时下载与中转文件</string>
+    <string name="manage_space_activity_agent_cache">CLI 与运行缓存</string>
+    <string name="manage_space_activity_orphan_files">孤立附件文件</string>
+    <string name="manage_space_activity_orphan_files_sub">%1$d 个无引用文件 · %2$s</string>
+    <string name="manage_space_activity_confirm_orphans">清理孤立附件文件？</string>
+    <string name="manage_space_activity_confirm_orphans_body">将清理 %1$d 个来自异常中断或已删除对话的无引用文件，释放约 %2$s 空间，不会影响任何有效对话附件。</string>
     <string name="project_context_title">项目指令</string>
     <string name="project_context_configured_lines">已配置 · %1$d 行</string>
     <string name="project_context_not_created">未创建</string>

@@ -103,6 +103,7 @@ internal object LinuxSystemBindings {
         return mapOf("HOME" to home, "USER" to "root", "LOGNAME" to "root",
             "SHELL" to resolvedShell, "LANG" to "C.UTF-8",
             "XDG_CONFIG_HOME" to "$home/.config", "XDG_DATA_HOME" to "$home/.local/share",
+            "XDG_STATE_HOME" to "$home/.local/state",
             "XDG_CACHE_HOME" to "$home/.cache") + overrides
     }
 

@@ -3,12 +3,17 @@ package ai.antigem.data.files
 import android.content.Context
 import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.domain.model.ChatAttachment
+import java.io.File
 
 /**
  * Files attached to a chat message by path, the same way for every agent. The agent never receives the file itself: the
  * message carries a hidden list of paths (a [PromptExpansion.hidden] block, so the chat never shows it) and the agent
  * opens the files in place with its own tools. The list is read back from the agent's history to show the files as
  * cards again.
+ *
+ * Persistent phone copies are deduplicated by SHA-256 content hash under `filesDir/chat_attachments/blobs/` and
+ * reference-counted per chat in `chat_uploads` preferences; the underlying file is reclaimed once the last referencing
+ * chat is deleted or withdrawn. Legacy per-attachment folders (`att_<uuid>/`) remain readable and reclaimable.
  *
  * Files picked in the app's Files screen are used where they are. Files from Android's picker are first streamed to
  * [UPLOADS_DIR] on the bridge machine (see ChatViewModel), because the agent cannot open a phone `content://` uri.
@@ -22,59 +27,137 @@ object AttachedFiles {
         if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "$UPLOADS_DIR/$id"
         else ai.antigem.data.local.RustPublicServices.chatUploadFolder(id, runtimeId)
             ?: throw java.io.IOException("附件所属运行环境不可用。")
+
     private const val UPLOADS_MARK = "/.antigem/uploads/"
     private const val OCTET = "application/octet-stream"
     private const val ORIGINAL_NOTE = "full-size original of an image attached above"
-    private const val LOCAL_ROOT = "chat_attachments"
-    private const val LOCAL_PREFIX = "app-attachment:"
-    private const val MESSAGE_PREFIX = "app-message:"
+    internal const val LOCAL_ROOT = "chat_attachments"
+    internal const val BLOBS_SUBDIR = "blobs"
+    internal const val MESSAGES_SUBDIR = "messages"
+    internal const val LOCAL_PREFIX = "app-attachment:"
+    internal const val BLOB_PREFIX = "app-blob:"
+    internal const val MESSAGE_PREFIX = "app-message:"
+    const val ORPHAN_GRACE_PERIOD_MS = 10L * 60 * 1000
     private val MESSAGE_HASH = Regex("[0-9a-f]{64}")
+    internal val BLOB_NAME = Regex("[0-9a-f]{64}(\\.[a-z0-9]{1,16})?")
+    private val EXT_SAFE = Regex("[a-z0-9]{1,16}")
     private val recordJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
     @kotlinx.serialization.Serializable
     private data class MessageCopy(val attachment: ChatAttachment, val payloadHash: String?)
-    private val LOCAL_ID = Regex("att_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+    internal val LOCAL_ID = Regex("att_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+    data class OrphanReport(
+        val fileCount: Int,
+        val totalBytes: Long,
+        val targets: List<File>,
+    )
 
     private fun safeName(name: String): String =
         name.map { if (it == '/' || it == '\\' || it.isISOControl()) '_' else it }
             .joinToString("").trim().take(160).let { if (it.isBlank() || it == "." || it == "..") "attachment" else it }
 
-    private fun localDirectory(context: Context, id: String): java.io.File {
-        require(LOCAL_ID.matches(id))
-        return java.io.File(context.filesDir, "$LOCAL_ROOT/$id")
+    internal fun safeExtension(name: String): String {
+        val raw = safeName(name).substringAfterLast('.', "").lowercase()
+        return if (EXT_SAFE.matches(raw)) raw else ""
     }
 
-    /** Save a picked attachment for chat preview without giving the CLI an Android path. */
-    fun saveLocal(context: Context, attachment: ChatAttachment, source: java.io.InputStream,
-                  originalName: String = attachment.name, maxBytes: Long = Long.MAX_VALUE): ChatAttachment {
-        return source.use { input ->
-            val dir = localDirectory(context, attachment.id)
-            check(dir.mkdirs()) { "无法创建附件目录。" }
-            val file = java.io.File(dir, safeName(originalName))
-            try {
-                file.outputStream().use { output ->
-                    if (maxBytes == Long.MAX_VALUE) input.copyTo(output)
-                    else {
-                        val buffer = ByteArray(64 * 1024)
-                        var total = 0L
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            total += count
-                            require(total <= maxBytes) { "附件超过允许的大小：${attachment.name}" }
-                            output.write(buffer, 0, count)
-                        }
+    internal fun rootDir(context: Context): File = File(context.filesDir, LOCAL_ROOT)
+    private fun blobsDir(context: Context): File = File(rootDir(context), BLOBS_SUBDIR)
+    private fun blobFile(context: Context, blobName: String): File {
+        require(BLOB_NAME.matches(blobName))
+        return File(blobsDir(context), blobName)
+    }
+
+    private fun localDirectory(context: Context, id: String): File {
+        require(LOCAL_ID.matches(id))
+        return File(rootDir(context), id)
+    }
+
+    internal fun saveBlobToDir(
+        blobsDir: File,
+        source: java.io.InputStream,
+        originalName: String,
+        maxBytes: Long = Long.MAX_VALUE,
+    ): File {
+        check(blobsDir.mkdirs() || blobsDir.isDirectory) { "无法创建附件目录。" }
+        val partial = File.createTempFile("blob-", ".part", blobsDir)
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        try {
+            source.use { input ->
+                partial.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= maxBytes) { "附件超过允许的大小：$originalName" }
+                        digest.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
                     }
+                    output.flush()
                 }
-                val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                attachment.copy(localUri = uri.toString(), size = if (attachment.base64.isNullOrBlank()) file.length() else attachment.size)
-            } catch (failure: Throwable) {
-                dir.deleteRecursively()
-                throw failure
             }
+            val hex = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+            val ext = safeExtension(originalName)
+            val blobName = if (ext.isNotEmpty()) "$hex.$ext" else hex
+            val target = File(blobsDir, blobName)
+            if (target.isFile && target.length() == total) {
+                partial.delete()
+                return target
+            }
+            if (!moveAtomic(partial, target)) {
+                throw java.io.IOException("无法保存去重附件：$blobName")
+            }
+            return target
+        } catch (failure: Throwable) {
+            partial.delete()
+            throw failure
         }
     }
 
-    private fun localFile(context: Context, attachment: ChatAttachment): java.io.File? {
+    private fun moveAtomic(source: File, target: File): Boolean {
+        runCatching {
+            java.nio.file.Files.move(
+                source.toPath(),
+                target.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            )
+            return true
+        }
+        return source.renameTo(target)
+    }
+
+    /** Save a picked attachment for chat preview with SHA-256 content deduplication. */
+    fun saveLocal(
+        context: Context,
+        attachment: ChatAttachment,
+        source: java.io.InputStream,
+        originalName: String = attachment.name,
+        maxBytes: Long = Long.MAX_VALUE,
+    ): ChatAttachment {
+        val file = saveBlobToDir(blobsDir(context), source, originalName, maxBytes)
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        return attachment.copy(
+            localUri = uri.toString(),
+            size = if (attachment.base64.isNullOrBlank()) file.length() else attachment.size,
+        )
+    }
+
+    private fun blobFileOf(context: Context, attachment: ChatAttachment): File? {
+        val uriStr = attachment.localUri ?: return null
+        val segment = runCatching { android.net.Uri.parse(uriStr).lastPathSegment }.getOrNull() ?: return null
+        if (!BLOB_NAME.matches(segment)) return null
+        val candidate = File(blobsDir(context), segment)
+        if (!candidate.isFile) return null
+        val ownedUri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", candidate)
+        return candidate.takeIf { ownedUri.toString() == uriStr }
+    }
+
+    private fun legacyLocalFile(context: Context, attachment: ChatAttachment): File? {
         if (!LOCAL_ID.matches(attachment.id)) return null
         val uri = attachment.localUri ?: return null
         val dir = localDirectory(context, attachment.id)
@@ -83,15 +166,21 @@ object AttachedFiles {
         return file.takeIf { ownedUri.toString() == uri }
     }
 
-    private fun localKey(context: Context, attachment: ChatAttachment): String? =
-        localFile(context, attachment)?.let { LOCAL_PREFIX + attachment.id }
+    private fun localFile(context: Context, attachment: ChatAttachment): File? =
+        blobFileOf(context, attachment) ?: legacyLocalFile(context, attachment)
+
+    private fun localKey(context: Context, attachment: ChatAttachment): String? {
+        blobFileOf(context, attachment)?.let { return BLOB_PREFIX + it.name }
+        legacyLocalFile(context, attachment)?.let { return LOCAL_PREFIX + attachment.id }
+        return null
+    }
 
     private fun digest(value: String): String =
         java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 255) }
 
     private fun messageHash(agent: String, messageId: String): String = digest("$agent:$messageId")
-    private fun messageFile(context: Context, hash: String) = java.io.File(context.filesDir, "$LOCAL_ROOT/messages/$hash.json")
+    private fun messageFile(context: Context, hash: String) = File(context.filesDir, "$LOCAL_ROOT/$MESSAGES_SUBDIR/$hash.json")
     private val messageSerializer = kotlinx.serialization.builtins.ListSerializer(MessageCopy.serializer())
 
     /** The native message identity, not a file path or a guessed filename, links a chat to its original attachments. */
@@ -140,9 +229,9 @@ object AttachedFiles {
             val candidates = records(messageKey).mapNotNull { localKey(context, it.attachment) }.toSet()
             val remaining = keys - messageKey
             val stillUsed = remaining.filter { it.startsWith(MESSAGE_PREFIX) }
-                .flatMap { key -> records(key).map { LOCAL_PREFIX + it.attachment.id } }.toSet()
+                .flatMap { key -> records(key).mapNotNull { localKey(context, it.attachment) } }.toSet()
             val released = candidates - stillUsed
-            prefs.edit().putStringSet(chatId, remaining - released).apply()
+            prefs.edit().putStringSet(chatId, remaining - released).commit()
             deleteLocalCopies(context, (released + messageKey).toList())
         } catch (failure: Exception) {
             // An unreadable record might still own the same file. Leave the originals intact.
@@ -151,8 +240,15 @@ object AttachedFiles {
     }
 
     /** Reuse native data when it matches the sent payload; the original file stays available to the Android UI. */
-    fun restoreMessage(context: Context?, chatId: String, agent: String, messageId: String?, text: String,
-                       native: List<ChatAttachment>, inlineTextInPrompt: Boolean = false): Pair<String, List<ChatAttachment>> {
+    fun restoreMessage(
+        context: Context?,
+        chatId: String,
+        agent: String,
+        messageId: String?,
+        text: String,
+        native: List<ChatAttachment>,
+        inlineTextInPrompt: Boolean = false,
+    ): Pair<String, List<ChatAttachment>> {
         if (context == null || messageId.isNullOrBlank() || chatId.isBlank()) return text to native
         return try {
             val hash = messageHash(agent, messageId)
@@ -161,8 +257,10 @@ object AttachedFiles {
                     return text to native
                 // AtomicFile recovery and writes share the existing ownership lock.
                 val file = android.util.AtomicFile(messageFile(context, hash))
-                recordJson.decodeFromString(messageSerializer,
-                    file.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() })
+                recordJson.decodeFromString(
+                    messageSerializer,
+                    file.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() },
+                )
             }
             val remaining = native.toMutableList()
             var display = text
@@ -209,8 +307,12 @@ object AttachedFiles {
             val uri = android.net.Uri.parse(attachment.localUri ?: return null)
             val originalMime = context.contentResolver.getType(uri) ?: mimeOf(file.name)
             val shrunk = ImageShrinker.fromUri(context, uri, originalMime, file.length()) ?: return null
-            return attachment.copy(name = ImageShrinker.nameFor(file.name, shrunk), mimeType = shrunk.mimeType,
-                size = shrunk.bytes.size.toLong(), base64 = java.util.Base64.getEncoder().encodeToString(shrunk.bytes))
+            return attachment.copy(
+                name = ImageShrinker.nameFor(file.name, shrunk),
+                mimeType = shrunk.mimeType,
+                size = shrunk.bytes.size.toLong(),
+                base64 = java.util.Base64.getEncoder().encodeToString(shrunk.bytes),
+            )
         }
         if (!isInlineTextMime(attachment.mimeType.orEmpty())) return null
         val bytes = file.inputStream().use(::readInlineText) ?: return null
@@ -229,7 +331,12 @@ object AttachedFiles {
     fun discardLocal(context: Context, attachment: ChatAttachment) {
         val key = localKey(context, attachment) ?: return
         if (index(context).all.values.any { key in (it as? Set<*>).orEmpty() }) return
-        localDirectory(context, attachment.id).deleteRecursively()
+        if (key.startsWith(BLOB_PREFIX)) {
+            val blobName = key.removePrefix(BLOB_PREFIX)
+            if (BLOB_NAME.matches(blobName)) blobFile(context, blobName).delete()
+        } else if (key.startsWith(LOCAL_PREFIX)) {
+            localDirectory(context, attachment.id).deleteRecursively()
+        }
     }
 
     /** Historical native inline payloads need no second persistent copy; materialize only on preview. */
@@ -239,12 +346,12 @@ object AttachedFiles {
                 context.contentResolver.openInputStream(existing)?.use { true } == true
             }.getOrDefault(false)) return existing
         val encoded = attachment.base64?.takeIf { it.isNotBlank() } ?: return null
-        val root = java.io.File(context.cacheDir, "attachment-preview")
-        val folder = java.io.File(root, digest(encoded))
-        val file = java.io.File(folder, safeName(attachment.name))
+        val root = File(context.cacheDir, "attachment-preview")
+        val folder = File(root, digest(encoded))
+        val file = File(folder, safeName(attachment.name))
         if (!file.isFile) {
             check(folder.mkdirs() || folder.isDirectory)
-            val partial = java.io.File.createTempFile("attachment-", ".part", folder)
+            val partial = File.createTempFile("attachment-", ".part", folder)
             try {
                 java.util.Base64.getDecoder().wrap(encoded.byteInputStream(Charsets.US_ASCII)).use { input ->
                     partial.outputStream().use { output -> input.copyTo(output) }
@@ -261,22 +368,154 @@ object AttachedFiles {
 
     /** Local copies are deleted on the phone; compatibility copies still use the existing file service. */
     private fun deleteLocalCopies(context: Context, copies: List<String>): List<String> = copies.filter { key ->
-        if (key.startsWith(MESSAGE_PREFIX)) {
-            val hash = key.removePrefix(MESSAGE_PREFIX)
-            if (MESSAGE_HASH.matches(hash)) synchronized(this) {
-                if (index(context).all.values.none { key in (it as? Set<*>).orEmpty() })
-                    android.util.AtomicFile(messageFile(context, hash)).delete()
+        when {
+            key.startsWith(MESSAGE_PREFIX) -> {
+                val hash = key.removePrefix(MESSAGE_PREFIX)
+                if (MESSAGE_HASH.matches(hash)) synchronized(this) {
+                    if (index(context).all.values.none { key in (it as? Set<*>).orEmpty() })
+                        android.util.AtomicFile(messageFile(context, hash)).delete()
+                }
+                false
             }
-            false
-        } else if (!key.startsWith(LOCAL_PREFIX)) true
-        else {
-            val id = key.removePrefix(LOCAL_PREFIX)
-            if (LOCAL_ID.matches(id)) synchronized(this) {
-                if (index(context).all.values.none { key in (it as? Set<*>).orEmpty() })
-                    localDirectory(context, id).deleteRecursively()
+            key.startsWith(BLOB_PREFIX) -> {
+                val blobName = key.removePrefix(BLOB_PREFIX)
+                if (BLOB_NAME.matches(blobName)) synchronized(this) {
+                    if (index(context).all.values.none { key in (it as? Set<*>).orEmpty() })
+                        blobFile(context, blobName).delete()
+                }
+                false
             }
-            false
+            key.startsWith(LOCAL_PREFIX) -> {
+                val id = key.removePrefix(LOCAL_PREFIX)
+                if (LOCAL_ID.matches(id)) synchronized(this) {
+                    if (index(context).all.values.none { key in (it as? Set<*>).orEmpty() })
+                        localDirectory(context, id).deleteRecursively()
+                }
+                false
+            }
+            else -> true
         }
+    }
+
+    /** Total persistent attachment storage bytes (blobs, legacy copies, and message association records). */
+    fun persistentBytes(context: Context): Long = directorySize(rootDir(context))
+
+    /**
+     * Scans `filesDir/chat_attachments` for unreferenced orphan files left behind by crashes,
+     * failed sends, or abandoned drafts. Files modified within [gracePeriodMs] are spared so
+     * active drafts or in-flight uploads are never touched.
+     */
+    @Synchronized
+    fun scanOrphans(context: Context, gracePeriodMs: Long = ORPHAN_GRACE_PERIOD_MS): OrphanReport {
+        val referenced = referencedKeys(context)
+        return scanOrphansInDirectory(rootDir(context), referenced, System.currentTimeMillis(), gracePeriodMs)
+    }
+
+    /** Reclaims confirmed unreferenced orphan files and returns the actually reclaimed report. */
+    @Synchronized
+    fun pruneOrphans(context: Context, gracePeriodMs: Long = ORPHAN_GRACE_PERIOD_MS): OrphanReport {
+        val report = scanOrphans(context, gracePeriodMs)
+        var removedCount = 0
+        var removedBytes = 0L
+        val removed = mutableListOf<File>()
+        report.targets.forEach { target ->
+            val size = directorySize(target)
+            val ok = if (target.isDirectory) target.deleteRecursively() else target.delete()
+            if (ok) {
+                removedCount++
+                removedBytes += size
+                removed += target
+            }
+        }
+        return OrphanReport(removedCount, removedBytes, removed)
+    }
+
+    internal fun scanOrphansInDirectory(
+        root: File,
+        referencedKeys: Set<String>,
+        nowMs: Long = System.currentTimeMillis(),
+        gracePeriodMs: Long = ORPHAN_GRACE_PERIOD_MS,
+    ): OrphanReport {
+        if (!root.isDirectory) return OrphanReport(0, 0L, emptyList())
+        val orphans = mutableListOf<File>()
+        var totalBytes = 0L
+
+        fun isPastGrace(file: File): Boolean {
+            val latest = latestModified(file)
+            return latest == 0L || (nowMs - latest) >= gracePeriodMs
+        }
+
+        // 1. Content-addressed blobs and abandoned .part files
+        val blobs = File(root, BLOBS_SUBDIR)
+        if (blobs.isDirectory) {
+            blobs.listFiles().orEmpty().forEach { entry ->
+                if (!entry.isFile) return@forEach
+                val isAbandonedPart = entry.name.endsWith(".part") && isPastGrace(entry)
+                val isUnreferencedBlob = BLOB_NAME.matches(entry.name) &&
+                    (BLOB_PREFIX + entry.name) !in referencedKeys &&
+                    isPastGrace(entry)
+                if (isAbandonedPart || isUnreferencedBlob) {
+                    orphans += entry
+                    totalBytes += entry.length()
+                }
+            }
+        }
+
+        // 2. Message association records
+        val messages = File(root, MESSAGES_SUBDIR)
+        if (messages.isDirectory) {
+            messages.listFiles().orEmpty().forEach { entry ->
+                if (!entry.isFile) return@forEach
+                val baseHash = entry.name.removeSuffix(".json").removeSuffix(".new").removeSuffix(".bak")
+                val isOrphanMsg = MESSAGE_HASH.matches(baseHash) &&
+                    (MESSAGE_PREFIX + baseHash) !in referencedKeys &&
+                    isPastGrace(entry)
+                if (isOrphanMsg) {
+                    orphans += entry
+                    totalBytes += entry.length()
+                }
+            }
+        }
+
+        // 3. Legacy per-attachment directories (att_<uuid>)
+        root.listFiles().orEmpty().forEach { entry ->
+            if (entry.isDirectory && LOCAL_ID.matches(entry.name)) {
+                if ((LOCAL_PREFIX + entry.name) !in referencedKeys && isPastGrace(entry)) {
+                    orphans += entry
+                    totalBytes += directorySize(entry)
+                }
+            }
+        }
+
+        return OrphanReport(orphans.size, totalBytes, orphans)
+    }
+
+    private fun referencedKeys(context: Context): Set<String> =
+        index(context).all.values.flatMap { (it as? Set<*>).orEmpty().filterIsInstance<String>() }.toSet()
+
+    private fun latestModified(file: File): Long {
+        if (!file.exists()) return 0L
+        if (file.isFile) return file.lastModified()
+        var latest = file.lastModified()
+        runCatching {
+            file.walkTopDown().forEach { entry ->
+                val m = entry.lastModified()
+                if (m > latest) latest = m
+            }
+        }
+        return latest
+    }
+
+    private fun directorySize(root: File): Long {
+        if (!root.exists()) return 0L
+        if (root.isFile) return root.length()
+        var total = 0L
+        runCatching {
+            root.walkTopDown().forEach { f ->
+                if (f.isFile && !java.nio.file.Files.isSymbolicLink(f.toPath())) total += f.length()
+            }
+        }
+        return total
     }
 
     // Inline text is a bounded message input, not a document parsing service.
@@ -372,7 +611,7 @@ object AttachedFiles {
         size = ref.size,
         mimeType = ref.mimeType,
         url = FileExplorerApi.rawUrl(ref.path),
-        reference = true
+        reference = true,
     )
 
     /** True for a copy the app made in [UPLOADS_DIR] (deleted with its chat), false for the user's own files. */
@@ -407,7 +646,7 @@ object AttachedFiles {
     private fun rememberKeys(context: Context, chatId: String, keys: Set<String>) {
         if (keys.isEmpty() || chatId.isBlank()) return
         val prefs = index(context)
-        prefs.edit().putStringSet(chatId, prefs.getStringSet(chatId, emptySet()).orEmpty() + keys).apply()
+        prefs.edit().putStringSet(chatId, prefs.getStringSet(chatId, emptySet()).orEmpty() + keys).commit()
     }
 
     /** A chat got its final id (a new Codex chat's temporary id is replaced once its thread exists). */
@@ -416,7 +655,7 @@ object AttachedFiles {
         if (fromId == toId) return
         val prefs = index(context)
         val folders = prefs.getStringSet(fromId, null) ?: return
-        prefs.edit().remove(fromId).putStringSet(toId, prefs.getStringSet(toId, emptySet()).orEmpty() + folders).apply()
+        prefs.edit().remove(fromId).putStringSet(toId, prefs.getStringSet(toId, emptySet()).orEmpty() + folders).commit()
     }
 
     /** Copy the ownership index when a native fork inherits the message history. */
@@ -425,7 +664,7 @@ object AttachedFiles {
         if (fromId == toId) return
         val prefs = index(context)
         val folders = prefs.getStringSet(fromId, null) ?: return
-        prefs.edit().putStringSet(toId, prefs.getStringSet(toId, emptySet()).orEmpty() + folders).apply()
+        prefs.edit().putStringSet(toId, prefs.getStringSet(toId, emptySet()).orEmpty() + folders).commit()
     }
 
     /** Run only after the owning backend has confirmed deletion. */
@@ -441,8 +680,15 @@ object AttachedFiles {
     fun takeCopiesOf(context: Context, chatId: String): List<String> {
         val prefs = index(context)
         val folders = prefs.getStringSet(chatId, null) ?: return emptyList()
-        prefs.edit().remove(chatId).apply()
+        prefs.edit().remove(chatId).commit()
         val stillUsed = prefs.all.filterKeys { it != chatId }.values.flatMap { (it as? Set<*>).orEmpty() }.toSet()
-        return folders.filter { it !in stillUsed && (isUploadCopy("$it/") || it.startsWith(LOCAL_PREFIX) || it.startsWith(MESSAGE_PREFIX)) }
+        return folders.filter {
+            it !in stillUsed && (
+                isUploadCopy("$it/") ||
+                    it.startsWith(BLOB_PREFIX) ||
+                    it.startsWith(LOCAL_PREFIX) ||
+                    it.startsWith(MESSAGE_PREFIX)
+                )
+        }
     }
 }

@@ -27,9 +27,10 @@ object AgyLocalSandbox {
 
     private fun setTerminalSandbox(context: Context, runtime: RuntimeEnvironment, enabled: Boolean) {
         val home = when (runtime) {
-            is RuntimeEnvironment.IndependentLinux ->
-                checkNotNull(LinuxRootfsIdentity.resolve(
-                    LinuxEnvironmentManager.rootfs(context, runtime.distro), runtime.homePath))
+            is RuntimeEnvironment.IndependentLinux -> {
+                AgentPersistentStorage.ensureMigrated(context, runtime, AgentPersistentStorage.AgentScope.AGY)
+                AgentPersistentStorage.hostAgyHome(context).canonicalFile
+            }
             is RuntimeEnvironment.Termux, is RuntimeEnvironment.Native -> File(runtime.homePath).canonicalFile
             else -> return
         }

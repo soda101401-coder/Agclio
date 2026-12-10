@@ -180,6 +180,11 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
             level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
         ) {
             ai.antigem.data.local.LocalAgentLifecycleSignal.notifyTrimMemory(level)
+            kotlinx.coroutines.CoroutineScope(
+                kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+            ).launch {
+                runCatching { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext) }
+            }
         }
     }
 

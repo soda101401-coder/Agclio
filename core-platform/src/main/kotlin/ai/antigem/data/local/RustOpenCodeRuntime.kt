@@ -135,13 +135,8 @@ object RustOpenCodeRuntime {
     }
 
     private fun configDirectory(runtime: RuntimeEnvironment): String {
-        val home = when (runtime) {
-            is RuntimeEnvironment.IndependentLinux -> java.io.File(
-                LinuxEnvironmentManager.rootfs(runtime.context, runtime.distro), runtime.homePath.removePrefix("/"))
-            is RuntimeEnvironment.Termux -> java.io.File(runtime.homePath)
-            else -> error("Unsupported OpenCode runtime")
-        }
-        return java.io.File(home, ".antigem_bridge/opencode").absolutePath
+        AgentPersistentStorage.ensureMigrated(runtime.context, runtime, AgentPersistentStorage.AgentScope.OPENCODE)
+        return AgentPersistentStorage.hostOpenCodeConfigDir(runtime.context).absolutePath
     }
 
     suspend fun config(context: Context, action: String, id: String = "", value: JSONObject? = null,
@@ -361,14 +356,18 @@ object RustOpenCodeRuntime {
                     val startMs = android.os.SystemClock.elapsedRealtime()
                     val executable = resolve(runtime) ?: error("当前运行环境未找到 OpenCode CLI。")
                     val resolveMs = android.os.SystemClock.elapsedRealtime() - startMs
-                    val configPath = "${runtime.homePath}/.antigem_bridge/opencode/opencode.json"
+                    AgentPersistentStorage.ensureMigrated(app, runtime, AgentPersistentStorage.AgentScope.OPENCODE)
+                    val configPath = AgentPersistentStorage.guestOpenCodeConfigFile(app, runtime)
                     // The runtime adapts the argv/env to Android or the guest;
                     // Rust materializes its own private endpoint at admission.
                     val password = "__AGCLIO_OPENCODE_PASSWORD__"
                     val credentials = mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password)
-                    val env = runtime.processEnvironmentDefaults() + credentials + mapOf(
-                        "OPENCODE_DISABLE_AUTOUPDATE" to "1", "OPENCODE_CONFIG" to configPath
-                    )
+                    val env = runtime.processEnvironmentDefaults() +
+                        AgentPersistentStorage.guestXdgEnvironment(app, runtime) +
+                        credentials + mapOf(
+                            "OPENCODE_DISABLE_AUTOUPDATE" to "1",
+                            "OPENCODE_CONFIG" to configPath,
+                        )
                     val argv = listOf(executable, "serve", "--hostname", "127.0.0.1", "--port", "__AGCLIO_OPENCODE_PORT__")
                     val planStartMs = android.os.SystemClock.elapsedRealtime()
                     val launch = runtime.buildLaunchPlan(RuntimeLaunchRequest(argv, runtime.homePath, env))

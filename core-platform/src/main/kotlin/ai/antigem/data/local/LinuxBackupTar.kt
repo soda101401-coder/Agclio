@@ -30,7 +30,8 @@ internal object LinuxBackupTar {
     // user-installed binaries under HOME or /usr. /dev,/proc,/sys are virtual.
     val excluded = listOf("dev", "proc", "sys", "opt/agclio/cli", "opt/agclio/tools",
         "opt/agclio/kernel-cli", "opt/agclio/kernel-tools", "opt/agclio/managed-hub",
-        "opt/agclio/bridge", "opt/agclio/projects", "run/agclio-bridge")
+        "opt/agclio/bridge", "opt/agclio/projects", "opt/agclio/agent-data", "opt/agclio/agent-cache",
+        "run/agclio-bridge")
     private fun excluded(name: String) = excluded.any { name == it || name.startsWith("$it/") }
     private fun link2symlink(name: String) = name.split('/').any {
         it == ".l2s" || it.startsWith(".l2s.") || it.startsWith(".proot.l2s.")

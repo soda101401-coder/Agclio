@@ -15,9 +15,13 @@ import java.nio.file.Files
 
 /** Each service installation belongs to its own Linux environment. */
 internal class PaseoGuestService(private val context: Context) {
-    data class Location(val distro: LinuxTerminalRuntime, val directory: File, val guestRoot: String) {
-        val home: File get() = File(directory, "state")
-        val guestHome: String get() = "$guestRoot/state"
+    data class Location(
+        val distro: LinuxTerminalRuntime,
+        val directory: File,
+        val guestRoot: String,
+        val home: File,
+        val guestHome: String,
+    ) {
         fun runtime(context: Context): RuntimeEnvironment =
             RuntimeEnvironments.independentLinux(context, distro, LinuxEnvironmentManager.executorPreference(context, distro))
     }
@@ -29,7 +33,21 @@ internal class PaseoGuestService(private val context: Context) {
         if (distro.libc != RuntimeLibc.GLIBC) return null
         val name = "paseo-${distro.container}"
         val directory = LinuxEnvironmentManager.serviceDirectory(context, distro, name) ?: return null
-        return Location(distro, directory, "/opt/agclio/services/$name")
+        val persistentHome = ai.antigem.data.local.AgentPersistentStorage.hostAgentDir(
+            context,
+            ai.antigem.data.local.AgentPersistentStorage.AgentScope.PASEO,
+        )
+        val legacyState = File(directory, "state")
+        if (legacyState.isDirectory) {
+            ai.antigem.data.local.AgentPersistentStorage.migrateDirectoryNonDestructive(
+                context = context,
+                sourceDir = legacyState,
+                targetDir = persistentHome,
+                sourceKey = "linux:${distro.container}:paseo-service:${ai.antigem.data.local.AgentPersistentStorage.DEFAULT_PROFILE}",
+            )
+        }
+        val guestHome = "${ai.antigem.data.local.AgentPersistentStorage.GUEST_AGENT_DATA}/profiles/${ai.antigem.data.local.AgentPersistentStorage.DEFAULT_PROFILE}/paseo"
+        return Location(distro, directory, "/opt/agclio/services/$name", persistentHome, guestHome)
     }
 
     // The guest's virtual UID is not the Android kernel UID.

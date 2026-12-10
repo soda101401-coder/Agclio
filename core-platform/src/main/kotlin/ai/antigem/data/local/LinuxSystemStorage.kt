@@ -32,7 +32,8 @@ object LinuxSystemStorage {
 
     private val projections = listOf("opt/agclio/kernel-cli", "opt/agclio/kernel-tools", "opt/agclio/managed-hub")
     private val skipped = listOf("dev", "proc", "sys", "opt/agclio/cli", "opt/agclio/tools",
-        "opt/agclio/bridge", "opt/agclio/projects", "run/agclio-bridge")
+        "opt/agclio/bridge", "opt/agclio/projects", "opt/agclio/agent-data", "opt/agclio/agent-cache",
+        "run/agclio-bridge")
     private fun under(path: String, prefix: String) = path == prefix || path.startsWith("$prefix/")
 
     internal fun category(relative: String): Category? = when {

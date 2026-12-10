@@ -1,38 +1,124 @@
 package ai.antigem.data.files
 
+import ai.antigem.data.local.AgentPersistentStorage
 import android.content.Context
 import java.io.File
+import java.nio.file.Files
 
 /**
- * Keeps the app's temporary copies small: videos fetched from the bridge, chat attachments, and files copied so another
- * app can open or share them. Files older than a day go, then the oldest until the folder fits its budget. The newest
- * file always stays, since something (a player, a share target) may be using it right now.
+ * Unified cache and temporary-file janitor with strict separation between:
+ * 1. Rebuildable previews & thumbnails ([PREVIEW_FOLDERS])
+ * 2. Temporary downloads & transfer staging ([TRANSFER_FOLDERS] + loose temp files)
+ * 3. Rebuildable CLI/runtime caches ([AGENT_CACHE_FOLDERS], `codeCacheDir`)
+ *
+ * Protected runtime state under `cacheDir` (active Linux scratch `lx/`, rootfs image cache
+ * `linux-image-cache-v1/`, and live `rust-bridge-*.token` files) is NEVER deleted by automatic
+ * trimming or user-initiated safe cache clearing.
  */
 object CacheJanitor {
 
     private const val MAX_AGE_MS = 24L * 60 * 60 * 1000
     private const val MAX_BYTES = 512L * 1024 * 1024
+    internal const val TOTAL_TEMP_BUDGET_BYTES = 256L * 1024 * 1024
     /** An unfinished download this old was abandoned (the app was killed mid-way). */
     private const val PART_MAX_AGE_MS = 60L * 60 * 1000
     private const val MIN_INTERVAL_MS = 60_000L
 
-    val FOLDERS = listOf("bridge-media", "claude-attachments", "explorer_open", "attachment-preview")
+    /** Rebuildable on-demand previews, thumbnails, and image decode caches. */
+    val PREVIEW_FOLDERS = listOf("attachment-preview", "image_cache", "shared_open")
+
+    /** Temporary downloads, media transfers, and attachment staging copies. */
+    val TRANSFER_FOLDERS = listOf("bridge-media", "claude-attachments", "explorer_open", "attach-images")
+
+    /** Rebuildable CLI caches (XDG_CACHE_HOME, Node compile cache). */
+    val AGENT_CACHE_FOLDERS = listOf(AgentPersistentStorage.HOST_CACHE_DIR_NAME)
+
+    val FOLDERS = PREVIEW_FOLDERS + TRANSFER_FOLDERS + AGENT_CACHE_FOLDERS
+
+    /** Runtime-critical entries in `cacheDir` that must never be wiped by cache clearing. */
+    private val PROTECTED_DIRS = setOf("lx", "linux-image-cache-v1")
 
     @Volatile private var lastRun = 0L
 
-    /** Trims every temporary folder; calls closer than a minute apart are skipped unless [force]. */
+    data class StorageBreakdown(
+        val agentPersistentBytes: Long,
+        val chatAttachmentsBytes: Long,
+        val previewCacheBytes: Long,
+        val transferCacheBytes: Long,
+        val agentCacheBytes: Long,
+        val orphanFilesCount: Int,
+        val orphanFilesBytes: Long,
+    ) {
+        val totalSafeCacheBytes: Long
+            get() = previewCacheBytes + transferCacheBytes + agentCacheBytes
+    }
+
+    internal fun isProtectedCacheEntry(name: String): Boolean =
+        name in PROTECTED_DIRS || (name.startsWith("rust-bridge-") && name.endsWith(".token"))
+
+    internal fun isLooseTempFile(name: String): Boolean =
+        !isProtectedCacheEntry(name) && (
+            name.endsWith(".part") ||
+                name.endsWith(".tmp") ||
+                (name.startsWith("camera_") && name.endsWith(".jpg")) ||
+                (name.startsWith("restore_payload_") && name.endsWith(".zip")) ||
+                (name.startsWith("project_restore_payload_") && name.endsWith(".zip")) ||
+                (name.startsWith("backup_targets_") && name.endsWith(".txt"))
+            )
+
+    /** Trims every temporary folder and loose temp file; calls closer than a minute apart are skipped unless [force]. */
     @Synchronized
     fun trimAll(context: Context, force: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!force && now - lastRun < MIN_INTERVAL_MS) return
         lastRun = now
-        FOLDERS.forEach { trim(File(context.cacheDir, it)) }
+        trimRootCache(context.cacheDir, now = now)
+        context.externalCacheDir?.let { trimLooseTempFiles(it, now) }
     }
 
     @Synchronized
-    fun trim(dir: File, maxBytes: Long = MAX_BYTES) {
+    internal fun trimRootCache(
+        cacheDir: File,
+        now: Long = System.currentTimeMillis(),
+        totalBudgetBytes: Long = TOTAL_TEMP_BUDGET_BYTES,
+    ) {
+        if (!cacheDir.isDirectory) return
+        FOLDERS.forEach { trim(File(cacheDir, it), maxBytes = totalBudgetBytes, now = now) }
+        trimLooseTempFiles(cacheDir, now)
+
+        // Enforce a unified total budget across preview + transfer folders (keeping the newest file).
+        val managedFiles = mutableListOf<Pair<File, Long>>()
+        (PREVIEW_FOLDERS + TRANSFER_FOLDERS).forEach { folder ->
+            val dir = File(cacheDir, folder)
+            if (!dir.isDirectory) return@forEach
+            dir.walkBottomUp().forEach { entry ->
+                if (entry.isFile && !entry.name.endsWith(".part")) {
+                    managedFiles.add(entry to entry.lastModified())
+                }
+            }
+        }
+        var total = 0L
+        managedFiles.sortedByDescending { it.second }.forEachIndexed { i, (file, _) ->
+            total += file.length()
+            if (i > 0 && total > totalBudgetBytes) file.delete()
+        }
+        (PREVIEW_FOLDERS + TRANSFER_FOLDERS).forEach { folder ->
+            pruneEmptyDirs(File(cacheDir, folder))
+        }
+    }
+
+    private fun trimLooseTempFiles(dir: File, now: Long) {
         if (!dir.isDirectory) return
-        val now = System.currentTimeMillis()
+        dir.listFiles().orEmpty().forEach { entry ->
+            if (!entry.isFile || !isLooseTempFile(entry.name)) return@forEach
+            val maxAge = if (entry.name.endsWith(".part")) PART_MAX_AGE_MS else MAX_AGE_MS
+            if (now - entry.lastModified() > maxAge) entry.delete()
+        }
+    }
+
+    @Synchronized
+    fun trim(dir: File, maxBytes: Long = MAX_BYTES, now: Long = System.currentTimeMillis()) {
+        if (!dir.isDirectory) return
         val directories = mutableListOf<File>()
         val files = mutableListOf<Pair<File, Long>>()
         for (entry in dir.walkBottomUp()) {
@@ -59,5 +145,120 @@ object CacheJanitor {
     /** Marks a cached file as just used, so the size trim removes it last. */
     fun touch(file: File) {
         runCatching { file.setLastModified(System.currentTimeMillis()) }
+    }
+
+    /** Inspects persistent vs. clearable storage usage without mutating any files. */
+    fun inspectStorage(context: Context): StorageBreakdown {
+        val cacheDir = context.cacheDir
+        val agentPersistent = safeDirSize(File(context.filesDir, AgentPersistentStorage.HOST_DIR_NAME))
+        val chatAttachments = AttachedFiles.persistentBytes(context)
+        val previewBytes = PREVIEW_FOLDERS.sumOf { safeDirSize(File(cacheDir, it)) }
+        val transferDirBytes = TRANSFER_FOLDERS.sumOf { safeDirSize(File(cacheDir, it)) }
+        val looseTempBytes = cacheDir.listFiles().orEmpty()
+            .filter { it.isFile && isLooseTempFile(it.name) }
+            .sumOf { it.length() }
+        val extTempBytes = context.externalCacheDir?.let { ext ->
+            ext.listFiles().orEmpty()
+                .filter { it.isFile && (isLooseTempFile(it.name) || it.name.endsWith(".apk")) }
+                .sumOf { it.length() }
+        } ?: 0L
+        val agentCacheBytes = AGENT_CACHE_FOLDERS.sumOf { safeDirSize(File(cacheDir, it)) } +
+            safeDirSize(context.codeCacheDir)
+        val orphans = runCatching { AttachedFiles.scanOrphans(context) }
+            .getOrDefault(AttachedFiles.OrphanReport(0, 0L, emptyList()))
+
+        return StorageBreakdown(
+            agentPersistentBytes = agentPersistent,
+            chatAttachmentsBytes = chatAttachments,
+            previewCacheBytes = previewBytes,
+            transferCacheBytes = transferDirBytes + looseTempBytes + extTempBytes,
+            agentCacheBytes = agentCacheBytes,
+            orphanFilesCount = orphans.fileCount,
+            orphanFilesBytes = orphans.totalBytes,
+        )
+    }
+
+    /**
+     * Safely clears only rebuildable caches (previews, temporary downloads/transfers, CLI caches,
+     * `codeCacheDir`, and RAM caches). Never touches chat history, valid attachments, login state,
+     * user config, `lx/` runtime scratch, or live `rust-bridge-*.token` files.
+     */
+    @Synchronized
+    fun clearSafeCache(context: Context, onClearRamCache: (() -> Unit)? = null): Long {
+        val reclaimed = clearSafeCacheDirs(context.cacheDir, context.codeCacheDir, context.externalCacheDir)
+        runCatching { onClearRamCache?.invoke() }
+        return reclaimed
+    }
+
+    @Synchronized
+    internal fun clearSafeCacheDirs(cacheDir: File, codeCacheDir: File?, externalCacheDir: File?): Long {
+        var reclaimed = 0L
+        if (cacheDir.isDirectory) {
+            (PREVIEW_FOLDERS + TRANSFER_FOLDERS).forEach { folder ->
+                val dir = File(cacheDir, folder)
+                if (dir.exists()) {
+                    reclaimed += safeDirSize(dir)
+                    dir.deleteRecursively()
+                }
+            }
+            // Keep agent-xdg-cache root directory intact (it may be bind-mounted into Linux), clear its children.
+            AGENT_CACHE_FOLDERS.forEach { folder ->
+                val dir = File(cacheDir, folder)
+                if (dir.isDirectory) {
+                    dir.listFiles().orEmpty().forEach { child ->
+                        reclaimed += safeDirSize(child)
+                        child.deleteRecursively()
+                    }
+                }
+            }
+            cacheDir.listFiles().orEmpty().forEach { entry ->
+                if (entry.isFile && isLooseTempFile(entry.name)) {
+                    val sz = entry.length()
+                    if (entry.delete()) reclaimed += sz
+                }
+            }
+        }
+        if (codeCacheDir != null && codeCacheDir.isDirectory) {
+            codeCacheDir.listFiles().orEmpty().forEach { child ->
+                reclaimed += safeDirSize(child)
+                child.deleteRecursively()
+            }
+        }
+        if (externalCacheDir != null && externalCacheDir.isDirectory) {
+            externalCacheDir.listFiles().orEmpty().forEach { entry ->
+                if (entry.isFile && (isLooseTempFile(entry.name) || entry.name.endsWith(".apk"))) {
+                    val sz = entry.length()
+                    if (entry.delete()) reclaimed += sz
+                }
+            }
+        }
+        return reclaimed
+    }
+
+    private fun pruneEmptyDirs(root: File) {
+        if (!root.isDirectory) return
+        root.walkBottomUp().forEach { entry ->
+            if (entry.isDirectory && entry != root && entry.list().isNullOrEmpty()) {
+                entry.delete()
+            }
+        }
+    }
+
+    private fun safeDirSize(root: File?): Long {
+        if (root == null || !root.exists()) return 0L
+        if (root.isFile) {
+            return runCatching { if (Files.isSymbolicLink(root.toPath())) 0L else root.length() }.getOrDefault(0L)
+        }
+        var total = 0L
+        runCatching {
+            root.walkTopDown()
+                .onEnter { dir -> runCatching { !Files.isSymbolicLink(dir.toPath()) }.getOrDefault(false) }
+                .forEach { f ->
+                    runCatching {
+                        if (f.isFile && !Files.isSymbolicLink(f.toPath())) total += f.length()
+                    }
+                }
+        }
+        return total
     }
 }

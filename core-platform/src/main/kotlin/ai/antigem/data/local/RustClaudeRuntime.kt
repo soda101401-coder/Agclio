@@ -80,6 +80,14 @@ object RustClaudeRuntime {
         if (runtime is RuntimeEnvironment.IndependentLinux) RustClaudeLinux.hostPath(context, runtime, runtime.homePath)
         else File(runtime.homePath).canonicalFile
 
+    private fun claudeConfigDir(context: Context, runtime: RuntimeEnvironment): File {
+        AgentPersistentStorage.ensureMigrated(context, runtime, AgentPersistentStorage.AgentScope.CLAUDE)
+        return AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.CLAUDE).canonicalFile
+    }
+
+    private fun guestClaudeConfigDir(context: Context, runtime: RuntimeEnvironment): String =
+        AgentPersistentStorage.guestAgentDir(context, runtime, AgentPersistentStorage.AgentScope.CLAUDE)
+
     private fun guestPath(context: Context, runtime: RuntimeEnvironment, path: String): String =
         if (runtime is RuntimeEnvironment.IndependentLinux) RustClaudeLinux.guestPath(context, runtime, path)
         else File(path).canonicalPath
@@ -94,7 +102,7 @@ object RustClaudeRuntime {
         if (!id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))) return null
         if (AuthPreferences.isRemoteEndpoint()) return null
         if (runtime !is RuntimeEnvironment.Termux && runtime !is RuntimeEnvironment.IndependentLinux) return null
-        return File(hostHome(context, runtime), ".claude/agclio-rust-owned-v1/${id.lowercase()}")
+        return File(claudeConfigDir(context, runtime), "agclio-rust-owned-v1/${id.lowercase()}")
     }
 
     /** A durable claimed chat cannot fall back to Go after process death. */
@@ -119,13 +127,19 @@ object RustClaudeRuntime {
         val live = bindings[id]?.runtime?.id
         if (live != null) return selected(context, live)
             ?: error("Claude 会话所属运行环境不可用。")
-        val owners = supportedRuntimes(context).filter { runtime ->
+        val prefOwners = supportedRuntimes(context).filter { runtime ->
             val prefs = ownerPrefs(context, runtime)
-            prefs.contains(id) || prefs.getBoolean("listed:$id", false) ||
-                (runtime.isInstalled && marker(context, id, runtime)?.exists() == true)
+            prefs.contains(id) || prefs.getBoolean("listed:$id", false)
         }
-        check(owners.size <= 1) { "Claude 会话在多个环境中存在，无法确认唯一归属。" }
-        return owners.singleOrNull()?.let { selected(context, it.id) ?: error("Claude 会话所属运行环境不可用。") }
+        val activePrefOwner = prefOwners.firstOrNull { selected(context, it.id) != null }
+        if (activePrefOwner != null) {
+            return selected(context, activePrefOwner.id)
+        }
+        val current = selected(context)
+        if (current != null && marker(context, id, current)?.exists() == true) {
+            return current
+        }
+        return null
     }
 
     /** Read the existing durable session binding; never substitute the selected runtime. */
@@ -263,7 +277,8 @@ object RustClaudeRuntime {
         val cwd = guestPath(context, runtime, options.optString("cwd").ifBlank { runtime.projectsPath })
         val directory = hostPath(context, runtime, cwd)
         require(directory.isDirectory && directory.canExecute())
-        val config = File(home, ".claude")
+        val config = claudeConfigDir(context, runtime)
+        val guestConfig = guestClaudeConfigDir(context, runtime)
         fun directDir(file: File): File {
             check(file.isDirectory || file.mkdirs()) { "Claude native directory unavailable." }
             check(file.canonicalFile == file.absoluteFile) { "Claude directory must not be a symlink." }
@@ -283,6 +298,7 @@ object RustClaudeRuntime {
         else RustClaudeLinux.protocolPlan(runtime.buildLaunchPlan(RuntimeLaunchRequest(
             listOf(termuxClaudeExecutable(context)), directory.absolutePath)))
         plan.optJSONObject("env")?.let { env ->
+            env.put("CLAUDE_CONFIG_DIR", guestConfig)
             env.put(
                 "AGCLIO_LOCAL_CLI_SANDBOX",
                 if (LocalCliSandboxPrefs.isEnabled(context, LocalCliSandboxAgent.CLAUDE)) "1" else "0"
@@ -294,7 +310,7 @@ object RustClaudeRuntime {
         }
         val guestHome = if (linux != null) runtime.homePath else home.absolutePath
         plan.put("resume", nativeFile.isFile).put("transcript_dir", transcriptDir.absolutePath)
-            .put("provider_config", JSONObject().put("host_config", config.absolutePath).put("guest_config", "$guestHome/.claude"))
+            .put("provider_config", JSONObject().put("host_config", config.absolutePath).put("guest_config", guestConfig))
         val attachmentDir = directDir(File(home, ".antigem/claude-attachments/$id"))
         plan.put("attachments", JSONObject().put("host_dir", attachmentDir.absolutePath).put("guest_dir", "$guestHome/.antigem/claude-attachments/$id"))
         val shared = listOf(guestPath(context, runtime, runtime.projectsPath), "$guestHome/.antigem/uploads", "$guestHome/.antigem/memory").distinct()
@@ -472,7 +488,7 @@ object RustClaudeRuntime {
                 val host = LocalServerManager.ensureRustHost(context)
                 check(LocalServerManager.isCurrentRustHost(host))
                 val home = hostHome(context, runtime)
-                val config = File(home, ".claude")
+                val config = claudeConfigDir(context, runtime)
                 check(config.isDirectory || config.mkdirs())
                 check(config.canonicalFile == config.absoluteFile)
                 val configBody = JSONObject().put("config_dir", config.absolutePath)
@@ -631,7 +647,9 @@ object RustClaudeRuntime {
                             "自定义自动记忆目录请通过 Claude 原生 /memory 管理。"
                         }
                         val environment = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
-                        check(environment["CLAUDE_CONFIG_DIR"].isNullOrBlank() && environment["CLAUDE_CODE_PROJECT_DIR_NAME"].isNullOrBlank()) {
+                        val managedConfigDir = guestClaudeConfigDir(context, runtime)
+                        val configuredDir = environment["CLAUDE_CONFIG_DIR"]
+                        check((configuredDir.isNullOrBlank() || configuredDir == managedConfigDir) && environment["CLAUDE_CODE_PROJECT_DIR_NAME"].isNullOrBlank()) {
                             "自定义 Claude 配置映射需要原生目录解析。"
                         }
                         val mapped = if (linux != null) RustClaudeLinux.guestForHost(context, linux, project) else project.absolutePath
@@ -742,7 +760,7 @@ object RustClaudeRuntime {
                     val use = LinuxEnvironmentLease.use(context, runtime.distro)
                     try {
                         val host = LocalServerManager.ensureRustHost(context)
-                        val config = File(hostHome(context, runtime), ".claude")
+                        val config = claudeConfigDir(context, runtime)
                         check(config.isDirectory || config.mkdirs())
                         check(config.canonicalFile == config.absoluteFile)
                         if (operation == "settings") return@withLock host.call("/api/local/claude/control/settings/read",
@@ -782,7 +800,7 @@ object RustClaudeRuntime {
                     LocalServerManager.isCurrentRustHost(host)) { "Claude runtime or host changed; refresh." }
             }
             stillSelected()
-            val config = File(home, ".claude")
+            val config = claudeConfigDir(context, runtime)
             fun settings(): JSONObject {
                 if (!config.exists()) return JSONObject().put("success", true)
                     .put("settings", JSONObject()).put("path", File(config, "settings.json").absolutePath)

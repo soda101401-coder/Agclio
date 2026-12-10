@@ -293,7 +293,7 @@ internal object RustAgyHubRuntime {
                 environment = runtime,
                 argv = hostArgv,
                 cwd = File(launch.cwd),
-                accountHome = File(root, home.removePrefix("/")),
+                accountHome = AgentPersistentStorage.hostAgyHome(context).canonicalFile,
                 env = launch.envMap,
                 port = port,
                 framedToken = AuthPreferences.getInstance(context).getSecurityTokenSync(),

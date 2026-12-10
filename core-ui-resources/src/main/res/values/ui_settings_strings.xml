@@ -196,7 +196,7 @@
     <string name="manage_space_activity_total_app_footprint">"Total App Footprint"</string>
     <string name="manage_space_activity_calculating_storage">"Calculating storage..."</string>
     <string name="manage_space_activity_temporary_cache">"Temporary Cache"</string>
-    <string name="manage_space_activity_safe_to_clear_removes_temporary_logs_and">"Safe to clear. Removes temporary logs and cached assets without touching your code or database."</string>
+    <string name="manage_space_activity_safe_to_clear_removes_temporary_logs_and">"Safe to clear. Removes rebuildable previews, temporary downloads, and CLI caches without affecting chat history, valid attachments, login state, or user config."</string>
     <string name="manage_space_activity_clear_temporary_cache">"Clear Temporary Cache"</string>
     <string name="manage_space_activity_danger_zone_factory_reset">"Danger Zone: Factory Reset"</string>
     <string name="manage_space_activity_performs_a_complete_wipe_of_all_app">"Performs a complete wipe of all app data, removing Linux packages, accounts, and chats."</string>
@@ -712,6 +712,17 @@
     <string name="manage_space_activity_confirm_all_body">Remove %1$d old CLI, cache, or temporary items to free about %2$s.</string>
     <string name="manage_space_activity_clean_all">Clean all</string>
     <string name="manage_space_activity_reset_countdown">%1$s (%2$d s)</string>
+    <string name="manage_space_activity_agent_persistent_data">Agent persistent data</string>
+    <string name="manage_space_activity_agent_persistent_data_sub">History, login state &amp; config · protected</string>
+    <string name="manage_space_activity_chat_attachments">Chat attachments</string>
+    <string name="manage_space_activity_chat_attachments_sub">Content-deduplicated · protected</string>
+    <string name="manage_space_activity_preview_cache">Previews &amp; thumbnails</string>
+    <string name="manage_space_activity_transfer_cache">Temporary downloads &amp; transfers</string>
+    <string name="manage_space_activity_agent_cache">CLI &amp; runtime cache</string>
+    <string name="manage_space_activity_orphan_files">Orphan attachment files</string>
+    <string name="manage_space_activity_orphan_files_sub">%1$d unreferenced files · %2$s</string>
+    <string name="manage_space_activity_confirm_orphans">Clean orphan attachment files?</string>
+    <string name="manage_space_activity_confirm_orphans_body">Remove %1$d unreferenced files left behind by interrupted sends or deleted chats to free about %2$s. Valid chat attachments are never removed.</string>
     <string name="project_context_title">Project instructions</string>
     <string name="project_context_configured_lines">%1$d lines</string>
     <string name="project_context_not_created">Not created</string>

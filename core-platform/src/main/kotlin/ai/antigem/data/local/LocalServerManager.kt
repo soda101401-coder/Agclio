@@ -962,9 +962,13 @@ object LocalServerManager {
     /** Select the default for future executions; existing handles keep their runtime. */
     suspend fun applyLocalRuntimeSelection(context: Context, apply: suspend () -> Unit) {
         check(!AuthPreferences.currentRemoteMode)
-        apply()
         val app = context.applicationContext
+        val previousRuntimeId = runCatching { RuntimeEnvironments.current(app).id }.getOrNull()
+        apply()
         val runtime = RuntimeEnvironments.current(app)
+        if (previousRuntimeId != null && previousRuntimeId != runtime.id) {
+            releaseEnvironment(previousRuntimeId)
+        }
         selectHub(app, runtime.id)
         if (runtime.isInstalled && rustHostAvailable(app)) startServer(app)
     }

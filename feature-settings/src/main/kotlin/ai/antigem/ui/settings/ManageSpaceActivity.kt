@@ -1,8 +1,10 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.files.AttachedFiles
+import ai.antigem.data.files.CacheJanitor
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.data.remote.HubMediaResolver
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.theme.isSystemInDarkThemeRobust
 import ai.antigem.ui.designsystem.DsAction
@@ -50,7 +52,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -291,19 +292,31 @@ internal fun ManageSpaceScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var cacheBytes by remember { mutableLongStateOf(0L) }
     var totalDataBytes by remember { mutableLongStateOf(0L) }
+    var breakdown by remember {
+        mutableStateOf(
+            CacheJanitor.StorageBreakdown(
+                agentPersistentBytes = 0L,
+                chatAttachmentsBytes = 0L,
+                previewCacheBytes = 0L,
+                transferCacheBytes = 0L,
+                agentCacheBytes = 0L,
+                orphanFilesCount = 0,
+                orphanFilesBytes = 0L,
+            )
+        )
+    }
     var isCalculating by remember { mutableStateOf(true) }
     var residualItems by remember { mutableStateOf<List<ResidualStorageItem>>(emptyList()) }
     var pendingDeleteItem by remember { mutableStateOf<ResidualStorageItem?>(null) }
     var confirmCleanAllResiduals by remember { mutableStateOf(false) }
+    var confirmCleanOrphans by remember { mutableStateOf(false) }
     var showResetConfirmation by remember { mutableStateOf(false) }
     var resetCountdown by remember { mutableIntStateOf(5) }
 
     fun refreshSizes() {
         scope.launch(Dispatchers.IO) {
             isCalculating = true
-            var cache = 0L
             var total = 0L
             var calculatedViaStats = false
 
@@ -316,7 +329,6 @@ internal fun ManageSpaceScreen(
                             context.packageName,
                             Process.myUserHandle()
                         )
-                        cache = stats.cacheBytes
                         total = stats.dataBytes + stats.appBytes
                         calculatedViaStats = true
                     }
@@ -327,7 +339,7 @@ internal fun ManageSpaceScreen(
 
             if (!calculatedViaStats) {
                 try {
-                    cache = safeDirSize(context.cacheDir) + safeDirSize(context.codeCacheDir)
+                    val cache = safeDirSize(context.cacheDir) + safeDirSize(context.codeCacheDir)
                     val dataDir = context.dataDir
                     total = if (dataDir != null && dataDir.exists()) {
                         safeDirSize(dataDir)
@@ -337,11 +349,14 @@ internal fun ManageSpaceScreen(
                 } catch (_: Exception) {}
             }
 
+            val inspected = runCatching { CacheJanitor.inspectStorage(context) }.getOrElse {
+                CacheJanitor.StorageBreakdown(0L, 0L, 0L, 0L, 0L, 0, 0L)
+            }
             val scanned = runCatching { scanResidualItems(context) }.getOrDefault(emptyList())
 
             withContext(Dispatchers.Main) {
-                cacheBytes = cache
                 totalDataBytes = total
+                breakdown = inspected
                 residualItems = scanned
                 isCalculating = false
             }
@@ -372,7 +387,7 @@ internal fun ManageSpaceScreen(
             verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
         ) {
             DsSectionHeader(stringResource(R.string.manage_space_activity_total_app_footprint))
-            DsSettingsGroup(2) { index ->
+            DsSettingsGroup(6) { index ->
                 when (index) {
                     0 -> DsSettingsRow(
                         title = stringResource(R.string.manage_space_activity_total_app_footprint),
@@ -380,29 +395,74 @@ internal fun ManageSpaceScreen(
                         trailingText = if (isCalculating) stringResource(R.string.manage_space_activity_calculating_storage)
                         else Formatter.formatFileSize(context, totalDataBytes)
                     )
-                    else -> DsSettingsRow(
-                        title = stringResource(R.string.manage_space_activity_temporary_cache),
+                    1 -> DsSettingsRow(
+                        title = stringResource(R.string.manage_space_activity_agent_persistent_data),
+                        subtitle = stringResource(R.string.manage_space_activity_agent_persistent_data_sub),
+                        icon = DsRoundedIcons.Agent,
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, breakdown.agentPersistentBytes)
+                    )
+                    2 -> DsSettingsRow(
+                        title = stringResource(R.string.manage_space_activity_chat_attachments),
+                        subtitle = stringResource(R.string.manage_space_activity_chat_attachments_sub),
+                        icon = DsRoundedIcons.File,
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, breakdown.chatAttachmentsBytes)
+                    )
+                    3 -> DsSettingsRow(
+                        title = stringResource(R.string.manage_space_activity_preview_cache),
                         icon = DsRoundedIcons.Brush,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, cacheBytes)
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, breakdown.previewCacheBytes)
+                    )
+                    4 -> DsSettingsRow(
+                        title = stringResource(R.string.manage_space_activity_transfer_cache),
+                        icon = DsRoundedIcons.Download,
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, breakdown.transferCacheBytes)
+                    )
+                    else -> DsSettingsRow(
+                        title = stringResource(R.string.manage_space_activity_agent_cache),
+                        icon = DsRoundedIcons.Terminal,
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, breakdown.agentCacheBytes)
                     )
                 }
             }
-            DsSettingsGroup(1) {
-                DsSettingsRow(
-                    title = stringResource(R.string.manage_space_activity_clear_temporary_cache),
-                    icon = DsRoundedIcons.Brush,
-                    enabled = !isCalculating,
-                    onClick = {
-                        isCalculating = true
-                        scope.launch(Dispatchers.IO) {
-                            try {
-                                context.cacheDir.deleteRecursively()
-                                context.codeCacheDir.deleteRecursively()
-                            } catch (_: Exception) {}
-                            refreshSizes()
+            val safeActionsCount = if (breakdown.orphanFilesCount > 0) 2 else 1
+            DsSettingsGroup(safeActionsCount) { index ->
+                when (index) {
+                    0 -> DsSettingsRow(
+                        title = stringResource(R.string.manage_space_activity_clear_temporary_cache),
+                        icon = DsRoundedIcons.Brush,
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, breakdown.totalSafeCacheBytes),
+                        enabled = !isCalculating,
+                        onClick = {
+                            isCalculating = true
+                            scope.launch(Dispatchers.IO) {
+                                runCatching {
+                                    CacheJanitor.clearSafeCache(context) {
+                                        HubMediaResolver.clearRamCache()
+                                    }
+                                }
+                                refreshSizes()
+                            }
                         }
-                    }
-                )
+                    )
+                    else -> DsSettingsRow(
+                        title = stringResource(R.string.manage_space_activity_orphan_files),
+                        subtitle = stringResource(
+                            R.string.manage_space_activity_orphan_files_sub,
+                            breakdown.orphanFilesCount,
+                            Formatter.formatFileSize(context, breakdown.orphanFilesBytes)
+                        ),
+                        icon = DsRoundedIcons.Warning,
+                        trailing = {
+                            DsButton(
+                                text = stringResource(R.string.manage_space_activity_clean_item),
+                                kind = DsButtonKind.TEXT,
+                                size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
+                                enabled = !isCalculating,
+                                onClick = { confirmCleanOrphans = true }
+                            )
+                        }
+                    )
+                }
             }
             Hint(stringResource(R.string.manage_space_activity_safe_to_clear_removes_temporary_logs_and))
 
@@ -466,6 +526,31 @@ internal fun ManageSpaceScreen(
         header = { SettingsTopBar(stringResource(R.string.settings_dialog_open_space_manager_preview), onBack, scrolled = scroll.value > 0) }
     ) { content() }
     else content()
+
+    if (confirmCleanOrphans) {
+        val orphanCount = breakdown.orphanFilesCount
+        val orphanBytes = breakdown.orphanFilesBytes
+        DsConfirmDialog(
+            title = stringResource(R.string.manage_space_activity_confirm_orphans),
+            message = stringResource(
+                R.string.manage_space_activity_confirm_orphans_body,
+                orphanCount,
+                Formatter.formatFileSize(context, orphanBytes)
+            ),
+            confirmLabel = stringResource(R.string.manage_space_activity_clean_item),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = {
+                confirmCleanOrphans = false
+                isCalculating = true
+                scope.launch(Dispatchers.IO) {
+                    runCatching { AttachedFiles.pruneOrphans(context) }
+                    refreshSizes()
+                }
+            },
+            onDismiss = { confirmCleanOrphans = false }
+        )
+    }
 
     pendingDeleteItem?.let { item ->
         DsConfirmDialog(

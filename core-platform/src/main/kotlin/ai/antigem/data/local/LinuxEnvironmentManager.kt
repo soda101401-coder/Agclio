@@ -1679,6 +1679,7 @@ object LinuxEnvironmentManager {
         guestCwd: String, guestEnv: Map<String, String>, compatibility: Boolean, libc: RuntimeLibc,
         isolatedProbe: Boolean = false,
         browserDirectory: File? = null,
+        agentDataMounts: List<Pair<String, String>> = emptyList(),
         hardlinkProbeBacking: File? = null
     ): LocalPtyLaunch {
         require(hardlinkProbeBacking == null || isolatedProbe) { "Hardlink probe requires an isolated launch" }
@@ -1712,6 +1713,7 @@ object LinuxEnvironmentManager {
             procBinds.forEach { addAll(listOf("-b", it)) }
             if (!isolatedProbe) {
                 addAll(listOf("-b", "$projects:$GUEST_PROJECTS"))
+                agentDataMounts.forEach { (hostPath, guestPath) -> addAll(listOf("-b", "$hostPath:$guestPath")) }
                 if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
                 browserDirectory?.let { addAll(listOf("-b", "${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}")) }
             }
@@ -1759,6 +1761,35 @@ object LinuxEnvironmentManager {
                 ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
         }?.path.orEmpty()
         val projects = sharedProjects(context)
+        val agentMounts = runCatching {
+            val (dataRoot, cacheRoot) = AgentPersistentStorage.prepareForLinuxLaunch(context, distro)
+            val agyGemini = AgentPersistentStorage.hostAgyGeminiDir(context)
+            // Ensure /root/.gemini mountpoint exists inside rootfs before bind-mounting.
+            LinuxRootfsIdentity.resolve(root, "/root")?.let { guestRootHome ->
+                val geminiMount = File(guestRootHome, ".gemini")
+                if (Files.notExists(geminiMount.toPath(), NOFOLLOW_LINKS)) geminiMount.mkdir()
+            }
+            listOf(
+                dataRoot.absolutePath to AgentPersistentStorage.GUEST_AGENT_DATA,
+                cacheRoot.absolutePath to AgentPersistentStorage.GUEST_AGENT_CACHE,
+                agyGemini.absolutePath to "/root/.gemini",
+            )
+        }.onFailure { failure ->
+            android.util.Log.w("LinuxEnvironmentManager", "Persistent agent volume setup degraded", failure)
+        }.getOrDefault(emptyList())
+        val persistentEnv = if (agentMounts.isNotEmpty()) {
+            val profileRoot = "${AgentPersistentStorage.GUEST_AGENT_DATA}/profiles/${AgentPersistentStorage.DEFAULT_PROFILE}"
+            mapOf(
+                "XDG_CONFIG_HOME" to "$profileRoot/xdg/config",
+                "XDG_DATA_HOME" to "$profileRoot/xdg/data",
+                "XDG_STATE_HOME" to "$profileRoot/xdg/state",
+                "XDG_CACHE_HOME" to AgentPersistentStorage.GUEST_AGENT_CACHE,
+                "CODEX_HOME" to "$profileRoot/codex",
+                "CLAUDE_CONFIG_DIR" to "$profileRoot/claude",
+                "DSH_HOME" to "$profileRoot/dsh",
+                "PASEO_HOME" to "$profileRoot/paseo",
+            )
+        } else emptyMap()
         val guestEnv = buildMap {
             putAll(systemProxy)
             putAll(LinuxHttpsProxy.environment(httpsProxy, request.environment))
@@ -1768,6 +1799,7 @@ object LinuxEnvironmentManager {
                 android.util.Log.w("LinuxEnvironmentManager", "Guest CA fallback unavailable: " + failure.javaClass.simpleName)
             }
             put("HOME", "/root")
+            putAll(persistentEnv)
             put("PATH", tools.path(GUEST_PATH))
             put("TERM", "xterm-256color")
             put("TMPDIR", "/tmp")
@@ -1812,7 +1844,7 @@ object LinuxEnvironmentManager {
         if (mode == LinuxExecutorMode.PROOT_NORMAL || mode == LinuxExecutorMode.PROOT_COMPATIBLE) {
             return prootPlan(context, root, request.argv, workspace, projects, guestCwd,
                 finalIdentity, mode == LinuxExecutorMode.PROOT_COMPATIBLE, distro.libc,
-                browserDirectory = browserDirectory)
+                browserDirectory = browserDirectory, agentDataMounts = agentMounts)
         }
         val crest = distro.crestExecutable(context)
         fun crestPlan(argv: List<String>, environment: Map<String, String>, cwd: String, mappedWorkspace: String): LocalPtyLaunch {
@@ -1825,6 +1857,7 @@ object LinuxEnvironmentManager {
                 addAll(listOf("--work-dir", cwd))
                 environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
                 addAll(listOf("--bind", "$projects:$GUEST_PROJECTS"))
+                agentMounts.forEach { (hostPath, guestPath) -> addAll(listOf("--bind", "$hostPath:$guestPath")) }
                 if (mappedWorkspace.isNotEmpty()) addAll(listOf("--bind", "$mappedWorkspace:/workspace"))
                 browserDirectory?.let { addAll(listOf("--bind", "${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}")) }
                 (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }

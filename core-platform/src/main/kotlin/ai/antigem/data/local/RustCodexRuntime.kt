@@ -273,19 +273,18 @@ object RustCodexRuntime {
                             if (runtime is RuntimeEnvironment.IndependentLinux) "/bin/sh" else "/system/bin/sh",
                             executable, sharedSocket, disableSandbox = !sandboxEnabled
                         )
+                    AgentPersistentStorage.ensureMigrated(context, runtime, AgentPersistentStorage.AgentScope.CODEX)
+                    val codexHome = AgentPersistentStorage.guestAgentDir(context, runtime, AgentPersistentStorage.AgentScope.CODEX)
+                    val hostCodexHome = AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.CODEX)
                     val planStartMs = android.os.SystemClock.elapsedRealtime()
                     val plan = runtime.buildLaunchPlan(RuntimeLaunchRequest(
                         argv = argv, workingDirectory = home,
-                        environment = environment + ("AGCLIO_LOCAL_CLI_SANDBOX" to if (sandboxEnabled) "1" else "0")
+                        environment = environment + mapOf(
+                            "CODEX_HOME" to codexHome,
+                            "AGCLIO_LOCAL_CLI_SANDBOX" to if (sandboxEnabled) "1" else "0",
+                        )
                     ))
                     val planMs = android.os.SystemClock.elapsedRealtime() - planStartMs
-                    val codexHome = "$home/.codex"
-                    val hostCodexHome = when (runtime) {
-                        is RuntimeEnvironment.IndependentLinux ->
-                            java.io.File(LinuxEnvironmentManager.rootfs(context, runtime.distro), codexHome.removePrefix("/"))
-                        is RuntimeEnvironment.Native, is RuntimeEnvironment.Termux -> java.io.File(codexHome)
-                        else -> error("Unsupported Codex runtime")
-                    }
                     val hostWaitStartMs = android.os.SystemClock.elapsedRealtime()
                     val session = warmupHost?.invoke() ?: capturedHost ?: LocalServerManager.ensureRustHost(context)
                     val hostWaitMs = android.os.SystemClock.elapsedRealtime() - hostWaitStartMs

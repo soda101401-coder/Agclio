@@ -82,8 +82,10 @@ class LinuxSystemBindingsTest {
             assertEquals("/bin/bash", defaults["SHELL"])
             assertEquals("root", defaults["LOGNAME"])
             assertEquals("/custom/.config", defaults["XDG_CONFIG_HOME"])
+            assertEquals("/custom/.local/state", defaults["XDG_STATE_HOME"])
             val custom = LinuxSystemBindings.guestIdentity(root, mapOf("HOME" to "/other", "LANG" to "en_US.UTF-8"))
             assertEquals("/other/.config", custom["XDG_CONFIG_HOME"])
+            assertEquals("/other/.local/state", custom["XDG_STATE_HOME"])
             assertEquals("en_US.UTF-8", custom["LANG"])
             assertEquals(before, passwd.readText())
         } finally { root.deleteRecursively() }
