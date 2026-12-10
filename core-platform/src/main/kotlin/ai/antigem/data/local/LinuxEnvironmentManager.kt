@@ -1581,8 +1581,10 @@ object LinuxEnvironmentManager {
 
     internal val GUEST_PATH = SharedTools.cliHomePath("/root") + ":/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
+    // Crest bootstraps its first program with an ELF-only loader. The guest shell's
+    // exec uses Crest's shebang-aware path, retaining argv, stdin and exit status.
     internal fun guestArgv(argv: List<String>): List<String> =
-        if (argv.first().startsWith("/")) argv
+        if (argv.first() == "/bin/sh") argv
         else listOf("/bin/sh", "-c", "exec \"${'$'}@\"", "sh") + argv
 
     internal fun resolveGuestExecutable(

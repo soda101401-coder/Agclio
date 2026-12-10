@@ -57,7 +57,10 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
         val command = when (executor) {
             LinuxExecutor.PROOT -> """exec "${'$'}pd" login --isolated '$container'""" +
                 if (argv.isEmpty()) "" else " -- $commandArguments"
-            LinuxExecutor.CREST -> crestCommand(commandArguments.ifEmpty { "/bin/sh -l" })
+            LinuxExecutor.CREST -> crestCommand(
+                LinuxEnvironmentManager.guestArgv(argv.ifEmpty { listOf("/bin/sh", "-l") })
+                    .joinToString(" ", transform = ::quoteShellArgument)
+            )
             LinuxExecutor.BURROW -> error("Burrow is available only for independent Linux environments")
         }
         val preflight = if (executor == LinuxExecutor.CREST) crestPreflight(requireNotNull(crestExecutable)) else ""
