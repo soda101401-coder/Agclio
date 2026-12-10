@@ -4,7 +4,7 @@
 
 在当前 Agclio `main` 上接入 Burrow `RickyTr99/burrow@a41d53c`，作为 ARM64 Linux rootfs 的实验性执行器。目标是让用户能够在现有 Linux 执行器选择界面中显式选择 Burrow，并复用当前 rootfs、路径映射、PTY、Rust 进程监管、运行记录和持久化接口；Burrow 不参与自动模式，不改变 Crest 或 PRoot 的默认行为。
 
-成功标准是：锁定并可复现构建 Burrow；APK 能以现有包名、签名和 native 资源布局打包；Burrow 能在独立 Linux 环境中启动交互式 shell、命令和 Agent CLI；PRoot 的模拟硬链接格式可被 Burrow 直接读取，Burrow 写出的同一格式也可被 PRoot 继续使用，不发生不必要的文件转换；执行器切换只停止目标环境的运行进程并重新启动，不迁移聊天、附件、登录或账户数据。
+成功标准是：锁定并可复现构建 Burrow；APK 能以现有包名、签名和 native 资源布局打包；Burrow 能在独立 Linux 环境中启动交互式 shell、命令和 Agent CLI；只有在源码对照、隔离运行夹具和目标设备回归三者都证明兼容后，才允许 PRoot 与 Burrow 直接共用模拟硬链接元数据；在证据不足或发现格式差异时拒绝启动，不做隐式转换；执行器切换只停止目标环境的运行进程并重新启动，不迁移聊天、附件、登录或账户数据。
 
 ## Goals
 
@@ -12,7 +12,7 @@
 - 复用 `cargo xtask native-executors` 的 fingerprint、构建、校验、打包和 prepare 流程，保留 Crest、PRoot 和 Termux JNI。
 - 新增独立的 `BURROW` executor、preference、execution policy 和 launch mode；显示名称明确包含实验性标记。
 - `AUTO` 只保留当前 Crest→PRoot 的自动顺序，绝不自动选择 Burrow 或从其他执行器自动回退到 Burrow。
-- Burrow 与 PRoot 共享现有 PRoot `link2symlink` rootfs 格式和 `.l2s` 语义。清洁 rootfs 首次由 Burrow 使用时登记为 PRoot 格式，而不是创造第三种硬链接格式。
+- Burrow 与 PRoot 的 `.l2s` 语义只作为待验证兼容性假设，不在接入前预先登记为相同格式。清洁 rootfs 可在兼容性门禁通过后复用现有 PRoot owner marker；在门禁未通过时不写入 `BURROW` marker、不创造第三种格式，也不做文件转换。
 - 复用现有 `LinuxEnvironmentManager` 的环境租约、rootfs 目录、路径映射、guest identity、DNS/证书环境、PTY 宿主、`RuntimeHostService` 监管和执行记录。
 - 在代码与测试中明确 Burrow 的已知限制，尤其是 `O_TMPFILE`、带 resolve flags 的 `openat2`、只读挂载和 Android 17/16 KB native ELF 兼容性。
 - 在隔离的独立 Linux 环境中验证 APT、DPKG、Git、Node.js、Python、Rust 和主要 Agent CLI；构建测试 APK，不改变现有 applicationId、签名配置或发布渠道。
@@ -31,7 +31,9 @@
 
 Burrow `a41d53c` 的 README 和源码确认：它是 ARM64 freestanding static binary，固定映射地址运行，没有 libc 依赖；要求 Linux 5.10+，并在 Android 上依赖包含 `openat2`、`faccessat2` 等能力的内核。它通过 seccomp + `SIGSYS` 在 guest 进程内处理路径、exec、身份、部分 socket/IPC 和 mount 行为，子进程树由 Burrow 监管，收到 `SIGTERM` 时清理残留进程并返回 guest 状态。
 
-上游明确支持 PRoot 的 `link2symlink` 格式，因此 Agclio 不新增硬链接转换流程。上游明确的限制如下：
+Burrow `src/l2s.c` 明确针对 PRoot 的 `link2symlink` 形态，但这不是 Agclio 当前锁定 PRoot 源码和补丁的充分兼容证明。源码初步对照发现：两者都使用 `.l2s.` 中间链和四位计数后缀，但 PRoot 的前缀、`PROOT_L2S_DIR` fd 锁定、计数上限、空闲槽选择、路径保护和补丁行为仍需逐项核对。因此接入必须先通过兼容性门禁和夹具，Agclio 不新增转换流程，也不把 README 的声明当作格式注册依据。
+
+上游明确的限制如下：
 
 - `O_TMPFILE` 返回 `EOPNOTSUPP`。
 - 带 resolve flags 的 `openat2()` 返回 `ENOSYS`，调用方需要 fallback。
@@ -63,15 +65,16 @@ Burrow `a41d53c` 的 README 和源码确认：它是 ARM64 freestanding static b
 
 ### Hardlink format compatibility
 
-- `BURROW` 和 `PROOT` 都接受 `CLEAR` 及 PRoot `.l2s`/`PROOT` metadata。
-- Burrow 首次接管 `CLEAR` rootfs 时写入现有 `PROOT` owner marker，并复用 `.l2s` store；不会写入新的 `BURROW` owner 或新的转换格式。
-- `PROOT` 与 `BURROW` 之间切换不触发 `dematerializeHardlinkMetadata`，不删除 `.l2s`，不复制文件。
+- 兼容性门禁先对照锁定的 Termux PRoot `c0b2d098469a64a88c0a7e240b1a1dc252988cdb`、Agclio 当前激活补丁和 Burrow `src/l2s.c`，覆盖创建、读取/stat、删除、重命名、已有成员再次 link、并发创建/修改，以及 rootfs 与 bind 目录边界。
+- 门禁再在独立 rootfs 和独立 profile 中用现有诊断机制运行最小命令，分别验证 PRoot 写→Burrow 读、Burrow 写→PRoot 读、删除/重命名后重启和双向切换；夹具必须确认 `.l2s` backing 不落入 rootfs 外的持久化目录、不穿越 bind 边界污染宿主文件。
+- 只有上述验证结果和格式签名完全匹配时，`BURROW` 才接受 `CLEAR` 及现有 PRoot `PROOT` metadata。`CREST`、`LEGACY`、`MANAGED`、`UNKNOWN`、未验收的 scoped hardlink marker 和任何格式差异均拒绝；不自动转换、不将未知格式标记为 `BURROW`。
+- 兼容后 Burrow 复用 `.l2s` store 和现有 `PROOT` owner marker，不写入新的 `BURROW` owner 或第三种硬链接格式；`PROOT`↔`BURROW` 切换不触发 `dematerializeHardlinkMetadata`，不删除 `.l2s`，不复制文件。
 - Crest 仍独占 Crest 格式；Crest↔Burrow 仍需要既有的显式硬链接迁移确认。
 - 加入测试覆盖：PRoot 写入的模拟硬链接由 Burrow 直接读取；Burrow 生成的模拟硬链接由 PRoot 读取；切换过程保持链接目标、内容和 metadata 不变。
 
 ### Launch and supervision
 
-Burrow launch plan 复用 `prootPlan` 的输入快照，但生成 Burrow 参数：`-r rootfs`、现有 `/dev`/`/proc`/fallback 绑定、项目/工作区/浏览器绑定、`-w guestCwd`，最后通过现有 guest identity 执行 `/usr/bin/env -i ... /bin/sh -c ...`。共享组件沿用现有 Binding 和 capability 检查；Burrow 不接受需要只读 mount 的要求，并不把 `:ro` 当作安全约束传给 Burrow。
+Burrow launch plan 复用现有路径映射、guest identity 和进程监管输入快照，但只生成 Burrow 已确认支持的参数：rootfs、现有 `/dev`/`/proc`/fallback 绑定、项目/工作区/浏览器绑定、guest cwd，以及 `/usr/bin/env -i ... /bin/sh -c ...`。共享组件沿用现有 Binding 和 capability 检查；Burrow 不接受需要只读 mount 的要求，不伪造只读能力，也不把 `:ro` 当作 Burrow 的安全约束。
 
 PTY、终止、执行记录和持久化仍由 `RuntimeHostService`、Rust runtime-core 及现有 lease/receipt 体系维护。切换只调用当前环境的 release/stop/retry 流程；不调用聊天迁移、附件复制、认证导出或其他跨环境数据操作。
 
@@ -104,7 +107,8 @@ PTY、终止、执行记录和持久化仍由 `RuntimeHostService`、Rust runtim
 
 1. `cargo test -p agclio-xtask`、`cargo xtask native-executors fingerprint`、Burrow source build/verify/package/prepare。
 2. Burrow binary 与 APK 中 `libburrow.so` 的 SHA-256、AArch64、freestanding ELF、16 KB segment alignment 一致。
-3. Kotlin unit tests 覆盖自动模式不选 Burrow、显式 Burrow、PRoot/Burrow metadata 双向兼容、只读要求拒绝、切换不迁移数据。
+3. Kotlin unit tests 覆盖自动模式不选 Burrow、显式 Burrow、未验证/跨绑定 hardlink metadata 拒绝、只读要求拒绝、切换不迁移数据。
+4. PRoot/Burrow hardlink fixture 覆盖创建、读取、删除、重命名、并发修改和双向切换；在实际设备前不把静态或主机结果写成设备兼容结论。
 4. `scripts/check_ui_design_system.py --base <基线提交>` 覆盖新增设置界面差异。
 
 隔离设备环境：
@@ -113,7 +117,7 @@ PTY、终止、执行记录和持久化仍由 `RuntimeHostService`、Rust runtim
 2. 启动交互式 PTY、resize、Ctrl-C、SIGTERM、后台子进程清理，确认 Rust execution receipt 正常结束。
 3. 在同一 rootfs 运行 APT、DPKG、Git、Node.js、Python、Rust；分别测试包安装、临时文件 fallback、Git checkout、Node/Python/Rust 构建和 `/proc`/网络访问。
 4. 用主要 Agent CLI 完成一次登录前 CLI 检查和一次已登录测试；登录数据只留在该隔离环境。
-5. 在 PRoot 创建/更新模拟硬链接后切换 Burrow，再切回 PRoot，检查内容、link2symlink 目标、`.l2s` store 和 rootfs digest；确认没有文件转换。
+5. 在 PRoot 创建/更新模拟硬链接后切换 Burrow，再切回 PRoot，检查内容、link2symlink 目标、`.l2s` store 和 rootfs digest；确认没有文件转换；反向执行 Burrow 创建后切回 PRoot。
 6. 验证 Burrow 下 `O_TMPFILE`/`openat2(resolve)` 的真实 fallback 行为、只读映射的已知限制，以及 Android 17/16 KB 设备上的启动和 PTY 回归。
 
 ## Open risks to record, not silently fix
