@@ -48,7 +48,7 @@
     <string name="linux_maintenance_delete">删除环境</string>
     <string name="linux_maintenance_confirm_destructive">%1$s：将清除其 Rootfs、Guest HOME、已安装软件包、Guest 配置、组件投影、resolver 文件及该环境的 DNS 策略。共享工程、公共组件、其他发行版及全局账户保留。重置会先准备并验证新镜像，并保留可复用的镜像缓存。是否继续？</string>
     <string name="linux_maintenance_confirm_safe">%1$s：仅处理已确认的应用管理路径及事务记录。未确认执行或不安全路径将阻止维护。</string>
-    <string name="linux_maintenance_confirm_recovery">%1$s：恢复中断维护，并在没有受管进程运行时归档历史执行记录，不删除 Linux 文件或软件。请确认手动脱离监管的进程也已停止；不确定时请先重启设备。</string>
+    <string name="linux_maintenance_confirm_recovery">%1$s：继续未完成的环境维护。没有受管进程在运行时，归档终端或 CLI 的旧运行记录。归档记录本身不会删除聊天、Linux 文件或已安装的软件。请先停止脱离应用管理的进程；不确定时，请先重启设备。</string>
     <string name="linux_backup_title">环境备份</string>
     <string name="linux_backup_create">创建离线备份</string>
     <string name="linux_backup_import">导入原生备份</string>
@@ -145,7 +145,7 @@
     <string name="linux_executor_in_use_title">环境正在使用中</string>
     <string name="linux_executor_in_use_message">是否停止 %1$s 中的会话并切换至 %2$s？其他运行环境不受影响。</string>
     <string name="linux_executor_stop_confirm">停止并切换</string>
-    <string name="linux_executor_cleanup_unconfirmed">请在维护页恢复历史执行记录后重试；运行中的进程仍会阻止文件系统转换。</string>
+    <string name="linux_executor_cleanup_unconfirmed">还不能确认之前的终端或 CLI 进程已退出。请到「维护 → 恢复环境记录」处理后重试。这些记录不是聊天记录。</string>
     <string name="linux_executor_busy_after_release">该环境仍有进程占用，执行器尚未切换。请结束该环境中的运行任务后重试。</string>
     <string name="linux_executor_switching">正在切换执行器…</string>
 </resources>

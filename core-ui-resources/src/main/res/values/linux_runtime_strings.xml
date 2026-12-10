@@ -48,7 +48,7 @@
     <string name="linux_maintenance_delete">Delete environment</string>
     <string name="linux_maintenance_confirm_destructive">%1$s: removes its Rootfs, guest HOME, packages, guest configuration, component projections, resolver files and this environment’s DNS policy. Shared projects, shared components, other distributions and global accounts are retained. Reset prepares a verified new image first and retains reusable image cache. Continue?</string>
     <string name="linux_maintenance_confirm_safe">%1$s: only known managed paths and recorded transactions are handled. Unconfirmed executions or unsafe paths prevent maintenance.</string>
-    <string name="linux_maintenance_confirm_recovery">%1$s: recover interrupted maintenance and archive historical execution records when no managed process is active. Linux files and packages are retained. Confirm that any manually detached processes have stopped; restart the device first if unsure.</string>
+    <string name="linux_maintenance_confirm_recovery">%1$s: Resume interrupted maintenance and archive old terminal or CLI execution records when no managed processes are running. Archiving those records does not delete chats, Linux files, or installed software. Make sure any processes you started outside the app’s supervision have stopped. If you are unsure, restart your device first.</string>
     <string name="linux_backup_title">Environment backups</string>
     <string name="linux_backup_create">Create offline backup</string>
     <string name="linux_backup_import">Import native backup</string>
@@ -145,7 +145,7 @@
     <string name="linux_executor_in_use_title">Environment is in use</string>
     <string name="linux_executor_in_use_message">Stop sessions in %1$s and switch to %2$s? Other environments remain running.</string>
     <string name="linux_executor_stop_confirm">Stop and switch</string>
-    <string name="linux_executor_cleanup_unconfirmed">Recover historical records under Maintenance and retry. Active executions still prevent filesystem conversion.</string>
+    <string name="linux_executor_cleanup_unconfirmed">The app can’t confirm that an earlier terminal or CLI process stopped. Under Maintenance, choose Recover environment records, then try again. This is not chat history.</string>
     <string name="linux_executor_busy_after_release">This environment still has active processes. The executor has not changed. Close its running tasks and retry.</string>
     <string name="linux_executor_switching">Switching executor…</string>
 </resources>
