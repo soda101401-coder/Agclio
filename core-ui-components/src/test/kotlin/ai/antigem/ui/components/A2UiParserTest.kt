@@ -75,8 +75,9 @@ class A2UiParserTest {
     @Test
     fun parsesOfficialA2UiV1EnvelopesWithDataModelBinding() {
         val raw = """
-            {"createSurface":{"surfaceId":"s1","title":"环境检查"}}
-            {"updateDataModel":{"surfaceId":"s1","path":"/tasks","value":{"total":"24","done":"18"}}}
+            [
+            {"createSurface":{"surfaceId":"s1","title":"环境检查"}},
+            {"updateDataModel":{"surfaceId":"s1","path":"/tasks","value":{"total":"24","done":"18"}}},
             {"updateComponents":{"surfaceId":"s1","components":[
               {"id":"root","component":"Column","children":["row1","s1"]},
               {"id":"row1","component":"Row","children":["m1","m2"]},
@@ -84,6 +85,7 @@ class A2UiParserTest {
               {"id":"m2","component":"Metric","label":"已完成","value":{"path":"/tasks/done"},"tone":"success"},
               {"id":"s1","component":"StatusItem","status":"ok","title":"zsh 5.9","detail":"已就绪"}
             ]}}
+            ]
         """.trimIndent()
 
         val doc = parseA2UiDocument(raw)
@@ -98,6 +100,20 @@ class A2UiParserTest {
 
         val status = doc.blocks[1] as A2UiNode.StatusList
         assertEquals("zsh 5.9", status.items[0].title)
+    }
+
+    @Test
+    fun resolvesOfficialAtPathBindingsInExistingChart() {
+        val raw = """
+            {"version":"1.0","createSurface":{"surfaceId":"chart"}}
+            {"version":"1.0","updateDataModel":{"surfaceId":"chart","path":"/stats","value":{"label":"Done","value":8}}}
+            {"version":"1.0","updateComponents":{"surfaceId":"chart","components":[{"id":"root","component":"BarChart","categories":[{"@path":"/stats/label"}],"values":[{"@path":"/stats/value"}]}]}}
+        """.trimIndent()
+
+        val chart = parseA2UiDocument(raw)?.blocks?.singleOrNull() as? A2UiNode.BarChart
+        assertNotNull(chart)
+        assertEquals(listOf("Done"), chart!!.categories)
+        assertEquals(listOf(8.0), chart.series.single().values)
     }
 
     @Test

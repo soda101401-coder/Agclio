@@ -524,8 +524,10 @@ private fun JsonObject.str(key: String): String? =
 
 private fun resolveElement(el: JsonElement?, dataModel: JsonObject): JsonElement? {
     if (el == null) return null
-    if (el is JsonObject && el.containsKey("path")) {
-        val path = el.str("path")?.trim('/') ?: return null
+    if (el is JsonObject && (el.containsKey("@path") || el.containsKey("path"))) {
+        // v1.0 uses @path; keep the legacy spelling for existing Agclio cards.
+        val key = if (el.containsKey("@path")) "@path" else "path"
+        val path = el.str(key)?.trim('/') ?: return null
         if (path.isEmpty()) return dataModel
         var cur: JsonElement = dataModel
         for (seg in path.split('/')) {
