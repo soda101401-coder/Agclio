@@ -1,5 +1,8 @@
 package ai.antigem.ui.components
 
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
+
 import ai.antigem.data.render.A2UiRendererMode
 import ai.antigem.data.render.RenderBundle
 import ai.antigem.theme.AntiGemDesign
@@ -856,7 +859,7 @@ fun A2UiBlockView(
             border = BorderStroke(AntiGemDesign.borders.thin, AppColors.border)
         ) {
             Box(Modifier.padding(AntiGemDesign.spacing.md)) {
-                DsLoadingRow(label = "正在生成结构化界面…")
+                DsLoadingRow(label = stringResource(R.string.a2ui_loading))
             }
         }
         return
@@ -881,7 +884,7 @@ fun A2UiBlockView(
         ) {
             parseResult.error?.let { err ->
                 Text(
-                    text = "A2UI 渲染已降级为源码：$err",
+                    text = stringResource(R.string.a2ui_native_fallback, err),
                     style = MaterialTheme.typography.labelSmall,
                     color = AppColors.textSecondary,
                     modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs)
@@ -909,13 +912,13 @@ fun A2UiBlockView(
             "\"${esc(k)}\":$vJson"
         }
         val payload = "{\"renderer_to_agent\":{\"userAction\":{\"surfaceId\":\"${esc(document.surfaceId)}\",\"name\":\"${esc(actionName)}\",\"dataModel\":{$entries}}}}"
-        lastActionNote = if (actionHandler != null) "已发送交互事件：$actionName" else "已捕获交互：$actionName（已复制）"
+        lastActionNote = if (actionHandler != null) context.getString(R.string.a2ui_native_sent, actionName) else context.getString(R.string.a2ui_native_captured, actionName)
         if (actionHandler != null) {
             actionHandler.invoke(payload)
         } else {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             clipboard?.setPrimaryClip(ClipData.newPlainText("A2UI Action", payload))
-            Toast.makeText(context, "已捕获 A2UI 交互事件并复制到剪贴板", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.a2ui_native_copied), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -959,7 +962,7 @@ fun A2UiBlockView(
                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
                         ) {
                             Text(
-                                text = "A2UI v1.0 · 原生",
+                                text = stringResource(R.string.a2ui_native_badge),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -977,7 +980,7 @@ fun A2UiBlockView(
                 }
                 DsIconButton(
                     icon = if (showRaw) DsRoundedIcons.Eye else DsRoundedIcons.Code,
-                    label = if (showRaw) "查看界面" else "查看 JSON",
+                    label = stringResource(if (showRaw) R.string.a2ui_view_surface else R.string.a2ui_view_json),
                     onClick = { showRaw = !showRaw },
                     modifier = Modifier.size(32.dp)
                 )

@@ -1,5 +1,8 @@
 package ai.antigem.ui.components
 
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
+
 import ai.antigem.data.render.RenderBundle
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
@@ -158,7 +161,7 @@ private fun extractTopLevelObjects(trimmed: String): List<JsonObject> {
         .toList()
 }
 
-private fun extractA2UiSurfaceTitle(raw: String): String {
+private fun extractA2UiSurfaceTitle(raw: String): String? {
     val objects = extractTopLevelObjects(raw.trim())
     for (rawObj in objects) {
         val obj = (rawObj["agent_to_renderer"] as? JsonObject) ?: rawObj
@@ -167,7 +170,7 @@ private fun extractA2UiSurfaceTitle(raw: String): String {
         val direct = (obj["title"] as? JsonPrimitive)?.contentOrNull
         if (!direct.isNullOrBlank()) return direct
     }
-    return "A2UI 交互界面"
+    return null
 }
 
 private class A2UiWebBridge {
@@ -207,7 +210,7 @@ internal fun A2UiWebSurfaceCard(
 ) {
     val isDark = isAppInDarkTheme()
     val actionHandler = LocalA2UiActionHandler.current
-    val title = remember(json) { extractA2UiSurfaceTitle(json) }
+    val title = remember(json) { extractA2UiSurfaceTitle(json) } ?: stringResource(R.string.a2ui_web_title)
 
     var showRaw by remember(json) { mutableStateOf(false) }
     var isFullscreen by remember(json) { mutableStateOf(false) }
@@ -271,14 +274,14 @@ internal fun A2UiWebSurfaceCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     DsIconButton(
                         icon = if (showRaw) DsRoundedIcons.Eye else DsRoundedIcons.Code,
-                        label = if (showRaw) "查看界面" else "查看 JSON",
+                        label = stringResource(if (showRaw) R.string.a2ui_view_surface else R.string.a2ui_view_json),
                         onClick = { showRaw = !showRaw },
                         modifier = Modifier.size(30.dp),
                         iconSize = 16.dp
                     )
                     DsIconButton(
                         icon = DsRoundedIcons.Refresh,
-                        label = "重新渲染",
+                        label = stringResource(R.string.a2ui_web_rerender),
                         onClick = {
                             renderError = null
                             reloadKey++
@@ -288,7 +291,7 @@ internal fun A2UiWebSurfaceCard(
                     )
                     DsIconButton(
                         icon = DsRoundedIcons.Fullscreen,
-                        label = "全屏交互",
+                        label = stringResource(R.string.a2ui_web_fullscreen),
                         onClick = { isFullscreen = true },
                         modifier = Modifier.size(30.dp),
                         iconSize = 17.dp
@@ -303,7 +306,7 @@ internal fun A2UiWebSurfaceCard(
             } else {
                 renderError?.let { err ->
                     Text(
-                        text = "A2UI WebUI 提示：$err",
+                        text = stringResource(R.string.a2ui_web_error, err),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = 4.dp)
@@ -319,7 +322,7 @@ internal fun A2UiWebSurfaceCard(
                 )
                 lastActionSummary?.let { summary ->
                     Text(
-                        text = if (actionHandler != null) "已发送交互事件到 Agent" else "最近交互：${summary.take(90)}",
+                        text = if (actionHandler != null) stringResource(R.string.a2ui_web_sent) else stringResource(R.string.a2ui_web_recent, summary.take(90)),
                         style = MaterialTheme.typography.labelSmall,
                         color = AppColors.textSecondary,
                         maxLines = 1,
@@ -376,7 +379,7 @@ internal fun A2UiWebSurfaceCard(
                         }
                         DsIconButton(
                             icon = DsRoundedIcons.Close,
-                            label = "关闭全屏",
+                            label = stringResource(R.string.a2ui_web_close_fullscreen),
                             onClick = { isFullscreen = false },
                             modifier = Modifier.size(34.dp)
                         )
