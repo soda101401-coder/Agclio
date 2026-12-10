@@ -3,6 +3,7 @@ package ai.antigem.data.local
 import android.os.SystemClock
 import java.io.File
 import java.io.IOException
+import java.nio.file.AccessDeniedException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -230,7 +231,46 @@ internal object LinuxSystemBindings {
      * Crash-safe & idempotent: `.l2s` is removed only after every symlink pointing into it
      * has been atomically replaced on disk.
      */
-    internal fun dematerializeHardlinkMetadata(root: File): Int {
+    internal fun dematerializeHardlinkMetadata(root: File): Int =
+        MigrationDirectoryAccess().use { access -> dematerializeHardlinkMetadata(root, access) }
+
+    /** Guest permissions can deny traversal to the Android UID, including
+     * PRoot's /dev/pts bind placeholder. Under exclusive maintenance only,
+     * temporarily grant owner access and restore every original mode in
+     * reverse order, including on an unsuccessful conversion. */
+    private class MigrationDirectoryAccess : java.io.Closeable {
+        private val original = LinkedHashMap<Path, Int>()
+
+        fun grant(dir: Path, bits: Int): Boolean {
+            require(Files.isDirectory(dir, NOFOLLOW_LINKS)) { "Unsafe migration directory: " + dir }
+            val mode = (Files.getAttribute(dir, "unix:mode", NOFOLLOW_LINKS) as Int) and 4095
+            val updated = mode or bits
+            if (updated == mode) return false
+            original.putIfAbsent(dir, mode)
+            // chmod by pathname is required for mode-000 directories; opening
+            // them for a no-follow fchmod could itself fail with EACCES.
+            Files.setAttribute(dir, "unix:mode", updated)
+            return true
+        }
+
+        override fun close() {
+            var failure: Exception? = null
+            for ((dir, mode) in original.entries.toList().asReversed()) {
+                try {
+                    if (!Files.notExists(dir, NOFOLLOW_LINKS)) {
+                        require(Files.isDirectory(dir, NOFOLLOW_LINKS))
+                        Files.setAttribute(dir, "unix:mode", mode)
+                    }
+                } catch (error: Exception) {
+                    val previous = failure
+                    if (previous == null) failure = error else previous.addSuppressed(error)
+                }
+            }
+            failure?.let { throw it }
+        }
+    }
+
+    private fun dematerializeHardlinkMetadata(root: File, access: MigrationDirectoryAccess): Int {
         val metadata = hardlinkMetadata(root)
         require(metadata in setOf(
             HardlinkMetadata.CLEAR,
@@ -250,7 +290,10 @@ internal object LinuxSystemBindings {
         val linksByBacking = LinkedHashMap<Path, MutableList<Path>>()
         Files.walkFileTree(canonicalRoot, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
-                return if (dir == l2sDir) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
+                if (dir == l2sDir) return FileVisitResult.SKIP_SUBTREE
+                // Reading a directory does not imply permission to inspect its children.
+                if (!Files.isExecutable(dir)) access.grant(dir, 320) // owner r+x (0500)
+                return FileVisitResult.CONTINUE
             }
 
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
@@ -261,8 +304,18 @@ internal object LinuxSystemBindings {
                 return FileVisitResult.CONTINUE
             }
 
-            // Incomplete traversal cannot prove that deleting the backing store is safe.
-            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = throw exc
+            // walkFileTree opens a directory before preVisitDirectory. Retry
+            // inaccessible guest-owned directories without following symlinks.
+            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
+                if (exc is AccessDeniedException && Files.isDirectory(file, NOFOLLOW_LINKS) &&
+                    access.grant(file, 320)) {
+                    Files.walkFileTree(file, this)
+                    return FileVisitResult.CONTINUE
+                }
+                // Incomplete traversal cannot prove the backing store is disposable.
+                throw IOException("Cannot inspect guest path during executor conversion: " +
+                    canonicalRoot.relativize(file), exc)
+            }
         })
 
         // Validate all referenced backing files before replacing any links.
@@ -280,6 +333,7 @@ internal object LinuxSystemBindings {
             var primaryTarget: Path? = null
             for (link in links) {
                 val parentDir = checkNotNull(link.parent)
+                if (!Files.isWritable(parentDir)) access.grant(parentDir, 448) // owner rwx (0700)
                 var linked = false
                 if (primaryTarget != null) {
                     val tempLink = parentDir.resolve(".agclio-l2s-${UUID.randomUUID()}.tmp")

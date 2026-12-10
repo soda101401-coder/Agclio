@@ -194,6 +194,33 @@ class LinuxSystemBindingsTest {
         } finally { parent.deleteRecursively() }
     }
 
+    @Test fun migrationHandlesRestrictedBindDirectoriesAndPreservesGuestModes() {
+        val parent = Files.createTempDirectory("agclio-demat-permissions").toFile().canonicalFile
+        val root = parent.resolve("rootfs").apply { mkdir() }
+        val pts = root.resolve("dev/pts").apply { mkdirs() }.toPath()
+        val privateDir = root.resolve("private").apply { mkdir() }.toPath()
+        val l2s = LinuxSystemBindings.ensureProotL2sStore(root)
+        LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
+        l2s.resolve("shared").writeText("keep")
+        val link = privateDir.resolve("file")
+        Files.createSymbolicLink(link, java.nio.file.Paths.get("../.l2s/shared"))
+        try {
+            Files.setAttribute(pts, "unix:mode", 0)
+            Files.setAttribute(privateDir, "unix:mode", 0)
+            assertEquals(1, LinuxSystemBindings.dematerializeHardlinkMetadata(root))
+            assertEquals(0, (Files.getAttribute(pts, "unix:mode") as Int) and 4095)
+            assertEquals(0, (Files.getAttribute(privateDir, "unix:mode") as Int) and 4095)
+            assertFalse(l2s.exists())
+            Files.setAttribute(privateDir, "unix:mode", 448)
+            assertFalse(Files.isSymbolicLink(link))
+            assertEquals("keep", Files.readString(link))
+        } finally {
+            Files.setAttribute(pts, "unix:mode", 448)
+            Files.setAttribute(privateDir, "unix:mode", 448)
+            parent.deleteRecursively()
+        }
+    }
+
     @Test fun failedHardlinkMigrationPreservesBackingAndOriginalLinks() {
         val parent = Files.createTempDirectory("agclio-demat-failed").toFile().canonicalFile
         try {
@@ -201,6 +228,8 @@ class LinuxSystemBindingsTest {
             val l2s = LinuxSystemBindings.ensureProotL2sStore(root)
             LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
             val backing = l2s.resolve("present").apply { writeText("keep") }
+            val restricted = root.resolve("dev/pts").apply { mkdirs() }.toPath()
+            Files.setAttribute(restricted, "unix:mode", 0)
             val good = root.resolve("good").toPath()
             val broken = root.resolve("broken").toPath()
             Files.createSymbolicLink(good, java.nio.file.Paths.get(".l2s/present"))
@@ -210,7 +239,13 @@ class LinuxSystemBindingsTest {
             assertTrue(Files.isSymbolicLink(broken))
             assertEquals("keep", backing.readText())
             assertEquals(LinuxExecutor.PROOT, LinuxSystemBindings.executorOwner(root))
-        } finally { parent.deleteRecursively() }
+            assertEquals(0, (Files.getAttribute(restricted, "unix:mode") as Int) and 4095)
+        } finally {
+            parent.resolve("rootfs/dev/pts").takeIf { it.exists() }?.let {
+                Files.setAttribute(it.toPath(), "unix:mode", 448)
+            }
+            parent.deleteRecursively()
+        }
     }
 
     @Test fun packagePrerequisitesAreNotPackageManagementAcceptance() {
