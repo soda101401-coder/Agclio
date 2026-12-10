@@ -1,5 +1,8 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.data.files.FileKind
+import ai.antigem.data.files.FileKinds
+
 import ai.antigem.ui.components.ChatToastType
 
 import ai.antigem.ui.components.AppToastHelper
@@ -335,9 +338,9 @@ fun IdeScreen(
     }
 
     val activeTab = openTabs.find { it.path == activeTabPath }
-    val activeExt = remember(activeTab?.name) { activeTab?.name?.substringAfterLast('.', "")?.lowercase() ?: "" }
-    val isImageFile = activeExt in listOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "ico")
-    val isSvgFile = activeExt == "svg"
+    val activeName = activeTab?.name.orEmpty()
+    val isImageFile = FileKinds.of(activeName) == FileKind.IMAGE
+    val isSvgFile = FileKinds.extOf(activeName) == "svg"
     var showSvgSource by remember(activeTabPath) { mutableStateOf(false) }
     var binaryWarningDialog by remember { mutableStateOf<BinaryWarningTab?>(null) }
 
