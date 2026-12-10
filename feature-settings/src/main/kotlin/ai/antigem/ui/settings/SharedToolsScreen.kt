@@ -22,6 +22,8 @@ import ai.antigem.data.local.SharedAndroidSdk
 import ai.antigem.data.local.SharedTool
 import ai.antigem.data.local.SharedToolInventory
 import ai.antigem.data.local.SharedTools
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonSize
@@ -52,6 +54,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalUriHandler
 import ai.antigem.ui.components.bouncyVerticalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Arrangement
@@ -72,6 +75,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
@@ -551,6 +559,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CliRepositoryImportSection(
     cardBg: Color,
@@ -734,16 +743,29 @@ private fun CliRepositoryImportSection(
     }
 
     if (environments.size > 1) {
-        DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(
-                title = "跨环境同步 CLI",
-                subtitle = "已检测到 ${environments.size} 个运行环境，可按需导入或采集兼容二进制",
-                enabled = !importBusy,
-                onClick = {
-                    selectedEnvs = environments.map { it.id }.toSet()
-                    showImportSheet = true
-                },
-            )
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
+            if (index == 0) {
+                DsSettingsRow(
+                    title = stringResource(R.string.cli_import_title),
+                    subtitle = stringResource(R.string.cli_import_entry_detail),
+                    icon = DsRoundedIcons.Download,
+                    onClick = {
+                        selectedEnvs = environments.map { it.id }.toSet()
+                        showImportSheet = true
+                    },
+                    enabled = !importBusy,
+                    showChevron = true
+                )
+            } else {
+                DsSettingsRow(
+                    title = stringResource(R.string.cli_import_capture_title),
+                    subtitle = stringResource(R.string.cli_import_capture_detail),
+                    icon = DsRoundedIcons.Terminal,
+                    onClick = { showCaptureSheet = true },
+                    enabled = !importBusy,
+                    showChevron = true
+                )
+            }
         }
     }
 
@@ -763,82 +785,106 @@ private fun CliRepositoryImportSection(
     }
 
     if (showImportSheet) {
-        DsContentDialog(
-            onDismiss = { showImportSheet = false },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
+        val tools = SharedTools.cliTools
+        val toolIds = tools.map { it.id }.toSet()
+        val envIds = environments.map { it.id }.toSet()
+        val pickedTools = selectedTools.intersect(toolIds)
+        val pickedEnvs = selectedEnvs.intersect(envIds)
+        val canImport = pickedTools.isNotEmpty() && pickedEnvs.isNotEmpty() && !importBusy
+        val allEnvState = when {
+            pickedEnvs.isEmpty() -> ToggleableState.Off
+            pickedEnvs.size == envIds.size -> ToggleableState.On
+            else -> ToggleableState.Indeterminate
+        }
+        DsBottomSheet(onDismiss = { showImportSheet = false }, skipPartiallyExpanded = true) {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp)
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.88f)
+                    .padding(horizontal = AntiGemDesign.spacing.screenHorizontal)
             ) {
-                DsSectionHeader("选择要导入的工具", modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
-                SharedTools.cliTools.forEach { tool ->
-                    val checked = tool.id in selectedTools
-                    val cached = cliInventories[tool.id]?.releases?.firstOrNull()?.version
-                    DsActionItem(
-                        text = {
-                            Column {
-                                Text(tool.title)
-                                Text(
-                                    cached?.let { "本地仓库版本：$it" } ?: "本地仓库无缓存（需先下载）",
-                                    style = AntiGemDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Text(
+                    text = stringResource(R.string.cli_import_title),
+                    modifier = Modifier.padding(bottom = AntiGemDesign.spacing.md),
+                    style = AntiGemDesign.typography.pageTitle
+                )
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                        .padding(bottom = AntiGemDesign.spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                        DsSectionHeader(stringResource(R.string.cli_import_tools))
+                        DsSettingsGroup(tools.size, containerColor = cardBg) { index ->
+                            val tool = tools[index]
+                            val cached = cliInventories[tool.id]?.releases?.firstOrNull()?.version
+                            val status = when {
+                                cliInventoryResult == null -> stringResource(R.string.cli_import_checking)
+                                cliInventoryResult?.isFailure == true -> stringResource(R.string.cli_import_cache_unknown)
+                                else -> cached ?: stringResource(R.string.cli_import_needs_download)
+                            }
+                            CliImportChoiceRow(
+                                title = tool.title,
+                                subtitle = status,
+                                state = ToggleableState(tool.id in pickedTools),
+                                onClick = {
+                                    selectedTools = if (tool.id in pickedTools) pickedTools - tool.id else pickedTools + tool.id
+                                }
+                            )
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                        DsSectionHeader(stringResource(R.string.cli_import_destinations))
+                        DsSettingsGroup(environments.size + 1, containerColor = cardBg) { index ->
+                            if (index == 0) {
+                                CliImportChoiceRow(
+                                    title = stringResource(R.string.cli_import_select_all),
+                                    enabled = envIds.isNotEmpty(),
+                                    state = allEnvState,
+                                    onClick = { selectedEnvs = if (allEnvState == ToggleableState.On) emptySet() else envIds }
+                                )
+                            } else {
+                                val env = environments[index - 1]
+                                CliImportChoiceRow(
+                                    title = env.title,
+                                    subtitle = env.libc.name.lowercase(),
+                                    state = ToggleableState(env.id in pickedEnvs),
+                                    onClick = {
+                                        selectedEnvs = if (env.id in pickedEnvs) pickedEnvs - env.id else pickedEnvs + env.id
+                                    }
                                 )
                             }
-                        },
-                        selected = checked,
-                        onClick = {
-                            selectedTools = if (checked) selectedTools - tool.id else selectedTools + tool.id
-                        },
-                    )
+                        }
+                    }
                 }
-                DsSectionHeader("选择目标运行环境", modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
-                DsActionItem(
-                    text = { Text("全选全部已安装环境 (${environments.size})") },
-                    selected = selectedEnvs.size == environments.size && environments.isNotEmpty(),
-                    onClick = {
-                        selectedEnvs = if (selectedEnvs.size == environments.size) emptySet()
-                        else environments.map { it.id }.toSet()
-                    },
-                )
-                environments.forEach { env ->
-                    val checked = env.id in selectedEnvs
-                    DsActionItem(
-                        text = { Text("${env.title} (${env.libc.name.lowercase()})") },
-                        selected = checked,
-                        onClick = {
-                            selectedEnvs = if (checked) selectedEnvs - env.id else selectedEnvs + env.id
-                        },
+                DsHairlineDivider()
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                ) {
+                    DsSectionHeader(
+                        title = stringResource(R.string.cli_import_summary, pickedTools.size, pickedEnvs.size),
+                        subtitle = stringResource(R.string.cli_import_no_account)
                     )
-                }
-                DsHairlineDivider(Modifier.padding(vertical = 4.dp))
-                DsActionItem(
-                    text = { Text("开始离线导入（不复制账户与配置）") },
-                    enabled = selectedTools.isNotEmpty() && selectedEnvs.isNotEmpty() && !importBusy,
-                    onClick = {
-                        showImportSheet = false
-                        importBusy = true
-                        importFeedback = emptyList()
-                        val tools = selectedTools.toList()
-                        val envs = selectedEnvs.toList()
-                        scope.launch {
-                            try {
-                                importFeedback = SharedTools.importCliBatch(context, tools, envs)
-                                refreshTick++
-                            } finally {
-                                importBusy = false
+                    DsButton(
+                        text = stringResource(R.string.cli_import_start),
+                        modifier = Modifier.fillMaxWidth(),
+                        kind = DsButtonKind.PRIMARY,
+                        enabled = canImport,
+                        onClick = {
+                            if (!canImport || importBusy) return@DsButton
+                            showImportSheet = false
+                            importBusy = true
+                            importFeedback = emptyList()
+                            scope.launch {
+                                try {
+                                    importFeedback = SharedTools.importCliBatch(context, pickedTools.toList(), pickedEnvs.toList())
+                                    refreshTick++
+                                } finally {
+                                    importBusy = false
+                                }
                             }
                         }
-                    },
-                )
-                DsActionItem(
-                    text = { Text("从已有环境采集到公共仓库…") },
-                    enabled = !importBusy,
-                    onClick = {
-                        showImportSheet = false
-                        showCaptureSheet = true
-                    },
-                )
+                    )
+                }
             }
         }
     }
@@ -852,7 +898,11 @@ private fun CliRepositoryImportSection(
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp)
             ) {
-                DsSectionHeader("从已有环境采集可复用 CLI 到软件仓库", modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
+                DsSectionHeader(
+                    stringResource(R.string.cli_import_capture_title),
+                    subtitle = stringResource(R.string.cli_import_capture_detail),
+                    modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter)
+                )
                 var anyCandidate = false
                 environments.forEach { env ->
                     val installed = envStatuses?.get(env.id).orEmpty().filter { it.installed && it.compatible }
@@ -883,9 +933,42 @@ private fun CliRepositoryImportSection(
                     }
                 }
                 if (!anyCandidate) {
-                    DsEmptyState(icon = DsRoundedIcons.Download, title = "当前各环境中暂无可采集的兼容 CLI")
+                    DsEmptyState(icon = DsRoundedIcons.Download, title = stringResource(R.string.cli_import_capture_empty))
                 }
             }
         }
     }
+}
+
+/** The row is the single accessible checkbox target. */
+@Composable
+private fun CliImportChoiceRow(
+    title: String,
+    state: ToggleableState,
+    onClick: () -> Unit,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+) {
+    DsSettingsRow(
+        title = title,
+        subtitle = subtitle,
+        modifier = Modifier.semantics {
+            role = Role.Checkbox
+            toggleableState = state
+        },
+        enabled = enabled,
+        trailing = {
+            if (state == ToggleableState.Indeterminate) {
+                Icon(
+                    DsRoundedIcons.Remove,
+                    contentDescription = null,
+                    modifier = Modifier.size(AntiGemDesign.iconSizes.md),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                DsCheckbox(checked = state == ToggleableState.On, onCheckedChange = null, enabled = enabled)
+            }
+        },
+        onClick = onClick
+    )
 }

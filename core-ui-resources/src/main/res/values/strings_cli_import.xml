@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cli_import_title">Import CLI tools offline</string>
+    <string name="cli_import_entry_detail">Use tools already saved in the local repository.</string>
+    <string name="cli_import_capture_title">Save CLI tools to the local repository</string>
+    <string name="cli_import_capture_detail">Save compatible tools from an installed environment for reuse.</string>
+    <string name="cli_import_capture_empty">No compatible CLI tools are available to save.</string>
+    <string name="cli_import_tools">Tools</string>
+    <string name="cli_import_destinations">Target environments</string>
+    <string name="cli_import_select_all">Select all environments</string>
+    <string name="cli_import_checking">Checking local repository…</string>
+    <string name="cli_import_cache_unknown">Local status unavailable</string>
+    <string name="cli_import_needs_download">Download required</string>
+    <string name="cli_import_summary">%1$d selected tools · %2$d target environments</string>
+    <string name="cli_import_no_account">Accounts and configuration are not copied.</string>
+    <string name="cli_import_start">Start import</string>
+</resources>

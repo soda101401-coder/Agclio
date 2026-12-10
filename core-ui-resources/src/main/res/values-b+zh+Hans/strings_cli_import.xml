@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cli_import_title">离线导入 CLI</string>
+    <string name="cli_import_entry_detail">使用本地仓库里已有的工具。</string>
+    <string name="cli_import_capture_title">采集 CLI 到本地仓库</string>
+    <string name="cli_import_capture_detail">从已安装环境保存兼容工具，供其他环境复用。</string>
+    <string name="cli_import_capture_empty">没有可采集的兼容 CLI。</string>
+    <string name="cli_import_tools">工具</string>
+    <string name="cli_import_destinations">目标环境</string>
+    <string name="cli_import_select_all">全选环境</string>
+    <string name="cli_import_checking">正在读取本地仓库…</string>
+    <string name="cli_import_cache_unknown">无法读取本地状态</string>
+    <string name="cli_import_needs_download">需先下载</string>
+    <string name="cli_import_summary">已选 %1$d 个工具 · %2$d 个环境</string>
+    <string name="cli_import_no_account">不会复制账户和配置。</string>
+    <string name="cli_import_start">开始导入</string>
+</resources>
