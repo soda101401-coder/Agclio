@@ -234,6 +234,9 @@ object LinuxEnvironmentBackups {
                 LinuxSystemBindings.HardlinkMetadata.PROOT,
                 LinuxSystemBindings.HardlinkMetadata.LEGACY,
             )) {
+                // Persistent bind sources keep links into the store that the
+                // conversion below is about to remove.
+                LinuxEnvironmentManager.recoverPersistentLinks(app, distro, "backup")
                 LinuxSystemBindings.dematerializeHardlinkMetadata(root.toFile())
             }
             require(LinuxSystemBindings.hardlinkMetadata(root.toFile()) == LinuxSystemBindings.HardlinkMetadata.CLEAR) {

@@ -347,6 +347,84 @@ class LinuxSystemBindingsTest {
         assertEquals(LinuxCompatibility.Capability.UNAVAILABLE, LinuxCompatibility.result("permissions=unavailable\n", "permissions"))
     }
 
+    @Test fun persistentExecutorLinksAreMaterializedWhileTheStoreStillExists() {
+        val parent = Files.createTempDirectory("agclio-persistent-links").toFile().canonicalFile
+        try {
+            val root = parent.resolve("rootfs").apply { mkdir() }
+            val store = LinuxSystemBindings.ensureProotL2sStore(root)
+            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.PROOT)
+            val intermediate = store.resolve(".l2s.tmp_obj_Sy0nSz0001").toPath()
+            val backing = store.resolve(".l2s.tmp_obj_Sy0nSz0001.0003").apply { writeText("git object") }
+            Files.createSymbolicLink(intermediate, backing.toPath())
+            val projects = parent.resolve("projects")
+            val objects = projects.resolve("repo/.git/objects/39").apply { mkdirs() }
+            val first = objects.resolve("120fa62").toPath()
+            val second = objects.resolve("228aa64").toPath()
+            Files.createSymbolicLink(first, java.nio.file.Paths.get("/.l2s/" + intermediate.fileName))
+            Files.createSymbolicLink(second, intermediate)
+            val userLink = objects.resolve("head").toPath()
+            Files.createSymbolicLink(userLink, java.nio.file.Paths.get("../../../../../README"))
+
+            val result = LinuxSystemBindings.dematerializePersistentLinks(root, listOf(projects))
+            assertEquals(2, result.materialized)
+            assertTrue(result.dangling.isEmpty())
+            for (link in listOf(first, second)) {
+                assertFalse(Files.isSymbolicLink(link))
+                assertEquals("git object", Files.readString(link))
+            }
+            // An ordinary user symlink is never executor residue.
+            assertTrue(Files.isSymbolicLink(userLink))
+            // The store survives: a running executor may still need it.
+            assertTrue(Files.isRegularFile(backing.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.PROOT, LinuxSystemBindings.hardlinkMetadata(root))
+        } finally { parent.deleteRecursively() }
+    }
+
+    @Test fun persistentLinksWithoutBackingAreReportedAndNeverRewritten() {
+        val parent = Files.createTempDirectory("agclio-persistent-dangling").toFile().canonicalFile
+        try {
+            // Rootfs was replaced: nothing is left of the store it used to have.
+            val root = parent.resolve("rootfs").apply { mkdir() }
+            val objects = parent.resolve("projects/repo/.git/objects/39").apply { mkdirs() }
+            val link = objects.resolve("120fa62").toPath()
+            Files.createSymbolicLink(link, java.nio.file.Paths.get("/.l2s/.l2s.tmp_obj_Sy0nSz0001"))
+            val userLink = objects.resolve("notes").toPath()
+            Files.createSymbolicLink(userLink, java.nio.file.Paths.get("/.l2s/notes.txt"))
+
+            val residue = LinuxSystemBindings.scanPersistentLinks(root, listOf(parent.resolve("projects")))
+            assertEquals(1, residue.links)
+            assertEquals(1, residue.dangling.size)
+            assertEquals(0, residue.repairable)
+
+            val result = LinuxSystemBindings.dematerializePersistentLinks(root, listOf(parent.resolve("projects")))
+            assertEquals(0, result.materialized)
+            assertEquals(1, result.dangling.size)
+            assertTrue(Files.isSymbolicLink(link))
+            // Links that merely land in the store are not executor backing.
+            assertTrue(Files.isSymbolicLink(userLink))
+        } finally { parent.deleteRecursively() }
+    }
+
+    @Test fun persistentScanSkipsNestedDirectoriesAndMissingMounts() {
+        val parent = Files.createTempDirectory("agclio-persistent-nested").toFile().canonicalFile
+        try {
+            val root = parent.resolve("rootfs").apply { mkdir() }
+            val store = LinuxSystemBindings.ensureProotL2sStore(root)
+            store.resolve(".l2s.0001").writeText("content")
+            val projects = parent.resolve("projects")
+            val nested = projects.resolve("repo").apply { mkdirs() }
+            val link = nested.resolve("object").toPath()
+            Files.createSymbolicLink(link, java.nio.file.Paths.get("/.l2s/.l2s.0001"))
+            // Counting the nested directory twice would materialize the same
+            // file twice and is forbidden by the deduplicated scan roots.
+            val result = LinuxSystemBindings.dematerializePersistentLinks(root,
+                listOf(projects, nested, parent.resolve("absent")))
+            assertEquals(1, result.materialized)
+            assertFalse(Files.isSymbolicLink(link))
+            assertEquals("content", Files.readString(link))
+        } finally { parent.deleteRecursively() }
+    }
+
     @Test fun hardLinksAreAnIndependentCapability() {
         assertEquals(LinuxCompatibility.HardLinks.AVAILABLE, LinuxCompatibility.hardLinkResult("hardlink=available\n"))
         assertEquals(LinuxCompatibility.HardLinks.UNAVAILABLE, LinuxCompatibility.hardLinkResult("hardlink=unavailable\n"))

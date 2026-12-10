@@ -123,6 +123,9 @@ object LinuxEnvironmentManager {
                 val convert = requiresHardlinkMigration(context, distro, preference)
                 if (convert) {
                     require(migrateHardlinks) { "Hardlink conversion requires confirmation" }
+                    // Persistent bind directories keep executor links that the
+                    // rootfs conversion below would otherwise leave dangling.
+                    recoverPersistentLinks(context, distro, "executor switch")
                     LinuxSystemBindings.dematerializeHardlinkMetadata(root)
                 }
                 if (requested != null) {
@@ -361,6 +364,8 @@ object LinuxEnvironmentManager {
     private const val MAX_COMPRESSED = 200L * 1024 * 1024
     private const val MAX_EXPANDED = 2L * 1024 * 1024 * 1024
     private const val MAX_ENTRIES = 250_000
+    /** Bound the persisted bind-source list so a long-lived install stays small. */
+    private const val MAX_RECORDED_BINDS = 64
 
     private fun base(context: Context) = File(context.filesDir.canonicalFile, "linux-runtimes")
     private fun location(context: Context, distro: LinuxTerminalRuntime) = File(base(context), distro.container)
@@ -445,6 +450,7 @@ object LinuxEnvironmentManager {
                 currentCoroutineContext().ensureActive()
                 onCommit()
                 currentCoroutineContext().ensureActive()
+                recoverPersistentLinks(app, distro, "restore")
                 txn.publish(::deleteStage, cleanup)
             } catch (failure: Exception) {
                 runCatching { LinuxMaintenanceTransaction.load(app, distro).recover(::deleteStage, cleanup) }
@@ -519,6 +525,11 @@ object LinuxEnvironmentManager {
                                 synchronized(lock) {
                                     current.ensureActive()
                                     update(distro, LinuxInstallStatus(LinuxInstallPhase.MAINTAINING))
+                                }
+                                // The rootfs and its `.l2s` store are replaced below;
+                                // materialize persistent links while the backing still exists.
+                                if (operation != LinuxMaintenanceOperation.REPAIR) {
+                                    recoverPersistentLinks(app, distro, operation.name.lowercase())
                                 }
                                 txn.publish(::deleteStage, cleanup)
                             } catch (failure: Exception) {
@@ -1102,6 +1113,7 @@ object LinuxEnvironmentManager {
                             LinuxSystemBindings.HardlinkMetadata.BURROW,
                         )
                     }?.let { "Hardlink metadata: $it" }
+                    ?: persistentLinkProblem(app, distro)
             val provenance = if (image != null) runCatching {
                 LinuxInstalledImageReceipt.source(location(app, distro).toPath(), distro)
             }.getOrNull() else null
@@ -1165,12 +1177,113 @@ object LinuxEnvironmentManager {
         }
         LinuxSystemBindings.prepareGuestDevices(root)
         prepareCertificates(root)
+        // Persistent bind directories are repaired from the rootfs store while
+        // it still exists; members whose backing is gone stay visible as damage.
+        recoverPersistentLinks(context, distro, "repair")
         require(rootfsProblem(root, distro) == null) { rootfsProblem(root, distro) ?: "Guest damage requires manual recovery" }
         if (!LinuxInstalledImageReceipt.present(env))
             LinuxInstalledImageReceipt.create(env, distro, image)
         if (existing == null) LinuxInstalledImageReceipt.writeMarker(env, image)
         // DNS is repaired by its existing explicit ownership-aware operations
         // after the maintenance writer gate is released.
+    }
+
+    /** Host bind sources of the last launches for this environment. Shared
+     *  projects and Agent data are fixed paths, but a chat can map any host
+     *  directory to `/workspace`, so the mapping must survive until the rootfs
+     *  store is replaced. */
+    private fun bindRegistryFile(context: Context, distro: LinuxTerminalRuntime) =
+        File(context.filesDir, "linux-executors/${distro.container}.binds")
+
+    private fun recordedBindRoots(context: Context, distro: LinuxTerminalRuntime): List<File> {
+        val file = bindRegistryFile(context, distro)
+        return runCatching { Files.readAllLines(file.toPath()) }.getOrDefault(emptyList())
+            .filter { it.startsWith("/") && '\u0000' !in it }
+            .map(::File)
+    }
+
+    /** Register every host directory that the guest mounted for this launch.
+     *  Failure is not fatal: fixed project and Agent directories stay covered. */
+    private fun rememberBindRoots(context: Context, distro: LinuxTerminalRuntime, dirs: Collection<File>) {
+        val canonical = dirs.mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
+            .filter { it.isDirectory }
+        if (canonical.isEmpty()) return
+        try {
+            synchronized(lock) {
+                val previous = recordedBindRoots(context, distro)
+                val merged = (previous + canonical).distinctBy { it.absolutePath }
+                    .takeLast(MAX_RECORDED_BINDS)
+                if (merged.map { it.absolutePath } == previous.map { it.absolutePath }) return
+                val file = bindRegistryFile(context, distro)
+                val directory = checkNotNull(file.parentFile).toPath()
+                Files.createDirectories(directory)
+                val stage = Files.createTempFile(directory, ".binds-", ".tmp")
+                try {
+                    Files.writeString(stage, merged.joinToString("\n") { it.absolutePath } + "\n")
+                    Files.move(stage, file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                } finally {
+                    Files.deleteIfExists(stage)
+                }
+            }
+        } catch (failure: Exception) {
+            android.util.Log.w("LinuxEnvironmentManager", "Cannot record Linux bind sources", failure)
+        }
+    }
+
+    /** Directories that outlive the rootfs and are bind-mounted into it. Files
+     *  there keep any executor-simulated link long after the rootfs changes. */
+    private fun persistentLinkDirs(context: Context, distro: LinuxTerminalRuntime): List<File> = buildList {
+        add(File(sharedProjects(context)))
+        add(AgentPersistentStorage.hostRoot(context))
+        add(AgentPersistentStorage.hostCacheRoot(context))
+        addAll(recordedBindRoots(context, distro))
+    }
+
+    /**
+     * Materialize executor links kept in persistent bind directories before
+     * their backing store can be replaced with the rootfs. Without this a rootfs
+     * update, restore or executor switch leaves user files (a Git object store,
+     * for example) pointing at a store that no longer exists. Every guest
+     * executor binds `.l2s` inside the rootfs, so this applies to all of them.
+     * Runs under the exclusive maintenance lease only: a live guest may hold
+     * open descriptors to these files.
+     */
+    internal fun recoverPersistentLinks(context: Context, distro: LinuxTerminalRuntime,
+        operation: String): Int {
+        val root = rootfs(context, distro)
+        if (Files.notExists(root.toPath(), NOFOLLOW_LINKS)) return 0
+        val store = LinuxSystemBindings.l2sStore(root)
+        val backed = Files.isDirectory(store.toPath(), NOFOLLOW_LINKS) &&
+            Files.newDirectoryStream(store.toPath()).use { it.iterator().hasNext() }
+        if (!backed) {
+            // Nothing can be recovered here; damaged links are reported by
+            // inspectEnvironment instead of being silently rewritten.
+            return 0
+        }
+        val result = LinuxSystemBindings.dematerializePersistentLinks(root, persistentLinkDirs(context, distro))
+        if (result.dangling.isNotEmpty()) {
+            android.util.Log.w("LinuxEnvironmentManager", "Persistent files lost their executor backing before " +
+                operation + ": " + result.dangling.take(8).joinToString(", "))
+        }
+        return result.materialized
+    }
+
+    /** Report persistent files whose executor backing is already gone. A store
+     *  with entries proves the environment was never converted and cannot have
+     *  stranded links, so only the retired/empty case needs a full scan. */
+    private fun persistentLinkProblem(context: Context, distro: LinuxTerminalRuntime): String? {
+        val root = rootfs(context, distro)
+        val store = LinuxSystemBindings.l2sStore(root)
+        val backed = Files.isDirectory(store.toPath(), NOFOLLOW_LINKS) &&
+            Files.newDirectoryStream(store.toPath()).use { it.iterator().hasNext() }
+        if (backed) return null
+        val residue = runCatching {
+            LinuxSystemBindings.scanPersistentLinks(root, persistentLinkDirs(context, distro))
+        }.getOrNull() ?: return null
+        if (!residue.damaged) return null
+        return "Persistent files reference a missing executor backing: " +
+            residue.dangling.take(3).joinToString(", ")
     }
 
     internal fun validDigest(value: String) = value.matches(Regex("sha256:[0-9a-f]{64}"))
@@ -1857,6 +1970,12 @@ object LinuxEnvironmentManager {
         }.onFailure { failure ->
             android.util.Log.w("LinuxEnvironmentManager", "Persistent agent volume setup degraded", failure)
         }.getOrDefault(emptyList())
+        // Executors rewrite hardlinks found in these bind sources into the
+        // rootfs store, so remember every source. A later rootfs replacement
+        // restores them while the backing still exists.
+        rememberBindRoots(context, distro,
+            listOf(File(projects)) + agentMounts.map { File(it.first) } +
+                (if (workspace.isEmpty()) emptyList() else listOf(File(workspace))))
         val persistentEnv = if (agentMounts.isNotEmpty()) {
             val profileRoot = "${AgentPersistentStorage.GUEST_AGENT_DATA}/profiles/$activeProfile"
             mapOf(

@@ -36,6 +36,17 @@ core-platform/src/test/resources/linux/guest-hardlink-boundary /tmp/agclio-burro
 
 当前 APK/目标设备证据尚未完成时，夹具结果只能作为主机/隔离测试结果，不能写成 Android 兼容性通过。
 
+## 持久化绑定目录的 `.l2s` 不变式
+
+`.l2s` 位于 rootfs 内，是可替换层；`projects`、`/workspace` 和 Agent 持久数据则是跨 rootfs 变更保留的 bind 源。执行器对 bind 目录里的硬链接同样做 link2symlink 模拟，因此必须保证：
+
+- rootfs 备份、恢复、更新、重置、卸载和执行器切换前，先把持久化目录中的 `.l2s` 链接按 backing 还原为普通文件；backing 已消失的成员保持原样并在环境检查中报告为损坏，不静默改写。
+- `/workspace` 可以是任意 host 目录，无法从固定路径推断。每次启动把本次 bind 的 host 源登记到 `filesDir/linux-executors/<environment>.binds`，rootfs 变更前的还原扫描使用该登记表；登记失败只降级为固定目录，不阻断启动。
+- 还原必须在独占维护租约内执行：运行中的 guest 可能仍持有这些文件的描述符，启动路径不主动改写链接。
+- 备份继续跳过 `.l2s` 本身；还原依赖上述还原步骤，而不是把 store 打进 rootfs 备份。
+
+对应实现：`LinuxSystemBindings.scanPersistentLinks` / `dematerializePersistentLinks`，`LinuxEnvironmentManager.recoverPersistentLinks` / `rememberBindRoots`。设备验收需覆盖：bind 目录含硬链接 → 执行器 link2symlink → 更换 rootfs → 持久化文件仍可读；以及删除 `.l2s` 后环境检查报告受损而不是继续启动。
+
 ## Burrow 限制和 Android 核查
 
 上游源码/README 记录：`O_TMPFILE` 返回 `EOPNOTSUPP`，带 resolve flags 的 `openat2` 返回 `ENOSYS`；只读 mount 和 tmpfs 大小不强制；没有 PID/user namespace；PTY 与进程监管仍由 Agclio 现有 Rust runtime-core/RuntimeHost 链路负责。

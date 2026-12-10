@@ -225,6 +225,136 @@ internal object LinuxSystemBindings {
         }
     }
 
+    /** Rootfs-local backing store shared by every packaged link2symlink executor. */
+    internal fun l2sStore(root: File): File = File(root, ".l2s")
+
+    /** Executor links found in persistent data and the ones whose backing is gone. */
+    internal data class PersistentLinkResidue(val links: Int, val dangling: List<String>) {
+        val repairable: Int get() = links - dangling.size
+        val damaged: Boolean get() = dangling.isNotEmpty()
+    }
+
+    /** [materialized] links became real files; [dangling] lost their backing. */
+    internal data class PersistentLinkResult(val materialized: Int, val dangling: List<String>)
+
+    private class PersistentLinks {
+        val byBacking = LinkedHashMap<Path, MutableList<Path>>()
+        val dangling = mutableListOf<String>()
+        val total: Int get() = byBacking.values.sumOf { it.size } + dangling.size
+    }
+
+    /** Persistent bind sources outlive the rootfs, so a link into the rootfs
+     *  store there loses its content whenever the rootfs is replaced. Nested
+     *  directories are dropped so that one file is never visited twice. */
+    private fun persistentRoots(dirs: Collection<File>): List<Path> {
+        val canonical = dirs.mapNotNull { dir ->
+            runCatching { dir.canonicalFile.toPath() }.getOrNull()
+        }.filter { Files.isDirectory(it, NOFOLLOW_LINKS) }.distinct()
+        return canonical.filter { candidate ->
+            canonical.none { other -> other != candidate && candidate.startsWith(other) }
+        }
+    }
+
+    /** The store entry an executor link in persistent data points at. Backing
+     *  entries always carry the ".l2s." prefix, so an unrelated guest symlink
+     *  that merely lands in the store is never claimed as executor output. */
+    private fun storeTarget(canonicalRoot: Path, store: Path, link: Path, raw: Path): Path? {
+        val target = if (raw.isAbsolute) {
+            val text = raw.toString()
+            // Guest-absolute links name the store through the guest root.
+            if (text.startsWith("/.l2s/")) canonicalRoot.resolve(text.removePrefix("/")).normalize()
+            else raw.normalize()
+        } else {
+            (link.parent ?: return null).resolve(raw).normalize()
+        }
+        return target.takeIf {
+            it != store && it.startsWith(store) && it.fileName.toString().startsWith(".l2s.")
+        }
+    }
+
+    /** Follow an executor chain to its backing file, or null when it is broken. */
+    private fun backingFile(canonicalRoot: Path, store: Path, start: Path): Path? {
+        var current = start
+        repeat(8) {
+            if (!current.startsWith(store) || current == store) return null
+            if (Files.isSymbolicLink(current)) {
+                val next = resolveL2sTarget(canonicalRoot, store, current, Files.readSymbolicLink(current))
+                    ?: return null
+                if (next == current) return null
+                current = next
+                return@repeat
+            }
+            val real = runCatching { current.toRealPath() }.getOrNull()
+            return if (Files.isRegularFile(current, NOFOLLOW_LINKS) && real != null &&
+                real.startsWith(store)) current else null
+        }
+        return null
+    }
+
+    private fun describe(root: Path, file: Path): String =
+        runCatching { if (file.startsWith(root)) root.relativize(file).toString() else file.toString() }
+            .getOrDefault(file.toString())
+
+    private fun collectPersistentLinks(canonicalRoot: Path, dirs: Collection<File>,
+        access: MigrationDirectoryAccess): PersistentLinks {
+        val store = canonicalRoot.resolve(".l2s")
+        val links = PersistentLinks()
+        for (dir in persistentRoots(dirs)) {
+            Files.walkFileTree(dir, object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(current: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (current == store) return FileVisitResult.SKIP_SUBTREE
+                    // Guest-owned modes can survive in a shared directory.
+                    if (!Files.isExecutable(current)) access.grant(current, 320)
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (!attrs.isSymbolicLink) return FileVisitResult.CONTINUE
+                    val target = storeTarget(canonicalRoot, store, file, Files.readSymbolicLink(file))
+                        ?: return FileVisitResult.CONTINUE
+                    val backing = backingFile(canonicalRoot, store, target)
+                    if (backing == null) links.dangling += describe(canonicalRoot, file)
+                    else links.byBacking.getOrPut(backing) { mutableListOf() }.add(file)
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
+                    if (exc is AccessDeniedException && Files.isDirectory(file, NOFOLLOW_LINKS) &&
+                        access.grant(file, 320)) {
+                        Files.walkFileTree(file, this)
+                        return FileVisitResult.CONTINUE
+                    }
+                    throw IOException("Cannot inspect persistent path: ${describe(canonicalRoot, file)}", exc)
+                }
+            })
+        }
+        return links
+    }
+
+    /** Report executor link2symlink residue in persistent bind directories. */
+    internal fun scanPersistentLinks(root: File, dirs: Collection<File>): PersistentLinkResidue {
+        val canonicalRoot = root.canonicalFile.toPath()
+        return MigrationDirectoryAccess().use { access ->
+            val links = collectPersistentLinks(canonicalRoot, dirs, access)
+            PersistentLinkResidue(links.total, links.dangling.toList())
+        }
+    }
+
+    /**
+     * Replace executor links in persistent bind directories with real files
+     * before the rootfs store can be replaced. The store itself is kept: a
+     * running executor may still resolve other members during its lifetime.
+     * Members whose backing is already gone cannot be recovered and are left
+     * untouched for inspection and backup recovery.
+     */
+    internal fun dematerializePersistentLinks(root: File, dirs: Collection<File>): PersistentLinkResult {
+        val canonicalRoot = root.canonicalFile.toPath()
+        return MigrationDirectoryAccess().use { access ->
+            val links = collectPersistentLinks(canonicalRoot, dirs, access)
+            PersistentLinkResult(materializeBackings(links.byBacking, access), links.dangling.toList())
+        }
+    }
+
     /**
      * Safely converts executor-simulated `.l2s` hardlink symlinks back into standard files
      * so the rootfs becomes format-neutral ([HardlinkMetadata.CLEAR]) and can switch between
@@ -341,6 +471,32 @@ internal object LinuxSystemBindings {
             }
             linksByBacking.getOrPut(backing) { mutableListOf() }.addAll(links)
         }
+        val materialized = materializeBackings(linksByBacking, access)
+
+        // Remove .l2s only after every symlink has been atomically replaced.
+        Files.walkFileTree(l2sDir, object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                Files.deleteIfExists(file)
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+                if (exc != null) throw exc
+                Files.deleteIfExists(dir)
+                return FileVisitResult.CONTINUE
+            }
+        })
+
+        require(hardlinkMetadata(root) == HardlinkMetadata.CLEAR) {
+            "Hardlink metadata was not cleared after migration"
+        }
+        return materialized
+    }
+
+    /** Replace validated executor links with real files, sharing one copy when
+     *  the platform allows hardlinks. Called under the migration lease only. */
+    private fun materializeBackings(linksByBacking: Map<Path, MutableList<Path>>,
+        access: MigrationDirectoryAccess): Int {
         var materialized = 0
         for ((backing, links) in linksByBacking) {
             val posixAttrs = runCatching {
@@ -377,24 +533,6 @@ internal object LinuxSystemBindings {
                 }
                 materialized++
             }
-        }
-
-        // Remove .l2s only after every symlink has been atomically replaced.
-        Files.walkFileTree(l2sDir, object : SimpleFileVisitor<Path>() {
-            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                Files.deleteIfExists(file)
-                return FileVisitResult.CONTINUE
-            }
-
-            override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
-                if (exc != null) throw exc
-                Files.deleteIfExists(dir)
-                return FileVisitResult.CONTINUE
-            }
-        })
-
-        require(hardlinkMetadata(root) == HardlinkMetadata.CLEAR) {
-            "Hardlink metadata was not cleared after migration"
         }
         return materialized
     }
