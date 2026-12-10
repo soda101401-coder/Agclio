@@ -7,23 +7,10 @@ internal object LinuxImageSources {
     data class Source(
         val label: String, val base: String, val directory: String,
         val filename: String, val checksum: String, val format: Format,
-        val rolling: Boolean = false,
     )
 
     fun preferDomestic(networkCountry: String?, region: String): Boolean =
         (networkCountry?.takeIf { it.isNotBlank() } ?: region).equals("CN", ignoreCase = true)
-
-    private fun lxc(distro: LinuxTerminalRuntime, label: String, base: String): Source {
-        val directory = when (distro) {
-            LinuxTerminalRuntime.UBUNTU -> "ubuntu/noble"
-            LinuxTerminalRuntime.DEBIAN -> "debian/trixie"
-            LinuxTerminalRuntime.ALPINE -> "alpine/3.23"
-            LinuxTerminalRuntime.FEDORA -> "fedora/44"
-            LinuxTerminalRuntime.ROCKY -> "rockylinux/10"
-        }
-        return Source(label, base, "images/$directory/arm64/default/",
-            "rootfs.tar.xz", "SHA256SUMS", Format.ROOTFS, rolling = true)
-    }
 
     private fun officialMinimal(
         distro: LinuxTerminalRuntime,
@@ -48,25 +35,13 @@ internal object LinuxImageSources {
         LinuxTerminalRuntime.DEBIAN -> null
     }
 
-    /** All configured domestic archives compete directly; each has its own checksum. */
+    /** Official distribution archives only; mirrors share the same release artifact. */
     fun domestic(distro: LinuxTerminalRuntime): List<Source> = listOfNotNull(
         officialMinimal(distro, "Aliyun", "https://mirrors.aliyun.com/", includeRocky = true),
         officialMinimal(distro, "Huawei Cloud", "https://mirrors.huaweicloud.com/", includeRocky = true),
         officialMinimal(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/", includeRocky = false),
         officialMinimal(distro, "USTC", "https://mirrors.ustc.edu.cn/", includeRocky = false),
-        lxc(distro, "NJU", "https://mirrors.nju.edu.cn/lxc-images/"),
-        lxc(distro, "Tsinghua", "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/"),
-        lxc(distro, "CERNET", "https://mirrors.cernet.edu.cn/lxc-images/"),
     )
-
-    fun international(distro: LinuxTerminalRuntime): List<Source> =
-        listOf(lxc(distro, "Linux Containers", "https://images.linuxcontainers.org/"))
-
-    /** Directory listings supply dates, not arbitrary download URLs. */
-    fun snapshots(html: String): List<String> =
-        Regex("""(?i)href\s*=\s*["'](?:\./)?(\d{8}_\d{2}(?::|%3a)\d{2})/?["']""")
-            .findAll(html).map { it.groupValues[1].replace(Regex("(?i)%3a"), ":") }
-            .distinct().sortedDescending().take(2).toList()
 
     /** Accept GNU sha256sum and BSD/Fedora/Rocky SHA256 (filename) = digest. */
     fun checksum(text: String, filename: String): String? {

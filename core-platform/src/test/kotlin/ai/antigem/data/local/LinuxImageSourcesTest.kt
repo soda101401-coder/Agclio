@@ -11,21 +11,19 @@ class LinuxImageSourcesTest {
         assertFalse(LinuxImageSources.preferDomestic(null, ""))
     }
 
-    @Test fun domesticCoverageAndInternationalFallback() {
+    @Test fun domesticOfficialArchiveCoverage() {
         for (distro in LinuxTerminalRuntime.entries) {
             val sources = LinuxImageSources.domestic(distro)
-            val static = sources.filterNot { it.rolling }
-            val rolling = sources.filter { it.rolling }
-            assertEquals(setOf("NJU", "Tsinghua", "CERNET"), rolling.map { it.label }.toSet())
-            assertTrue(rolling.all { it.directory.endsWith("/arm64/default/") })
             when (distro) {
-                LinuxTerminalRuntime.DEBIAN -> assertTrue(static.isEmpty())
+                LinuxTerminalRuntime.DEBIAN -> assertTrue(sources.isEmpty())
                 LinuxTerminalRuntime.ROCKY ->
-                    assertEquals(listOf("Aliyun", "Huawei Cloud"), static.map { it.label })
+                    assertEquals(listOf("Aliyun", "Huawei Cloud"), sources.map { it.label })
                 else ->
-                    assertEquals(listOf("Aliyun", "Huawei Cloud", "Tsinghua", "USTC"), static.map { it.label })
+                    assertEquals(listOf("Aliyun", "Huawei Cloud", "Tsinghua", "USTC"), sources.map { it.label })
             }
-            assertEquals("Linux Containers", LinuxImageSources.international(distro).single().label)
+            // All mirrors of this release must point to the same official artifact/checksum name.
+            assertTrue(sources.map { it.directory to it.filename }.distinct().size <= 1)
+            assertTrue(sources.map { it.checksum }.distinct().size <= 1)
         }
     }
 
@@ -38,14 +36,6 @@ class LinuxImageSourcesTest {
         assertFalse(LinuxInstalledImageReceipt.validSourceMetadata("bad\nrecord"))
         assertFalse(LinuxInstalledImageReceipt.validSourceMetadata(""))
         assertFalse(LinuxInstalledImageReceipt.validSourceMetadata("x".repeat(257)))
-    }
-
-    @Test fun snapshotsAreBoundedAndCannotRedirect() {
-        assertEquals(listOf("20261209_13:01", "20261208_00:01"), LinuxImageSources.snapshots(
-            """<a href="https://evil.invalid/20261210_00:01/">bad</a>
-               <a href="20261208_00%3A01/">older</a>
-               <a href="20261209_13:01/">latest</a>
-               <a href="20261201_00:01/">oldest</a>"""))
     }
 
     @Test fun checksumRequiresExactFilenameAndRejectsConflict() {

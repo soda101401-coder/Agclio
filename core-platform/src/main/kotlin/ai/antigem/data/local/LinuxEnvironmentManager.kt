@@ -616,12 +616,11 @@ object LinuxEnvironmentManager {
             it.label in setOf("DaoCloud Mirror", "1ms Mirror")
         }
         val domesticArchives = LinuxImageSources.domestic(distro)
-        val internationalArchives = LinuxImageSources.international(distro)
         val local: suspend () -> Pair<String, String?> = {
             provisionImages(context, distro, stage, domesticArchives, localRegistries)
         }
         val global: suspend () -> Pair<String, String?> = {
-            provisionImages(context, distro, stage, internationalArchives, globalRegistries)
+            provisionImages(context, distro, stage, emptyList(), globalRegistries)
         }
         val routes = if (domestic) listOf(local, global) else listOf(global, local)
         var result: Pair<String, String?>? = null
@@ -699,23 +698,10 @@ object LinuxEnvironmentManager {
 
     private suspend fun resolveArchive(source: LinuxImageSources.Source): ImageCandidate {
         val directory = source.base + source.directory
-        val paths = if (source.rolling) LinuxImageSources.snapshots(
-            readSmall(directory, timeout = 5).toString(Charsets.UTF_8)).map { directory + it + "/" }
-        else listOf(directory)
-        var last: Exception? = null
-        for (path in paths) {
-            try {
-                val sha = LinuxImageSources.checksum(readSmall(path + source.checksum, timeout = 5).toString(Charsets.UTF_8), source.filename)
-                    ?: throw IOException("Missing or ambiguous SHA-256")
-                return probeImage(source.label, path + source.filename, sha, source.format)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                currentCoroutineContext().ensureActive()
-                last = failure
-            }
-        }
-        throw last ?: IOException("No matching ARM64 archive: " + source.label)
+        val sha = LinuxImageSources.checksum(
+            readSmall(directory + source.checksum, timeout = 5).toString(Charsets.UTF_8), source.filename)
+            ?: throw IOException("Missing or ambiguous SHA-256")
+        return probeImage(source.label, directory + source.filename, sha, source.format)
     }
 
     /** Measure actual transfer bytes from either kind of source without downloading the full image. */
