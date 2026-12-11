@@ -694,7 +694,12 @@ fun AssistantMessageFooter(
     }
     MessageContentActionBar(
         text = diagnosticText ?: responseText,
-        modifier = modifier.padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.xxs),
+        modifier = modifier.padding(
+            start = AgclioDesign.spacing.lg,
+            end = AgclioDesign.spacing.xxl + AgclioDesign.spacing.sm,
+            top = AgclioDesign.spacing.xxs,
+            bottom = AgclioDesign.spacing.xxs
+        ),
         showSelection = diagnosticText == null,
         quoteText = diagnosticText,
         copyLabel = if (diagnosticText == null) R.string.message_bubble_copy_message else R.string.markdown_content_copy_error_details,

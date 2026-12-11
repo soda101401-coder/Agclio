@@ -329,7 +329,7 @@ internal fun MessageAnchorScrubber(
     LaunchedEffect(listState.isScrollInProgress, dragging, panelOpen, interaction) {
         if (listState.isScrollInProgress || dragging || panelOpen) visible = true
         else {
-            delay(2400)
+            delay(1600)
             visible = false
         }
     }
@@ -338,7 +338,6 @@ internal fun MessageAnchorScrubber(
     val next = stringResource(R.string.agclio_gesture_next_prompt)
     val previous = stringResource(R.string.agclio_gesture_previous_prompt)
     val direction = LocalLayoutDirection.current
-    val safeEnd = WindowInsets.systemGestures.asPaddingValues().calculateEndPadding(direction)
     val position = if (dragging) dragPosition.coerceIn(0f, displayedAnchors.lastIndex.toFloat()) else scrollPosition
     val selected = if (dragging) position.roundToInt().coerceIn(displayedAnchors.indices) else current
     val color = MaterialTheme.colorScheme.onSurface
@@ -359,7 +358,7 @@ internal fun MessageAnchorScrubber(
     val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
     var previewHeightPx by remember(listState) { mutableIntStateOf(0) }
     BoxWithConstraints(
-        modifier = modifier.padding(end = maxOf(6.dp, safeEnd)).fillMaxHeight(),
+        modifier = modifier.padding(end = 2.dp).fillMaxHeight(),
         contentAlignment = Alignment.CenterEnd
     ) {
         // Scrubbing uses a stable physical travel range, even for a short conversation.
@@ -377,12 +376,13 @@ internal fun MessageAnchorScrubber(
         val panelY = (20.dp + travel * (panelSelection.toFloat() / anchors.lastIndex.coerceAtLeast(1)) -
             panelHeight / 2).coerceIn(0.dp, (railHeight - panelHeight).coerceAtLeast(0.dp))
         val previewWidth = minOf(320.dp, screenWidth * .80f, (maxWidth - railWidth - 12.dp).coerceAtLeast(1.dp))
+        var dragHitTop by remember(listState) { mutableStateOf(0.dp) }
         val idleHitHeight = minOf(64.dp, railHeight)
-        val hitTop = if (railActive) 0.dp else (thumbY - idleHitHeight / 2).coerceIn(0.dp, (railHeight - idleHitHeight).coerceAtLeast(0.dp))
-        val hitHeight = if (railActive) railHeight else idleHitHeight
+        val restingHitTop = (thumbY - idleHitHeight / 2).coerceIn(0.dp, (railHeight - idleHitHeight).coerceAtLeast(0.dp))
+        val hitTop = if (dragging) dragHitTop else restingHitTop
+        val hitHeight = idleHitHeight
         val latestHitTop by rememberUpdatedState(hitTop)
         val latestTravel by rememberUpdatedState(travel)
-        val latestRailActive by rememberUpdatedState(railActive)
         Box(Modifier.height(railHeight).width(railWidth)) {
             val accessible = Modifier.semantics {
                 contentDescription = description
@@ -426,7 +426,7 @@ internal fun MessageAnchorScrubber(
                     tick(position, 3.5f, 28f, .52f * (1f - tickAlpha))
                 }
             }
-            // Keep a single pointer target when the idle thumb expands into the active rail.
+            // Keep the hit box anchored to the thumb (never a full-rail wall) and ignore plain taps.
             Box(Modifier.offset(y = hitTop).fillMaxWidth().height(hitHeight).then(accessible)
                 .pointerInput(listState) {
                     fun indexAt(y: Float): Int {
@@ -435,17 +435,13 @@ internal fun MessageAnchorScrubber(
                         return (fraction * latestAnchors.lastIndex.coerceAtLeast(0)).roundToInt()
                     }
                     detectTapGestures(
-                        onTap = {
-                            if (!latestRailActive) visible = true
-                            else latestAnchors.getOrNull(indexAt(it.y))?.let { anchor -> latestJump(anchor.key) }
-                            interaction++
-                        },
                         onLongPress = { latestOpenPanel(indexAt(it.y)) }
                     )
                 }
                 .pointerInput(listState) {
                     detectVerticalDragGestures(
                         onDragStart = { offset ->
+                            dragHitTop = latestHitTop
                             dragAnchors = latestAnchors
                             val fraction = ((offset.y + latestHitTop.toPx() - 20.dp.toPx()) /
                                 latestTravel.toPx().coerceAtLeast(1f)).coerceIn(0f, 1f)
