@@ -127,7 +127,8 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     var undoPreview by remember(key, storageScope) { mutableStateOf<MemoryBridgeClient.UndoPreview?>(null) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(key, storageScope, complete, enabled, changes, scopeMatches) {
+    val readError = stringResource(R.string.memory_receipt_read_error)
+    LaunchedEffect(key, storageScope, complete, enabled, changes, scopeMatches, readError) {
         confirmUndo = false
         undoPreview = null
         if (!complete || !scopeMatches) return@LaunchedEffect
@@ -140,23 +141,23 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
         val result = MemoryBridgeClient.applied(key, storageScope)
         ensureActive()
         result.onSuccess { status = it }
-            .onFailure { error = it.message ?: "无法读取记忆记录" }
+            .onFailure { error = it.message ?: readError }
         asked = true
     }
 
     val s = status
     val title = when {
-        !complete -> "记忆写入请求"
-        !scopeMatches -> "记忆存储环境已切换"
-        storageScope.startsWith("remote:") && !enabled -> "记忆记录未读取"
-        error != null && s == null -> "记忆记录读取失败"
-        s?.found == true && s.undone -> "已撤销"
-        s?.found == true && s.action == "error" -> "未保存：${s.error}"
-        s?.found == true && s.action == "deleted" -> "已从记忆中删除"
-        s?.found == true && s.action == "updated" -> "记忆已更新"
-        s?.found == true -> "已保存到记忆"
-        asked -> "尚无保存记录"
-        else -> "正在读取记忆记录…"
+        !complete -> stringResource(R.string.memory_receipt_request)
+        !scopeMatches -> stringResource(R.string.memory_receipt_scope_changed)
+        storageScope.startsWith("remote:") && !enabled -> stringResource(R.string.memory_receipt_not_read)
+        error != null && s == null -> stringResource(R.string.memory_receipt_read_failed)
+        s?.found == true && s.undone -> stringResource(R.string.memory_receipt_undone)
+        s?.found == true && s.action == "error" -> stringResource(R.string.memory_receipt_save_failed, s.error.orEmpty())
+        s?.found == true && s.action == "deleted" -> stringResource(R.string.memory_receipt_deleted)
+        s?.found == true && s.action == "updated" -> stringResource(R.string.memory_receipt_updated)
+        s?.found == true -> stringResource(R.string.memory_receipt_saved)
+        asked -> stringResource(R.string.memory_receipt_no_record)
+        else -> stringResource(R.string.memory_receipt_loading)
     }
     val description = s?.description?.takeIf { it.isNotBlank() } ?: info.description
     val localRecord = storageScope.startsWith("local:")
