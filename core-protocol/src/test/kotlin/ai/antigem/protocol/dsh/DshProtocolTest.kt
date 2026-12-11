@@ -10,6 +10,16 @@ import org.junit.Test
 
 class DshProtocolTest {
     @Test
+    fun scheduleCleanupCountUsesNativeReceiptAndKeepsOlderFields() {
+        fun receipt(field: String, count: Int) = buildJsonObject { put(field, JsonPrimitive(count)) }
+        assertEquals(3, DshExtensionsProtocol.decodeScheduleCleanupCount(receipt("deleted", 3)))
+        assertEquals(2, DshExtensionsProtocol.decodeScheduleCleanupCount(receipt("deletedCount", 2)))
+        assertEquals(0, DshExtensionsProtocol.decodeScheduleCleanupCount(receipt("count", 0)))
+        assertNull(DshExtensionsProtocol.decodeScheduleCleanupCount(receipt("deleted", -1)))
+        assertNull(DshExtensionsProtocol.decodeScheduleCleanupCount(buildJsonObject {}))
+    }
+
+    @Test
     fun parseLaunchUrlExtractsBaseAuthorityAndToken() {
         val parsed = DshProtocol.parseLaunchUrl("dsh web: http://127.0.0.1:3080/?token=abc123_XYZ")
         assertNotNull(parsed)

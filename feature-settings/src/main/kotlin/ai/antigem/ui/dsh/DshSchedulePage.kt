@@ -1,5 +1,6 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshScheduleDelivery
 import ai.antigem.protocol.dsh.DshScheduleEntry
@@ -49,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +72,9 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
     var busyId by remember { mutableStateOf<String?>(null) }
     var feedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var confirmCleanup by remember(backend, connected) { mutableStateOf(false) }
+    val cleanupFailed = stringResource(R.string.dsh_schedule_cleanup_failed)
+    val context = androidx.compose.ui.platform.LocalContext.current
     var confirmDelete by remember { mutableStateOf<DshScheduleEntry?>(null) }
     var expandedHistoryId by remember { mutableStateOf<String?>(null) }
     var historyMap by remember { mutableStateOf<Map<String, List<DshScheduleDelivery>>>(emptyMap()) }
@@ -128,19 +133,11 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
         val endedCount = remember(schedules) { schedules.count { it.isEnded } }
         if (endedCount > 0) {
             DsButton(
-                text = "清理 $endedCount 个已结束任务",
+                text = stringResource(R.string.dsh_schedule_cleanup_action),
                 kind = DsButtonKind.SECONDARY,
                 leadingIcon = Icons.Outlined.DeleteOutline,
                 enabled = busyId == null,
-                onClick = {
-                    scope.launch {
-                        busyId = "__cleanup__"
-                        backend.deleteInactiveSchedules()
-                            .onSuccess { count -> feedback = "已清理 $count 个已结束任务" to true }
-                            .onFailure { feedback = (it.message ?: "清理失败") to false }
-                        busyId = null
-                    }
-                },
+                onClick = { confirmCleanup = true },
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -355,6 +352,34 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                     busyId = null
                 }
             }
+        )
+    }
+
+    if (confirmCleanup && connected) {
+        DsConfirmDialog(
+            title = stringResource(R.string.dsh_schedule_cleanup_title),
+            message = stringResource(R.string.dsh_schedule_cleanup_message),
+            confirmLabel = stringResource(R.string.dsh_schedule_cleanup_action),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            confirmEnabled = busyId == null,
+            onConfirm = {
+                confirmCleanup = false
+                if (busyId != null || !backend.connected.value) return@DsConfirmDialog
+                busyId = "__cleanup__"
+                scope.launch {
+                    try {
+                        backend.deleteInactiveSchedules()
+                            .onSuccess { count ->
+                                feedback = context.getString(R.string.dsh_schedule_cleanup_result, count) to true
+                            }
+                            .onFailure { feedback = (it.message ?: cleanupFailed) to false }
+                    } finally {
+                        busyId = null
+                    }
+                }
+            },
+            onDismiss = { confirmCleanup = false }
         )
     }
 

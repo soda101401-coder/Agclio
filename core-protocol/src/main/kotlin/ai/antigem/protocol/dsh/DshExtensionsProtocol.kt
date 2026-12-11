@@ -729,6 +729,13 @@ object DshExtensionsProtocol {
         )
     }
 
+    fun decodeScheduleCleanupCount(element: JsonElement?): Int? {
+        val obj = element as? JsonObject ?: return null
+        return listOf("deleted", "deletedCount", "count").firstNotNullOfOrNull { field ->
+            (obj[field] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 }
+        }
+    }
+
     fun decodeScheduleHistory(element: JsonElement?): List<DshScheduleDelivery> {
         val obj = element as? JsonObject ?: return emptyList()
         val items = (obj["items"] as? JsonArray) ?: (obj["deliveries"] as? JsonArray) ?: return emptyList()

@@ -1,0 +1,7 @@
+<resources>
+    <string name="dsh_schedule_cleanup_action">Clear ended schedules</string>
+    <string name="dsh_schedule_cleanup_title">Delete ended schedules?</string>
+    <string name="dsh_schedule_cleanup_message">This removes ended schedules. Active and paused schedules are kept.</string>
+    <string name="dsh_schedule_cleanup_result">Ended schedules cleared: %1$d</string>
+    <string name="dsh_schedule_cleanup_failed">Could not clear ended schedules</string>
+</resources>

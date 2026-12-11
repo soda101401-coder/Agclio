@@ -1031,10 +1031,8 @@ class DshRpcClient(
     }
 
     suspend fun deleteInactiveSchedules(): Int {
-        val obj = call("schedule/deleteInactive") as? JsonObject ?: return 0
-        return (obj["deletedCount"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
-            ?: (obj["count"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
-            ?: 0
+        return DshExtensionsProtocol.decodeScheduleCleanupCount(call("schedule/deleteInactive"))
+            ?: error("DSH did not confirm how many schedules were deleted")
     }
 
     suspend fun scheduleHistory(id: String, limit: Int = 15): List<DshScheduleDelivery> =

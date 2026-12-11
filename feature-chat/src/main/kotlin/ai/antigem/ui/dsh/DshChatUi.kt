@@ -24,9 +24,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.draw.clip
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsCard
+import ai.antigem.ui.designsystem.DsCompactRow
 import ai.antigem.ui.designsystem.DsButtonKind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -869,27 +872,18 @@ internal fun DshSessionRefPickerDialog(
                     )
                 } else {
                     items.forEach { item ->
-                        Surface(
-                            onClick = { onSelect(item.mention) },
-                            shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth()
+                        DsCard(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            borderColor = androidx.compose.ui.graphics.Color.Transparent,
+                            cornerRadius = AntiGemDesign.radii.md,
+                            contentPadding = PaddingValues(0.dp),
+                            flat = true
                         ) {
-                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                Text(
-                                    text = item.title,
-                                    style = AntiGemDesign.typography.rowTitle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = item.mention + (if (!item.sameWorkspace && !item.cwd.isNullOrBlank()) " · ${item.cwd}" else ""),
-                                    style = AntiGemDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            DsCompactRow(
+                                title = item.title,
+                                subtitle = item.mention + (if (!item.sameWorkspace && !item.cwd.isNullOrBlank()) " · ${item.cwd}" else ""),
+                                onClick = { onSelect(item.mention) }
+                            )
                         }
                     }
                 }

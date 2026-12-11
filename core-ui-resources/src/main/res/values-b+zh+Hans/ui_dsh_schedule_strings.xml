@@ -1,0 +1,7 @@
+<resources>
+    <string name="dsh_schedule_cleanup_action">清理已结束任务</string>
+    <string name="dsh_schedule_cleanup_title">删除已结束的定时任务？</string>
+    <string name="dsh_schedule_cleanup_message">只删除已结束的任务，运行中和已暂停的任务会保留。</string>
+    <string name="dsh_schedule_cleanup_result">已清理 %1$d 个已结束任务</string>
+    <string name="dsh_schedule_cleanup_failed">清理失败</string>
+</resources>
