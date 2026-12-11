@@ -454,8 +454,7 @@ fun DsDisclosureHeader(
 /** Unknown duration: no percentage; reduced motion uses a static track and status label. */
 @Composable
 fun DsIndeterminateProgress(label: String, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-        Text(label, style = AgclioDesign.typography.rowSubtitle)
-        DsIndeterminateTrack(Modifier.fillMaxWidth().height(AgclioDesign.borders.strong))
-    }
+    // 时长未知时不画左右滑动的进度条：与百分比进度条同屏会出现两种进度语言。
+    // 用统一的加载行表达「在做事但还不知道多久」，真正的百分比只交给 DsProgress。
+    DsLoadingRow(label = label, modifier = modifier)
 }
