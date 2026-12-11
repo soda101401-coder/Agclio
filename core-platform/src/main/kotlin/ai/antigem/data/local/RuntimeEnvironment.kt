@@ -308,6 +308,7 @@ sealed class RuntimeEnvironment {
         override val isInstalled get() = LinuxEnvironmentManager.installed(context, distro)
         override val homePath = "/root"
         override val temporaryPath = "/tmp"
+        internal val workspaceDirectory: File? get() = workspace
         override val projectsPath = if (workspace != null) "/workspace" else LinuxEnvironmentManager.GUEST_PROJECTS
         override val shell = "/bin/sh"
         // The runtime already supplies PATH, HOME and browser/proxy settings.
@@ -503,15 +504,17 @@ object RuntimeEnvironments {
         return when (runtime) {
             is RuntimeEnvironment.IndependentLinux -> {
                 val normalized = java.nio.file.Paths.get(guestPath).normalize().toString()
-                val bindMounts = listOf(
-                    AgentPersistentStorage.GUEST_AGENT_DATA to { AgentPersistentStorage.hostRoot(context) },
-                    AgentPersistentStorage.GUEST_AGENT_CACHE to { AgentPersistentStorage.hostCacheRoot(context) },
-                    "/root/.gemini" to { AgentPersistentStorage.hostAgyGeminiDir(context) },
-                    "/root/.qwen" to { AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.QWEN) },
-                    "/root/.kimi" to { AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.KIMI) },
-                    "/root/.agclio/memory" to { AgentPersistentStorage.hostMemoryRoot(context) },
-                    "/root/.antigem/memory" to { AgentPersistentStorage.hostMemoryRoot(context) },
-                )
+                val bindMounts = buildList<Pair<String, () -> File>> {
+                    add(LinuxEnvironmentManager.GUEST_PROJECTS to { LocalEnvironmentManager.getProjectsDir(context) })
+                    runtime.workspaceDirectory?.let { ws -> add("/workspace" to { ws }) }
+                    add(AgentPersistentStorage.GUEST_AGENT_DATA to { AgentPersistentStorage.hostRoot(context) })
+                    add(AgentPersistentStorage.GUEST_AGENT_CACHE to { AgentPersistentStorage.hostCacheRoot(context) })
+                    add("/root/.gemini" to { AgentPersistentStorage.hostAgyGeminiDir(context) })
+                    add("/root/.qwen" to { AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.QWEN) })
+                    add("/root/.kimi" to { AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.KIMI) })
+                    add("/root/.agclio/memory" to { AgentPersistentStorage.hostMemoryRoot(context) })
+                    add("/root/.antigem/memory" to { AgentPersistentStorage.hostMemoryRoot(context) })
+                }
                 for ((mountPoint, hostProvider) in bindMounts) {
                     if (normalized == mountPoint || normalized.startsWith("$mountPoint/")) {
                         val hostBase = hostProvider().canonicalFile
@@ -526,6 +529,30 @@ object RuntimeEnvironments {
             }
             else -> runtime.hostFile(guestPath)
         }
+    }
+
+    fun isGuestDirectoryAccessible(
+        context: Context,
+        runtime: RuntimeEnvironment,
+        guestPath: String,
+    ): Boolean {
+        if (runtime !is RuntimeEnvironment.IndependentLinux) return true
+        if (!guestPath.startsWith("/") || '\u0000' in guestPath) return false
+        val normalized = java.nio.file.Paths.get(guestPath).normalize().toString()
+        val projectsMount = LinuxEnvironmentManager.GUEST_PROJECTS
+        if (normalized == projectsMount) {
+            val projectsDir = LocalEnvironmentManager.getProjectsDir(context)
+            return (projectsDir.isDirectory || projectsDir.mkdirs()) && projectsDir.canExecute()
+        }
+        if (normalized.startsWith("$projectsMount/") || normalized == "/workspace" || normalized.startsWith("/workspace/")) {
+            val host = guestHostFile(context, runtime, normalized) ?: return false
+            return host.isDirectory && host.canExecute()
+        }
+        val host = guestHostFile(context, runtime, normalized)
+        if (host != null && host.isDirectory && host.canExecute()) return true
+        val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
+        val rawTarget = File(root, normalized.removePrefix("/"))
+        return java.nio.file.Files.isSymbolicLink(rawTarget.toPath())
     }
 
     fun byId(context: Context, id: String): RuntimeEnvironment? {

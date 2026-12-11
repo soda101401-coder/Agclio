@@ -833,15 +833,18 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (provider.id == "agy" && applyPermissionMode) {
             withContext(Dispatchers.IO) { ai.antigem.data.local.AgyLocalSandbox.apply(app, selected) }
         }
-        val config = launchConfig(selected, provider, directory, applyPermissionMode = applyPermissionMode)
+        val lookupDirectory = if (independent) selected.homePath else directory
+        val config = launchConfig(selected, provider, lookupDirectory, applyPermissionMode = applyPermissionMode)
         val command = if (!independent) config.command else {
             val firstCmd = config.command.first()
-            val hostBinary = if (firstCmd.startsWith("/")) selected.hostFile(firstCmd) else null
+            val hostBinary = if (firstCmd.startsWith("/")) {
+                runCatching { RuntimeEnvironments.guestHostFile(app, selected, firstCmd) }.getOrNull()
+            } else null
             val executable = if (hostBinary != null && hostBinary.isFile && hostBinary.canExecute()) {
                 firstCmd
             } else {
                 try {
-                    selected.resolveExecutable(firstCmd, directory, config.environment)
+                    selected.resolveExecutable(firstCmd, selected.homePath, config.environment)
                 } catch (failure: java.io.IOException) {
                     if (provider.id == "opencode") {
                         throw java.io.IOException("OpenCode ACP requires an executable installed inside the selected Linux environment for PRoot.", failure)
@@ -2716,10 +2719,23 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun resolveDirectory(selection: String, runtime: RuntimeEnvironment = RuntimeEnvironments.current(app)): String {
         val path = selection.ifEmpty { runtime.homePath }
         val translated = RuntimeEnvironments.projectPathForRuntime(app, runtime, path)
-        if (translated != path) return translated
-        if (runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX && hostWorkspace(selection) != null) {
-            return runtime.projectsPath
+        if (runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX) {
+            val guestPath = when {
+                translated != path -> translated
+                hostWorkspace(selection) != null -> runtime.projectsPath
+                else -> {
+                    require(path.startsWith("/")) {
+                        "${app.getString(R.string.agent_working_directory_unavailable)} $path"
+                    }
+                    path
+                }
+            }
+            require(RuntimeEnvironments.isGuestDirectoryAccessible(app, runtime, guestPath)) {
+                "${app.getString(R.string.agent_working_directory_unavailable)} $guestPath"
+            }
+            return guestPath
         }
+        if (translated != path) return translated
         if (runtime.id == RuntimeEnvironments.appRuntime(app).id) {
             val directory = File(path)
             require(directory.isAbsolute && directory.isDirectory && directory.canExecute()) {
