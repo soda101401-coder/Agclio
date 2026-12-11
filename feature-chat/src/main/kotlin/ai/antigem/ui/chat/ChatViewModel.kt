@@ -1153,6 +1153,103 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
 
+    /** Staged cross-engine handoff (`mode = "continue"`) or `@thread` reference (`mode = "reference"`). */
+    data class PendingThreadContext(
+        val threadId: String,
+        val title: String,
+        val sourceAgent: String,
+        val mode: String,
+        val hiddenBlock: String,
+    )
+
+    private val _pendingThreadContexts = MutableStateFlow<List<PendingThreadContext>>(emptyList())
+    val pendingThreadContexts: StateFlow<List<PendingThreadContext>> = _pendingThreadContexts.asStateFlow()
+
+    fun removePendingThreadContext(threadId: String) {
+        _pendingThreadContexts.update { list -> list.filterNot { it.threadId == threadId } }
+    }
+
+    fun clearPendingThreadContexts() {
+        _pendingThreadContexts.value = emptyList()
+    }
+
+    private fun activeTargetEngineKey(): String {
+        val conv = store.currentConversation.value
+        val acp = conv?.acpProvider?.takeIf { it.isNotBlank() }
+        if (acp != null) return "acp:$acp"
+        return (conv?.agent ?: newChatAgent.value).name.lowercase()
+    }
+
+    suspend fun attachThreadReference(
+        threadId: String,
+        title: String,
+        sourceAgent: String,
+    ): Result<Unit> {
+        val target = activeTargetEngineKey()
+        val handoff = ai.antigem.data.history.UnifiedConversationStore.handoff(
+            id = threadId,
+            targetAgent = target,
+            mode = "reference",
+        ).getOrElse { return Result.failure(it) }
+        val hidden = ai.antigem.data.history.UnifiedConversationStore.formatHiddenHandoffBlock(handoff)
+            ?: return Result.failure(IllegalStateException("该对话暂无可引用的有效内容。"))
+        val item = PendingThreadContext(
+            threadId = threadId,
+            title = handoff.title.ifBlank { title.ifBlank { "历史对话" } },
+            sourceAgent = handoff.sourceAgent.ifBlank { sourceAgent },
+            mode = "reference",
+            hiddenBlock = hidden,
+        )
+        _pendingThreadContexts.update { current ->
+            current.filterNot { it.threadId == threadId } + item
+        }
+        return Result.success(Unit)
+    }
+
+    suspend fun handoffConversationToEngine(
+        conversationId: String,
+        title: String,
+        sourceAgent: String,
+        targetAgent: AgentKind,
+        targetAcpProvider: ai.antigem.data.agent.acp.AcpProvider? = null,
+    ): Result<Unit> {
+        val targetKey = targetAcpProvider?.let { "acp:${it.id}" } ?: targetAgent.name.lowercase()
+        var handoffResult = ai.antigem.data.history.UnifiedConversationStore.handoff(
+            id = conversationId,
+            targetAgent = targetKey,
+            mode = "continue",
+        )
+        if (handoffResult.isFailure) {
+            val liveConv = conversations.value.firstOrNull { it.id == conversationId }
+                ?: store.currentConversation.value?.takeIf { it.id == conversationId }
+            if (liveConv != null && ai.antigem.data.agent.UnifiedHistorySync.mirrorNow(this, liveConv)) {
+                handoffResult = ai.antigem.data.history.UnifiedConversationStore.handoff(
+                    id = conversationId,
+                    targetAgent = targetKey,
+                    mode = "continue",
+                )
+            }
+        }
+        val handoff = handoffResult.getOrElse { return Result.failure(it) }
+        val hidden = ai.antigem.data.history.UnifiedConversationStore.formatHiddenHandoffBlock(handoff)
+            ?: return Result.failure(IllegalStateException("该对话暂无可接力的有效内容。"))
+        if (targetAcpProvider != null) {
+            startNewAcpChat(targetAcpProvider)
+        } else {
+            startNewChat(targetAgent)
+        }
+        _pendingThreadContexts.value = listOf(
+            PendingThreadContext(
+                threadId = conversationId,
+                title = handoff.title.ifBlank { title.ifBlank { "历史对话" } },
+                sourceAgent = handoff.sourceAgent.ifBlank { sourceAgent },
+                mode = "continue",
+                hiddenBlock = hidden,
+            )
+        )
+        return Result.success(Unit)
+    }
+
     fun selectConversation(id: String) {
         val target = requireConversation(id) ?: return
         val owner = backendRegistry.ownerOf(target)
@@ -1177,7 +1274,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 backendRegistry.backendOf(target.agent).selectConversation(id)
             }
         }
-        if (switching) restoreAttachmentsFor(id)
+        if (switching) {
+            restoreAttachmentsFor(id)
+            clearPendingThreadContexts()
+        }
     }
     fun startPersistentStream(conversationId: String) {
         val target = conversationFor(conversationId) ?: return
@@ -1418,6 +1518,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             return SendMessageResult.REJECTED
         }
         val batchAttachments = _attachments.value.filter { it.id in origin.attachmentIds }
+        val stagedThreadContexts = _pendingThreadContexts.value
+        val stagedThreadBlock = stagedThreadContexts
+            .map { it.hiddenBlock.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n\n")
+            .takeIf { it.isNotEmpty() }
+        fun consumeStagedThreadContexts() {
+            if (stagedThreadContexts.isNotEmpty()) {
+                val ids = stagedThreadContexts.mapTo(hashSetOf()) { it.threadId }
+                _pendingThreadContexts.update { current -> current.filterNot { it.threadId in ids } }
+            }
+        }
         if (content.isBlank() && batchAttachments.isEmpty()) {
             return SendMessageResult.REJECTED
         }
@@ -1446,6 +1558,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                         (batchAttachments + current.orEmpty()).distinctBy { it.id }
                     }
                 }
+                if (stagedThreadContexts.isNotEmpty()) {
+                    _pendingThreadContexts.update { current -> (stagedThreadContexts + current).distinctBy { it.threadId } }
+                }
                 if (onUndelivered != null) onUndelivered(failedId, content)
                 else restoreFailedDraft(failedId, content, null)
                 agentUiHooks.onErrorMessage("消息未发送，原内容已恢复到草稿。")
@@ -1461,8 +1576,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }
             // The advertised native command owns its arguments; only APP
             // custom commands outside that namespace may be expanded.
-            val prompt = if (origin.acpProvider == "agy") content else PromptExpansion.expand(content,
+            val basePrompt = if (origin.acpProvider == "agy") content else PromptExpansion.expand(content,
                 acpBackend.controls(id)?.commands.orEmpty().map { it.id })
+            val prompt = if (stagedThreadBlock != null && !basePrompt.trimStart().startsWith("/")) {
+                "$stagedThreadBlock\n\n$basePrompt"
+            } else basePrompt
+            consumeStagedThreadContexts()
             val ok = runCatching {
                 acpBackend.sendPromptWithReceipt(id, prompt, batchAttachments, recoverUnsent)
             }.getOrDefault(false)
@@ -1485,11 +1604,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     val ctxModel = selectedModelId.value.takeIf { it.isNotBlank() }
                     val ctxWorkspace = currentConversation.value?.workspaceUri
                     val paseoMemoryWrite = memoryScope != null && ai.antigem.data.memory.AgentMemory.canWrite(memoryAgent)
-                    val (prompt, fp) = gc.prepare(
+                    val (basePrompt, fp) = gc.prepare(
                         "paseo:$server:$id", hasEarlier, content, includeBuiltIn = false,
                         agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
                         includeMemoryWrite = paseoMemoryWrite,
                     )
+                    val prompt = if (stagedThreadBlock != null && !content.trimStart().startsWith("/")) {
+                        "$stagedThreadBlock\n\n$basePrompt"
+                    } else basePrompt
+                    consumeStagedThreadContexts()
                     prompt to { acceptedId: String ->
                         armMemory(acceptedId)
                         fp?.let {
@@ -1563,13 +1686,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val ctxModel = backendRegistry.backendOf(origin.agent).selectedModelId.value.takeIf { it.isNotBlank() }
         val ctxWorkspace = currentConversation.value?.workspaceUri
         val allowMemoryWrite = memoryScope != null && ai.antigem.data.memory.AgentMemory.canWrite(memoryAgent)
-        val (prompt, fp) = if (nativeSlash) expanded to null else
+        val (basePrompt, fp) = if (nativeSlash) expanded to null else
             gc.prepare(
                 chatId, messages.value.any { it.role == MessageRole.USER }, expanded,
                 includeBuiltIn = localFacts, facts = facts,
                 agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
                 includeMemoryWrite = allowMemoryWrite,
             )
+        val prompt = if (stagedThreadBlock != null && !nativeSlash) {
+            if (origin.agent == AgentKind.DSH) "$basePrompt\n\n$stagedThreadBlock"
+            else "$stagedThreadBlock\n\n$basePrompt"
+        } else basePrompt
+        consumeStagedThreadContexts()
         val localRecall = !nativeSlash && !AuthPreferences.isRemoteEndpoint() && !isCurrentChatActivelyRunning.value &&
             content.isNotBlank() && memoryScope != null &&
             (memoryScope.startsWith("shared-local:") || memoryScope.startsWith("session:local:"))

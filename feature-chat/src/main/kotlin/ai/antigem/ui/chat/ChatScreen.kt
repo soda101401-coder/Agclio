@@ -2898,7 +2898,7 @@ fun ChatScreen(
                 }?.let { delegateId ->
                     { paseoDelegateParent = delegateId }
                 },
-                onOpenDshSessionRef = if (mode.isDsh && !isReadOnlyChat) {
+                onOpenDshSessionRef = if (!isReadOnlyChat && (!AuthPreferences.isRemoteEndpoint() || mode.isDsh)) {
                     { showDshSessionRefDialog = true }
                 } else null,
                 onOpenDshTrajectory = if (mode.isDsh && !isReadOnlyChat && !dshTrajectory.isEmpty) {
@@ -2939,17 +2939,32 @@ fun ChatScreen(
                 onNavigateToTerminal = onNavigateToTerminal,
                 onNavigateToFiles = onNavigateToFiles
             )
-            if (showDshSessionRefDialog && mode.isDsh) {
-                ai.antigem.ui.dsh.DshSessionRefPickerDialog(
-                    backend = viewModel.dshBackend,
-                    onSelect = { mention ->
+            if (showDshSessionRefDialog && !isReadOnlyChat) {
+                UnifiedThreadReferenceDialog(
+                    dshBackend = if (mode.isDsh) viewModel.dshBackend else null,
+                    currentConversationId = currentConv?.id,
+                    onSelectDshNativeMention = { mention ->
                         showDshSessionRefDialog = false
                         draftState.inputState.edit {
                             val prefix = if (length > 0 && !asCharSequence().endsWith(" ")) " " else ""
                             append("$prefix$mention ")
                         }
                     },
-                    onDismiss = { showDshSessionRefDialog = false }
+                    onAttachUnifiedThread = { thread ->
+                        showDshSessionRefDialog = false
+                        scope.launch {
+                            viewModel.attachThreadReference(
+                                threadId = thread.id,
+                                title = thread.title,
+                                sourceAgent = thread.primaryAgent,
+                            ).onSuccess {
+                                AppToastHelper.showToast("已附加历史对话引用：${thread.title.ifBlank { "历史对话" }}", ChatToastType.SUCCESS)
+                            }.onFailure { err ->
+                                AppToastHelper.showToast(err.message ?: "无法引用该历史对话。", ChatToastType.ERROR)
+                            }
+                        }
+                    },
+                    onDismiss = { showDshSessionRefDialog = false },
                 )
             }
             if (showDshTrajectoryDialog && mode.isDsh) {

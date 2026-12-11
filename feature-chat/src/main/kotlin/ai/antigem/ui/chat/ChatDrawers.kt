@@ -203,6 +203,70 @@ internal fun ChatHistoryDrawerHost(
     val paseoDirectoryReady by viewModel.paseoBackend.teamDirectoryReady.collectAsState()
     val paseoError by viewModel.paseoBackend.error.collectAsState()
     val acpForkSessions by viewModel.acpBackend.sessions.collectAsState()
+    val enabledAcpProviders by viewModel.acpProviders.collectAsStateWithLifecycle()
+    var handoffTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var handoffBusy by remember { mutableStateOf(false) }
+    var showUnifiedHistory by remember { mutableStateOf(false) }
+    handoffTarget?.let { (sourceId, sourceTitle, sourceAgentKey) ->
+        CrossEngineHandoffDialog(
+            sourceTitle = sourceTitle,
+            sourceAgentKey = sourceAgentKey,
+            enabledAgents = enabledAgents,
+            enabledAcpProviders = enabledAcpProviders.filter { it.enabled },
+            busy = handoffBusy,
+            onSelectTarget = { targetAgent, targetAcp ->
+                if (!handoffBusy) {
+                    handoffBusy = true
+                    scope.launch {
+                        try {
+                            prepareHistoryNavigation()
+                            viewModel.handoffConversationToEngine(
+                                conversationId = sourceId,
+                                title = sourceTitle,
+                                sourceAgent = sourceAgentKey,
+                                targetAgent = targetAgent,
+                                targetAcpProvider = targetAcp,
+                            ).onSuccess {
+                                handoffTarget = null
+                                showUnifiedHistory = false
+                                drawerState.close()
+                                val targetName = targetAcp?.let { "ACP · ${it.name.ifBlank { it.id }}" } ?: agentKindDisplayName(targetAgent)
+                                AppToastHelper.showToast("已准备接力到 $targetName，发送下一条消息即可继续", ChatToastType.SUCCESS)
+                            }.onFailure { err ->
+                                AppToastHelper.showToast(err.message ?: "无法生成跨引擎接力上下文。", ChatToastType.ERROR)
+                            }
+                        } finally {
+                            handoffBusy = false
+                        }
+                    }
+                }
+            },
+            onDismiss = { handoffTarget = null },
+        )
+    }
+    if (showUnifiedHistory) {
+        UnifiedHistoryBrowserDialog(
+            onAttachReference = { summary ->
+                scope.launch {
+                    viewModel.attachThreadReference(
+                        threadId = summary.id,
+                        title = summary.title,
+                        sourceAgent = summary.primaryAgent,
+                    ).onSuccess {
+                        showUnifiedHistory = false
+                        drawerState.close()
+                        AppToastHelper.showToast("已引用到当前对话：${summary.title.ifBlank { "历史对话" }}", ChatToastType.SUCCESS)
+                    }.onFailure { err ->
+                        AppToastHelper.showToast(err.message ?: "无法引用该历史对话。", ChatToastType.ERROR)
+                    }
+                }
+            },
+            onRequestHandoff = { summary ->
+                handoffTarget = Triple(summary.id, summary.title, summary.primaryAgent)
+            },
+            onDismiss = { showUnifiedHistory = false },
+        )
+    }
             ChatHistoryDrawer(
                 drawerState = drawerState,
                 conversations = conversations,
@@ -256,6 +320,14 @@ internal fun ChatHistoryDrawerHost(
                     viewModel.forkConversation(id)
                     scope.launch { drawerState.close() }
                 },
+                onHandoffConversation = { conv ->
+                    val sourceKey = conv.acpProvider?.takeIf { it.isNotBlank() }?.let { "acp:$it" }
+                        ?: conv.agent.name.lowercase()
+                    handoffTarget = Triple(conv.id, conv.title, sourceKey)
+                },
+                onOpenUnifiedHistory = if (!AuthPreferences.isRemoteEndpoint()) {
+                    { showUnifiedHistory = true }
+                } else null,
                 onTerminateInstance = { id ->
                     viewModel.terminateInstance(id)
                 },

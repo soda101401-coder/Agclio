@@ -42,7 +42,12 @@ object UnifiedHistorySync {
         }
     }
 
-    private suspend fun mirrorConversation(source: AgentRuntimeObservation, conversation: Conversation) {
+    suspend fun mirrorNow(source: AgentRuntimeObservation, conversation: Conversation): Boolean {
+        if (AuthPreferences.isRemoteEndpoint() || conversation.id.isBlank()) return false
+        return mirrorConversation(source, conversation)
+    }
+
+    private suspend fun mirrorConversation(source: AgentRuntimeObservation, conversation: Conversation): Boolean {
         val foreground = source.messages.value.filter { it.conversationId == conversation.id }
         val rawMessages = if (source.currentConversation.value?.id == conversation.id && foreground.isNotEmpty()) {
             foreground
@@ -50,7 +55,7 @@ object UnifiedHistorySync {
             source.loadMemoryMessages(conversation)
         }
         val normalized = normalizeMessages(rawMessages, conversation)
-        if (normalized.isEmpty()) return
+        if (normalized.isEmpty()) return false
 
         val engineKey = conversation.acpProvider?.takeIf { it.isNotBlank() }?.let { "acp:$it" }
             ?: conversation.agent.name.lowercase()
@@ -61,7 +66,7 @@ object UnifiedHistorySync {
             conversation.updatedAt,
             System.currentTimeMillis(),
         )
-        UnifiedConversationStore.upsert(
+        return UnifiedConversationStore.upsert(
             id = conversation.id,
             title = PromptExpansion.cleanTitle(conversation.title).ifBlank { "New Chat" },
             primaryAgent = engineKey,
@@ -70,7 +75,7 @@ object UnifiedHistorySync {
             updatedAt = updatedAt,
             engineBindings = mapOf(engineKey to nativeBindingId),
             messages = normalized,
-        )
+        ).isSuccess
     }
 
     internal fun normalizeMessages(

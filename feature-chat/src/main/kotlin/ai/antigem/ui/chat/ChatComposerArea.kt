@@ -505,6 +505,14 @@ internal fun ChatComposerArea(
                     )
                 }
 
+                val pendingThreadContexts by viewModel.pendingThreadContexts.collectAsStateWithLifecycle()
+                DsExpandableContent(expanded = !isReadOnlyChat && pendingThreadContexts.isNotEmpty()) {
+                    PendingThreadContextStrip(
+                        contexts = pendingThreadContexts,
+                        onRemove = viewModel::removePendingThreadContext,
+                    )
+                }
+
                 // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
                 if (!isReadOnlyChat) ChatInputBar(
                     onComposerWidthChanged = onComposerWidthChanged,

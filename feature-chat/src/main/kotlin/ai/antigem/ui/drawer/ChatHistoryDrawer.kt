@@ -212,6 +212,8 @@ fun ChatHistoryDrawer(
     onNewChat: () -> Unit,
     onDeleteConversation: (String) -> Unit,
     onForkConversation: (String) -> Unit = {},
+    onHandoffConversation: (Conversation) -> Unit = {},
+    onOpenUnifiedHistory: (() -> Unit)? = null,
     canForkAcp: (String) -> Boolean = { false },
     onTerminateInstance: (String) -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
@@ -463,6 +465,7 @@ fun ChatHistoryDrawer(
                 onSelectConversation(conv.id)
             },
             onForkConversation = onForkConversation,
+            onHandoffConversation = onHandoffConversation,
             canFork = conv.acpProvider == null || canForkAcp(conv.id),
             onRequestDelete = { conversationToDelete = it },
             isPinned = item.depth == 0 && conv.id in pinnedIds,
@@ -759,7 +762,7 @@ fun ChatHistoryDrawer(
                             Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            val shortcutCount = 2 + (if (paseoEnabled) 1 else 0) + (if (onFiles != null) 1 else 0)
+                            val shortcutCount = 2 + (if (paseoEnabled) 1 else 0) + (if (onFiles != null) 1 else 0) + (if (onOpenUnifiedHistory != null) 1 else 0)
                             var shortcutIndex = 0
                             DrawerShortcut(DsRoundedIcons.FolderOpen, stringResource(R.string.agy_cloud_ui_projects),
                                 shortcutIndex++, shortcutCount, onClick = {
@@ -781,6 +784,8 @@ fun ChatHistoryDrawer(
                             DrawerShortcut(DsRoundedIcons.Terminal, stringResource(R.string.settings_section_terminal_title),
                                 shortcutIndex++, shortcutCount, onClick = onTerminal)
                             onFiles?.let { DrawerShortcut(DsRoundedIcons.Copy, stringResource(R.string.chat_history_drawer_files),
+                                shortcutIndex++, shortcutCount, onClick = it) }
+                            onOpenUnifiedHistory?.let { DrawerShortcut(DsRoundedIcons.History, "全引擎历史镜像",
                                 shortcutIndex++, shortcutCount, onClick = it) }
                         }
                     }
@@ -1422,6 +1427,7 @@ private fun ChatHistoryItemRow(
     onToggleSubagents: (() -> Unit)? = null,
     onSelectConversation: (String) -> Unit,
     onForkConversation: (String) -> Unit,
+    onHandoffConversation: (Conversation) -> Unit = {},
     canFork: Boolean,
     onRequestDelete: (Conversation) -> Unit,
     onTerminateInstance: (ai.antigem.data.remote.AgyActiveInstance, String) -> Unit,
@@ -1752,6 +1758,19 @@ private fun ChatHistoryItemRow(
                     },
                     onClick = dismissThen {
                         onForkConversation(conv.id)
+                    }
+                )
+                if (!isSubagent && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) DsActionItem(
+                    text = { Text("切换引擎继续") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = DsRoundedIcons.History,
+                            contentDescription = null,
+                            modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                        )
+                    },
+                    onClick = dismissThen {
+                        onHandoffConversation(conv)
                     }
                 )
                 if (claudeActions != null) {  // every agent: AGY renames go to the daemon annotations
