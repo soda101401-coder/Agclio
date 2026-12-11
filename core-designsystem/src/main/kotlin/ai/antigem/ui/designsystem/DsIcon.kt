@@ -96,18 +96,18 @@ object DsRoundedIcons {
     val Error by lazy { outline("Error", "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM12 6.5V13M12 17H12.01", stroke = 1.8f) }
     val ExecutionFailed by lazy { outline("ExecutionFailed", "M20.1 8.2A9 9 0 1 1 15.8 3.9M9 9L15 15M15 9L9 15") }
     val Check by lazy { outline("Check", "M5 12L10 17L19 7") }
-    val Down by lazy { outline("Down", "M5.5 9L12 15.5L18.5 9") }
-    val Up by lazy { outline("Up", "M5.5 15L12 8.5L18.5 15") }
+    val Down by lazy { outline("Down", "M6.5 9L12 14.5L17.5 9") }
+    val Up by lazy { outline("Up", "M6.5 15L12 9.5L17.5 15") }
     val ArrowUp: ImageVector get() = Send
     val ArrowDown by lazy { outline("ArrowDown", "M12 4V20M5.5 13.5L12 20L18.5 13.5", stroke = 2f) }
-    val Right by lazy { outline("Right", "M9 5.5L15.5 12L9 18.5", mirror = true) }
-    val Left by lazy { outline("Left", "M15 5.5L8.5 12L15 18.5", mirror = true) }
-    val Copy by lazy { outline("Copy", "M10 8H18Q21 8 21 11V18Q21 21 18 21H11Q8 21 8 18V10Q8 8 10 8ZM4 15V6Q4 3 7 3H15") }
-    val Edit by lazy { outline("Edit", "M4 16L15.5 4.5Q17 3 18.5 4.5L19.5 5.5Q21 7 19.5 8.5L8 20H4ZM13.5 6.5L17.5 10.5") }
+    val Right by lazy { outline("Right", "M9 6.5L14.5 12L9 17.5", mirror = true) }
+    val Left by lazy { outline("Left", "M15 6.5L9.5 12L15 17.5", mirror = true) }
+    val Copy by lazy { outline("Copy", "M11 8H17Q20 8 20 11V17Q20 20 17 20H11Q8 20 8 17V11Q8 8 11 8ZM4.5 15V7.5Q4.5 4.5 7.5 4.5H15") }
+    val Edit by lazy { outline("Edit", "M4.5 16.5L15.4 5.6Q17.3 3.7 19.2 5.6Q21.1 7.5 19.2 9.4L8.3 20.3L4.5 20.3ZM13.6 7.4L17.4 11.2") }
     val Delete by lazy { outline("Delete", "M4 6.5H20M9 6.5V3.5H15V6.5M6 6.5L7 18Q7.2 21 10 21H14Q16.8 21 17 18L18 6.5") }
     val Refresh by lazy { outline("Refresh", "M20 10A8 8 0 1 0 19 17M20 4V10H14") }
-    val Download by lazy { outline("Download", "M12 3.5V15M7 10L12 15L17 10M4 17V19Q4 21 6 21H18Q20 21 20 19V17") }
-    val Upload by lazy { outline("Upload", "M12 15V3.5M7 8.5L12 3.5L17 8.5M4 17V19Q4 21 6 21H18Q20 21 20 19V17") }
+    val Download by lazy { outline("Download", "M12 3.5V14.5M7.5 10L12 14.5L16.5 10M4.5 16V17.5Q4.5 20.5 7.5 20.5H16.5Q19.5 20.5 19.5 17.5V16") }
+    val Upload by lazy { outline("Upload", "M12 14.5V3.5M7.5 8L12 3.5L16.5 8M4.5 16V17.5Q4.5 20.5 7.5 20.5H16.5Q19.5 20.5 19.5 17.5V16") }
     val Share by lazy { outline("Share", "M9 10L15 6M9 14L15 18M9 12A3 3 0 1 1 3 12A3 3 0 1 1 9 12ZM21 4.5A3 3 0 1 1 15 4.5A3 3 0 1 1 21 4.5ZM21 19.5A3 3 0 1 1 15 19.5A3 3 0 1 1 21 19.5Z") }
     val Save by lazy { outline("Save", "M6 3.5H15L20.5 9V18Q20.5 20.5 18 20.5H6Q3.5 20.5 3.5 18V6Q3.5 3.5 6 3.5ZM8 3.5V9H15V3.5M8 20.5V15H16V20.5") }
     val History by lazy { outline("History", "M4 10A8.5 8.5 0 1 1 6 18.5M4 4V10H10M12 7V12L15.5 14") }
@@ -115,7 +115,7 @@ object DsRoundedIcons {
     val Archive by lazy { outline("Archive", "M5 4H19Q21 4 21 6V8H3V6Q3 4 5 4ZM5 8V18Q5 20 7 20H17Q19 20 19 18V8M10 12H14") }
     val Lock by lazy { outline("Lock", "M7.5 10V7A4.5 4.5 0 0 1 16.5 7V10M6.5 10H17.5Q20 10 20 12.5V18Q20 20.5 17.5 20.5H6.5Q4 20.5 4 18V12.5Q4 10 6.5 10ZM12 14V16.5") }
     val Unlock by lazy { outline("Unlock", "M7.5 10V7A4.5 4.5 0 0 1 16 5M6.5 10H17.5Q20 10 20 12.5V18Q20 20.5 17.5 20.5H6.5Q4 20.5 4 18V12.5Q4 10 6.5 10ZM12 14V16.5") }
-    val File by lazy { outline("File", "M7 3.5H13.5L19.5 9.5V18Q19.5 20.5 17 20.5H7Q4.5 20.5 4.5 18V6Q4.5 3.5 7 3.5ZM13.5 3.5V7Q13.5 9.5 16 9.5H19.5") }
+    val File by lazy { outline("File", "M7.5 3.5H13.2Q14 3.5 14.6 4.1L19.4 8.9Q20 9.5 20 10.3V17.5Q20 20.5 17 20.5H7.5Q4.5 20.5 4.5 17.5V6.5Q4.5 3.5 7.5 3.5ZM13.5 3.7V7Q13.5 10 16.5 10H19.8") }
     val Play by lazy { outline("Play", "M7 5Q7 3 9 4L19 10.5Q21 12 19 13.5L9 20Q7 21 7 19Z") }
     val Stop by lazy { outline("Stop", "M7.5 5H16.5Q19 5 19 7.5V16.5Q19 19 16.5 19H7.5Q5 19 5 16.5V7.5Q5 5 7.5 5Z") }
     val Sort by lazy { outline("Sort", "M4 5.5H20M4 12H15M4 18.5H10") }
@@ -149,14 +149,14 @@ object DsRoundedIcons {
     val FolderAdd by lazy { outline("FolderAdd", "M3 8V6.5Q3 4 5.5 4H9Q10.2 4 11.2 5.3L12.3 6.5Q13 7 14 7H18.5Q21 7 21 9.5V17.5Q21 20 18.5 20H5.5Q3 20 3 17.5ZM12 10V17M8.5 13.5H15.5") }
     val Menu: ImageVector get() = List
     val Home by lazy { outline("Home", "M3.5 11L12 3.5L20.5 11V19Q20.5 21 18.5 21H15V14H9V21H5.5Q3.5 21 3.5 19Z") }
-    val External by lazy { outline("External", "M13 4H20V11M20 4L10 14M10 4H6Q4 4 4 6V18Q4 20 6 20H18Q20 20 20 18V14") }
+    val External by lazy { outline("External", "M14 4H20V10M19.5 4.5L11 13M10 5H7Q4 5 4 8V17Q4 20 7 20H16Q19 20 19 17V14") }
     val Cut by lazy { outline("Cut", "M9 7A3 3 0 1 1 3 7A3 3 0 1 1 9 7ZM9 17A3 3 0 1 1 3 17A3 3 0 1 1 9 17ZM8.5 9L20 20M8.5 15L20 4") }
     val Paste by lazy { outline("Paste", "M9 4H6Q4 4 4 6V19Q4 21 6 21H18Q20 21 20 19V6Q20 4 18 4H15M9 2.5H15V6.5H9Z") }
     val SelectAll by lazy { outline("SelectAll", "M4 9V6Q4 4 6 4H9M15 4H18Q20 4 20 6V9M20 15V18Q20 20 18 20H15M9 20H6Q4 20 4 18V15M8 12L11 15L16 9") }
     val ZoomIn by lazy { outline("ZoomIn", "M16 10A6.5 6.5 0 1 1 3 10A6.5 6.5 0 1 1 16 10ZM14.5 15L20.5 21M9.5 7V13M6.5 10H12.5") }
     val ZoomOut by lazy { outline("ZoomOut", "M16 10A6.5 6.5 0 1 1 3 10A6.5 6.5 0 1 1 16 10ZM14.5 15L20.5 21M6.5 10H12.5") }
-    val Fullscreen by lazy { outline("Fullscreen", "M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15") }
-    val FullscreenExit by lazy { outline("FullscreenExit", "M9 4V9H4M20 9H15V4M15 20V15H20M4 15H9V20") }
+    val Fullscreen by lazy { outline("Fullscreen", "M4.5 9V7Q4.5 4.5 7 4.5H9M15 4.5H17Q19.5 4.5 19.5 7V9M19.5 15V17Q19.5 19.5 17 19.5H15M9 19.5H7Q4.5 19.5 4.5 17V15") }
+    val FullscreenExit by lazy { outline("FullscreenExit", "M9 4.5V7Q9 9 7 9H4.5M15 4.5V7Q15 9 17 9H19.5M19.5 15H17Q15 15 15 17V19.5M4.5 15H7Q9 15 9 17V19.5") }
     val Undo by lazy { outline("Undo", "M4 5V11H10M4 11Q7 6 13 6Q20 6 20 13Q20 19 14 19", mirror = true) }
     val Redo by lazy { outline("Redo", "M20 5V11H14M20 11Q17 6 11 6Q4 6 4 13Q4 19 10 19", mirror = true) }
     val Unarchive by lazy { outline("Unarchive", "M5 4H19Q21 4 21 6V8H3V6Q3 4 5 4ZM5 8V18Q5 20 7 20H17Q19 20 19 18V8M12 16V10M9 13L12 10L15 13") }
