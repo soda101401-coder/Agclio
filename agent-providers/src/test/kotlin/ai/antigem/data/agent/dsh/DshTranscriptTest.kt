@@ -2,6 +2,7 @@ package ai.antigem.data.agent.dsh
 
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.protocol.dsh.DshProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -258,5 +259,27 @@ class DshTranscriptTest {
         assertEquals("sha256:def456", file.id)
         assertEquals("notes.txt", file.name)
         assertEquals(128L, file.size)
+    }
+
+    @Test
+    fun deliveryKeepsTextReasoningAndToolResultInSameProjection() {
+        val thread = DshTranscript("mixed")
+        thread.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+          "type":"snapshot","events":[
+            {"seq":1,"type":"turn/start"},
+            {"seq":2,"type":"assistant/message","data":{"content":[
+              {"type":"reasoning","text":"Inspect"},
+              {"type":"text","text":"Checking"},
+              {"type":"tool-call","callId":"read1","name":"read_file"}]}},
+            {"seq":3,"type":"tool/result","data":{"callId":"read1","parts":[{"type":"text","text":"ok"}]}},
+            {"seq":4,"type":"deliverables/presented","data":{"files":[{"path":"/root/example.md"}]}},
+            {"seq":5,"type":"turn/end"}
+          ]
+        }"""))
+        val blocks = thread.toChatMessages().single().structuredBlocks
+        assertEquals("Inspect", blocks.filterIsInstance<StructuredBlock.Thinking>().single().text)
+        assertEquals("Checking", blocks.filterIsInstance<StructuredBlock.Text>().single().markdown)
+        assertEquals("ok", blocks.filterIsInstance<StructuredBlock.ToolExecution>().single().toolCall.output)
+        assertEquals("/root/example.md", blocks.filterIsInstance<StructuredBlock.ArtifactDelivery>().single().uri)
     }
 }

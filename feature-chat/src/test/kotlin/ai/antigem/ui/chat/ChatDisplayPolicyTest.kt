@@ -372,4 +372,47 @@ class ChatDisplayPolicyTest {
     }
 
 
+
+    @Test
+    fun oneDisclosurePerUserTurnAcrossAssistantFragmentsAndLiveReplacement() {
+        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c",
+            role = MessageRole.USER, content = "Inspect"))
+        val thought = ChatFeedItem.AssistantThinking("draft", "thinking", null, true)
+        val report = tool(1).copy(block = MarkdownBlock.Paragraph("Checking"), isIntermediate = true)
+        val next = tool(2).copy(messageId = "other-message")
+        val answer = tool(3).copy(messageId = "answer", block = MarkdownBlock.Paragraph("Done"))
+        val live = display(listOf(prompt, thought), ChatDisplayMode.STANDARD)
+        val input = listOf(prompt, tool(0), report, next, answer)
+        val result = display(input, ChatDisplayMode.STANDARD)
+        val group = result.filterIsInstance<ChatFeedItem.CompletedTools>().single()
+        assertEquals(live.last().key, group.key)
+        assertEquals(listOf(prompt, group, report, answer), result)
+        assertEquals(listOf(tool(0), next), currentExecutionRecords(result))
+        assertEquals(setOf(group.firstBlockKey), collectFoldableGroupKeys(input))
+        assertEquals(input, display(input, ChatDisplayMode.DETAILED))
+        val another = prompt.copy(message = prompt.message.copy(id = "new"))
+        val two = display(input + another + tool(4), ChatDisplayMode.STANDARD)
+        assertEquals(2, two.filterIsInstance<ChatFeedItem.CompletedTools>().size)
+        assertEquals(listOf(tool(4)), currentExecutionRecords(two))
+    }
+
+    @Test
+    fun historicalCommentaryFlagCannotPutTextIntoExecutionDetails() {
+        val report = StructuredBlock.Text("note", markdown = "Progress", isIntermediate = true,
+            foldAsProcess = true)
+        val message = ChatMessage(id = "historical", conversationId = "c", role = MessageRole.ASSISTANT,
+            content = "Progress", structuredBlocks = listOf(report))
+        val result = display(ChatFeedCache.getOrParse(message), ChatDisplayMode.STANDARD)
+        assertTrue(result.first() is ChatFeedItem.AssistantBlock)
+        assertFalse(result.any { it is ChatFeedItem.CompletedTools })
+    }
+
+    @Test
+    fun systemErrorsAreVisibleButPrivateSystemTextIsNot() {
+        val hidden = ChatMessage(id = "system", conversationId = "c", role = MessageRole.SYSTEM, content = "internal")
+        assertTrue(ChatFeedCache.getOrParse(hidden).isEmpty())
+        val error = hidden.copy(structuredBlocks = listOf(StructuredBlock.ErrorDetail("err", userMessage = "Failed")))
+        val item = ChatFeedCache.getOrParse(error).single() as ChatFeedItem.AssistantBlock
+        assertTrue(item.block is MarkdownBlock.AgentError)
+    }
 }
