@@ -335,14 +335,8 @@ object RenderBundle {
         if (on.isEmpty()) return null
         val lines = mutableListOf<String>()
         if (RenderComponent.A2UI in on) lines += """
-            - ```a2ui: Scannable native UI cards (compact dashboard JSON `{"title","subtitle?","blocks":[...]}` or official A2UI v1.0 `agent_to_renderer`).
-              Blocks: `metrics` (`items:[{label,value,caption?,tone?}]`), `chart` (`chartType`: `line|area|bar|pie|donut`, `title`, `categories`, `series:[{name,values,tone?}]`), `progress` (`items:[{label,value,max,displayText?,tone?}]`), `status` (`items:[{title,badge?,detail?,status}]`), `keyValue` (`items:[{key,value}]`), `callout` (`title?`, `text`, `tone`), `divider`.
-              Strict density rules (one card = one glanceable takeaway, never a wall of info):
-              1) Max 2 blocks and 4-6 items per card. Never stack `metrics` + `status` + `keyValue` + `callout` into one giant card; split distinct topics or keep details in plain Markdown outside the card.
-              2) Keep `metrics` to 2-4 items with ultra-short `value` (<= 8 chars, e.g. `root`, `200 OK`, `84%`) and short `caption` (<= 12 chars) so values never truncate.
-              3) Never put multi-sentence paragraphs or conclusions inside a card `callout`; write prose in normal Markdown. Keep `chart` cards focused (<= 8 categories) and omit series `tone` unless highlighting a warning/error.
-              For interactive forms/controls, use official A2UI v1.0 (`createSurface`, `updateDataModel`, `updateComponents`) with `Column`, `Row`, `Card`, `Text`, `Icon`, `Divider`, `Button`, `TextField`, `Switch`, `CheckBox`, `ChoicePicker`, `Slider`, `Tabs`, `Chart`.
-            - ```interactive_ui / ```live_preview: Inline auto-sized interactive HTML/JS cards (with fullscreen toggle) for calculators, multi-filter dashboards, or UI prototypes. Editing a local `.html`/`.css`/`.js` file automatically attaches a zero-token live-reloading preview card in chat; use ```live_preview with `file: /path/to/index.html` only when binding an unedited file.
+            - ```a2ui: native cards, JSON `{"title","subtitle?","blocks":[...]}`. Blocks: `metrics`(`items:[{label,value,caption?,tone?}]`), `progress`(`items:[{label,value,max,displayText?,tone?}]`), `status`(`items:[{title,badge?,detail?,status}]`), `keyValue`(`items:[{key,value}]`), `table`(`columns`,`rows:[[...]]`,`caption?`), `chart`(`chartType:line|area|bar|pie|donut`,`title`,`categories`,`series:[{name,values}]`). Density: <=2 blocks and <=6 items per card; `metrics` value <=8 chars, caption <=12; chart <=8 categories; explanation goes in Markdown outside the card. `tone` only to flag a warning or error.
+            - ```interactive_ui: inline HTML/JS card for interactive prototypes; ```live_preview with `file: <path>` binds a file instead.
         """.trimIndent()
         if (RenderComponent.CHEM in on) lines += "- Chemistry: `\\ce{...}` (mhchem syntax) inside `\$...\$` or `\$\$...\$\$`, e.g. `\$\\ce{N2 + 3H2 <=>[Fe][450 °C] 2NH3}\$`, `\$\\ce{SO4^2-}\$`, `\$\\ce{CuSO4*5H2O}\$`; units: `\\pu{25 kJ/mol}`"
         if (RenderComponent.SMILES in on) lines += "- ```smiles: one molecule per line: a SMILES string, then an optional caption (SmilesDrawer ${RenderComponent.SMILES.version})"
