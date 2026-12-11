@@ -2891,6 +2891,50 @@ class CodexChatBackend(
         return sections
     }
 
+    /**
+     * Replaces Codex's compiled-in base instructions with [text] by writing a managed file and
+     * pointing `model_instructions_file` at it. Passing null clears the override so the
+     * built-in prompt comes back.
+     */
+    suspend fun writeModelInstructions(
+        text: String?,
+        target: String = mcpSettingsTarget(),
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val settings = nativeInstructionSettings(target).getOrThrow()
+            if (text == null) {
+                writeNativeInstruction(settings, "model_instructions_file", null).getOrThrow()
+                return@runCatching
+            }
+            val runtime = ai.antigem.data.local.RuntimeEnvironments.current(application)
+            val dir = runtime.homePath.trimEnd('/') + "/.codex"
+            val mkdir = runtime.executeArgv(listOf("mkdir", "-p", dir), timeoutSeconds = 20)
+            check(mkdir.exitCode == 0) { "无法创建指令目录：${mkdir.output.take(200)}" }
+            val path = "$dir/agclio-model-instructions.md"
+            if (text.isEmpty()) {
+                val truncate = runtime.executeArgv(listOf("sh", "-c", ": > \"$path\""), timeoutSeconds = 20)
+                check(truncate.exitCode == 0) { "无法清空指令文件" }
+            } else {
+                val bytes = text.toByteArray(Charsets.UTF_8)
+                var first = true
+                var offset = 0
+                while (offset < bytes.size) {
+                    val end = minOf(offset + 12_000, bytes.size)
+                    val command = if (first) "cat > \"$path\"" else "cat >> \"$path\""
+                    val written = runtime.executeArgvWithInput(
+                        listOf("sh", "-c", command),
+                        bytes.copyOfRange(offset, end),
+                        timeoutSeconds = 30,
+                    )
+                    check(written.exitCode == 0) { "写入指令文件失败：${written.output.take(200)}" }
+                    first = false
+                    offset = end
+                }
+            }
+            writeNativeInstruction(settings, "model_instructions_file", path).getOrThrow()
+        }
+    }
+
     // The documented Codex config keys, not an independent prompt store.
     private val nativeInstructionKeys = linkedMapOf(
         "developer_instructions" to false,

@@ -40,6 +40,24 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
     var builtInError by remember { mutableStateOf<String?>(null) }
     var builtInLoading by remember { mutableStateOf(false) }
     var expandedSection by remember { mutableStateOf(-1) }
+    var instructionDraft by remember { mutableStateOf<String?>(null) }
+    var instructionSaving by remember { mutableStateOf(false) }
+    var instructionNotice by remember { mutableStateOf<String?>(null) }
+    fun saveOverride(text: String?) {
+        if (instructionSaving) return
+        instructionSaving = true
+        instructionNotice = null
+        scope.launch {
+            backend.writeModelInstructions(text, target)
+                .onSuccess {
+                    instructionNotice = if (text == null) "已恢复 Codex 官方内置指令。" else "已保存覆盖，下一次会话生效。"
+                    builtIn = null
+                    loadBuiltIn()
+                }
+                .onFailure { instructionNotice = it.message ?: "保存失败" }
+            instructionSaving = false
+        }
+    }
     fun loadBuiltIn() {
         if (builtInLoading) return
         builtInLoading = true
@@ -175,8 +193,42 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                     enabled = !builtInLoading,
                     onClick = { loadBuiltIn() }
                 )
+                instructionNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.SUCCESS) }
                 if (builtInLoading) DsLoadingRow("正在渲染 Codex 提示词…")
                 builtInError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                if (builtIn != null) {
+                    DsHairlineDivider()
+                    Text(
+                        "编辑内置指令：保存后会写入 ~/.codex/agclio-model-instructions.md，并以 model_instructions_file 替换官方基础提示词；技能、多 Agent 等其余段落不受影响。",
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val current = instructionDraft
+                        ?: builtIn!!.firstOrNull()?.text.orEmpty()
+                    DsTextField(
+                        value = current,
+                        onValueChange = { instructionDraft = it },
+                        enabled = !instructionSaving,
+                        singleLine = false,
+                        minLines = 6,
+                        maxLines = 18,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DsButton(
+                            text = if (instructionSaving) "保存中…" else "保存为内置指令",
+                            kind = DsButtonKind.PRIMARY,
+                            enabled = !instructionSaving && current.isNotBlank(),
+                            onClick = { saveOverride(current) }
+                        )
+                        DsButton(
+                            text = "恢复官方内置",
+                            kind = DsButtonKind.SECONDARY,
+                            enabled = !instructionSaving,
+                            onClick = { saveOverride(null) }
+                        )
+                    }
+                }
                 builtIn?.forEachIndexed { index, section ->
                     DsHairlineDivider()
                     val open = expandedSection == index
