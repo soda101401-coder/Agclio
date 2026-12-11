@@ -190,6 +190,12 @@ sealed class A2UiNode {
     ) : A2UiNode()
 
     data class KeyValue(val items: List<Pair<String, String>>) : A2UiNode()
+
+    data class Table(
+        val columns: List<String> = emptyList(),
+        val rows: List<List<String>> = emptyList(),
+        val caption: String? = null
+    ) : A2UiNode()
     data class TextBlock(
         val text: String,
         val style: String = "body",
@@ -634,6 +640,21 @@ private fun parseCompactNode(obj: JsonObject, dataModel: JsonObject): A2UiNode? 
                 }
             }
             items.takeIf { it.isNotEmpty() }?.let { A2UiNode.KeyValue(it) }
+        }
+        "table", "grid", "matrix" -> {
+            val colArr = (obj["columns"] ?: obj["headers"] ?: obj["cols"]) as? JsonArray
+            val columns = colArr?.mapNotNull { resolveString(it, dataModel) }.orEmpty()
+            val rowArr = (obj["rows"] ?: obj["data"] ?: obj["items"]) as? JsonArray
+            val rows = rowArr?.mapNotNull { el ->
+                when (el) {
+                    is JsonArray -> el.map { resolveString(it, dataModel).orEmpty() }
+                    is JsonObject -> columns.map { c -> resolveString(el[c], dataModel).orEmpty() }
+                    else -> null
+                }
+            }.orEmpty()
+            val caption = resolveString(obj["caption"], dataModel)
+            if (columns.isEmpty() && rows.isEmpty()) null
+            else A2UiNode.Table(columns = columns, rows = rows, caption = caption)
         }
         "text", "paragraph", "note" -> parseTextNode(obj, dataModel)
         "icon" -> parseIconNode(obj, dataModel)
@@ -1192,6 +1213,7 @@ private fun A2UiNodeView(
         is A2UiNode.BarChart -> A2UiChartView(node)
         is A2UiNode.Callout -> A2UiCalloutView(node)
         is A2UiNode.KeyValue -> A2UiKeyValueView(node.items)
+        is A2UiNode.Table -> A2UiTableView(node)
         is A2UiNode.TextBlock -> A2UiTextView(
             node = node,
             resolvedText = resolveLiveText(node.template, node.text, initialDataModel, formValues)
@@ -1492,6 +1514,7 @@ private fun A2UiNode.isMajorVisualSection(): Boolean =
         this is A2UiNode.BarChart ||
         this is A2UiNode.ProgressList ||
         this is A2UiNode.StatusList ||
+        this is A2UiNode.Table ||
         this is A2UiNode.KeyValue
 
 @Composable
@@ -2316,6 +2339,75 @@ private fun A2UiKeyValueView(items: List<Pair<String, String>>) {
                     modifier = Modifier.weight(0.6f)
                 )
             }
+        }
+    }
+}
+
+/**
+ * 表格块：表头 + 数据行，等宽列。
+ * 单元格单行省略，避免长文本折行把整张卡片撑高。
+ */
+@Composable
+private fun A2UiTableView(node: A2UiNode.Table) {
+    val scheme = MaterialTheme.colorScheme
+    val columnCount = maxOf(node.columns.size, node.rows.maxOfOrNull { it.size } ?: 0)
+    if (columnCount == 0) return
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (node.columns.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                node.columns.forEachIndexed { i, column ->
+                    Text(
+                        text = column,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = if (i == 0) TextAlign.Start else TextAlign.End,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 2.dp)
+                    )
+                }
+            }
+            DsHairlineDivider()
+        }
+        node.rows.forEachIndexed { rowIndex, row ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                for (i in 0 until columnCount) {
+                    Text(
+                        text = row.getOrNull(i).orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = if (i == 0) FontWeight.Medium else FontWeight.Normal,
+                        color = if (i == 0) scheme.onSurface else scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = if (i == 0) TextAlign.Start else TextAlign.End,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 2.dp)
+                    )
+                }
+            }
+            if (rowIndex < node.rows.lastIndex) DsHairlineDivider()
+        }
+        node.caption?.takeIf { it.isNotBlank() }?.let { caption ->
+            Spacer(Modifier.height(AntiGemDesign.spacing.xs))
+            Text(
+                text = caption,
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant
+            )
         }
     }
 }

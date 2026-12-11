@@ -73,6 +73,43 @@ class A2UiParserTest {
     }
 
     @Test
+    fun parsesTableBlockWithArrayAndObjectRows() {
+        val raw = """
+            {
+              "blocks": [
+                {
+                  "type": "table",
+                  "columns": ["项目", "状态", "耗时"],
+                  "caption": "CI 结果",
+                  "rows": [
+                    ["构建", "通过", "2m10s"],
+                    ["测试", "失败", "1m02s"]
+                  ]
+                },
+                {
+                  "type": "table",
+                  "columns": ["键", "值"],
+                  "rows": [
+                    { "键": "版本", "值": "1.0.0" }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val doc = parseA2UiDocumentDetailed(raw).document
+        assertNotNull(doc)
+
+        val table = doc!!.blocks[0] as A2UiNode.Table
+        assertEquals(listOf("项目", "状态", "耗时"), table.columns)
+        assertEquals(2, table.rows.size)
+        assertEquals(listOf("构建", "通过", "2m10s"), table.rows[0])
+        assertEquals("CI 结果", table.caption)
+
+        val objectTable = doc.blocks[1] as A2UiNode.Table
+        assertEquals(listOf("版本", "1.0.0"), objectTable.rows[0])
+    }
+
+    @Test
     fun parsesOfficialA2UiV1EnvelopesWithDataModelBinding() {
         val raw = """
             [

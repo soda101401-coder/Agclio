@@ -59,7 +59,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +77,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
+import kotlin.math.roundToInt
 
 internal data class InteractiveUiSpec(
     val htmlCode: String,
@@ -188,13 +191,27 @@ internal fun buildInteractiveDocument(htmlCode: String, isDark: Boolean): String
         <script>
         (function(){
           var lastH = 0;
+          function measure(){
+            var b = document.body;
+            if (!b) return 0;
+            var box = b.getBoundingClientRect();
+            var base = box.top + (window.scrollY || 0);
+            var h = box.height;
+            for (var i = 0; i < b.children.length; i++) {
+              var c = b.children[i];
+              if (!c || c.nodeType !== 1) continue;
+              var r = c.getBoundingClientRect();
+              var bottom = r.bottom + (window.scrollY || 0) - base;
+              if (bottom > h) h = bottom;
+            }
+            return Math.ceil(h);
+          }
           function report(){
             try {
-              var b = document.body, e = document.documentElement;
-              var h = Math.max(b ? b.scrollHeight : 0, b ? b.offsetHeight : 0, e ? e.scrollHeight : 0);
-              if (h > 0 && Math.abs(h - lastH) >= 2 && window.antiGemini && window.antiGemini.onHeight) {
+              var h = measure();
+              if (h > 0 && Math.abs(h - lastH) >= 1 && window.antiGemini && window.antiGemini.onHeight) {
                 lastH = h;
-                window.antiGemini.onHeight(Math.ceil(h));
+                window.antiGemini.onHeight(h);
               }
             } catch(_) {}
           }
@@ -252,7 +269,7 @@ internal fun buildInteractiveDocument(htmlCode: String, isDark: Boolean): String
                 }
                 * { box-sizing: border-box; margin: 0; padding: 0; }
                 html, body {
-                    background-color: var(--bg);
+                    background-color: transparent;
                     color: var(--text);
                     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
                     width: 100%;
@@ -668,10 +685,21 @@ private fun InteractiveWebCanvas(
     val kept = !fill
     val cache = LocalChatWebViewCache.current
     val slot = if (kept) keptWebViewSlot("interactive_ui") else null
-    var heightDp by remember(slot) { mutableIntStateOf(slot?.let { cache?.height(it) } ?: 240) }
+    val density = LocalDensity.current
+    val cachedHeight = remember(slot) { slot?.let { cache?.height(it) } }
+    var heightDp by remember(slot) { mutableIntStateOf(cachedHeight ?: 120) }
+    var measured by remember(slot) { mutableStateOf(cachedHeight != null) }
     val onHeight: (Int) -> Unit = { px ->
-        heightDp = px.coerceIn(140, 520)
+        // WebView 报上来的是设备像素，必须换算成 dp；否则 3x 屏上 520dp 上限会变成 1500+px。
+        val dp = with(density) { px.toDp().value.roundToInt() }
+        heightDp = dp.coerceIn(48, 520)
+        measured = true
         if (slot != null) cache?.setHeight(slot, heightDp)
+    }
+    // 兜底：JS 没能上报时（脚本报错、被 CSP 拦截）也要让内容可见
+    LaunchedEffect(slot, reloadKey) {
+        delay(900)
+        measured = true
     }
 
     key(isDark) {
@@ -720,7 +748,15 @@ private fun InteractiveWebCanvas(
                     view.evaluateJavascript("try{window.__agclioReportHeight&&window.__agclioReportHeight();}catch(e){}", null)
                 }
             },
-            modifier = if (fill) modifier.fillMaxSize() else modifier.fillMaxWidth().height(heightDp.dp)
+            modifier = if (fill) {
+                modifier.fillMaxSize()
+            } else {
+                modifier
+                    .fillMaxWidth()
+                    .height(heightDp.dp)
+                    // 未测量前先隐藏：WebView 仍参与布局以便测量，但用户看不到那次高度跳变
+                    .graphicsLayer { alpha = if (measured) 1f else 0f }
+            }
         )
     }
 }
