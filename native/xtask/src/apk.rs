@@ -380,8 +380,11 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     if !entry_set.contains("classes.dex") {
         return Err("APK missing classes.dex".to_string());
     }
-    if !entry_set.contains("assets/bin/am.apk") {
-        return Err("APK missing assets/bin/am.apk".to_string());
+    // The bundled Termux am client and rooted chroot script were retired from Android.
+    for retired in ["assets/bin/am.apk", "assets/chroot/chrootctl.sh"] {
+        if entry_set.contains(retired) {
+            return Err(format!("Retired runtime asset found in APK: {retired}"));
+        }
     }
     for retired in [
         "assets/bin/agy_ide_bridge",
