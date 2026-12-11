@@ -291,7 +291,7 @@ private fun dsKeyboardFocusBorder(): Color =
 
 /** Shared filled palette: touch focus changes tone; keyboard focus retains a visible outline. */
 @Composable
-fun dsTextFieldColors(containerColor: Color = dsGroupedCanvasColor()): TextFieldColors {
+fun dsTextFieldColors(containerColor: Color = dsGroupedCardColor()): TextFieldColors {
     val colors = MaterialTheme.colorScheme
     val focusedFill = dsFocusedFieldFill(containerColor)
     val errorFill = lerp(containerColor, colors.errorContainer, AgclioDesign.alpha.emphasisBorder)
@@ -320,9 +320,9 @@ fun dsTextFieldColors(containerColor: Color = dsGroupedCanvasColor()): TextField
         unfocusedLeadingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
         focusedTrailingIconColor = dsReadableForeground(focusedFill, colors.onSurfaceVariant, 3f),
         unfocusedTrailingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
-        focusedBorderColor = dsKeyboardFocusBorder(),
-        unfocusedBorderColor = Color.Transparent,
-        disabledBorderColor = Color.Transparent,
+        focusedBorderColor = dsHighContrastFill().copy(alpha = 0.55f),
+        unfocusedBorderColor = colors.outlineVariant.copy(alpha = 0.45f),
+        disabledBorderColor = colors.outlineVariant.copy(alpha = 0.25f),
         errorBorderColor = colors.error,
         cursorColor = dsReadableForeground(focusedFill, dsHighContrastFill(), 3f),
         errorCursorColor = dsReadableForeground(errorFill, colors.error, 3f)

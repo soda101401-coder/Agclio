@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.semantics.heading
@@ -535,51 +536,73 @@ private fun DsTopBarLayout(
     titleLeading: (@Composable () -> Unit)? = null
 ) {
     val reduced = AgclioDesign.reducedMotion
-    val background = animateColorAsState(
-        targetValue = if (scrolled) dsGroupedCardColor() else dsGroupedCanvasColor(),
+    val canvas = dsGroupedCanvasColor()
+    val buttonFill = dsMaterialCardColor(dsGroupedCardColor())
+    val buttonBorder = BorderStroke(
+        AgclioDesign.borders.hairline,
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    )
+    val dividerAlpha by animateFloatAsState(
+        targetValue = if (scrolled) 0.55f else 0f,
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
-        label = "top_bar_surface"
-    ).value
-    Row(
-        modifier = modifier
-            .background(background)
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = AgclioDesign.sizes.listRow)
-            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xxs),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(
-            onClick = onNavigateBack,
-            modifier = Modifier.size(AgclioDesign.sizes.touchTarget)
+        label = "top_bar_divider"
+    )
+    Column(modifier = modifier.background(canvas).fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = AgclioDesign.sizes.listRow)
+                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(navigationIcon, contentDescription = navigationDescription,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(AgclioDesign.iconSizes.lg))
-        }
-        Spacer(Modifier.width(AgclioDesign.spacing.xs))
-        if (titleLeading != null) {
-            titleLeading()
+            IconButton(
+                onClick = onNavigateBack,
+                modifier = Modifier.size(AgclioDesign.sizes.touchTarget)
+            ) {
+                DsTopBarCapsuleSurface(
+                    color = buttonFill,
+                    border = buttonBorder,
+                    backdropBase = dsGroupedCardColor(),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            navigationIcon,
+                            contentDescription = navigationDescription,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(AgclioDesign.iconSizes.md)
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.width(AgclioDesign.spacing.sm))
-        }
-        AnimatedContent(
-            targetState = title,
-            modifier = Modifier.weight(1f).semantics { heading() },
-            transitionSpec = { AppMotion.Transitions.pageSwitch(reduced) },
-            label = "top_bar_title"
-        ) { currentTitle ->
-            Text(
-                text = currentTitle,
-                style = AgclioDesign.typography.pageTitle,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            if (titleLeading != null) {
+                titleLeading()
+                Spacer(Modifier.width(AgclioDesign.spacing.sm))
+            }
+            AnimatedContent(
+                targetState = title,
+                modifier = Modifier.weight(1f).semantics { heading() },
+                transitionSpec = { AppMotion.Transitions.pageSwitch(reduced) },
+                label = "top_bar_title"
+            ) { currentTitle ->
+                Text(
+                    text = currentTitle,
+                    style = AgclioDesign.typography.pageTitle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                content = actions
             )
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-            content = actions
-        )
+        if (dividerAlpha > 0.01f) {
+            DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = dividerAlpha))
+        }
     }
 }
 

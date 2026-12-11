@@ -69,25 +69,7 @@ fun SettingsRowList(
             if (items.isNotEmpty()) SettingsRowGroup(items, cardBg, groupLabels.getOrNull(index))
         }
         if (collapsibleItems.isNotEmpty()) {
-            var expanded by remember { mutableStateOf(false) }
-            DsSettingsGroup(count = 1, containerColor = cardBg) {
-                Column {
-                    DsSettingsRow(
-                        title = collapsibleLabel ?: "高级选项",
-                        trailingText = "${collapsibleItems.size} 项",
-                        expanded = expanded,
-                        onClick = { expanded = !expanded }
-                    )
-                    DsExpandableContent(expanded = expanded) {
-                        Column {
-                            collapsibleItems.forEach { item ->
-                                DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
-                                SettingsRow(item)
-                            }
-                        }
-                    }
-                }
-            }
+            SettingsRowGroup(collapsibleItems, cardBg, collapsibleLabel ?: "高级")
         }
     }
 }
