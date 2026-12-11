@@ -333,7 +333,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         DsButton(
-                            text = "刷新状态",
+                            text = "重试",
                             kind = DsButtonKind.PRIMARY,
                             leadingIcon = DsRoundedIcons.Refresh,
                             onClick = { backend.refreshAccountInfo() },
@@ -376,13 +376,6 @@ private fun DshAccountPage(backend: DshChatBackend) {
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        DsButton(
-                            text = "刷新账号与模型",
-                            kind = DsButtonKind.SECONDARY,
-                            leadingIcon = DsRoundedIcons.Refresh,
-                            onClick = { backend.refreshAccountInfo() },
-                            modifier = Modifier.weight(1f)
-                        )
                         DsButton(
                             text = "退出登录",
                             kind = DsButtonKind.DANGER,

@@ -232,13 +232,6 @@ fun DshEngineSettingsPage(
                 }
             )
             Spacer(Modifier.weight(1f))
-            DsButton(
-                text = if (loading) "刷新中…" else "刷新配置",
-                kind = DsButtonKind.SECONDARY,
-                leadingIcon = DsRoundedIcons.Refresh,
-                enabled = !loading && savingSection == null,
-                onClick = { reload() }
-            )
         }
 
         feedback?.let { (msg, ok) ->

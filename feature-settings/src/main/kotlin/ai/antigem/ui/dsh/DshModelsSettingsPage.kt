@@ -291,13 +291,6 @@ fun DshModelsSettingsPage(
             )
             Spacer(Modifier.weight(1f))
             DsButton(
-                text = "刷新",
-                kind = DsButtonKind.SECONDARY,
-                leadingIcon = DsRoundedIcons.Refresh,
-                enabled = !loading && !busy,
-                onClick = { reload(refreshCatalog = true) }
-            )
-            DsButton(
                 text = if (showAddCard) "收起" else "添加提供方",
                 kind = if (showAddCard) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
                 leadingIcon = if (showAddCard) DsRoundedIcons.Close else DsRoundedIcons.Add,

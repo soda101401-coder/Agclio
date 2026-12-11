@@ -121,13 +121,6 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                 onClick = { showCreateDialog = true },
                 modifier = Modifier.weight(1f)
             )
-            DsButton(
-                text = "刷新",
-                leadingIcon = Icons.Outlined.Refresh,
-                kind = DsButtonKind.SECONDARY,
-                enabled = !loading,
-                onClick = { reload() }
-            )
         }
 
         val endedCount = remember(schedules) { schedules.count { it.isEnded } }

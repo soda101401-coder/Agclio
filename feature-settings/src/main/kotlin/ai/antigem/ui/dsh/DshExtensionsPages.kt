@@ -1567,12 +1567,6 @@ internal fun DshSkillsPage(backend: DshChatBackend) {
                         )
                     }
                     Spacer(Modifier.width(8.dp))
-                    DsButton(
-                        text = "刷新",
-                        leadingIcon = DsRoundedIcons.Refresh,
-                        kind = DsButtonKind.SECONDARY,
-                        onClick = { backend.refreshSlashCommands() }
-                    )
                 }
 
                 if (runtimeSkills.isNotEmpty()) {
