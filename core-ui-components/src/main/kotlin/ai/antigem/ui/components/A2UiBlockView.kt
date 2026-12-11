@@ -2506,7 +2506,8 @@ private fun A2UiTableView(node: A2UiNode.Table) {
             table = MarkdownBlock.Table(
                 headers = node.columns,
                 rows = node.rows,
-                alignments = List(columnCount) { if (it == 0) TableAlignment.LEFT else TableAlignment.RIGHT }
+                // 结构化内容多为文本（路径、结论）；右对齐会把长串挤成乱码，统一左对齐更易读。
+                alignments = List(columnCount) { TableAlignment.LEFT }
             ),
             literalCells = true
         )
