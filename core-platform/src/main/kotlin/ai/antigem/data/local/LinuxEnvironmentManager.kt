@@ -2025,11 +2025,12 @@ object LinuxEnvironmentManager {
             val agyGemini = AgentPersistentStorage.hostAgyGeminiDir(context, activeProfile)
             val qwenDir = AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.QWEN, activeProfile)
             val kimiDir = AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.KIMI, activeProfile)
-            // Ensure /root/.{gemini,qwen,kimi} mountpoints exist inside rootfs before bind-mounting.
+            val sharedMemoryRoot = AgentPersistentStorage.hostMemoryRoot(context, activeProfile)
+            // Ensure /root/.{gemini,qwen,kimi} and /root/.antigem/memory mountpoints exist before bind-mounting.
             LinuxRootfsIdentity.resolve(root, "/root")?.let { guestRootHome ->
-                for (dotDir in listOf(".gemini", ".qwen", ".kimi")) {
+                for (dotDir in listOf(".gemini", ".qwen", ".kimi", ".antigem", ".antigem/memory")) {
                     val mountPoint = File(guestRootHome, dotDir)
-                    if (Files.notExists(mountPoint.toPath(), NOFOLLOW_LINKS)) mountPoint.mkdir()
+                    if (Files.notExists(mountPoint.toPath(), NOFOLLOW_LINKS)) mountPoint.mkdirs()
                 }
             }
             listOf(
@@ -2038,6 +2039,7 @@ object LinuxEnvironmentManager {
                 agyGemini.absolutePath to "/root/.gemini",
                 qwenDir.absolutePath to "/root/.qwen",
                 kimiDir.absolutePath to "/root/.kimi",
+                sharedMemoryRoot.absolutePath to "/root/.antigem/memory",
             )
         }.onFailure { failure ->
             android.util.Log.w("LinuxEnvironmentManager", "Persistent agent volume setup degraded", failure)

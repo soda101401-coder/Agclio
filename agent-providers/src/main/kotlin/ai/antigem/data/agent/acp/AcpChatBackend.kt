@@ -716,7 +716,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private data class LaunchConfig(val command: List<String>, val environment: Map<String, String>)
 
 
-    private suspend fun effectiveMcpServers(provider: AcpProvider, client: AcpClient, runtimeId: String): JsonArray {
+    private suspend fun effectiveMcpServers(
+        provider: AcpProvider,
+        agent: AgentKind,
+        client: AcpClient,
+        runtimeId: String,
+    ): JsonArray {
         if (provider.id == "agy") return JsonArray(emptyList())
         val withShared = if (AuthPreferences.isRemoteEndpoint()) provider.mcpServers
         else ai.antigem.data.agent.extensions.SharedMcpManager.loadGenericAcpServers(
@@ -725,13 +730,18 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             supportsHttp = client.supportsHttpMcp,
             existingServers = provider.mcpServers
         )
-        if (!AcpPreferences.get(app).memoryMcpAutoInject || AuthPreferences.isRemoteEndpoint() || !client.supportsHttpMcp) {
+        val shouldAttach = ai.antigem.data.memory.AgentMemory.shouldAutoAttachMcp(
+            agent,
+            AcpPreferences.get(app).memoryMcpAutoInject,
+        )
+        if (!shouldAttach || AuthPreferences.isRemoteEndpoint() || !client.supportsHttpMcp) {
             return withShared
         }
         val alreadyPresent = withShared.any { (it as? JsonObject)?.str("name") ==
             ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME }
         if (alreadyPresent) return withShared
-        val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(app, runtimeId)
+        val readOnly = ai.antigem.data.memory.AgentMemory.isMcpReadOnly(agent)
+        val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(app, runtimeId, readOnly = readOnly)
             ?: return withShared
         return JsonArray(withShared + ai.antigem.data.agent.extensions.memoryMcpAcpEntry(endpoint))
     }
@@ -1988,20 +1998,22 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val ctxAgent = current.conversation.agent.name
         val ctxModel = controls(id)?.modelId?.takeIf { it.isNotBlank() } ?: current.conversation.modelId.takeIf { it.isNotBlank() }
         val ctxWorkspace = current.conversation.workspaceUri
+        val recallAgent = current.conversation.agent
+        val allowMemoryWrite = ai.antigem.data.memory.AgentMemory.canWrite(recallAgent)
         val context = if (wireText.isNotBlank() && !wireText.trimStart().startsWith("/")) {
             ai.antigem.data.context.GlobalContext.prepare(
                 contextKey,
                 !current.continuationPending && current.messages.any { it.role == MessageRole.USER && it.id !in optimisticIds },
                 wireText,
                 includeBuiltIn = localFacts, facts = facts,
-                agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
+                agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
+                includeMemoryWrite = allowMemoryWrite,
             )
         } else wireText to null
-        val recallAgent = current.conversation.agent
-        val recallScope = runtimeForSession(id)?.id?.takeIf { localFacts &&
-            ai.antigem.data.memory.AgentMemory.canRecall(recallAgent) }?.let {
-            ai.antigem.data.local.RustPublicServices.memoryScope(it)
-        }
+        val recallScope = if (!AuthPreferences.isRemoteEndpoint() &&
+            ai.antigem.data.memory.AgentMemory.canRecall(recallAgent)) {
+            ai.antigem.data.local.RustPublicServices.sharedMemoryScope()
+        } else null
         val memoryBlock = if (recallScope != null && wireText.isNotBlank() && !wireText.trimStart().startsWith("/")) {
             val recalled = ai.antigem.data.memory.MemoryBridgeClient.recall(
                 ctxWorkspace, text, recallScope, ai.antigem.data.memory.AgentMemory.listLimit.value
@@ -2155,7 +2167,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             context.second?.let {
                 ai.antigem.data.context.GlobalContext.markAccepted(
                     contextKey, it, includeBuiltIn = localFacts, facts = facts,
-                    agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
+                    agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
+                    includeMemoryWrite = allowMemoryWrite,
                 )
             }
             if (memoryBlock != null) {
@@ -2609,7 +2622,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
             }
             verify()
-            val mcpServers = effectiveMcpServers(record.provider, client, runtime.id)
+            val mcpServers = effectiveMcpServers(record.provider, record.conversation.agent, client, runtime.id)
             verify()
             val result = client.forkSession(nativeId, cwd, mcpServers)
             val forkId = result.str("sessionId")?.takeIf { it.isNotBlank() && it != nativeId }
@@ -3136,7 +3149,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             executor.replayedPlanRemovals.clear()
             // AGY owns its tools, MCP configuration and permissions. Do not send
             // third-party filter metadata or inject client tools, even on restore.
-            val mcpServers = effectiveMcpServers(record.provider, client, runtime.id)
+            val mcpServers = effectiveMcpServers(record.provider, record.conversation.agent, client, runtime.id)
             // RESUME does not replay history. Keep its early events for the live reducer.
             // LOAD replays until its successful response, which is observed on the
             // transport reader before any following notification.

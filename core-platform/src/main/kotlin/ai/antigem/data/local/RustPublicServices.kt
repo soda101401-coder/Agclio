@@ -77,18 +77,20 @@ object RustPublicServices {
     suspend fun localMemoryMcpEndpoint(
         context: Context,
         runtimeId: String? = null,
+        readOnly: Boolean = false,
     ): MemoryMcpEndpoint? {
         if (AuthPreferences.isRemoteEndpoint()) return null
         val appContext = context.applicationContext
-        val runtime = if (runtimeId.isNullOrBlank()) RuntimeEnvironments.current(appContext)
-        else RuntimeEnvironments.byId(appContext, runtimeId) ?: RuntimeEnvironments.current(appContext)
-        if (localServicesAvailable(appContext, runtime)) {
+        if (LocalServerManager.rustHostAvailable(appContext)) {
+            val profile = AgentPersistentStorage.activeProfile(appContext)
+            AgentPersistentStorage.ensureSharedMemoryMigrated(appContext, profile)
             val session = LocalServerManager.ensureRustHost(appContext)
-            val environment = RuntimeEnvironments.independentDistro(runtime)?.container
-                ?: if (runtime is RuntimeEnvironment.Termux) "termux" else null
-            val headers = linkedMapOf(session.authHeaderName to "1").apply {
-                if (!environment.isNullOrBlank()) {
-                    put("X-Agclio-Persistence-Environment", environment)
+            val headers = linkedMapOf(
+                session.authHeaderName to "1",
+                "X-Agclio-Persistence-Environment" to "shared:$profile",
+            ).apply {
+                if (readOnly) {
+                    put("X-Agclio-Memory-Access", "read-only")
                 }
             }
             return MemoryMcpEndpoint(
@@ -96,8 +98,10 @@ object RustPublicServices {
                 headers = headers,
             )
         }
+        val fallbackHeaders = if (readOnly) mapOf("X-Agclio-Memory-Access" to "read-only") else emptyMap()
         return MemoryMcpEndpoint(
             url = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/mcp/memory",
+            headers = fallbackHeaders,
         )
     }
 
@@ -177,7 +181,20 @@ object RustPublicServices {
             scope == memoryScope(it.id) && !scope.endsWith(":unavailable") }
     }
 
+    /** Cross-environment app-owned shared memory scope, independent of active Linux distro or Termux. */
+    fun sharedMemoryScope(): String {
+        val context = app
+        val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+        if (AuthPreferences.isRemoteEndpoint()) return "remote:$endpoint"
+        if (context != null && LocalServerManager.rustHostAvailable(context)) {
+            val profile = AgentPersistentStorage.activeProfile(context)
+            return "shared-local:$endpoint:$profile"
+        }
+        return memoryScope()
+    }
+
     fun isPersistenceScopeCurrent(scope: String): Boolean {
+        if (scope.startsWith("shared-local:")) return scope == sharedMemoryScope()
         if (!scope.startsWith("session:")) return scope == memoryScope()
         val context = app ?: return false
         return persistenceRuntime(context, scope) != null
@@ -223,7 +240,42 @@ object RustPublicServices {
             LocalCommandResult(0, output, elapsedRuntimeMillis(started))
         }
 
+    private fun sharedMemoryRoute(context: Context, request: Request, tag: MemoryRequest): Request? {
+        if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("记忆存储配置已切换，请重新打开页面。")
+        if (AuthPreferences.isRemoteEndpoint()) return null
+        if (!LocalServerManager.rustHostAvailable(context))
+            throw IOException("当前 Rust 持久化服务不可用，请检查本地运行服务。")
+        val operation = request.url.encodedPath.removePrefix("/api/memory/")
+        val reads = setOf("list", "search", "applied", "history/list", "history/get", "history/export")
+        val writes = setOf("context", "sync", "save", "delete", "history/save", "history/delete", "history/clear", "history/import", "undo/preview", "undo")
+        if (!(request.method == "GET" && operation in reads || request.method == "POST" && operation in writes))
+            throw IOException("此旧版自动记忆操作已停用。")
+        val profile = AgentPersistentStorage.activeProfile(context)
+        AgentPersistentStorage.ensureSharedMemoryMigrated(context, profile)
+        val memoryHome = AgentPersistentStorage.hostMemoryHome(context, profile).canonicalFile
+        if (memoryHome.canonicalFile != memoryHome || !memoryHome.isDirectory)
+            throw IOException("无法确认共享记忆存储目录。")
+        val stat = android.system.Os.stat(memoryHome.absolutePath)
+        val homeIdentity = java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
+        val session = if (operation == "context") {
+            LocalServerManager.activeRustHost() ?: throw IOException("记忆服务尚未运行。")
+        } else {
+            host(context)
+        }
+        if ("memory-runtime-scope-v1" !in session.capabilities) throw IOException("Rust 宿主缺少历史存储绑定能力。")
+        if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("记忆存储配置已切换，请重试。")
+        val address = session.baseUrl.toHttpUrl()
+        val target = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
+        return request.newBuilder().url(target.build())
+            .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
+            .removeHeader("Authorization").removeHeader("Cookie")
+            .header(session.authHeaderName, "1")
+            .header("X-Agclio-Persistence-Environment", "shared:$profile")
+            .header("X-Agclio-Persistence-Home-Identity", homeIdentity).build()
+    }
+
     private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest, checkpoint: Boolean = false): Request? {
+        if (!checkpoint) return sharedMemoryRoute(context, request, tag)
         if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("历史存储环境已切换，请重新打开页面。")
         if (AuthPreferences.isRemoteEndpoint()) return null
         val runtime = persistenceRuntime(context, tag.scope)

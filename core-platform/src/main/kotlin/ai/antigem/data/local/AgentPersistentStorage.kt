@@ -64,6 +64,7 @@ object AgentPersistentStorage {
         CODEBUDDY("codebuddy"),
         QWEN("qwen"),
         KIMI("kimi"),
+        MEMORY("memory"),
     }
 
     data class MigrationReceipt(
@@ -153,6 +154,16 @@ object AgentPersistentStorage {
 
     fun hostGitConfigFile(context: Context, profile: String = activeProfile(context)): File =
         File(hostGitConfigDir(context, profile), "config")
+
+    /** App-owned persistent HOME root for cross-environment shared memory (`~/.antigem/memory` & bridge state). */
+    fun hostMemoryHome(context: Context, profile: String = activeProfile(context)): File =
+        hostAgentDir(context, AgentScope.MEMORY, profile)
+
+    fun hostMemoryRoot(context: Context, profile: String = activeProfile(context)): File =
+        ensurePrivateDir(File(ensurePrivateDir(File(hostMemoryHome(context, profile), ".antigem")), "memory"))
+
+    fun hostMemoryBridgeStateDir(context: Context, profile: String = activeProfile(context)): File =
+        ensurePrivateDir(File(ensurePrivateDir(File(hostMemoryHome(context, profile), ".antigem_bridge")), "memory"))
 
     fun hostDshNodeCompileCacheDir(context: Context): File =
         ensurePrivateDir(File(hostCacheRoot(context), DSH_NODE_CACHE_SUBDIR))
@@ -313,6 +324,7 @@ object AgentPersistentStorage {
         if (legacyHome.isDirectory) {
             migrateAdditionalCliConfigsIfNeeded(context, legacyHome, runtimeKey, norm)
         }
+        ensureSharedMemoryMigrated(context, norm)
         val migrationsDir = ensurePrivateDir(File(dataRoot, "migrations"))
         if (isRuntimeMigrationDone(migrationsDir, runtimeKey, norm)) {
             return dataRoot to cacheRoot
@@ -357,6 +369,7 @@ object AgentPersistentStorage {
         }
         if (legacyHome.isDirectory) {
             migrateAdditionalCliConfigsIfNeeded(context, legacyHome, runtimeKey, norm)
+            migrateScopeFromHome(context, legacyHome, runtimeKey, AgentScope.MEMORY, norm)
         }
         val migrationsDir = ensurePrivateDir(File(hostRoot(context), "migrations"))
         if (isRuntimeMigrationDone(migrationsDir, runtimeKey, norm)) return
@@ -495,6 +508,46 @@ object AgentPersistentStorage {
             context, File(legacyHome, ".kimi"), hostAgentDir(context, AgentScope.KIMI, profile),
             "$runtimeKey:kimi:$profile",
         )?.verified != false
+        AgentScope.MEMORY -> {
+            val r1 = migrateDirectoryNonDestructive(
+                context, File(legacyHome, ".antigem/memory"), hostMemoryRoot(context, profile),
+                "$runtimeKey:shared-memory:$profile",
+            )
+            val r2 = migrateDirectoryNonDestructive(
+                context, File(legacyHome, ".antigem_bridge/memory"), hostMemoryBridgeStateDir(context, profile),
+                "$runtimeKey:shared-memory-state:$profile",
+            )
+            r1?.verified != false && r2?.verified != false
+        }
+    }
+
+    /**
+     * Non-destructively migrates legacy `.antigem/memory` and `.antigem_bridge/memory` from all
+     * installed Linux distro rootfs homes and Termux home into the app-owned shared memory store.
+     * O(1) no-op once each legacy source has a verified migration receipt.
+     */
+    fun ensureSharedMemoryMigrated(
+        context: Context,
+        profile: String = activeProfile(context),
+    ) {
+        val norm = normalizeProfile(profile)
+        hostMemoryRoot(context, norm)
+        hostMemoryBridgeStateDir(context, norm)
+        val filesRoot = context.applicationContext.filesDir
+        val termuxHome = File(filesRoot, "home")
+        if (termuxHome.isDirectory) {
+            migrateScopeFromHome(context, termuxHome, "termux", AgentScope.MEMORY, norm)
+        }
+        val runtimesDir = File(filesRoot, "linux-runtimes")
+        runtimesDir.listFiles()
+            ?.filter { it.isDirectory && it.name.startsWith("agclio-") }
+            ?.sortedBy { it.name }
+            ?.forEach { distroDir ->
+                val legacyHome = File(distroDir, "rootfs/root")
+                if (legacyHome.isDirectory) {
+                    migrateScopeFromHome(context, legacyHome, "linux:${distroDir.name}", AgentScope.MEMORY, norm)
+                }
+            }
     }
 
     /**

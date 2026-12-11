@@ -598,22 +598,26 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    val toggleMcp: ((Boolean) -> Unit)? = if (remoteEndpoint) null else { checked ->
-                        if (!AuthPreferences.isRemoteEndpoint()) acpPreferences.memoryMcpAutoInject = checked
+                    val mcpSwitchEnabled = !remoteEndpoint && memEnabled
+                    val toggleMcp: ((Boolean) -> Unit)? = if (!mcpSwitchEnabled) null else { checked ->
+                        if (!AuthPreferences.isRemoteEndpoint() && AgentMemory.enabled.value) {
+                            acpPreferences.memoryMcpAutoInject = checked
+                        }
                     }
                     DsSettingsRow(
                         title = stringResource(R.string.agent_memory_screen_mcp_auto_attach),
-                        subtitle = stringResource(
-                            if (remoteEndpoint) R.string.agent_memory_screen_mcp_remote_unavailable
-                            else R.string.agent_memory_screen_mcp_local_description
-                        ),
+                        subtitle = when {
+                            remoteEndpoint -> stringResource(R.string.agent_memory_screen_mcp_remote_unavailable)
+                            !memEnabled -> "总开关已关闭，所有模型已暂停自动挂载共享记忆 MCP。"
+                            else -> stringResource(R.string.agent_memory_screen_mcp_local_description)
+                        },
                         icon = DsRoundedIcons.Hub,
                         showChevron = false,
                         trailing = {
                             DsSwitch(
-                                checked = !remoteEndpoint && autoInjectMemoryMcp,
+                                checked = mcpSwitchEnabled && autoInjectMemoryMcp,
                                 onCheckedChange = toggleMcp,
-                                enabled = !remoteEndpoint
+                                enabled = mcpSwitchEnabled
                             )
                         },
                         onClick = toggleMcp?.let { set -> { set(!autoInjectMemoryMcp) } }

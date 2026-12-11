@@ -243,21 +243,23 @@ object GlobalContext {
         includeBuiltIn: Boolean = true,
         agent: String? = null,
         modelId: String? = null,
-        workspaceUri: String? = null
-    ): String? = firstMessageBody(includeBuiltIn, runtimeFacts, agent, modelId, workspaceUri)
+        workspaceUri: String? = null,
+        includeMemoryWrite: Boolean = includeBuiltIn,
+    ): String? = firstMessageBody(includeBuiltIn, runtimeFacts, agent, modelId, workspaceUri, includeMemoryWrite)
 
     private fun firstMessageBody(
         includeBuiltIn: Boolean,
         facts: RuntimePromptFacts?,
         agent: String? = null,
         modelId: String? = null,
-        workspaceUri: String? = null
+        workspaceUri: String? = null,
+        includeMemoryWrite: Boolean = includeBuiltIn,
     ): String? {
         val parts = mutableListOf<String>()
         if (includeBuiltIn && _builtInEnabled.value) parts += builtInText("##", facts)
         // Settings → STEM & diagrams: the extra blocks this chat renders.
         if (includeBuiltIn) ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = facts?.canReadAppFiles == true)?.let { parts += it }
-        if (includeBuiltIn) ai.antigem.data.memory.AgentMemory.writePrompt(
+        if (includeMemoryWrite) ai.antigem.data.memory.AgentMemory.writePrompt(
             agent?.let { runCatching { ai.antigem.domain.model.AgentKind.valueOf(it) }.getOrNull() }
         )?.let { parts += it }
         val own = active(agent, modelId, workspaceUri).filter { !it.everyMessage }
@@ -296,8 +298,9 @@ object GlobalContext {
         includeBuiltIn: Boolean = true,
         agent: String? = null,
         modelId: String? = null,
-        workspaceUri: String? = null
-    ) = markAccepted(chatId, fp, includeBuiltIn, runtimeFacts, agent, modelId, workspaceUri)
+        workspaceUri: String? = null,
+        includeMemoryWrite: Boolean = includeBuiltIn,
+    ) = markAccepted(chatId, fp, includeBuiltIn, runtimeFacts, agent, modelId, workspaceUri, includeMemoryWrite)
 
     fun markAccepted(
         chatId: String,
@@ -306,9 +309,10 @@ object GlobalContext {
         facts: RuntimePromptFacts?,
         agent: String? = null,
         modelId: String? = null,
-        workspaceUri: String? = null
+        workspaceUri: String? = null,
+        includeMemoryWrite: Boolean = includeBuiltIn,
     ) {
-        if (fp == digest(firstMessageBody(includeBuiltIn, facts, agent, modelId, workspaceUri))) markSent(chatId, fp)
+        if (fp == digest(firstMessageBody(includeBuiltIn, facts, agent, modelId, workspaceUri, includeMemoryWrite))) markSent(chatId, fp)
     }
 
     /**
@@ -332,8 +336,9 @@ object GlobalContext {
         includeBuiltIn: Boolean = true,
         agent: String? = null,
         modelId: String? = null,
-        workspaceUri: String? = null
-    ): Pair<String, String?> = prepare(chatId, hasEarlierMessages, text, includeBuiltIn, runtimeFacts, agent, modelId, workspaceUri)
+        workspaceUri: String? = null,
+        includeMemoryWrite: Boolean = includeBuiltIn,
+    ): Pair<String, String?> = prepare(chatId, hasEarlierMessages, text, includeBuiltIn, runtimeFacts, agent, modelId, workspaceUri, includeMemoryWrite)
 
     /** Use the receiving session's facts, independent of the settings selection. */
     fun prepare(
@@ -344,9 +349,10 @@ object GlobalContext {
         facts: RuntimePromptFacts?,
         agent: String? = null,
         modelId: String? = null,
-        workspaceUri: String? = null
+        workspaceUri: String? = null,
+        includeMemoryWrite: Boolean = includeBuiltIn,
     ): Pair<String, String?> {
-        val first = firstMessageBody(includeBuiltIn, facts, agent, modelId, workspaceUri)
+        val first = firstMessageBody(includeBuiltIn, facts, agent, modelId, workspaceUri, includeMemoryWrite)
         val fp = digest(first)
         val known = chatId?.takeIf { it.isNotBlank() }?.let { id -> synchronized(sent) { sent[id] } }
         // The empty revision also supersedes a previously delivered non-empty

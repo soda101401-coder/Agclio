@@ -184,7 +184,14 @@ object AgentMemory {
         }
     }
 
-    fun canWrite(agent: AgentKind): Boolean = agent in _agents.value && agent in _writeAgents.value
+    fun canWrite(agent: AgentKind): Boolean = _enabled.value && agent in _agents.value && agent in _writeAgents.value
+
+    /** True only when master memory switch, per-agent recall access, and MCP auto-attach are all active. */
+    fun shouldAutoAttachMcp(agent: AgentKind, autoInjectEnabled: Boolean): Boolean =
+        autoInjectEnabled && canRecall(agent)
+
+    /** True when MCP should expose only read-only tools for this agent. */
+    fun isMcpReadOnly(agent: AgentKind): Boolean = !canWrite(agent)
 
     /** Same app output contract for all local models, independent of MCP and retrieval. */
     fun writePrompt(agent: AgentKind?): String? {

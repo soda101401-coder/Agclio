@@ -63,4 +63,27 @@ class MemoryMcpTest {
             put("url", "https://example.com/api/mcp/memory")
         }))
     }
+
+    @Test
+    fun readOnlyHeaderDiffersFromReadWriteProjectionAndStillRecognizesAgclio() {
+        val readWrite = MemoryMcpEndpoint(
+            url = "http://127.0.0.1:38123/api/mcp/memory",
+            headers = mapOf(
+                "X-Agclio-Auth" to "1",
+                "X-Agclio-Persistence-Environment" to "shared:default",
+            ),
+        )
+        val readOnly = MemoryMcpEndpoint(
+            url = readWrite.url,
+            headers = readWrite.headers + ("X-Agclio-Memory-Access" to "read-only"),
+        )
+        val rwConfig = memoryMcpConfig(readWrite, AgentKind.CLAUDE)
+        val roConfig = memoryMcpConfig(readOnly, AgentKind.CLAUDE)
+
+        assertTrue(memoryMcpMatches(readWrite, AgentKind.CLAUDE, rwConfig))
+        assertTrue(memoryMcpMatches(readOnly, AgentKind.CLAUDE, roConfig))
+        assertFalse(memoryMcpMatches(readOnly, AgentKind.CLAUDE, rwConfig))
+        assertTrue(memoryMcpLooksLikeAgclio(rwConfig))
+        assertTrue(memoryMcpLooksLikeAgclio(roConfig))
+    }
 }

@@ -123,7 +123,7 @@ object MemoryBridgeClient {
         }
     }
 
-    fun storageScope(): String = RustPublicServices.memoryScope()
+    fun storageScope(): String = RustPublicServices.sharedMemoryScope()
 
     private fun request(path: String, scope: String): Request.Builder = Request.Builder()
         .url(baseUrl + path).tag(RustPublicServices.MemoryRequest::class.java, RustPublicServices.MemoryRequest(scope))

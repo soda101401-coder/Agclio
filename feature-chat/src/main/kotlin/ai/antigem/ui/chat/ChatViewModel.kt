@@ -1424,11 +1424,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val memoryAgent = origin.agent ?: newChatAgent.value
         val memoryStartedAt = System.currentTimeMillis()
         val memoryScope = if (!ai.antigem.data.memory.AgentMemory.enabled.value ||
-            !ai.antigem.data.memory.AgentMemory.canRecall(memoryAgent) || origin.paseo || origin.cloud) null
-        else if (AuthPreferences.isRemoteEndpoint()) ai.antigem.data.memory.MemoryBridgeClient.storageScope()
-        else origin.localRuntimeId?.takeIf { it.isNotBlank() }?.let {
-            ai.antigem.data.local.RustPublicServices.memoryScope(it)
-        }
+            !ai.antigem.data.memory.AgentMemory.canRecall(memoryAgent)) null
+        else ai.antigem.data.memory.MemoryBridgeClient.storageScope()
         val memoryPreviousIds = if (memoryScope == null) emptySet() else messages.value
             .filter { it.role == MessageRole.ASSISTANT && it.conversationId == origin.conversationId }
             .map { it.id }.toSet()
@@ -1487,15 +1484,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     val ctxAgent = origin.agent?.name
                     val ctxModel = selectedModelId.value.takeIf { it.isNotBlank() }
                     val ctxWorkspace = currentConversation.value?.workspaceUri
+                    val paseoMemoryWrite = memoryScope != null && ai.antigem.data.memory.AgentMemory.canWrite(memoryAgent)
                     val (prompt, fp) = gc.prepare(
                         "paseo:$server:$id", hasEarlier, content, includeBuiltIn = false,
-                        agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
+                        agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
+                        includeMemoryWrite = paseoMemoryWrite,
                     )
                     prompt to { acceptedId: String ->
+                        armMemory(acceptedId)
                         fp?.let {
                             gc.markAccepted(
                                 "paseo:$server:$acceptedId", it, includeBuiltIn = false,
-                                agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
+                                agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
+                                includeMemoryWrite = paseoMemoryWrite,
                             )
                         }
                     }
@@ -1561,14 +1562,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val ctxAgent = (origin.agent ?: newChatAgent.value).name
         val ctxModel = backendRegistry.backendOf(origin.agent).selectedModelId.value.takeIf { it.isNotBlank() }
         val ctxWorkspace = currentConversation.value?.workspaceUri
+        val allowMemoryWrite = memoryScope != null && ai.antigem.data.memory.AgentMemory.canWrite(memoryAgent)
         val (prompt, fp) = if (nativeSlash) expanded to null else
             gc.prepare(
                 chatId, messages.value.any { it.role == MessageRole.USER }, expanded,
                 includeBuiltIn = localFacts, facts = facts,
-                agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
+                agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
+                includeMemoryWrite = allowMemoryWrite,
             )
-        val localRecall = !nativeSlash && localFacts && !isCurrentChatActivelyRunning.value &&
-            content.isNotBlank() && memoryScope?.startsWith("session:local:") == true
+        val localRecall = !nativeSlash && !AuthPreferences.isRemoteEndpoint() && !isCurrentChatActivelyRunning.value &&
+            content.isNotBlank() && memoryScope != null &&
+            (memoryScope.startsWith("shared-local:") || memoryScope.startsWith("session:local:"))
         if (localRecall && memoryScope != null) {
             val backend = backendRegistry.backendOf(origin.agent)
             viewModelScope.launch(Dispatchers.Main) {
@@ -1610,7 +1614,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                             armMemory(acceptedId)
                             if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
                                 gc.markAccepted(acceptedId, fp, includeBuiltIn = localFacts, facts = facts,
-                                    agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace)
+                                    agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
+                                    includeMemoryWrite = allowMemoryWrite)
                             ai.antigem.data.memory.AgentMemory.markRecall(acceptedId, memoryScope, memText)
                         }
                     }.getOrDefault(false)
@@ -1645,7 +1650,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                         if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
                             gc.markAccepted(
                                 acceptedId, fp, includeBuiltIn = localFacts, facts = facts,
-                                agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
+                                agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
+                                includeMemoryWrite = allowMemoryWrite,
                             )
                         if (memText != null) ai.antigem.data.memory.AgentMemory.markSent(acceptedId)
                     }
@@ -1661,7 +1667,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
                     gc.markAccepted(
                         acceptedId, fp, includeBuiltIn = localFacts, facts = facts,
-                        agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
+                        agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace,
+                        includeMemoryWrite = allowMemoryWrite,
                     )
             }
         }.getOrDefault(false)

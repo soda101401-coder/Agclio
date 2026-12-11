@@ -2135,20 +2135,33 @@ class OpenCodeChatBackend(
         return true
     }
 
-    /** Attach the shared MCP before a new OpenCode session is created; never replace an unrelated server. */
+    /** Synchronize the shared MCP before a new OpenCode session is created; never replace an unrelated server. */
     private suspend fun ensureMemoryMcpAttached(
         preferredLocation: OpenCodeBridgeClient.McpLocation? = null,
     ): Result<Boolean> = runCatching {
-        if (AuthPreferences.isRemoteEndpoint() ||
-            !ai.antigem.data.agent.acp.AcpPreferences.get(application).memoryMcpAutoInject
-        ) return@runCatching false
+        if (AuthPreferences.isRemoteEndpoint()) return@runCatching false
+        val shouldAttach = ai.antigem.data.memory.AgentMemory.shouldAutoAttachMcp(
+            AgentKind.OPENCODE,
+            ai.antigem.data.agent.acp.AcpPreferences.get(application).memoryMcpAutoInject,
+        )
         val runtimeId = ai.antigem.data.local.RuntimeEnvironments.current(application).id
-        val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(application, runtimeId)
-            ?: return@runCatching false
         val location = preferredLocation ?: client.catalogLocation(expectedRuntimeId = runtimeId)
         val existing = client.mcpList(location).getOrThrow()
             .firstOrNull { it.name == ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME }
         val current = existing?.config
+        if (!shouldAttach) {
+            if (current != null && ai.antigem.data.agent.extensions.memoryMcpLooksLikeAgclio(current)) {
+                client.removeMcp(
+                    ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
+                    location = location,
+                ).getOrThrow()
+                return@runCatching true
+            }
+            return@runCatching false
+        }
+        val readOnly = ai.antigem.data.memory.AgentMemory.isMcpReadOnly(AgentKind.OPENCODE)
+        val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(application, runtimeId, readOnly = readOnly)
+            ?: return@runCatching false
         if (current != null) {
             if (ai.antigem.data.agent.extensions.memoryMcpMatches(endpoint, AgentKind.OPENCODE, current)) {
                 return@runCatching false

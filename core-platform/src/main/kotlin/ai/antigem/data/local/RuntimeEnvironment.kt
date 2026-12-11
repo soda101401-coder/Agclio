@@ -539,6 +539,7 @@ object RuntimeEnvironments {
                     "/root/.gemini" to { AgentPersistentStorage.hostAgyGeminiDir(context) },
                     "/root/.qwen" to { AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.QWEN) },
                     "/root/.kimi" to { AgentPersistentStorage.hostAgentDir(context, AgentPersistentStorage.AgentScope.KIMI) },
+                    "/root/.antigem/memory" to { AgentPersistentStorage.hostMemoryRoot(context) },
                 )
                 for ((mountPoint, hostProvider) in bindMounts) {
                     if (normalized == mountPoint || normalized.startsWith("$mountPoint/")) {

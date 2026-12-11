@@ -518,18 +518,36 @@ fn mcp_tool_result(id: Value, text: String, is_error: bool) -> Response {
     }))
 }
 
-fn mcp_memory_instructions() -> &'static str {
-    concat!(
-        "Agclio shared local Markdown memory is the single agclio-memory entry point across all CLIs. ",
-        "Use memory_search proactively when starting work that may depend on user preferences, past decisions, or project conventions; ",
-        "use memory_read for the full text of a relevant result. When the user states a lasting preference, corrects your behavior, ",
-        "or establishes a reusable project rule/workflow, call memory_save proactively and update an existing id instead of duplicating it. ",
-        "Use memory_delete only for an explicit deletion or a clearly obsolete memory."
-    )
+const MEMORY_ACCESS_HEADER: &str = "x-agclio-memory-access";
+
+fn mcp_is_read_only(headers: &axum::http::HeaderMap) -> bool {
+    headers
+        .get(MEMORY_ACCESS_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("read-only"))
 }
 
-fn mcp_memory_tools_schema() -> Value {
-    json!({
+fn mcp_memory_instructions(read_only: bool) -> &'static str {
+    if read_only {
+        concat!(
+            "Agclio shared local Markdown memory is the single agclio-memory entry point across all CLIs. ",
+            "This session has read-only access to shared memory. ",
+            "Use memory_search proactively when starting work that may depend on user preferences, past decisions, or project conventions; ",
+            "use memory_read for the full text of a relevant result. Do not attempt to save or delete memories."
+        )
+    } else {
+        concat!(
+            "Agclio shared local Markdown memory is the single agclio-memory entry point across all CLIs. ",
+            "Use memory_search proactively when starting work that may depend on user preferences, past decisions, or project conventions; ",
+            "use memory_read for the full text of a relevant result. When the user states a lasting preference, corrects your behavior, ",
+            "or establishes a reusable project rule/workflow, call memory_save proactively and update an existing id instead of duplicating it. ",
+            "Use memory_delete only for an explicit deletion or a clearly obsolete memory."
+        )
+    }
+}
+
+fn mcp_memory_tools_schema(read_only: bool) -> Value {
+    let mut schema = json!({
         "tools": [
             {
                 "name": "memory_search",
@@ -553,10 +571,14 @@ fn mcp_memory_tools_schema() -> Value {
                     },
                     "required": ["id"]
                 }
-            },
-            {
+            }
+        ]
+    });
+    if !read_only {
+        if let Some(tools) = schema.get_mut("tools").and_then(Value::as_array_mut) {
+            tools.push(json!({
                 "name": "memory_save",
-                "description": "Proactively create or update a shared Markdown memory in ~/.antigem/memory so all CLIs remember it across sessions. Save durable user preferences, explicit corrections, recurring workflow rules, or key project facts without waiting to be asked (update existing id instead of duplicating).",
+                "description": "Proactively create or update a shared Markdown memory in Agclio shared storage so all CLIs remember it across sessions and environments. Save durable user preferences, explicit corrections, recurring workflow rules, or key project facts without waiting to be asked (update existing id instead of duplicating).",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -569,8 +591,8 @@ fn mcp_memory_tools_schema() -> Value {
                     },
                     "required": ["text"]
                 }
-            },
-            {
+            }));
+            tools.push(json!({
                 "name": "memory_delete",
                 "description": "Delete a shared memory by its exact id.",
                 "inputSchema": {
@@ -580,9 +602,10 @@ fn mcp_memory_tools_schema() -> Value {
                     },
                     "required": ["id"]
                 }
-            }
-        ]
-    })
+            }));
+        }
+    }
+    schema
 }
 
 pub async fn memory_mcp(
@@ -598,19 +621,28 @@ pub async fn memory_mcp(
     }
     let id = id.unwrap_or(Value::Null);
 
+    let read_only = mcp_is_read_only(&headers);
+
     match method {
         "initialize" => mcp_json_ok(id, json!({
             "protocolVersion": "2025-03-26",
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "agclio-memory", "version": "1.0.0" },
-            "instructions": mcp_memory_instructions()
+            "instructions": mcp_memory_instructions(read_only)
         })),
         "ping" => mcp_json_ok(id, json!({})),
-        "tools/list" => mcp_json_ok(id, mcp_memory_tools_schema()),
+        "tools/list" => mcp_json_ok(id, mcp_memory_tools_schema(read_only)),
         "tools/call" => {
             let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
             let tool_name = params.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            if read_only && matches!(tool_name.as_str(), "memory_save" | "memory_delete") {
+                return mcp_tool_result(
+                    id,
+                    "Shared memory is read-only for this agent".to_owned(),
+                    true,
+                );
+            }
 
             let outcome = tokio::task::spawn_blocking(move || {
                 persistence_scope::with_scope(&state, &headers, |state| {
@@ -695,11 +727,12 @@ pub async fn memory_mcp(
 
 #[cfg(test)]
 mod tests {
-    use super::{mcp_memory_tools_schema, mcp_memory_instructions};
+    use super::{mcp_is_read_only, mcp_memory_instructions, mcp_memory_tools_schema, MEMORY_ACCESS_HEADER};
+    use axum::http::HeaderMap;
 
     #[test]
     fn model_contract_explains_the_single_shared_memory_entry_point() {
-        let instructions = mcp_memory_instructions();
+        let instructions = mcp_memory_instructions(false);
         assert!(instructions.contains("agclio-memory"));
         assert!(instructions.contains("memory_search"));
         assert!(instructions.contains("memory_read"));
@@ -707,9 +740,28 @@ mod tests {
         assert!(instructions.contains("memory_delete"));
         assert!(instructions.contains("lasting preference"));
 
-        let schema = mcp_memory_tools_schema();
+        let schema = mcp_memory_tools_schema(false);
         let tools = schema["tools"].as_array().unwrap();
         let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
         assert_eq!(names, vec!["memory_search", "memory_read", "memory_save", "memory_delete"]);
+    }
+
+    #[test]
+    fn read_only_mcp_hides_write_tools_and_updates_instructions() {
+        let mut headers = HeaderMap::new();
+        assert!(!mcp_is_read_only(&headers));
+        headers.insert(MEMORY_ACCESS_HEADER, "read-only".parse().unwrap());
+        assert!(mcp_is_read_only(&headers));
+
+        let instructions = mcp_memory_instructions(true);
+        assert!(instructions.contains("read-only"));
+        assert!(instructions.contains("memory_search"));
+        assert!(instructions.contains("memory_read"));
+        assert!(!instructions.contains("call memory_save"));
+
+        let schema = mcp_memory_tools_schema(true);
+        let tools = schema["tools"].as_array().unwrap();
+        let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
+        assert_eq!(names, vec!["memory_search", "memory_read"]);
     }
 }

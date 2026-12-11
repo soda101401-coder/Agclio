@@ -22,8 +22,25 @@ fn distro(value: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+fn shared_profile(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 48
+        && matches!(value.as_bytes()[0], b'a'..=b'z' | b'0'..=b'9')
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
 fn resolve_home(base: &Path, id: &str) -> io::Result<PathBuf> {
     let root = base.canonicalize()?;
+    if let Some(profile) = id.strip_prefix("shared:") {
+        if !shared_profile(profile) {
+            return Err(invalid("invalid shared memory profile"));
+        }
+        let path = root.join("agent-data").join("profiles").join(profile).join("memory");
+        std::fs::create_dir_all(&path)?;
+        return Ok(path);
+    }
     if id == "termux" {
         let candidate = root.join("home");
         return if candidate.is_dir() { Ok(candidate) } else {
@@ -72,5 +89,22 @@ mod tests {
         assert_eq!(resolve_home(&root, "agclio-test").unwrap(), guest);
         assert_eq!(resolve_home(&root, "agclio-missing").unwrap_err().kind(), io::ErrorKind::NotFound);
         assert!(resolve_home(&root, "../escape").is_err());
+    }
+
+    #[test]
+    fn resolves_shared_profile_memory_and_rejects_traversal() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let shared = resolve_home(&root, "shared:default").unwrap();
+        assert_eq!(shared, root.join("agent-data/profiles/default/memory"));
+        assert!(shared.is_dir());
+
+        let custom = resolve_home(&root, "shared:work_1-a").unwrap();
+        assert_eq!(custom, root.join("agent-data/profiles/work_1-a/memory"));
+        assert!(custom.is_dir());
+
+        assert!(resolve_home(&root, "shared:").is_err());
+        assert!(resolve_home(&root, "shared:../escape").is_err());
+        assert!(resolve_home(&root, "shared:UPPER").is_err());
     }
 }

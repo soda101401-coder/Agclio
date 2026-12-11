@@ -1445,16 +1445,34 @@ class DshBackendService(
             else Result.success(false)
         }
         val autoInject = ai.antigem.data.agent.acp.AcpPreferences.get(context).memoryMcpAutoInject
+        val shouldAttach = force || ai.antigem.data.memory.AgentMemory.shouldAutoAttachMcp(AgentKind.DSH, autoInject)
         return withRpc { client ->
             val ns = client.describeSettings().firstOrNull { it.ns == MCP_MANAGER_NAMESPACE }
                 ?: throw IllegalStateException("当前 DSH 引擎未启用 mcp-manager 设置命名空间")
             val existingServers = ns.value["servers"] as? JsonObject
             val existing = existingServers?.get(AGCLIO_MEMORY_MCP_NAME) as? JsonObject
-            if (existing == null && !force && !autoInject) {
+            if (!shouldAttach) {
+                val existingEnabled = (existing?.get("enabled") as? JsonPrimitive)?.booleanOrNull ?: true
+                if (existing != null &&
+                    ai.antigem.data.agent.extensions.memoryMcpLooksLikeAgclio(existing) &&
+                    existingEnabled
+                ) {
+                    val disabledCfg = JsonObject(existing + ("enabled" to JsonPrimitive(false)))
+                    client.mutateSettings(
+                        ns = MCP_MANAGER_NAMESPACE,
+                        ops = listOf(DshSettingsOp.Set(listOf("servers", AGCLIO_MEMORY_MCP_NAME), disabledCfg)),
+                        expectedRevision = ns.revision
+                    )
+                    return@withRpc true
+                }
+                return@withRpc false
+            }
+            if (existing != null && !ai.antigem.data.agent.extensions.memoryMcpLooksLikeAgclio(existing)) {
                 return@withRpc false
             }
             val runtimeId = DshLocalRuntime.currentSession()?.runtimeId
-            val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(context, runtimeId)
+            val readOnly = ai.antigem.data.memory.AgentMemory.isMcpReadOnly(AgentKind.DSH)
+            val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(context, runtimeId, readOnly = readOnly)
                 ?: if (force) throw IllegalStateException("本地共享记忆 MCP 服务当前不可用")
                 else return@withRpc false
             val existingUrl = (existing?.get("url") as? JsonPrimitive)?.contentOrNull
@@ -1463,7 +1481,7 @@ class DshBackendService(
                 ?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }
                 ?.toMap()
                 .orEmpty()
-            val targetEnabled = if (force) true else existingEnabled
+            val targetEnabled = true
             if (existing != null &&
                 existingUrl == endpoint.url &&
                 existingEnabled == targetEnabled &&
