@@ -498,15 +498,20 @@ internal fun AgentSettingsDetails(
 @Composable
 internal fun AgentSettingAction(title: String, icon: ImageVector, enabled: Boolean = true,
     busy: Boolean = false, destructive: Boolean = false, onClick: () -> Unit) {
-    DsButton(
-        text = title,
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.xxs),
-        kind = if (destructive) DsButtonKind.DANGER else DsButtonKind.SECONDARY,
-        enabled = enabled && !busy,
-        loading = busy,
-        leadingIcon = icon
-    )
+    if (destructive) {
+        ai.antigem.ui.designsystem.DsDangerRow(
+            label = title,
+            onClick = { if (enabled && !busy) onClick() },
+        )
+    } else {
+        ai.antigem.ui.designsystem.DsSettingsRow(
+            title = title,
+            icon = icon,
+            showChevron = true,
+            enabled = enabled && !busy,
+            onClick = onClick,
+        )
+    }
 }
 
 @Composable
