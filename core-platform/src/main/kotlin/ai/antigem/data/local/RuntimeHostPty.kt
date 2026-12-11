@@ -126,7 +126,8 @@ internal class RuntimePostExitDrain(
 internal suspend fun drainRuntimePtyOutput(process: Process, history: RuntimeHostPtyHistory,
     drain: RuntimePostExitDrain = RuntimePostExitDrain()): Boolean {
     val input = process.inputStream
-    val buffer = ByteArray(8192)
+    val buffer = ByteArray(RuntimeHostProtocol.MAX_PTY_CHUNK)
+    var idlePolls = 0
     while (true) {
         coroutineContext.ensureActive()
         val alive = process.isAlive
@@ -134,9 +135,11 @@ internal suspend fun drainRuntimePtyOutput(process: Process, history: RuntimeHos
         if (!drain.allow(alive, available)) return false
         if (available <= 0) {
             if (!alive && input.available() == 0) return true
-            delay(5)
+            idlePolls++
+            delay(if (idlePolls <= 20) 1L else 5L)
             continue
         }
+        idlePolls = 0
         val count = input.read(buffer, 0, minOf(available, buffer.size))
         if (count > 0) {
             history.append(buffer, count)

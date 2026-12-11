@@ -21,6 +21,11 @@ public final class TerminalRenderer {
     final int mTextSize;
     final Typeface mTypeface;
     private final Paint mTextPaint = new Paint();
+    private final Paint mMeasurePaint = new Paint();
+    private static final int NON_ASCII_WIDTH_CACHE_SIZE = 2048;
+    private static final int NON_ASCII_WIDTH_CACHE_MASK = NON_ASCII_WIDTH_CACHE_SIZE - 1;
+    private final int[] mNonAsciiWidthKeys = new int[NON_ASCII_WIDTH_CACHE_SIZE];
+    private final float[] mNonAsciiWidthValues = new float[NON_ASCII_WIDTH_CACHE_SIZE];
 
     /** The width of a single mono spaced character obtained by {@link Paint#measureText(String)} on a single 'X'. */
     final float mFontWidth;
@@ -40,6 +45,10 @@ public final class TerminalRenderer {
         mTextPaint.setTypeface(typeface);
         mTextPaint.setAntiAlias(true);
         mTextPaint.setTextSize(textSize);
+
+        mMeasurePaint.setTypeface(typeface);
+        mMeasurePaint.setAntiAlias(true);
+        mMeasurePaint.setTextSize(textSize);
 
         mFontLineSpacing = (int) Math.ceil(mTextPaint.getFontSpacing());
         mFontAscent = (int) Math.ceil(mTextPaint.ascent());
@@ -118,8 +127,9 @@ public final class TerminalRenderer {
                 // This could happen for some fonts which are not truly monospace, or for more exotic characters such as
                 // smileys which android font renders as wide.
                 // If this is detected, we draw this code point scaled to match what wcwidth() expects.
-                final float measuredCodePointWidth = (codePoint < asciiMeasures.length) ? asciiMeasures[codePoint] : mTextPaint.measureText(line,
-                    currentCharIndex, charsForCodePoint);
+                final float measuredCodePointWidth = (codePoint < asciiMeasures.length)
+                    ? asciiMeasures[codePoint]
+                    : measureNonAsciiWidth(line, currentCharIndex, charsForCodePoint, codePoint);
                 final boolean fontWidthMismatch = Math.abs(measuredCodePointWidth / mFontWidth - codePointWcWidth) > 0.01;
 
                 if (style != lastRunStyle || insideCursor != lastRunInsideCursor || insideSelection != lastRunInsideSelection || fontWidthMismatch || lastRunFontWidthMismatch) {
@@ -248,6 +258,17 @@ public final class TerminalRenderer {
         }
 
         if (savedMatrix) canvas.restore();
+    }
+
+    private float measureNonAsciiWidth(char[] line, int index, int count, int codePoint) {
+        final int slot = ((codePoint * 0x9E3779B9) >>> 21) & NON_ASCII_WIDTH_CACHE_MASK;
+        if (mNonAsciiWidthKeys[slot] == codePoint) {
+            return mNonAsciiWidthValues[slot];
+        }
+        final float width = mMeasurePaint.measureText(line, index, count);
+        mNonAsciiWidthKeys[slot] = codePoint;
+        mNonAsciiWidthValues[slot] = width;
+        return width;
     }
 
     public float getFontWidth() {

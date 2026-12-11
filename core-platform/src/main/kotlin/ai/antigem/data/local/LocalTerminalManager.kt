@@ -181,6 +181,14 @@ class LocalPtySession(
     private val sshWriteLock = Any()
     private var lastInfoRequestTime = 0L
     private var debouncedInfoJob: Job? = null
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var pendingTextNotify = false
+    private var lastTextNotifyNanos = 0L
+    private val flushTextNotifyRunnable = Runnable {
+        pendingTextNotify = false
+        lastTextNotifyNanos = System.nanoTime()
+        notifyTextChanged()
+    }
 
     init {
         require(initialEnvironment.isEmpty() || (!isSsh && (this.runtime is RuntimeEnvironment.Owned ||
@@ -358,18 +366,46 @@ class LocalPtySession(
             while (isActive) {
                 try {
                     val result = RuntimeHostClient.readPty(context, session, offset)
-                    val observed = checkNotNull(result.getSerializable("session", RuntimeHostSession::class.java))
-                    check(observed.generation == session.generation && observed.requestId == session.requestId)
+                    val phaseName = result.getString("sessionPhase")
+                    val obsGeneration: String
+                    val obsRequestId: String
+                    val obsPhase: RuntimeHostPhase
+                    val obsExecutionId: String?
+                    val obsExitCode: Int?
+                    val obsDetail: String?
+                    val obsRows: Int
+                    val obsCols: Int
+                    if (phaseName != null) {
+                        obsGeneration = checkNotNull(result.getString("sessionGeneration"))
+                        obsRequestId = checkNotNull(result.getString("sessionRequestId"))
+                        obsPhase = RuntimeHostPhase.valueOf(phaseName)
+                        obsExecutionId = result.getString("sessionExecutionId")
+                        obsExitCode = if (result.containsKey("sessionExitCode")) result.getInt("sessionExitCode") else null
+                        obsDetail = result.getString("sessionDetail")
+                        obsRows = result.getInt("sessionRows", ptyRows)
+                        obsCols = result.getInt("sessionCols", ptyCols)
+                    } else {
+                        val observed = checkNotNull(result.getSerializable("session", RuntimeHostSession::class.java))
+                        obsGeneration = observed.generation
+                        obsRequestId = observed.requestId
+                        obsPhase = observed.phase
+                        obsExecutionId = observed.executionId
+                        obsExitCode = observed.exitCode
+                        obsDetail = observed.detail
+                        obsRows = observed.rows
+                        obsCols = observed.cols
+                    }
+                    check(obsGeneration == session.generation && obsRequestId == session.requestId)
                     val bytes = checkNotNull(result.getByteArray("bytes"))
                     val next = result.getLong("next")
                     val end = result.getLong("end")
                     val gap = result.getBoolean("gap")
                     if (replayUntil == null) replayUntil = end
                     val wasAttached = hostAttached
-                    executionId = observed.executionId ?: executionId
-                    hostAttached = observed.phase == RuntimeHostPhase.RUNNING
+                    executionId = obsExecutionId ?: executionId
+                    hostAttached = obsPhase == RuntimeHostPhase.RUNNING
                     if (gap || bytes.isNotEmpty() || wasAttached != hostAttached ||
-                        suppressHostReplies && next >= checkNotNull(replayUntil) || !observed.phase.active) withContext(Dispatchers.Main.immediate) {
+                        suppressHostReplies && next >= checkNotNull(replayUntil) || !obsPhase.active) withContext(Dispatchers.Main.immediate) {
                         if (gap) {
                             terminalSession.emulator?.reset()
                             historyMissing = true
@@ -378,23 +414,29 @@ class LocalPtySession(
                         }
                         if (bytes.isNotEmpty()) {
                             terminalSession.emulator?.append(bytes, bytes.size)
-                            notifyTextChanged()
+                            if (!gap && (obsPhase.active || next != end)) {
+                                scheduleTextChanged()
+                            }
+                        }
+                        if (gap) {
+                            flushPendingTextChanged()
                         }
                         if (next >= checkNotNull(replayUntil)) suppressHostReplies = false
                         if (!wasAttached && hostAttached && !historyMissing) _hostStatus.value = null
-                        if (!observed.phase.active && next == end) {
+                        if (!obsPhase.active && next == end) {
+                            flushPendingTextChanged()
                             hostAttached = false
-                            _exitCode.value = observed.exitCode
-                            _hostStatus.value = observed.detail ?: observed.phase.name
-                            notifySessionClosed(if (observed.phase == RuntimeHostPhase.EXITED) null
-                                else observed.detail ?: "终端状态：${observed.phase.name}")
+                            _exitCode.value = obsExitCode
+                            _hostStatus.value = obsDetail ?: obsPhase.name
+                            notifySessionClosed(if (obsPhase == RuntimeHostPhase.EXITED) null
+                                else obsDetail ?: "终端状态：${obsPhase.name}")
                         }
                     }
                     offset = next
                     if (!wasAttached && hostAttached &&
-                        (observed.rows != ptyRows || observed.cols != ptyCols))
+                        (obsRows != ptyRows || obsCols != ptyCols))
                         queueHost(HostAction.Resize(ptyRows, ptyCols))
-                    if (!observed.phase.active && next == end) break
+                    if (!obsPhase.active && next == end) break
                     // Server-side PTY_READ long-polls up to 1.5s and wakes immediately on output.
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
@@ -445,7 +487,7 @@ class LocalPtySession(
                         when (event) {
                             is ExternalPtyEvent.Output -> {
                                 terminalSession.emulator?.append(event.bytes, event.bytes.size)
-                                notifyTextChanged()
+                                scheduleTextChanged()
                             }
                             is ExternalPtyEvent.Ready -> {
                                 suppressHostReplies = false
@@ -454,6 +496,7 @@ class LocalPtySession(
                                 queueHost(HostAction.Resize(ptyRows, ptyCols))
                             }
                             is ExternalPtyEvent.Exited -> {
+                                flushPendingTextChanged()
                                 hostAttached = false
                                 suppressHostReplies = true
                                 _exitCode.value = event.code
@@ -1124,6 +1167,32 @@ class LocalPtySession(
         textChangedListeners.remove(listener)
     }
 
+    private fun scheduleTextChanged() {
+        val now = System.nanoTime()
+        val elapsedNanos = now - lastTextNotifyNanos
+        if (elapsedNanos >= 16_000_000L) {
+            if (pendingTextNotify) {
+                mainHandler.removeCallbacks(flushTextNotifyRunnable)
+                pendingTextNotify = false
+            }
+            lastTextNotifyNanos = now
+            notifyTextChanged()
+        } else if (!pendingTextNotify) {
+            pendingTextNotify = true
+            val remainingMs = ((16_000_000L - elapsedNanos) / 1_000_000L).coerceIn(1L, 16L)
+            mainHandler.postDelayed(flushTextNotifyRunnable, remainingMs)
+        }
+    }
+
+    private fun flushPendingTextChanged() {
+        if (pendingTextNotify) {
+            mainHandler.removeCallbacks(flushTextNotifyRunnable)
+            pendingTextNotify = false
+        }
+        lastTextNotifyNanos = System.nanoTime()
+        notifyTextChanged()
+    }
+
     fun notifyTextChanged() {
         for (listener in textChangedListeners) {
             try {
@@ -1328,6 +1397,8 @@ class LocalPtySession(
 
     fun close() {
         Log.d(TAG, "[$id] Closing session...")
+        mainHandler.removeCallbacks(flushTextNotifyRunnable)
+        pendingTextNotify = false
         sessionScope.cancel()
         hostActions.close()
         if (externalEmulator) return // Detach only; explicit stop is a distinct owner operation.

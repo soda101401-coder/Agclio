@@ -389,7 +389,7 @@ class RuntimeHostService : Service() {
                     respond(reply, data) {
                         putLong("start", immediate.start); putLong("end", immediate.end); putLong("next", immediate.next)
                         putBoolean("gap", immediate.gap); putByteArray("bytes", immediate.bytes)
-                        putSerializable("session", entry.session)
+                        putPtySessionMeta(entry.session)
                     }
                 } else {
                     val replyData = Bundle(data)
@@ -399,7 +399,7 @@ class RuntimeHostService : Service() {
                         respond(reply, replyData) {
                             putLong("start", chunk.start); putLong("end", chunk.end); putLong("next", chunk.next)
                             putBoolean("gap", chunk.gap); putByteArray("bytes", chunk.bytes)
-                            putSerializable("session", entry.session)
+                            putPtySessionMeta(entry.session)
                         }
                     }
                 }
@@ -575,6 +575,16 @@ class RuntimeHostService : Service() {
     private fun send(client: Messenger, what: Int, data: Bundle) {
         try { client.send(Message.obtain(null, what).apply { this.data = data }) }
         catch (_: Exception) { removeClient(client.binder) }
+    }
+    private fun Bundle.putPtySessionMeta(session: RuntimeHostSession) {
+        putString("sessionGeneration", session.generation)
+        putString("sessionRequestId", session.requestId)
+        putString("sessionPhase", session.phase.name)
+        session.executionId?.let { putString("sessionExecutionId", it) }
+        session.exitCode?.let { putInt("sessionExitCode", it) }
+        session.detail?.let { putString("sessionDetail", it) }
+        putInt("sessionRows", session.rows)
+        putInt("sessionCols", session.cols)
     }
     private fun respond(client: Messenger, request: Bundle, fill: Bundle.() -> Unit) =
         send(client, RuntimeHostProtocol.REPLY, RuntimeHostProtocol.envelope(request.getString("token").orEmpty()).apply(fill))
