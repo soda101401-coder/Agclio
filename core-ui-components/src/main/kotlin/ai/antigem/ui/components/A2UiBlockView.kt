@@ -3302,7 +3302,7 @@ private fun A2UiRichTableCellView(cell: A2UiTableCell, firstCol: Boolean, rightA
         cell.progress != null -> {
             val frac = (cell.progress / cell.progressMax).toFloat().coerceIn(0f, 1f)
             val barColor = if (cell.tone != A2UiTone.DEFAULT) toneAccentColor(cell.tone) else scheme.primary
-            val label = cell.text.ifBlank { "${formatNumber(cell.progress)}%" }
+            val label = cell.text.ifBlank { "${formatNumber(frac.toDouble() * 100)}%" }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -3313,23 +3313,7 @@ private fun A2UiRichTableCellView(cell: A2UiTableCell, firstCol: Boolean, rightA
                     color = scheme.onSurface,
                     maxLines = 1
                 )
-                Box(
-                    modifier = Modifier
-                        .width(42.dp)
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(scheme.surfaceVariant)
-                ) {
-                    if (frac > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(frac.coerceAtLeast(0.06f))
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(barColor)
-                        )
-                    }
-                }
+                DsProgress(frac, Modifier.width(42.dp), color = barColor)
             }
         }
         else -> {
