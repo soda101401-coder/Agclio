@@ -50,6 +50,7 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsGroupedRowShape
@@ -199,6 +200,8 @@ internal fun SettingsSubPage(
         DsPageFrame(
             containerColor = background,
             insets = WindowInsets.safeDrawing,
+            // 顶栏叠加在内容之上：滚动时内容从顶栏下方淡出，而不是被硬边切断。
+            overlayHeader = true,
             header = {
                 SettingsTopBar(title, onBack, scrolled = scrollState.value > 0, titleLeading = titleLeading) {
                     if (onSave != null) DsButton(
@@ -215,6 +218,7 @@ internal fun SettingsSubPage(
                 Modifier.fillMaxWidth()
                     .imePadding()
                     .then(if (scrollContent) Modifier.verticalScroll(scrollState) else Modifier.fillMaxSize())
+                    .padding(top = LocalPageHeaderHeight.current)
                     .padding(SettingsDesign.PageGutter),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {

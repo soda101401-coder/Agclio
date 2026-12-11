@@ -7,15 +7,32 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+
+/** Measured height of an overlaid page header; scroll content pads itself by this amount. */
+val LocalPageHeaderHeight = compositionLocalOf { 0.dp }
 
 /**
  * Fixed header and optional footer around a bounded content area. Use the host's original
  * renderer and scroll state. Apply safe drawing/IME insets once at the outermost owner.
+ *
+ * [overlayHeader] lets the content run underneath the header so it fades into the shared top
+ * gradient instead of stopping at a hard edge; the header height is published through
+ * [LocalPageHeaderHeight] for the scroll content to offset itself.
  */
 @Composable
 fun DsPageFrame(
@@ -25,13 +42,36 @@ fun DsPageFrame(
     insets: WindowInsets = WindowInsets.safeDrawing,
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
+    overlayHeader: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     Surface(modifier.fillMaxSize(), color = containerColor, contentColor = contentColor) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
-            header?.invoke()
-            Box(Modifier.weight(1f).fillMaxWidth(), content = content)
-            footer?.invoke()
+        if (overlayHeader) {
+            var headerHeight by remember { mutableStateOf<Dp>(0.dp) }
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalPageHeaderHeight provides headerHeight) {
+                Box(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
+                    Box(Modifier.fillMaxSize(), content = content)
+                    header?.let { headerContent ->
+                        Box(
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .onSizeChanged { size ->
+                                    headerHeight = with(density) { size.height.toDp() }
+                                }
+                        ) { headerContent() }
+                    }
+                    footer?.let { footerContent ->
+                        Box(Modifier.align(Alignment.BottomCenter)) { footerContent() }
+                    }
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
+                header?.invoke()
+                Box(Modifier.weight(1f).fillMaxWidth(), content = content)
+                footer?.invoke()
+            }
         }
     }
 }
