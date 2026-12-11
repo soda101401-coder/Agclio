@@ -1004,7 +1004,11 @@ fun LocalTerminalContent(
                                 }
                                 if (hasIndependent) independent.forEach { distro ->
                                     policies.forEach { policy ->
-                                        val executorName = if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest"
+                                        val executorName = when (policy) {
+                                            LinuxExecPolicy.DEFAULT -> LinuxExecutor.CREST.title
+                                            LinuxExecPolicy.KERNEL_EXEC -> LinuxExecutor.PROOT.title
+                                            LinuxExecPolicy.BURROW -> LinuxExecutor.BURROW.title
+                                        }
                                         DsActionItem(
                                             text = { Text("${distro.title} · $executorName") },
                                             onClick = {

@@ -18,6 +18,7 @@ import androidx.compose.runtime.produceState
 
 import ai.antigem.data.agent.paseo.PaseoStartupPhase
 import ai.antigem.core.resources.R
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalUriHandler
@@ -215,8 +216,8 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     ) {
         DsSettingsGroup(1) {
             DsSettingsRow(
-                title = "启用 Paseo",
-                subtitle = "关闭后不启动本机 Daemon 并在聊天入口隐藏；开启后由 Paseo 自行管理全部模型与插件",
+                title = stringResource(R.string.agclio_paseo_ui_enable),
+                subtitle = stringResource(R.string.agclio_paseo_ui_enable_hint),
                 leading = {
                     ai.antigem.ui.components.BrandLogo(
                         spec = ai.antigem.ui.components.BrandMarks.PASEO,
@@ -234,7 +235,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
         }
         if (!saved.enabled) {
             DsHintBanner(
-                text = "Paseo 已禁用。打开上方开关即可恢复本机 Daemon 连接、多 Agent 编排与 Web 管理界面。",
+                text = stringResource(R.string.agclio_paseo_ui_disabled),
                 tone = DsStatusTone.NEUTRAL,
             )
         } else {
@@ -256,8 +257,8 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             DsHairlineDivider()
             val consoleUrl = backend.consoleWebUrl()
             DsSettingsRow(
-                title = "打开 Paseo Web 管理界面",
-                subtitle = if (connected) "$consoleUrl · 管理 30+ ACP/原生模型、岗位与插件" else "请先启动或连接 Paseo Daemon",
+                title = stringResource(R.string.agclio_paseo_ui_open_web),
+                subtitle = if (connected) consoleUrl else stringResource(R.string.agclio_paseo_ui_disconnected),
                 icon = DsRoundedIcons.External,
                 enabled = connected,
                 showChevron = true,
@@ -329,8 +330,8 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
         }.collectAsState()
         DsSettingsGroup(1) {
             DsSettingsRow(
-                title = "本地终端沙箱",
-                subtitle = "默认关闭（避免 PRoot/Termux 下 bubblewrap 报错）；开启后允许本地 Paseo 代理使用原生沙盒，新建会话生效",
+                title = stringResource(R.string.agclio_paseo_ui_sandbox),
+                subtitle = stringResource(R.string.agclio_paseo_ui_sandbox_hint),
                 onClick = {
                     ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
                         paseoContext,
@@ -370,8 +371,8 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             )
             DsHairlineDivider()
             DsSettingsRow(
-                title = "连接与远程主机",
-                subtitle = if (hosts.isEmpty()) null else "${hosts.size} 台主机",
+                title = stringResource(R.string.agclio_paseo_ui_hosts),
+                subtitle = if (hosts.isEmpty()) null else pluralStringResource(R.plurals.agclio_paseo_ui_host_count, hosts.size, hosts.size),
                 icon = DsRoundedIcons.Link,
                 showChevron = true,
                 onClick = { page = PaseoSettingsPage.CONNECTION }
@@ -547,12 +548,12 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             if (currentPage == PaseoSettingsPage.MODELS) {
                 if (!connected || providers.none { it.available }) {
                     DsHintBanner(
-                        text = if (!connected) "Paseo Daemon 尚未连接，无法拉取可用模型列表。请先启动或重连后再试。"
-                        else "Paseo 已连接，但当前未检测到可用模型 CLI。可点击下方刷新，或前往 Paseo Web 界面管理 Provider。",
+                        text = if (!connected) stringResource(R.string.agclio_paseo_ui_models_disconnected)
+                        else stringResource(R.string.agclio_paseo_ui_models_empty),
                         tone = DsStatusTone.WARNING,
                     )
                     DsButton(
-                        text = if (!connected) "连接 Paseo Daemon" else "刷新模型列表",
+                        text = if (!connected) stringResource(R.string.agclio_paseo_ui_connect) else stringResource(R.string.agclio_paseo_ui_refresh_models),
                         kind = DsButtonKind.PRIMARY,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { if (!connected) backend.reconnect() else backend.refresh() },
@@ -651,7 +652,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                     showDescription = stringResource(R.string.agclio_paseo_show_password), hideDescription = stringResource(R.string.agclio_paseo_hide_password))
             }
             if (auth == PaseoAuthMode.LOCAL_CREDENTIAL) {
-                DsTextField(value = dataDirectory, onValueChange = { dataDirectory = it }, label = stringResource(R.string.agclio_paseo_data_directory), singleLine = true, placeholder = "例如 ~/.paseo", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+                DsTextField(value = dataDirectory, onValueChange = { dataDirectory = it }, label = stringResource(R.string.agclio_paseo_data_directory), singleLine = true, placeholder = stringResource(R.string.agclio_paseo_ui_data_dir_example), colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
             }
             localSaveError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         }
@@ -678,8 +679,8 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 showHostDialog = false
             }
         ) {
-            DsTextField(value = hostLabel, onValueChange = { hostLabel = it }, label = stringResource(R.string.agclio_paseo_host_name), singleLine = true, placeholder = "例如 工作室 Linux", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-            DsTextField(value = hostConnection, onValueChange = { hostConnection = it; hostFormError = null }, label = stringResource(R.string.agclio_paseo_host_address), singleLine = true, isError = hostFormError != null, supportingText = hostFormError, placeholder = "例如 192.168.1.10:8787 或 https://...", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+            DsTextField(value = hostLabel, onValueChange = { hostLabel = it }, label = stringResource(R.string.agclio_paseo_host_name), singleLine = true, placeholder = stringResource(R.string.agclio_paseo_ui_host_name_example), colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+            DsTextField(value = hostConnection, onValueChange = { hostConnection = it; hostFormError = null }, label = stringResource(R.string.agclio_paseo_host_address), singleLine = true, isError = hostFormError != null, supportingText = hostFormError, placeholder = stringResource(R.string.agclio_paseo_ui_host_address_example), colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
         }
     }
 
@@ -804,7 +805,7 @@ private fun PaseoNativeProviderOptions(
     DsSectionHeader(stringResource(R.string.agent_control_provider_options), subtitle = cwd)
     val response = result?.getOrNull()
     if (result == null) {
-        DsLoadingRow("读取原生选项…")
+        DsLoadingRow(stringResource(R.string.agclio_paseo_ui_loading_options))
         return
     }
     result?.exceptionOrNull()?.let {

@@ -625,6 +625,26 @@
     <string name="agclio_paseo_startup_failed">Initialization failed</string>
     <string name="agclio_paseo_guide">Paseo guide</string>
     <string name="agclio_paseo_guide_subtitle">Connection, startup and delegation</string>
+    <string name="agclio_paseo_ui_enable">Enable Paseo</string>
+    <string name="agclio_paseo_ui_enable_hint">When off, the local service will not start and Paseo is hidden from chat.</string>
+    <string name="agclio_paseo_ui_disabled">Paseo is off.</string>
+    <string name="agclio_paseo_ui_open_web">Open Paseo web console</string>
+    <string name="agclio_paseo_ui_disconnected">Connect to Paseo first</string>
+    <string name="agclio_paseo_ui_sandbox">Local terminal sandbox</string>
+    <string name="agclio_paseo_ui_sandbox_hint">Off by default to avoid bubblewrap errors in PRoot or Termux. Changes apply to new sessions.</string>
+    <string name="agclio_paseo_ui_hosts">Connection and remote hosts</string>
+    <string name="agclio_paseo_ui_models_disconnected">Connect to Paseo to load the model list.</string>
+    <string name="agclio_paseo_ui_models_empty">No model CLI is available. Refresh the list or manage providers in the web console.</string>
+    <string name="agclio_paseo_ui_connect">Connect to Paseo</string>
+    <string name="agclio_paseo_ui_refresh_models">Refresh model list</string>
+    <string name="agclio_paseo_ui_data_dir_example">e.g. ~/.paseo</string>
+    <string name="agclio_paseo_ui_host_name_example">e.g. Studio Linux</string>
+    <string name="agclio_paseo_ui_host_address_example">e.g. 192.168.1.10:8787 or https://…</string>
+    <string name="agclio_paseo_ui_loading_options">Loading native options…</string>
+    <plurals name="agclio_paseo_ui_host_count">
+        <item quantity="one">%1$d host</item>
+        <item quantity="other">%1$d hosts</item>
+    </plurals>
     <string name="agclio_paseo_daemon_connection">Daemon connection</string>
     <string name="agclio_paseo_auto_discovery">Local auto-discovery</string>
     <string name="agclio_paseo_edit_connection">Edit connection</string>
