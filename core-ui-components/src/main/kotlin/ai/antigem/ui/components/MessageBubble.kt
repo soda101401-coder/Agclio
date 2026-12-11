@@ -205,7 +205,7 @@ fun MessageBubble(
                         )
 
                         val payloadToShow = message.rawContent ?: message.rawPayload
-                        if (!payloadToShow.isNullOrBlank()) {
+                        if (isDevModeEnabled && !payloadToShow.isNullOrBlank()) {
                             Spacer(modifier = Modifier.width(4.dp))
                             DsIconButton(
                                 icon = DsRoundedIcons.Code,
@@ -557,19 +557,21 @@ fun UserMessageBubble(
                     modifier = Modifier.size(32.dp)
                 )
 
-                // The full prompt as sent, hidden parts included
-                Spacer(modifier = Modifier.width(4.dp))
-                DsIconButton(
-                    icon = DsRoundedIcons.Eye,
-                    label = stringResource(R.string.message_bubble_view_full_prompt),
-                    onClick = {
-                        showFullPrompt = true
-                        showUserActions = false
-                    },
-                    tint = DsRoundedIcons.foreground(),
-                    iconSize = DsRoundedIcons.messageSize,
-                    modifier = Modifier.size(32.dp)
-                )
+                // The full prompt as sent, hidden parts included (developer mode only)
+                if (isDevModeEnabled) {
+                    Spacer(modifier = Modifier.width(4.dp))
+                    DsIconButton(
+                        icon = DsRoundedIcons.Eye,
+                        label = stringResource(R.string.message_bubble_view_full_prompt),
+                        onClick = {
+                            showFullPrompt = true
+                            showUserActions = false
+                        },
+                        tint = DsRoundedIcons.foreground(),
+                        iconSize = DsRoundedIcons.messageSize,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
 
                 // Edit Prompt
                 if (canEdit) Spacer(modifier = Modifier.width(4.dp))

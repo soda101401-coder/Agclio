@@ -378,15 +378,15 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                     Spacer(Modifier.height(AntiGemDesign.spacing.sm))
 
                     DsExpandableContent(expanded = extractMode == "off") {
-                        Box(Modifier.padding(top = 8.dp)) {
-                            DsHintBanner(
-                                text = stringResource(
-                                    if (remoteEndpoint) R.string.agent_memory_screen_extract_off
-                                    else R.string.agent_memory_screen_extract_off_local
-                                ),
-                                tone = DsStatusTone.NEUTRAL
-                            )
-                        }
+                        Text(
+                            text = stringResource(
+                                if (remoteEndpoint) R.string.agent_memory_screen_extract_off
+                                else R.string.agent_memory_screen_extract_off_local
+                            ),
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp)
+                        )
                     }
 
                     DsExpandableContent(expanded = extractMode == "opencode") {
@@ -451,18 +451,23 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                             }
                             if (lastExtractStatus.isNotBlank()) {
                                 Spacer(Modifier.height(8.dp))
-                                DsHintBanner(text = lastExtractStatus, tone = DsStatusTone.NEUTRAL)
+                                Text(
+                                    text = lastExtractStatus,
+                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
                             }
                         }
                     }
 
                     DsExpandableContent(expanded = extractMode == "local") {
-                        Box(Modifier.padding(top = 8.dp)) {
-                            DsHintBanner(
-                                text = "端侧 GPU 本地模型接口已预留（后续可按需接入 LiteRT-LM）。当前自动回退至基础记忆模式。",
-                                tone = DsStatusTone.WARNING
-                            )
-                        }
+                        Text(
+                            text = "端侧 GPU 本地模型接口已预留（后续可按需接入 LiteRT-LM），当前自动回退至基础记忆模式。",
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp)
+                        )
                     }
 
                     DsExpandableContent(expanded = extractMode == "cloud") {
@@ -579,7 +584,12 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                             }
                             if (lastExtractStatus.isNotBlank()) {
                                 Spacer(Modifier.height(8.dp))
-                                DsHintBanner(text = lastExtractStatus, tone = DsStatusTone.NEUTRAL)
+                                Text(
+                                    text = lastExtractStatus,
+                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
                             }
                         }
                     }
@@ -864,9 +874,13 @@ private fun MemoryEditor(
     ) {
         Column(Modifier.fillMaxWidth()) {
             memory.nativeOrigin?.let { origin ->
-                DsHintBanner(text = "${origin.label} 原生导入 · ${origin.kind}\n" +
-                    (if (origin.isEdited(memory.text)) "公共副本已编辑；不覆盖原生来源。" else "公共副本与导入片段一致。") +
-                    "\n来源版本：${origin.revision.take(12)}；并非账户归属证明。")
+                Text(
+                    text = "${origin.label} 原生导入 · ${origin.kind} · " +
+                        (if (origin.isEdited(memory.text)) "公共副本已编辑（不覆盖原生来源）" else "与导入片段一致") +
+                        " · 版本 ${origin.revision.take(12)}",
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Spacer(Modifier.height(10.dp))
             }
             DsTextField(
@@ -1085,13 +1099,25 @@ private fun ProjectMemoryIndexPanel(
         DsDisclosureHeader(title = "原生索引路径说明", expanded = showDistGuide, onToggle = { showDistGuide = !showDistGuide }, compact = true)
         DsExpandableContent(expanded = showDistGuide) {
             Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-                DsHintBanner(text = if (global) "将选中的全局记忆路径写入当前环境的 Agent 全局指令文件，正文按需读取。"
-                    else "仅更新目标原生文件的 Agclio 管理区块：公共 AGENTS.md；AGY GEMINI.md；Claude .claude/rules/agclio-project-memory.md；OpenCode 原生 instructions。文件名可能随 Git 公开。")
+                Text(
+                    text = if (global) "将选中的全局记忆路径写入当前环境的 Agent 全局指令文件，正文按需读取。"
+                    else "仅更新目标原生文件的 Agclio 管理区块：公共 AGENTS.md；AGY GEMINI.md；Claude .claude/rules/agclio-project-memory.md；OpenCode 原生 instructions。文件名可能随 Git 公开。",
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 if (!global && destination == ai.antigem.data.memory.ProjectMemoryTarget.CLAUDE) {
-                    DsHintBanner(text = "Claude 专属规则不会替换 CLAUDE.md；旧版可在 CLAUDE.md 中使用 @AGENTS.md 引用。")
+                    Text(
+                        text = "Claude 专属规则不会替换 CLAUDE.md；旧版可在 CLAUDE.md 中使用 @AGENTS.md 引用。",
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 if (!global && destination == ai.antigem.data.memory.ProjectMemoryTarget.OPENCODE) {
-                    DsHintBanner(text = "追加专属索引路径到官方 instructions，保留用户原有条目。")
+                    Text(
+                        text = "追加专属索引路径到官方 instructions，保留用户原有条目。",
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -1119,7 +1145,7 @@ private fun ProjectMemoryIndexPanel(
             DsButton(text = "重试", kind = DsButtonKind.TEXT,
                 enabled = !busy, onClick = { loaded = false; preview = null; saved = null; revision++ })
         } else if (!busy) DsLoadingRow("正在核验各目标索引…")
-        if (loaded && missingRefs > 0) DsHintBanner(text = "有 $missingRefs 条已发布引用没有匹配现存记忆；再次发布将清除它们。", tone = DsStatusTone.WARNING)
+        if (loaded && missingRefs > 0) Text("注：有 $missingRefs 条已发布引用没有匹配现存记忆，再次发布将清除它们。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (entries.isNotEmpty()) {
             DsSettingsGroup(entries.size) { index ->
                 val memory = entries[index]

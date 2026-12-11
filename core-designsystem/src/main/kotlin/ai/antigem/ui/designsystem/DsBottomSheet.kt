@@ -55,7 +55,16 @@ fun DsBottomSheet(
         content = {
             // Material owns the sheet insets and drag/IME behaviour; adapt only the system handle contrast.
             ai.antigem.theme.ApplyDialogSystemBarContrast(containerColor)
+            val sheetSnackbarState = androidx.compose.runtime.remember { androidx.compose.material3.SnackbarHostState() }
+            val hostToken = androidx.compose.runtime.remember { Any() }
+            DsToastCollector(state = sheetSnackbarState, hostToken = hostToken)
             content()
+            DsWindowNotificationOverlay(
+                state = sheetSnackbarState,
+                topOffsetDp = 64.dp,
+                useStatusBarsInset = true,
+                backdrop = true
+            )
         }
     )
 }

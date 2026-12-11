@@ -52,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -1054,6 +1055,10 @@ fun A2UiBlockView(
     }
 
     val context = LocalContext.current
+    val devDebugEnabled by remember(context) {
+        ai.antigem.data.preferences.DeveloperDebugPrefs.ensureInit(context)
+        ai.antigem.data.preferences.DeveloperDebugPrefs.enabled
+    }.collectAsState()
     val actionHandler = LocalA2UiActionHandler.current
     var showRaw by remember(json) { mutableStateOf(false) }
     val formValues = remember(json) { mutableStateMapOf<String, Any>() }
@@ -1111,16 +1116,18 @@ fun A2UiBlockView(
                             )
                         }
                     }
-                    DsIconButton(
-                        icon = if (showRaw) DsRoundedIcons.Eye else DsRoundedIcons.Code,
-                        label = stringResource(if (showRaw) R.string.a2ui_view_surface else R.string.a2ui_view_json),
-                        onClick = { showRaw = !showRaw },
-                        modifier = Modifier.size(28.dp).alpha(if (showRaw) 1f else 0.45f)
-                    )
+                    if (devDebugEnabled) {
+                        DsIconButton(
+                            icon = if (showRaw) DsRoundedIcons.Eye else DsRoundedIcons.Code,
+                            label = stringResource(if (showRaw) R.string.a2ui_view_surface else R.string.a2ui_view_json),
+                            onClick = { showRaw = !showRaw },
+                            modifier = Modifier.size(28.dp).alpha(if (showRaw) 1f else 0.45f)
+                        )
+                    }
                 }
             }
 
-            if (showRaw) {
+            if (devDebugEnabled && showRaw) {
                 CodeBlock(code = json, language = "json", modifier = Modifier.fillMaxWidth())
             } else {
                 document.blocks.forEachIndexed { idx, node ->

@@ -478,18 +478,18 @@ internal fun ServersSubScreen(
                     }
                 }
                 if (profileWithSecrets) {
-                    DsHintBanner(
-                        text = "SSH 密码、私钥和代理密钥将随配置保存在本机应用数据中，请注意设备访问安全。",
-                        icon = DsRoundedIcons.Warning,
-                        tone = DsStatusTone.WARNING
+                    Text(
+                        text = "注：SSH 密码、私钥和代理密钥将随配置保存在本机应用数据中，请注意设备访问安全。",
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
             if (authPrefs.listProfiles(remote).any { it.optString("name") == profileName.trim() } && profileName.isNotBlank()) {
-                DsHintBanner(
+                Text(
                     text = stringResource(R.string.servers_settings_screen_a_profile_with_this_name_will_be),
-                    icon = DsRoundedIcons.Warning,
-                    tone = DsStatusTone.WARNING
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = AppColors.warning
                 )
             }
         }
@@ -1546,8 +1546,10 @@ private fun RustHostControls() {
         connection.baseUrl?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
         version?.let { Text("版本 $it", style = AntiGemDesign.typography.rowSubtitle) }
         tested?.let {
-            DsHintBanner(text = if (it) "桥接可访问" else "桥接不可访问",
-                tone = if (it) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+            ai.antigem.ui.designsystem.DsStatusPill(
+                text = if (it) "桥接可访问" else "桥接不可访问",
+                tone = if (it) DsStatusTone.SUCCESS else DsStatusTone.DANGER
+            )
         }
         DsButton(text = stringResource(R.string.servers_settings_screen_test_bridge),
             kind = DsButtonKind.SECONDARY, enabled = running && !testing, loading = testing,
@@ -1646,9 +1648,10 @@ private fun ServerLogDialog(context: Context, onDismiss: () -> Unit) {
         onConfirm = { RemoteServerManager.refreshLog(context) },
         onDismiss = onDismiss
     ) {
-        if (!ssh.connected) DsHintBanner(
+        if (!ssh.connected) Text(
             text = stringResource(R.string.servers_settings_screen_server_log_cached),
-            tone = DsStatusTone.NEUTRAL
+            style = AntiGemDesign.typography.rowSubtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (log.isBlank()) {
             Text(stringResource(R.string.servers_settings_screen_server_log_empty),

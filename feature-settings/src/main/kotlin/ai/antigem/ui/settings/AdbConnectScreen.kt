@@ -363,8 +363,7 @@ private fun PairingSteps() {
                     "点「使用配对码配对设备」。",
                     "下拉通知栏，把 6 位配对码填进 Agclio 的通知里。",
                 ).forEachIndexed { i, text -> Hint("${i + 1}. $text") }
-                DsHintBanner(text = stringResource(R.string.adb_connect_screen_stay_in_settings_while_you_do_this),
-                    tone = DsStatusTone.WARNING)
+                Hint(stringResource(R.string.adb_connect_screen_stay_in_settings_while_you_do_this))
             }
         }
     }
@@ -377,7 +376,7 @@ private fun PairingStatus(pairing: Pairing) {
         Pairing.Searching -> DsLoadingRow("正在等待配对弹窗…")
         is Pairing.Ready -> DsHintBanner(text = "已在端口 ${pairing.port} 找到配对弹窗。请在通知里输入配对码。", icon = DsRoundedIcons.About, tone = DsStatusTone.NEUTRAL)
         is Pairing.InProgress -> DsLoadingRow(stringResource(R.string.settings_form_adb_pairing_port, pairing.port))
-        Pairing.Paired -> DsHintBanner(text = "已配对。这台手机上不用再做一次了。", icon = DsRoundedIcons.Success, tone = DsStatusTone.SUCCESS)
+        Pairing.Paired -> ai.antigem.ui.designsystem.DsStatusPill(text = "已配对 · 本机无需重复配对", tone = DsStatusTone.SUCCESS)
         is Pairing.Failed -> DsHintBanner(text = pairing.message, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER)
     }
 }

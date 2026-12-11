@@ -1,0 +1,164 @@
+package ai.antigem.ui.designsystem
+
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppMotion
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToast
+import ai.antigem.ui.components.ChatToastType
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material3.SnackbarData
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarVisuals
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+
+class DsNoticeVisuals(
+    override val message: String,
+    val type: ChatToastType,
+    override val duration: SnackbarDuration,
+    override val actionLabel: String? = null,
+    override val withDismissAction: Boolean = false
+) : SnackbarVisuals
+
+suspend fun SnackbarHostState.showAppToast(toast: ChatToast) {
+    val visuals = DsNoticeVisuals(
+        message = toast.message,
+        type = toast.type,
+        duration = if (toast.longDuration || toast.type == ChatToastType.ERROR) {
+            SnackbarDuration.Long
+        } else {
+            SnackbarDuration.Short
+        },
+        actionLabel = toast.actionLabel,
+        withDismissAction = toast.showDismiss
+    )
+    val result = showSnackbar(visuals)
+    if (result == SnackbarResult.ActionPerformed) {
+        toast.onAction?.invoke()
+    }
+}
+
+@Composable
+fun DsToastCollector(
+    state: SnackbarHostState,
+    hostToken: Any
+) {
+    DisposableEffect(hostToken) {
+        AppToastHelper.registerHost(hostToken)
+        onDispose { AppToastHelper.unregisterHost(hostToken) }
+    }
+    val activeHost by AppToastHelper.activeHost.collectAsState()
+    val isTopHost = activeHost === hostToken
+    LaunchedEffect(state, hostToken, isTopHost) {
+        if (isTopHost) {
+            AppToastHelper.toastFlow.collectLatest { toast ->
+                state.showAppToast(toast)
+            }
+        }
+    }
+}
+
+@Composable
+fun DsWindowNotificationOverlay(
+    state: SnackbarHostState,
+    topOffsetDp: Dp = 64.dp,
+    useStatusBarsInset: Boolean = true,
+    backdrop: Boolean = true
+) {
+    val active = state.currentSnackbarData
+    var keepPopup by remember { mutableStateOf(false) }
+    val reducedMotion = AntiGemDesign.reducedMotion
+    LaunchedEffect(active, reducedMotion) {
+        if (active != null) keepPopup = true
+        else {
+            delay(AppMotion.Durations.resolve(AppMotion.Durations.NORMAL, reducedMotion).toLong())
+            keepPopup = false
+        }
+    }
+    if (active != null || keepPopup) {
+        val density = LocalDensity.current
+        val statusBarTop = if (useStatusBarsInset) WindowInsets.statusBars.getTop(density) else 0
+        val top = statusBarTop + with(density) { topOffsetDp.roundToPx() }
+        Popup(
+            alignment = Alignment.TopCenter,
+            offset = IntOffset(0, top),
+            properties = PopupProperties(
+                focusable = false,
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false
+            )
+        ) {
+            DsNotificationSnackbarRenderer(state = state, backdrop = backdrop)
+        }
+    }
+}
+
+/** Shared renderer for floating top notifications using M08 enter/exit motion. */
+@Composable
+fun DsNotificationSnackbarRenderer(
+    state: SnackbarHostState,
+    modifier: Modifier = Modifier,
+    backdrop: Boolean = false
+) {
+    val reduced = AntiGemDesign.reducedMotion
+    val active = state.currentSnackbarData
+    var retained by remember { mutableStateOf<SnackbarData?>(null) }
+    SideEffect { if (active != null) retained = active }
+    val transition = remember { MutableTransitionState(false) }
+    transition.targetState = active != null
+
+    Box(modifier) {
+        // Preserve Material's queue, timeout and accessibility duration without stacking
+        // its visual transition on top of the shared M08 notification motion.
+        SnackbarHost(hostState = state) { }
+        AnimatedVisibility(
+            visibleState = transition,
+            enter = AppMotion.Transitions.notificationEnter(reduced),
+            exit = AppMotion.Transitions.notificationExit(reduced)
+        ) {
+            val data = active ?: retained
+            if (data != null) {
+                val visuals = data.visuals
+                val type = (visuals as? DsNoticeVisuals)?.type ?: ChatToastType.INFO
+                DsNotificationCard(
+                    message = visuals.message,
+                    type = type,
+                    actionLabel = visuals.actionLabel,
+                    onAction = { if (state.currentSnackbarData === data) data.performAction() },
+                    onDismiss = { if (state.currentSnackbarData === data) data.dismiss() },
+                    showDismiss = visuals.withDismissAction,
+                    backdrop = backdrop,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+    LaunchedEffect(active, transition.currentState, transition.isIdle) {
+        if (active == null && transition.isIdle && !transition.currentState) retained = null
+    }
+}

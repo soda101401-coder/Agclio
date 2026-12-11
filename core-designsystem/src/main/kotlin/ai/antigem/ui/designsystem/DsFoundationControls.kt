@@ -102,7 +102,18 @@ fun DsModalDialog(
 ) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismissRequest, properties = properties) {
         ApplyModalWindowMotion()
-        content()
+        val modalSnackbarState = remember { androidx.compose.material3.SnackbarHostState() }
+        val hostToken = remember { Any() }
+        DsToastCollector(state = modalSnackbarState, hostToken = hostToken)
+        Box {
+            content()
+            DsWindowNotificationOverlay(
+                state = modalSnackbarState,
+                topOffsetDp = if (properties.usePlatformDefaultWidth) 12.dp else 64.dp,
+                useStatusBarsInset = !properties.usePlatformDefaultWidth,
+                backdrop = true
+            )
+        }
     }
 }
 

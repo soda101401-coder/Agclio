@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun agentThinkingForeground(active: Boolean = false): Color =
     if (active) chatContentColors().activity
-    else if (isAppInDarkTheme()) Color(0xFFA6A6A6) else Color(0xFF696969)
+    else MaterialTheme.colorScheme.onSurfaceVariant
 
 /** Shared phase-to-palette mapping; the theme module remains independent of domain models.
  * Behavior colors are retained in both live and historical records.

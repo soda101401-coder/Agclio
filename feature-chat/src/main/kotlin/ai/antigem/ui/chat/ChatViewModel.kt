@@ -2647,8 +2647,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
 
-    val isDevModeEnabled: StateFlow<Boolean> =
-        authPreferences.isDevModeEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isDevModeEnabled: StateFlow<Boolean> = run {
+        ai.antigem.data.preferences.DeveloperDebugPrefs.ensureInit(getApplication())
+        ai.antigem.data.preferences.DeveloperDebugPrefs.enabled
+    }
 
     private val _terminatedToolDialog = store.terminatedToolDialog
     val terminatedToolDialog: StateFlow<Pair<ai.antigem.domain.model.ToolCall, String>?> = _terminatedToolDialog.asStateFlow()

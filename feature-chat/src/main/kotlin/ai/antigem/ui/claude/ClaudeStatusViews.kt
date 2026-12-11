@@ -13,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ai.antigem.data.agent.claude.ClaudeStatus
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -50,17 +49,15 @@ fun ClaudeStatusBanner(
     )
 }
 
-/** Above the input while a sent message waits for the claude process to boot. */
+/** Frameless in-place status above the input while a sent message waits for Claude to boot. */
 @Composable
 fun ClaudeStartupNotice(text: String, modifier: Modifier = Modifier) {
-    DsGroupedCard(modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            DsLoadingRow(label = text)
-            Text(
-                stringResource(R.string.claude_status_views_the_first_message_of_a_chat_starts),
-                style = AntiGemDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        DsLoadingRow(label = text)
+        Text(
+            stringResource(R.string.claude_status_views_the_first_message_of_a_chat_starts),
+            style = AntiGemDesign.typography.rowSubtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

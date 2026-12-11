@@ -220,7 +220,7 @@ private fun BuiltInContextEditor(onDismiss: () -> Unit) {
         if (previewMode) {
             ContextMarkdownPreview(GlobalContext.renderBuiltInTemplate(draft))
         } else {
-            DsHintBanner(text = "保留 {{runtime_notes}} 可动态填入接收会话的运行环境说明。保存后，新消息将使用更新后的指令。")
+            Text("保留 {{runtime_notes}} 可动态填入接收会话的运行环境说明；保存后新消息生效。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             DsTextField(value = draft, onValueChange = { draft = it },
                 placeholder = "输入全局上下文指令…", singleLine = false,
                 minLines = 10, maxLines = 24, modifier = Modifier.fillMaxWidth())
@@ -311,7 +311,7 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
                 var showOpenCodeGuide by remember { mutableStateOf(false) }
                 DsDisclosureHeader(title = "OpenCode 配置字段说明", expanded = showOpenCodeGuide, onToggle = { showOpenCodeGuide = !showOpenCodeGuide }, compact = true)
                 DsExpandableContent(expanded = showOpenCodeGuide) {
-                    DsHintBanner(text = "instructions 为额外指令文件，agents 的 system（旧版 agent 的 prompt）为 Agent 提示词。字段编辑保留其他原生设置；原始配置可能含密钥。")
+                    Text("instructions 为额外指令文件，agents 的 system（旧版 agent 的 prompt）为 Agent 提示词；字段编辑保留其他原生设置，原始配置可能含密钥。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val fields = remember(state.kind, draft) {
                     runCatching { nativeOpenCodeInstructionFields(state.kind, draft) }.getOrNull()
@@ -415,9 +415,11 @@ internal fun EntryEditor(
         }
     ) {
         if (isProject) {
-            DsHintBanner(
+            Text(
                 text = "项目上下文具有最高优先级，冲突时会覆盖全局通用与 Agent / 模型专属上下文。",
-                tone = DsStatusTone.NEUTRAL
+                style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
         }
         DsTextField(

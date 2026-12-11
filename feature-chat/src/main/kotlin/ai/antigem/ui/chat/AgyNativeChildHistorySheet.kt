@@ -101,7 +101,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
             Text(if (isAgy) "原生子 Agent 与后台任务" else "ACP 子会话", style = MaterialTheme.typography.titleLarge)
             if (isAgy && liveChildId == null && childId == null) {
                 DsSectionHeader("原生后台任务")
-                DsHintBanner(text = "原生记录与 Hook 观测，不是完整实时任务目录。官方 /tasks 可核实状态并控制任务。独立终端不接管当前 ACP。")
+                Text("原生记录与 Hook 观测，不是完整实时任务目录；官方 /tasks 可核实状态并控制任务，独立终端不接管当前 ACP。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 DsActionGroup(actions = buildList {
                     add(DsAction("刷新任务记录", { taskRefresh++ }, DsButtonKind.TEXT,
                         enabled = session?.connected == true && !taskLoading, leadingIcon = DsRoundedIcons.Refresh))
@@ -110,13 +110,13 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                 if (taskLoading) DsLoadingRow(label = "读取任务身份…")
                 taskFailure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
                 taskSnapshot?.takeIf { it.truncated }?.let {
-                    DsHintBanner(text = "任务记录仅覆盖最近 64 KiB 的完整记录。", tone = DsStatusTone.WARNING)
+                    Text("注：任务记录仅覆盖最近 64 KiB 的完整记录。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val tasks = ai.antigem.data.agent.acp.mergeAgyNativeTaskHooks(taskSnapshot?.tasks.orEmpty(), session?.nativeHookEvents.orEmpty())
                 if (tasks.isEmpty() && !taskLoading && taskFailure == null) {
                     if (taskSnapshot != null) DsEmptyState(icon = DsRoundedIcons.History,
                         title = "没有可确认的任务身份", subtitle = "当前任务数量未知", kind = DsEmptyStateKind.INLINE)
-                    else DsHintBanner(text = "尚未读取当前任务记录，任务数量未知。")
+                    else DsEmptyState(icon = DsRoundedIcons.History, title = "尚未读取当前任务记录", subtitle = "点击刷新获取最新任务状态", kind = DsEmptyStateKind.INLINE)
                 }
                 for (task in tasks) key(task.sessionId, task.taskId) {
                     var expanded by remember { mutableStateOf(false) }
@@ -134,7 +134,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                                 task.observedAtMs?.let { "观测时间：${java.time.Instant.ofEpochMilli(it)}" })
                                 .joinToString("\n"), style = AntiGemDesign.typography.rowSubtitle)
                         }
-                        task.diagnostic?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+                        task.diagnostic?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             }
@@ -142,7 +142,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                 DsButton(text = "返回列表", kind = DsButtonKind.TEXT,
                     modifier = Modifier.fillMaxWidth(), onClick = { liveChildId = null })
                 val child = liveChildren.firstOrNull { it.sessionId == liveChildId }
-                if (child == null) DsHintBanner(text = "当前连接未提供该子会话记录。")
+                if (child == null) DsEmptyState(icon = DsRoundedIcons.History, title = "当前连接未提供该子会话记录", kind = DsEmptyStateKind.INLINE)
                 else AcpLiveChildDetails(child, liveChildren, onOpenChild = { liveChildId = it }) {
                     backend.cancelNativeChild(conversationId, child.sessionId)
                 }
@@ -174,8 +174,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
             if (loading) DsLoadingRow(label = "读取原生记录…")
             failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             snapshot?.let { data ->
-                if (data.unverifiedCount > 0) DsHintBanner(text = "另有 ${data.unverifiedCount} 条记录无法确认父子归属，未展示。",
-                    tone = DsStatusTone.WARNING)
+                if (data.unverifiedCount > 0) Text("注：另有 ${data.unverifiedCount} 条记录无法确认父子归属，未展示。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (!loading && data.children.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "未发现可确认的子会话记录。", kind = DsEmptyStateKind.INLINE)
                 for (child in data.children) {
                     val title = child.role.ifBlank { child.typeName.ifBlank { "子 Agent" } }
@@ -199,11 +198,10 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                 }
                 if (childId != null) {
                     val history = data.history
-                    if (history == null) DsHintBanner(text = "原生执行历史未生成或不可读取。")
+                    if (history == null) DsEmptyState(icon = DsRoundedIcons.History, title = "原生执行历史未生成或不可读取", kind = DsEmptyStateKind.INLINE)
                     else if (!loading && history.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "当前没有可读取的执行步骤。", kind = DsEmptyStateKind.INLINE)
-                    if (data.historyTruncated) DsHintBanner(text = "仅展示最近 64 KiB 的完整记录。", tone = DsStatusTone.WARNING)
-                    if (data.skippedHistoryRecords > 0) DsHintBanner(text = "跳过 ${data.skippedHistoryRecords} 条不完整或无效记录。",
-                        tone = DsStatusTone.WARNING)
+                    if (data.historyTruncated) Text("注：仅展示最近 64 KiB 的完整记录。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (data.skippedHistoryRecords > 0) Text("注：已跳过 ${data.skippedHistoryRecords} 条不完整或无效记录。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     history.orEmpty().forEach { entry ->
                         DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -266,8 +264,6 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
     onOpenChild: (String) -> Unit, onCancel: suspend () -> Unit) {
     val scope = rememberCoroutineScope()
     var sending by remember(child.sessionId) { mutableStateOf(false) }
-    var cancellationStatus by remember(child.sessionId) { mutableStateOf<String?>(null) }
-    var cancellationFailed by remember(child.sessionId) { mutableStateOf(false) }
     var selectedHistory by remember(child.sessionId) { mutableStateOf<Int?>(null) }
     SubagentActivityCard(child.toActivity())
     val canCancel = child.connected && (child.metadata["capabilities"] as? JsonObject)?.get("cancel") is JsonObject
@@ -275,22 +271,25 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
         modifier = Modifier.fillMaxWidth(), enabled = !sending, onClick = {
             scope.launch {
                 sending = true
-                cancellationStatus = null
-                cancellationFailed = false
                 try {
                     onCancel()
-                    cancellationStatus = "已发送取消请求；等待原生状态确认。"
+                    ai.antigem.ui.components.AppToastHelper.showNotice(
+                        message = "已发送取消请求，等待原生状态确认",
+                        type = ai.antigem.ui.components.ChatToastType.INFO
+                    )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    cancellationFailed = true
-                    cancellationStatus = failure.message ?: "取消发送失败"
+                    ai.antigem.ui.components.AppToastHelper.showNotice(
+                        message = failure.message ?: "取消发送失败",
+                        type = ai.antigem.ui.components.ChatToastType.ERROR,
+                        longDuration = true
+                    )
                 } finally {
                     sending = false
                 }
             }
         })
-    cancellationStatus?.let { DsHintBanner(text = it, tone = if (cancellationFailed) DsStatusTone.DANGER else DsStatusTone.NEUTRAL) }
     Text("会话：${child.sessionId}", style = AntiGemDesign.typography.rowSubtitle)
     Text("父会话：${child.parentId}", style = AntiGemDesign.typography.rowSubtitle)
     Text("工作目录：${child.metadata.field("cwd") ?: "继承父会话"}", style = AntiGemDesign.typography.rowSubtitle)

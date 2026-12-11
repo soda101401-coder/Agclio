@@ -610,9 +610,10 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     else DsIndeterminateProgress(label = if (uvToolState.extracting) "正在解压 uv…" else "正在安装 uv…", modifier = Modifier.fillMaxWidth())
                 }
                 if (runtimeReady && isMusl) {
-                    DsHintBanner(
+                    Text(
                         text = "当前为 Alpine (musl) 环境，仅支持 glibc 的二进制智能体将自动标灰；切换到 Ubuntu / Debian 可解锁全部 45 个 ARM64 智能体。",
-                        tone = DsStatusTone.NEUTRAL,
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

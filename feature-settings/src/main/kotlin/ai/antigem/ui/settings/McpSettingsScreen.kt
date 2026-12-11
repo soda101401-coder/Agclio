@@ -335,7 +335,7 @@ private fun McpSubScreen(
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            nativeStateNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+            nativeStateNotice?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
             if (!errorMessage.isNullOrBlank() && mcpServers.isNotEmpty()) {
                 DsHintBanner(
                     text = errorMessage,
@@ -365,19 +365,20 @@ private fun McpSubScreen(
                         }
                     }
                 } else if (!errorMessage.isNullOrBlank()) {
-                    DsGroupedCard(containerColor = cardBg) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            DsHintBanner(
-                                text = "${stringResource(R.string.settings_dialog_unable_to_load_mcp_servers)}\n$errorMessage",
-                                icon = DsRoundedIcons.Disconnected,
-                                tone = DsStatusTone.DANGER,
-                                actionLabel = stringResource(R.string.settings_dialog_retry_connection),
-                                onAction = onRefreshAll
-                            )
-                        }
-                    }
+                    DsHintBanner(
+                        text = "${stringResource(R.string.settings_dialog_unable_to_load_mcp_servers)}\n$errorMessage",
+                        icon = DsRoundedIcons.Disconnected,
+                        tone = DsStatusTone.DANGER,
+                        actionLabel = stringResource(R.string.settings_dialog_retry_connection),
+                        onAction = onRefreshAll
+                    )
                 } else if (nativeStateNotice != null) {
-                    DsHintBanner(text = "尚未确认 MCP 服务器列表。请刷新后核对。")
+                    DsEmptyState(
+                        icon = DsRoundedIcons.Mcp,
+                        title = "尚未确认 MCP 服务器列表",
+                        subtitle = "请刷新后核对",
+                        kind = ai.antigem.ui.designsystem.DsEmptyStateKind.INLINE
+                    )
                 } else {
                     DsGroupedCard(containerColor = cardBg) {
                         DsEmptyState(
@@ -510,7 +511,11 @@ private fun McpSubScreen(
                             Mono(if (isSse) stringResource(R.string.claude_settings_screen_url, cmdText) else "> $cmdText")
                         }
                         if (server.toolErrors.isNotEmpty()) {
-                            DsHintBanner(text = "部分工具加载失败（${server.toolErrors.size}）", tone = DsStatusTone.WARNING)
+                            Text(
+                                text = "部分工具加载失败（${server.toolErrors.size}）",
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = AppColors.warning
+                            )
                         }
                         if (!server.error.isNullOrBlank()) {
                             DsDisclosureHeader(
@@ -1106,7 +1111,11 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
     var error by remember(server.name) { mutableStateOf<String?>(null) }
     if (server.hasAuthToken) Text("原生服务报告已授权", style = AntiGemDesign.typography.rowSubtitle)
     if (server.needsPluginSignIn) {
-        DsHintBanner(text = "该服务器需要原生插件登录，请通过插件管理或官方终端完成。")
+        Text(
+            text = "该服务器需要原生插件登录，请通过插件管理或官方终端完成。",
+            style = AntiGemDesign.typography.rowSubtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
     if (server.oauthAvailable && !server.needsPluginSignIn && attempt == null) {
         DsButton(text = "浏览器授权", kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
@@ -1121,7 +1130,7 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
         })
     }
     attempt?.let { challenge ->
-        DsHintBanner(text = "在官方授权页面复制授权码，粘贴后提交给当前 AGY 服务。")
+        Text("在官方授权页面复制授权码，粘贴后提交给当前 AGY 服务。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         DsTextField(value = code, onValueChange = { code = it.take(4096) }, label = "授权码",
             singleLine = true,
                 placeholder = "粘贴 OAuth 授权码",

@@ -234,9 +234,11 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             )
         }
         if (!saved.enabled) {
-            DsHintBanner(
+            Text(
                 text = stringResource(R.string.agclio_paseo_ui_disabled),
-                tone = DsStatusTone.NEUTRAL,
+                style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
         } else {
         DsSectionHeader(stringResource(R.string.settings_group_service))
@@ -547,10 +549,11 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
 
             if (currentPage == PaseoSettingsPage.MODELS) {
                 if (!connected || providers.none { it.available }) {
-                    DsHintBanner(
-                        text = if (!connected) stringResource(R.string.agclio_paseo_ui_models_disconnected)
+                    ai.antigem.ui.designsystem.DsEmptyState(
+                        icon = DsRoundedIcons.Disconnected,
+                        title = if (!connected) stringResource(R.string.agclio_paseo_ui_models_disconnected)
                         else stringResource(R.string.agclio_paseo_ui_models_empty),
-                        tone = DsStatusTone.WARNING,
+                        kind = ai.antigem.ui.designsystem.DsEmptyStateKind.INLINE
                     )
                     DsButton(
                         text = if (!connected) stringResource(R.string.agclio_paseo_ui_connect) else stringResource(R.string.agclio_paseo_ui_refresh_models),
@@ -600,7 +603,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                             model.ifBlank { profile?.model.orEmpty() }.takeIf(String::isNotBlank),
                             cwd, selection, diagnostic?.endpoint)
                     } else {
-                        DsHintBanner(text = stringResource(R.string.agent_control_provider_options_hint))
+                        Text(text = stringResource(R.string.agent_control_provider_options_hint), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
                     }
                 }
             }
