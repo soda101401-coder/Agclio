@@ -72,7 +72,6 @@ class RuntimeHostPtyReconnectTest {
             RuntimeEnvironmentType.TERMUX -> RuntimeHostKind.TERMUX_PTY
             RuntimeEnvironmentType.INDEPENDENT_LINUX -> RuntimeHostKind.LINUX_PTY
             RuntimeEnvironmentType.ANDROID_NATIVE -> RuntimeHostKind.ANDROID_PTY
-            RuntimeEnvironmentType.UBUNTU_CHROOT -> return
         }
         ActivityScenario.launch(TerminalActivity::class.java).use { scenario ->
             val title = "Runtime PTY acceptance"

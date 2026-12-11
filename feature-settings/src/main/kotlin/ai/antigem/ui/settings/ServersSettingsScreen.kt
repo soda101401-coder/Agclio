@@ -1424,7 +1424,6 @@ internal fun AgyHubOwnerControls() {
         ai.antigem.data.local.RuntimeEnvironmentType.TERMUX -> "Termux"
         ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX ->
             RuntimeEnvironments.independentDistro(currentRuntime)?.title ?: currentRuntime.id
-        ai.antigem.data.local.RuntimeEnvironmentType.UBUNTU_CHROOT -> "Ubuntu Chroot"
         ai.antigem.data.local.RuntimeEnvironmentType.ANDROID_NATIVE -> "Android Native"
     }
     val state = statuses[currentRuntime.id] ?: LocalServerManager.AgyHubPreviewStatus(runtimeId = currentRuntime.id)

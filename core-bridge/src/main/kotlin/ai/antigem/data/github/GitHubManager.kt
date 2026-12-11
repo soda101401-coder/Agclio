@@ -151,7 +151,6 @@ object GitHubManager {
         return if (distro != null) Triple(current.id, distro.container, current)
         else {
             val label = when (current.identity.type) {
-                ai.antigem.data.local.RuntimeEnvironmentType.UBUNTU_CHROOT -> "Ubuntu chroot"
                 ai.antigem.data.local.RuntimeEnvironmentType.TERMUX -> "Termux"
                 else -> current.id
             }

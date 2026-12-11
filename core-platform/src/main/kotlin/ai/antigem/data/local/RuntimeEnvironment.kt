@@ -23,7 +23,7 @@ interface RuntimeStdioProcess {
     fun terminateTree()
 }
 
-enum class RuntimeEnvironmentType { TERMUX, UBUNTU_CHROOT, ANDROID_NATIVE, INDEPENDENT_LINUX }
+enum class RuntimeEnvironmentType { TERMUX, ANDROID_NATIVE, INDEPENDENT_LINUX }
 
 data class RuntimeEnvironmentIdentity(val id: String, val type: RuntimeEnvironmentType)
 

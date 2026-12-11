@@ -128,7 +128,6 @@ internal fun currentSettingsRuntimeLabel(): String {
         AuthPreferences.currentRemoteMode && AuthPreferences.currentRemoteTunnel -> stringResource(R.string.agclio_ui_runtime_tunnel)
         AuthPreferences.currentRemoteMode -> stringResource(R.string.agclio_ui_runtime_server)
         runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.TERMUX -> "Termux"
-        runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.UBUNTU_CHROOT -> "Ubuntu chroot"
         runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX -> runtime.id.substringAfterLast(':')
         else -> "Android"
     }
