@@ -129,7 +129,7 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
                 kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.Add)
         }
         Text(
-            "优先级：项目上下文（工作区菜单内配置） > 指定 Agent / 模型 > 全局通用",
+            "优先级：工作区原生指令（AGENTS.md / CLAUDE.md，由各 CLI 自己读取） > 指定 Agent / 模型 > App 全局",
             style = AgclioDesign.typography.rowSubtitle,
             color = muted
         )

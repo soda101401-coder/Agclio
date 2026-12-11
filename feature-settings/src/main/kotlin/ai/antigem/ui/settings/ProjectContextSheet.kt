@@ -5,7 +5,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigTarget
-import ai.antigem.data.context.GlobalContext
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsDisclosureHeader
@@ -16,7 +15,6 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +29,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,12 +72,6 @@ fun ProjectContextSheet(
     val clipboard = LocalClipboardManager.current
     val manager = remember(context) { AgyNativeConfigManager(context) }
     var editing by remember { mutableStateOf<Pair<String, AgyNativeConfigTarget>?>(null) }
-    val allEntries by GlobalContext.entries.collectAsState()
-    val projectEntries = remember(allEntries, workspace) {
-        val norm = GlobalContext.normalizeWorkspace(workspace)
-        allEntries.filter { norm != null && GlobalContext.normalizeWorkspace(it.workspaceUri) == norm }
-    }
-    var editingProjectEntry by remember { mutableStateOf<GlobalContext.Entry?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
     var statuses by remember(workspace) { mutableStateOf<Map<AgyNativeConfigKind, ProjectFileStatus>>(emptyMap()) }
     var showMoreConfigs by remember(workspace) { mutableStateOf(false) }
@@ -88,7 +79,7 @@ fun ProjectContextSheet(
 
     val primaryFiles = remember(workspace) {
         listOf(
-            ProjectInstructionEntry("AGENTS.md", "Codex / AGY / OpenCode", AgyNativeConfigKind.AGENTS_MD),
+            ProjectInstructionEntry("AGENTS.md", "Codex / AGY / OpenCode / DSH", AgyNativeConfigKind.AGENTS_MD),
             ProjectInstructionEntry("CLAUDE.md", "Claude", AgyNativeConfigKind.CLAUDE_PROJECT_MD),
             ProjectInstructionEntry("GEMINI.md", "AGY", AgyNativeConfigKind.GEMINI_MD),
         )
@@ -140,7 +131,7 @@ fun ProjectContextSheet(
     val moreConfigsTitle = stringResource(R.string.project_context_more_configs)
     val insetSurfaceColor = dsGroupedCanvasColor()
 
-    if (editing == null && editingProjectEntry == null) DsContentDialog(
+    if (editing == null) DsContentDialog(
         title = titleText,
         closeLabel = stringResource(R.string.accounts_ui_close),
         onDismiss = onDismiss,
@@ -170,29 +161,6 @@ fun ProjectContextSheet(
                     contentDescription = copyPathDesc,
                     modifier = Modifier.size(14.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        if (projectEntries.isNotEmpty()) {
-            DsSectionHeader(
-                title = "已保存的项目上下文（旧版）",
-                subtitle = "推荐优先维护下方工作区原生 AGENTS.md 指令文件"
-            )
-            DsSettingsGroup(projectEntries.size, containerColor = insetSurfaceColor) { index ->
-                val entry = projectEntries[index]
-                DsSettingsRow(
-                    title = entry.title.ifBlank { stringResource(R.string.agclio_chat_untitled) },
-                    subtitle = if (entry.everyMessage) stringResource(R.string.agclio_chat_every_message)
-                        else stringResource(R.string.agclio_chat_first_message),
-                    icon = DsRoundedIcons.Context,
-                    trailing = {
-                        DsSwitch(
-                            checked = entry.enabled,
-                            onCheckedChange = { GlobalContext.upsert(entry.copy(enabled = it)) }
-                        )
-                    },
-                    showChevron = true,
-                    onClick = { editingProjectEntry = entry }
                 )
             }
         }
@@ -251,16 +219,6 @@ fun ProjectContextSheet(
                 )
             }
         }
-    }
-
-    editingProjectEntry?.let { entry ->
-        EntryEditor(
-            entry = entry,
-            isNew = projectEntries.none { it.id == entry.id },
-            onSave = { GlobalContext.upsert(it); editingProjectEntry = null },
-            onDelete = { GlobalContext.delete(entry.id); editingProjectEntry = null },
-            onDismiss = { editingProjectEntry = null }
-        )
     }
 
     editing?.let { (label, target) ->

@@ -25,6 +25,11 @@ import java.util.UUID
  * - The user's own entries. Each goes either into the first message of a chat or into every message, and is sent to
  *   every message when requested, otherwise only when a chat's first message is sent.
  *
+ * Project instructions are not an App entry: they live in the workspace's own
+ * `AGENTS.md` / `CLAUDE.md`, which each CLI reads natively, and are edited from the
+ * workspace menu. Entries that still carry a `workspaceUri` are legacy data and are
+ * no longer injected.
+ *
  * The first-message part goes once per chat: the app remembers which version each chat got and sends it again only
  * when it changed (app update, edited entry), after Claude compacted the chat, or when the first message was edited.
  */
@@ -212,12 +217,6 @@ object GlobalContext {
     private fun active(agent: String? = null, modelId: String? = null, workspaceUri: String? = null): List<Entry> =
         _entries.value.filter { it.enabled && !it.nativeOnly && it.text.isNotBlank() && it.matches(agent, modelId, workspaceUri) }
 
-    /** Project-scoped entries bound to a specific workspace path (highest priority). */
-    fun projectEntries(workspaceUri: String): List<Entry> {
-        val norm = normalizeWorkspace(workspaceUri) ?: return emptyList()
-        return _entries.value.filter { normalizeWorkspace(it.workspaceUri) == norm }
-    }
-
     /** Only explicitly native entries are eligible; runtime facts and rendering hints stay in the App. */
     fun nativeEntries(): List<Entry> = _entries.value.filter { it.enabled && it.nativeOnly && it.text.isNotBlank() }
 
@@ -232,15 +231,11 @@ object GlobalContext {
     ) {
         val global = list.filter { !it.isProjectScoped && !it.isTargetScoped }
         val targeted = list.filter { it.isTargetScoped }
-        val project = list.filter { it.isProjectScoped }
         if (includeGlobal && global.isNotEmpty()) {
             parts += "## Global user instructions\n" + entriesBlock(global)
         }
         if (targeted.isNotEmpty()) {
             parts += "## Agent / model-specific instructions (overrides global instructions when conflicting)\n" + entriesBlock(targeted)
-        }
-        if (project.isNotEmpty()) {
-            parts += "## Project instructions (highest priority — overrides global and agent/model instructions when conflicting)\n" + entriesBlock(project)
         }
     }
 
