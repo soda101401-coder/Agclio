@@ -548,13 +548,13 @@ internal fun UnifiedHistoryBrowserDialog(
 }
 
 
-@Composable
 /** Drops hidden control markers (`<!-- tool_call:… -->`) and collapses whitespace for row previews. */
 private fun cleanThreadPreview(raw: String): String =
     raw.replace(Regex("<!--[\\s\\S]*?-->"), " ")
         .replace(Regex("\\s+"), " ")
         .trim()
 
+@Composable
 private fun ThreadContentDialog(
     title: String,
     closeLabel: String,

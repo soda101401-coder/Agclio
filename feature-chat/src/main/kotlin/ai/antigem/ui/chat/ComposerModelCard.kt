@@ -16,6 +16,7 @@ import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
 import ai.antigem.theme.ThemeTokens
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import ai.antigem.ui.components.openAgentSignInBrowser
@@ -765,9 +766,9 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
         val horizontal = maxWidth >= labelWidth + percentWidth + resetWidth +
             gap * (if (hasReset) 3 else 2) + 48.dp
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val secondaryColor = composerPanelSecondaryTextColor()
             rows.forEach { (title, entries) ->
                 if (title.isNotBlank()) {
-                    val secondaryColor = composerPanelSecondaryTextColor()
                     Text(title, style = resetStyle, color = secondaryColor)
                 }
                 entries.forEach { entry ->

@@ -1148,7 +1148,7 @@ private fun rememberChatListScrollState(
                     pendingSendFeed = null
                     showScrollButton = true
                 }
-                is DragInteraction.Stop, DragInteraction.Cancel -> isUserDragging = false
+                is DragInteraction.Stop, is DragInteraction.Cancel -> isUserDragging = false
             }
         }
     }
