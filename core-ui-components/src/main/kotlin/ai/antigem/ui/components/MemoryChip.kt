@@ -136,28 +136,27 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
         asked = false
         // Keep the previous remote opt-in gate for historical block lookups.
         if (storageScope.startsWith("remote:") && !enabled) return@LaunchedEffect
-        // Automatic legacy sync is paused. Read existing records once;
-        // never report a pending write or retry a write that will not occur.
+        // The completion handler writes the block; the renderer only reads its receipt.
         val result = MemoryBridgeClient.applied(key, storageScope)
         ensureActive()
         result.onSuccess { status = it }
-            .onFailure { error = it.message ?: "无法读取旧版记忆记录" }
+            .onFailure { error = it.message ?: "无法读取记忆记录" }
         asked = true
     }
 
     val s = status
     val title = when {
-        !complete -> "旧版记忆请求"
+        !complete -> "记忆写入请求"
         !scopeMatches -> "记忆存储环境已切换"
-        storageScope.startsWith("remote:") && !enabled -> "旧版记忆记录未读取"
-        error != null && s == null -> "旧版记忆记录读取失败"
+        storageScope.startsWith("remote:") && !enabled -> "记忆记录未读取"
+        error != null && s == null -> "记忆记录读取失败"
         s?.found == true && s.undone -> "已撤销"
         s?.found == true && s.action == "error" -> "未保存：${s.error}"
         s?.found == true && s.action == "deleted" -> "已从记忆中删除"
         s?.found == true && s.action == "updated" -> "记忆已更新"
         s?.found == true -> "已保存到记忆"
-        asked -> "未保存：旧版自动记忆已停用"
-        else -> "正在读取旧版记忆记录…"
+        asked -> "尚无保存记录"
+        else -> "正在读取记忆记录…"
     }
     val description = s?.description?.takeIf { it.isNotBlank() } ?: info.description
     val localRecord = storageScope.startsWith("local:")

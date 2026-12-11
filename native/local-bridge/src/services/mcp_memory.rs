@@ -707,7 +707,8 @@ mod tests {
         assert!(instructions.contains("memory_delete"));
         assert!(instructions.contains("lasting preference"));
 
-        let tools = mcp_memory_tools_schema()["tools"].as_array().unwrap();
+        let schema = mcp_memory_tools_schema();
+        let tools = schema["tools"].as_array().unwrap();
         let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
         assert_eq!(names, vec!["memory_search", "memory_read", "memory_save", "memory_delete"]);
     }

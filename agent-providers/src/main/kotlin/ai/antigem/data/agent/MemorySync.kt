@@ -8,133 +8,117 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 
-/**
- * Listens for completed chat turns (and opened conversations) across all agents, then:
- * 1. (Phase 1) Syncs any top-level ```antigem-memory blocks from assistant replies to /api/memory/sync.
- * 2. (Phase 2) When background auto-extraction is enabled and no explicit memory block was applied
- *    in the completed turn, triggers [MemoryAutoExtractor.extractAndSave] asynchronously.
- */
+/** Writes only replies to a live, app-submitted turn, never a reopened transcript. */
 object MemorySync {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var started = false
+
+    private data class Pending(
+        val agent: AgentKind,
+        val storage: String,
+        val startedAt: Long,
+        val previousIds: Set<String>,
+    )
+
+    private val pending = LinkedHashMap<String, Pending>()
+
+    @Synchronized
+    fun arm(chatId: String, agent: AgentKind, storage: String, startedAt: Long, previousIds: Set<String>) {
+        if (!AgentMemory.enabled.value || !AgentMemory.canWrite(agent)) return
+        if (chatId.isBlank() || storage.endsWith(":unavailable")) return
+        // Supplemental input must not replace the original turn's baseline.
+        pending.putIfAbsent(chatId, Pending(agent, storage, startedAt, previousIds))
+        while (pending.size > 128) pending.remove(pending.keys.first())
+    }
+
+    @Synchronized
+    fun disarm(chatId: String, startedAt: Long) {
+        if (pending[chatId]?.startedAt == startedAt) pending.remove(chatId)
+    }
+
+    @Synchronized
+    private fun take(chatId: String): Pending? = pending.remove(chatId)
 
     @Synchronized
     fun start(source: AgentRuntimeObservation) {
         if (started) return
         started = true
-
-        // Sync + optional Phase 2 extraction whenever any chat finishes a turn
         scope.launch {
             ChatCompletionMonitor.events.collect { conversation ->
-                syncConversation(source, conversation, allowAutoExtract = true)
-            }
-        }
-
-        // Also sync any unsynced ```antigem-memory blocks when opening an existing chat
-        scope.launch {
-            source.currentConversation
-                .distinctUntilChangedBy { it?.id }
-                .collect { conversation ->
-                    if (conversation != null) {
-                        syncConversation(source, conversation, allowAutoExtract = false)
-                    }
+                val turn = take(conversation.id) ?: return@collect
+                try {
+                    syncConversation(source, conversation, turn)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    android.util.Log.w("MemorySync", "Unable to persist completed memory write", failure)
                 }
+            }
         }
     }
 
-    private suspend fun syncConversation(
-        source: AgentRuntimeObservation,
-        conversation: Conversation,
-        allowAutoExtract: Boolean
-    ) {
-        val canWrite = AgentMemory.canWrite(conversation.agent)
-        val phase1Enabled = AgentMemory.enabled.value && canWrite
+    private suspend fun syncConversation(source: AgentRuntimeObservation, conversation: Conversation, turn: Pending) {
+        if (conversation.agent != turn.agent || !AgentMemory.enabled.value || !AgentMemory.canWrite(turn.agent)) return
+        val messages = loadMessagesFor(source, conversation)
+        val fresh = completedMemoryReplies(messages, conversation.id, turn.startedAt, turn.previousIds)
+        if (fresh.isEmpty()) return
+        val blocks = fresh.filter { it.content.contains("antigem-memory") || it.content.contains("agclio-memory") }
+        if (blocks.isNotEmpty()) {
+            val applied = MemoryBridgeClient.sync(
+                chatId = conversation.id,
+                agent = turn.agent.name.lowercase(),
+                project = conversation.workspaceUri.takeIf { it.isNotBlank() },
+                title = PromptExpansion.cleanTitle(conversation.title),
+                turns = blocks.map { MemoryBridgeClient.Turn("assistant", it.content, it.createdAt) },
+                history = false,
+                scope = turn.storage,
+            ).getOrThrow()
+            if (applied.isNotEmpty()) {
+                AgentMemory.changed()
+                return
+            }
+        }
+        // Keep the explicitly configured background extraction option, but never
+        // call it just because a user opens a historical conversation.
         val mode = AgentMemory.extractMode.value
         val baseUrl = AgentMemory.extractBaseUrl.value.trim().lowercase()
-        val hasCloudCredential = AgentMemory.extractApiKey.value.isNotBlank() ||
+        val hasCredential = AgentMemory.extractApiKey.value.isNotBlank() ||
             baseUrl.startsWith("http://127.0.0.1") || baseUrl.startsWith("http://localhost")
-        val phase2Enabled = allowAutoExtract &&
-            AgentMemory.enabled.value &&
-            canWrite &&
-            (mode == "opencode" || (mode == "cloud" && hasCloudCredential))
-        if (!phase1Enabled && !phase2Enabled) return
-
-        val messages = loadMessagesFor(source, conversation)
-        if (messages.isEmpty()) return
-
-        val turns = messages.mapNotNull { msg ->
-            val role = when (msg.role) {
-                MessageRole.USER -> "user"
-                MessageRole.ASSISTANT -> "assistant"
-                else -> return@mapNotNull null
-            }
-            val rawText = if (role == "user") PromptExpansion.collapse(msg.content) else msg.content
-            val text = rawText.trim()
-            if (text.isEmpty()) return@mapNotNull null
-            MemoryBridgeClient.Turn(role = role, text = text, at = msg.createdAt)
-        }
-        if (turns.isEmpty()) return
-
-        val agentKey = conversation.agent.name.lowercase()
-        val project = conversation.workspaceUri?.takeIf { it.isNotBlank() }
-        val storageScope = MemoryBridgeClient.storageScope()
-
-        var appliedExplicit = false
-        if (phase1Enabled) {
-            val hasBlock = turns.any {
-                it.role == "assistant" && (it.text.contains("antigem-memory") || it.text.contains("agclio-memory"))
-            }
-            if (hasBlock) {
-                MemoryBridgeClient.sync(
-                    chatId = conversation.id,
-                    agent = agentKey,
-                    project = project,
-                    title = PromptExpansion.cleanTitle(conversation.title),
-                    turns = turns,
-                    history = false,
-                    scope = storageScope
-                ).onSuccess { applied ->
-                    if (applied.isNotEmpty()) {
-                        appliedExplicit = true
-                        AgentMemory.changed()
+        if (mode == "opencode" || (mode == "cloud" && hasCredential)) {
+            val turns = messages.filter { it.conversationId == conversation.id && it.createdAt >= turn.startedAt }
+                .mapNotNull { message ->
+                    when (message.role) {
+                        MessageRole.USER -> MemoryBridgeClient.Turn("user", PromptExpansion.collapse(message.content), message.createdAt)
+                        MessageRole.ASSISTANT -> if (message in fresh) MemoryBridgeClient.Turn("assistant", message.content, message.createdAt) else null
+                        else -> null
                     }
                 }
-            }
-        }
-
-        if (phase2Enabled && !appliedExplicit) {
-            MemoryAutoExtractor.extractAndSave(
-                chatId = conversation.id,
-                agent = agentKey,
-                project = project,
-                turns = turns,
-                scope = storageScope
-            )
+            MemoryAutoExtractor.extractAndSave(conversation.id, turn.agent.name.lowercase(),
+                conversation.workspaceUri.takeIf { it.isNotBlank() }, turns, scope = turn.storage)
         }
     }
 
-    private suspend fun loadMessagesFor(
-        source: AgentRuntimeObservation,
-        conversation: Conversation
-    ): List<ChatMessage> {
-        val current = source.currentConversation.value
-        if (current?.id == conversation.id) {
-            val foreground = source.messages.value.filter { it.conversationId == conversation.id }
-            if (foreground.isNotEmpty()) return foreground
-        }
-        return runCatching {
-            when (conversation.agent) {
-                AgentKind.CLAUDE -> source.loadClaudeMessages(conversation.id)
-                AgentKind.OPENCODE -> source.loadOpenCodeMessages(conversation.id)
-                AgentKind.CODEX -> source.loadCodexMessages(conversation.id)
-                AgentKind.AGY, AgentKind.DSH -> source.messages.value.filter { it.conversationId == conversation.id }
-            }
-        }.getOrDefault(emptyList())
+    private suspend fun loadMessagesFor(source: AgentRuntimeObservation, conversation: Conversation): List<ChatMessage> {
+        val foreground = source.messages.value.filter { it.conversationId == conversation.id }
+        if (source.currentConversation.value?.id == conversation.id && foreground.isNotEmpty()) return foreground
+        return source.loadMemoryMessages(conversation)
     }
+}
+
+/** Native transcript timestamps may be rounded to seconds. The previous IDs
+ * and accepted-send time jointly exclude loaded historical assistant messages. */
+internal fun completedMemoryReplies(
+    messages: List<ChatMessage>,
+    chatId: String,
+    startedAt: Long,
+    previousIds: Set<String>,
+): List<ChatMessage> = messages.filter {
+    it.conversationId == chatId && it.role == MessageRole.ASSISTANT && !it.isStreaming &&
+        it.id !in previousIds && it.createdAt >= startedAt - 999L
 }

@@ -1,6 +1,7 @@
 package ai.antigem.data.agent
 
 import ai.antigem.data.remote.SystemConnectionState
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
@@ -31,4 +32,10 @@ interface AgentRuntimeObservation {
     suspend fun loadClaudeMessages(conversationId: String): List<ChatMessage>
     suspend fun loadOpenCodeMessages(conversationId: String): List<ChatMessage>
     suspend fun loadCodexMessages(conversationId: String): List<ChatMessage>
+    suspend fun loadMemoryMessages(conversation: Conversation): List<ChatMessage> = when (conversation.agent) {
+        AgentKind.CLAUDE -> loadClaudeMessages(conversation.id)
+        AgentKind.OPENCODE -> loadOpenCodeMessages(conversation.id)
+        AgentKind.CODEX -> loadCodexMessages(conversation.id)
+        else -> emptyList()
+    }
 }

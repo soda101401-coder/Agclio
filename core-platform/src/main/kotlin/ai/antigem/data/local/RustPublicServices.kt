@@ -235,10 +235,13 @@ object RustPublicServices {
         if (!termux && distro == null) throw IOException("当前环境不支持 Rust 历史存储。")
         val operation = request.url.encodedPath.removePrefix(if (checkpoint) "/api/checkpoints/" else "/api/memory/")
         val reads = if (checkpoint) setOf("settings", "project", "projects", "history") else setOf("list", "search", "applied", "history/list", "history/get", "history/export")
-        val writes = if (checkpoint) setOf("settings", "project", "turn", "lookup", "bind", "preview", "diff", "delete", "restore") else setOf("save", "delete", "history/save", "history/delete", "history/clear", "history/import", "undo/preview", "undo")
+        val writes = if (checkpoint) setOf("settings", "project", "turn", "lookup", "bind", "preview", "diff", "delete", "restore") else setOf("context", "sync", "save", "delete", "history/save", "history/delete", "history/clear", "history/import", "undo/preview", "undo")
         if (!(request.method == "GET" && operation in reads || request.method == "POST" && operation in writes))
             throw IOException(if (checkpoint) "此检查点操作尚未开放。" else "此旧版自动记忆操作已停用。")
         if (!runtime.isInstalled) throw IOException("当前 Linux 环境尚未安装。")
+        val recallHost = if (!checkpoint && operation == "context")
+            LocalServerManager.activeRustHost() ?: throw IOException("记忆服务尚未运行。")
+        else null
         if (distro != null) {
             val root = LinuxEnvironmentManager.rootfs(context, distro).canonicalFile
             val home = LinuxSystemBindings.guestIdentity(root, emptyMap()).getValue("HOME")
@@ -250,7 +253,7 @@ object RustPublicServices {
         }
         val homeIdentity = persistenceHomeIdentity(context, runtime)
         val environment = distro?.container ?: "termux"
-        val session = host(context)
+        val session = recallHost ?: host(context)
         if ((if (checkpoint) "checkpoint-runtime-scope-v1" else "memory-runtime-scope-v1") !in session.capabilities) throw IOException("Rust 宿主缺少历史存储绑定能力。")
         if (!isPersistenceScopeCurrent(tag.scope) || !tag.scope.endsWith(":$homeIdentity") || !localServicesAvailable(context, runtime))
             throw IOException("历史存储环境已切换，请重试。")

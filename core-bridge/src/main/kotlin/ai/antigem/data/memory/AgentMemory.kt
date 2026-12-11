@@ -145,22 +145,68 @@ object AgentMemory {
     }
 
     fun setEnabled(on: Boolean) {
+        if (_enabled.value != on) synchronized(recalled) { recalled.clear() }
         _enabled.value = on
         sp?.edit()?.putBoolean("enabled", on)?.apply()
     }
 
     fun toggleAgent(agent: AgentKind) {
+        synchronized(recalled) { recalled.clear() }
         val next = _agents.value.toMutableSet()
         if (!next.add(agent)) next.remove(agent)
         _agents.value = next
         sp?.edit()?.putString("agents", JSONArray(next.map { it.name }).toString())?.apply()
     }
 
+    fun canRecall(agent: AgentKind): Boolean = _enabled.value && agent in _agents.value
+
+    private data class RecallKey(val chatId: String, val storage: String)
+    private data class RecallReceipt(val text: String, val at: Long)
+    private val recalled = LinkedHashMap<RecallKey, RecallReceipt>()
+
+    /** Suppress only recently delivered identical context, not all later recall.
+     * A short refresh window deliberately favors recall over token savings. */
+    fun recallText(chatId: String?, storage: String, text: String?, force: Boolean = false): String? {
+        if (text.isNullOrBlank() || force || chatId.isNullOrBlank()) return text
+        return synchronized(recalled) {
+            val receipt = recalled[RecallKey(chatId, storage)]
+            if (receipt != null && receipt.text == text && System.currentTimeMillis() - receipt.at in 0L..120_000L) null else text
+        }
+    }
+
+    fun markRecall(chatId: String, storage: String, text: String?) {
+        if (chatId.isBlank() || text.isNullOrBlank()) return
+        synchronized(recalled) {
+            val key = RecallKey(chatId, storage)
+            recalled.remove(key)
+            recalled[key] = RecallReceipt(text, System.currentTimeMillis())
+            while (recalled.size > MAX_REMEMBERED_CHATS) recalled.remove(recalled.keys.first())
+        }
+    }
+
     fun canWrite(agent: AgentKind): Boolean = agent in _agents.value && agent in _writeAgents.value
+
+    /** Same app output contract for all local models, independent of MCP and retrieval. */
+    fun writePrompt(agent: AgentKind?): String? {
+        if (!_enabled.value || agent == null || !canWrite(agent)) return null
+        return """
+            ## Agclio shared memory
+            Save lasting user preferences, corrections, and project rules by adding this block to your reply when relevant:
+            ```antigem-memory
+            file: stable-topic.md
+            scope: global
+            description: Short summary
+            ---
+            Concise durable fact
+            ```
+            Reuse the filename to update; use project scope for project rules. Record only user-confirmed facts, not temporary details or secrets. The app handles saving.
+        """.trimIndent()
+    }
 
     enum class Permission { READ_WRITE, READ_ONLY, OFF }
 
     fun setAgentPermission(agent: AgentKind, permission: Permission) {
+        synchronized(recalled) { recalled.clear() }
         val curRead = if (permission == Permission.OFF) _agents.value - agent else _agents.value + agent
         val curWrite = if (permission == Permission.READ_WRITE) _writeAgents.value + agent else _writeAgents.value - agent
         // Revoke write access before exposing a newly enabled read-only agent to observers.
@@ -259,6 +305,7 @@ object AgentMemory {
     /** After compaction or editing the first message, re-inject memory context on the next turn. */
     fun resendAfterCompaction(chatId: String?) {
         if (chatId.isNullOrBlank()) return
+        synchronized(recalled) { recalled.keys.removeAll { it.chatId == chatId } }
         val removed = synchronized(sent) { sent.remove(chatId) } != null
         if (removed) persistSent()
     }

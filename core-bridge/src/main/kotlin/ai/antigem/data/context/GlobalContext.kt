@@ -257,6 +257,9 @@ object GlobalContext {
         if (includeBuiltIn && _builtInEnabled.value) parts += builtInText("##", facts)
         // Settings → STEM & diagrams: the extra blocks this chat renders.
         if (includeBuiltIn) ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = facts?.canReadAppFiles == true)?.let { parts += it }
+        if (includeBuiltIn) ai.antigem.data.memory.AgentMemory.writePrompt(
+            agent?.let { runCatching { ai.antigem.domain.model.AgentKind.valueOf(it) }.getOrNull() }
+        )?.let { parts += it }
         val own = active(agent, modelId, workspaceUri).filter { !it.everyMessage }
         appendPrioritizedUserSections(parts, own)
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")

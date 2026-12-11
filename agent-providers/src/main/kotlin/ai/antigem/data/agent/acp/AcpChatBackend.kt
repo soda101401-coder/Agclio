@@ -1997,7 +1997,18 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
             )
         } else wireText to null
-        val memoryBlock = if (wireText.isNotBlank() && !wireText.trimStart().startsWith("/") &&
+        val recallAgent = current.conversation.agent
+        val recallScope = runtimeForSession(id)?.id?.takeIf { localFacts &&
+            ai.antigem.data.memory.AgentMemory.canRecall(recallAgent) }?.let {
+            ai.antigem.data.local.RustPublicServices.memoryScope(it)
+        }
+        val memoryBlock = if (recallScope != null && wireText.isNotBlank() && !wireText.trimStart().startsWith("/")) {
+            val recalled = ai.antigem.data.memory.MemoryBridgeClient.recall(
+                ctxWorkspace, text, recallScope, ai.antigem.data.memory.AgentMemory.listLimit.value
+            )
+            ai.antigem.data.memory.AgentMemory.recallText(contextKey, recallScope, recalled, force = current.continuationPending)
+                .takeIf { ai.antigem.data.memory.AgentMemory.canRecall(recallAgent) }
+        } else if (AuthPreferences.isRemoteEndpoint() && wireText.isNotBlank() && !wireText.trimStart().startsWith("/") &&
             ai.antigem.data.memory.AgentMemory.wants(contextKey, current.conversation.agent)
         ) {
             kotlinx.coroutines.withTimeoutOrNull(2_000L) {
@@ -2148,7 +2159,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 )
             }
             if (memoryBlock != null) {
-                ai.antigem.data.memory.AgentMemory.markSent(contextKey)
+                if (recallScope != null) ai.antigem.data.memory.AgentMemory.markRecall(contextKey, recallScope, memoryBlock)
+                else ai.antigem.data.memory.AgentMemory.markSent(contextKey)
             }
         }
         transcriptStore.append(id, buildJsonObject { put("method", "session/prompt"); put("result", result) })

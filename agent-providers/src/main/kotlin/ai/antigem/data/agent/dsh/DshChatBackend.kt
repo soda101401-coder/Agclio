@@ -705,7 +705,7 @@ class DshChatBackend(
             } else {
                 service.sendMessage(wireText, images = images, fileReceiptIds = fileReceiptIds)
             }
-            result.onSuccess { reqId -> onAccepted(reqId) }
+            result.onSuccess { onAccepted(sessionId) }
                 .onFailure { err ->
                     failSend(err.message ?: "发送给 DSH 失败")
                 }

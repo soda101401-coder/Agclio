@@ -63,7 +63,7 @@ object PromptExpansion {
 
     private fun block(command: String, body: String) = "<$TAG command=\"${escape(command)}\">\n$body\n</$TAG>"
 
-    fun hidden(body: String) = block("", body)
+    fun hidden(body: String) = block("", body.replace("</$TAG>", "</$TAG\u2060>"))
 
     fun labeled(label: String, body: String) = block(label, body.replace("</$TAG>", "</$TAG\u2060>"))
 

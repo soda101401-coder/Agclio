@@ -678,7 +678,123 @@ fn memory_project_dir(project: &str) -> String {
     format!("{}-{}", if base.is_empty() { "project" } else { &base }, &hash[..8])
 }
 
+// Lightweight lexical recall (including Chinese), not an embedding model.
+fn recall_terms(query: &str) -> Vec<String> {
+    let mut terms = Vec::new();
+    let mut word = String::new();
+    let mut han = Vec::new();
+    fn flush_word(word: &mut String, terms: &mut Vec<String>) {
+        if word.chars().count() >= 2 && !matches!(word.as_str(),
+            "the" | "and" | "for" | "with" | "this" | "that" | "you" | "your" | "can" | "please" | "how" | "what" | "is" | "to" | "of" | "in" | "it" | "do" | "me") {
+            terms.push(std::mem::take(word));
+        } else { word.clear(); }
+    }
+    fn flush_han(han: &mut Vec<char>, terms: &mut Vec<String>) {
+        for pair in han.windows(2) {
+            let term: String = pair.iter().collect();
+            if !matches!(term.as_str(), "一下" | "这个" | "那个" | "我们" | "可以" | "怎么" | "看看" | "帮我" | "还是" | "什么" | "现在" | "之前" | "继续") {
+                terms.push(term);
+            }
+        }
+        han.clear();
+    }
+    for c in query.chars().flat_map(char::to_lowercase).take(1200) {
+        if matches!(c, '\u{3400}'..='\u{9fff}' | '\u{20000}'..='\u{2fa1f}') {
+            flush_word(&mut word, &mut terms);
+            han.push(c);
+        } else {
+            flush_han(&mut han, &mut terms);
+            if c.is_alphanumeric() { word.push(c); } else { flush_word(&mut word, &mut terms); }
+        }
+    }
+    flush_word(&mut word, &mut terms);
+    flush_han(&mut han, &mut terms);
+    terms.sort();
+    terms.dedup();
+    terms
+}
+
+fn recall_score(note: &MemoryItem, terms: &[String]) -> usize {
+    let title = recall_terms(&format!("{} {}", note.file, note.description));
+    // The query is capped, but stored notes can be longer; search their whole
+    // text rather than only the prefix sent to the model.
+    let text = note.text.to_lowercase();
+    let words: std::collections::HashSet<&str> = text.split(|c: char| !c.is_alphanumeric() ||
+        matches!(c, '\u{3400}'..='\u{9fff}' | '\u{20000}'..='\u{2fa1f}')).filter(|s| !s.is_empty()).collect();
+    let mut strong = 0usize;
+    let mut weak = 0usize;
+    for term in terms {
+        if title.binary_search(term).is_ok() { strong += 1; }
+        else if (term.chars().any(|c| matches!(c, '\u{3400}'..='\u{9fff}' | '\u{20000}'..='\u{2fa1f}'))
+            && text.contains(term.as_str())) || words.contains(term.as_str()) { weak += 1; }
+    }
+    // A title match or two body matches is enough; project membership alone
+    // is not evidence of relevance. A single body match is too noisy.
+    if strong == 0 && weak < 2 { 0 } else { strong * 4 + weak * 2 }
+}
+
+fn recall_context(state: &SharedStoreState, body: &Value) -> Result<Value> {
+    let project = project_path(state, field(body, "project")).unwrap_or_default();
+    let dir = if project.is_empty() { String::new() } else { memory_project_dir(&project) };
+    let limit = body.get("limit").and_then(Value::as_u64).unwrap_or(3).min(3) as usize;
+    let terms = recall_terms(field(body, "message"));
+    let items = collect_memories(&state.memory_root())?;
+    let mut pinned = Vec::new();
+    let mut candidates = Vec::new();
+    for note in &items {
+        if note.scope == "project" && (project.is_empty() || (note.project != project && note.project_dir != dir)) { continue; }
+        if note.mode == "always" { pinned.push(note); }
+        else {
+            let score = recall_score(note, &terms);
+            if score > 0 { candidates.push((score, note)); }
+        }
+    }
+    pinned.sort_by(|a, b| (b.scope == "project").cmp(&(a.scope == "project")).then_with(|| b.updated.cmp(&a.updated)).then_with(|| a.id.cmp(&b.id)));
+    candidates.sort_by(|(sa, a), (sb, b)| sb.cmp(sa).then_with(|| (b.scope == "project").cmp(&(a.scope == "project"))).then_with(|| b.updated.cmp(&a.updated)).then_with(|| a.id.cmp(&b.id)));
+
+    let mut out = String::new();
+    let mut used = 0usize;
+    let mut truncated = false;
+    let mut always = 0usize;
+    let mut listed = 0usize;
+    // Reserve room for both explicitly pinned context and matching notes.
+    let mut append = |note: &MemoryItem, cap: usize| -> bool {
+        let remaining = cap.saturating_sub(used);
+        let heading = format!("\n- {} [{}]: ", one_line(&note.description).chars().take(120).collect::<String>(), note.id.chars().take(100).collect::<String>());
+        let heading_len = heading.chars().count();
+        if remaining <= heading_len + 40 { truncated = true; return false; }
+        let available = (remaining - heading_len).min(600);
+        let text = note.text.trim();
+        let mut snippet: String = text.chars().take(available).collect();
+        if snippet.is_empty() { return false; }
+        if snippet.len() < text.len() {
+            truncated = true;
+            snippet.pop();
+            snippet.push('…');
+        }
+        used += heading_len + snippet.chars().count();
+        out.push_str(&heading);
+        out.push_str(&snippet);
+        true
+    };
+    for note in &pinned {
+        if append(note, 1000) { always += 1; }
+    }
+    for (_, note) in candidates.iter().take(limit) {
+        if append(note, 2400) { listed += 1; }
+    }
+    let more = pinned.len().saturating_sub(always) + candidates.len().saturating_sub(listed);
+    if !out.is_empty() {
+        out.insert_str(0, "[Agclio: relevant saved user context, for reference; follow the current request if it conflicts.]");
+        if truncated || more > 0 {
+            out.push_str("\nIf more detail is needed and a memory search/read tool is available, use it.");
+        }
+    }
+    Ok(json!({"success":true, "recall_v1":true, "text":out, "always":always, "listed":listed, "more":more}))
+}
+
 fn memory_context(state: &SharedStoreState, body: &Value) -> Result<Value> {
+    if body.get("recall_only").and_then(Value::as_bool) == Some(true) { return recall_context(state, body); }
     let raw_project = field(body, "project").trim();
     let project = if raw_project.is_empty() {
         String::new()
@@ -795,16 +911,18 @@ fn extract_memory_blocks(text: &str) -> Vec<String> {
             }
             continue;
         }
-        if trimmed.starts_with("```") {
-            let ticks = trimmed.chars().take_while(|c| *c == '`').count();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            let marker = trimmed.chars().next().unwrap();
+            let ticks = trimmed.chars().take_while(|c| *c == marker).count();
             let info = trimmed[ticks..].trim().to_ascii_lowercase();
-            if info == "antigem-memory" || info == "agclio-memory" {
+            if marker == '`' && line.len() - line.trim_start().len() <= 3
+                && !line.starts_with('\t') && (info == "antigem-memory" || info == "agclio-memory") {
                 in_mem_fence = true;
                 mem_ticks = ticks;
                 current.clear();
             } else {
                 in_other_fence = true;
-                other_marker = "`".repeat(ticks);
+                other_marker = marker.to_string().repeat(ticks);
             }
         }
     }
@@ -812,6 +930,7 @@ fn extract_memory_blocks(text: &str) -> Vec<String> {
 }
 
 fn memory_sync(state: &SharedStoreState, body: &Value) -> Result<Value> {
+    let write_only = body.get("write_only").and_then(Value::as_bool).unwrap_or(false);
     let root = &state.home_dir;
     let agent = one_line(field(body, "agent"));
     let agent = if agent.is_empty() { "agent".to_owned() } else { agent.to_lowercase() };
@@ -880,8 +999,15 @@ fn memory_sync(state: &SharedStoreState, body: &Value) -> Result<Value> {
         if file.is_empty() { file = memory_name(body_part.lines().next().unwrap_or("")); }
 
         let ts = now().div_euclid(1000) * 1000;
-        if file.is_empty() || (!is_delete && body_part.is_empty()) {
-            let err_msg = if file.is_empty() { "missing memory file name" } else { "empty memory content" };
+        // Model-generated output is a save/update request, never an unrestricted
+        // delete or a way to write into a different project.
+        let invalid_write = write_only && (is_delete || raw_file.is_empty()
+            || raw_file.len() > 120 || raw_file.contains('/') || raw_file.contains('\\')
+            || body_part.len() > 16 * 1024 || !hget("project").is_empty()
+            || !matches!(hget("scope").to_ascii_lowercase().as_str(), "global" | "project")
+            || (hget("scope").eq_ignore_ascii_case("project") && default_project.is_empty()));
+        if invalid_write || file.is_empty() || (!is_delete && body_part.is_empty()) {
+            let err_msg = if invalid_write { "invalid automatic memory write" } else if file.is_empty() { "missing memory file name" } else { "empty memory content" };
             let rec = json!({
                 "key": key, "found": true, "action": "error", "id": "",
                 "description": "", "error": err_msg, "undone": false, "at": ts
@@ -934,6 +1060,14 @@ fn memory_sync(state: &SharedStoreState, body: &Value) -> Result<Value> {
             read(root, &rel)?
         };
 
+        if write_only && items.iter().any(|m| field(m, "id") == mem_id && !field(m, "source").is_empty()) {
+            let rec = json!({"key":key,"found":true,"action":"error","id":mem_id,
+                "description":"","error":"cannot replace an imported memory automatically","undone":false,"at":ts});
+            object_mut(&mut raw_state_val["applied"])?.insert(key, rec.clone());
+            applied_records.push(rec);
+            state_dirty = true;
+            continue;
+        }
         if is_delete {
             touched_paths.insert(rel.clone(), None);
             items.retain(|m| field(m, "id") != mem_id);
@@ -1315,6 +1449,68 @@ mod tests{
         write(root,&a,Some("external")).unwrap();
         assert!(recover(root).is_err());
         assert_eq!(read(root,&a).unwrap().as_deref(),Some("external"));
+    }
+    #[test]
+    fn recall_only_injects_matching_notes_and_pinned_context() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = SharedStoreState { home_dir: tmp.path().into() };
+        let save = |body: Value| memory_write(&state, "save", &body).unwrap();
+        save(json!({"file":"ui","scope":"global","description":"聊天界面","text":"圆角使用公共组件"}));
+        save(json!({"file":"music","scope":"global","description":"音乐偏好","text":"喜欢说唱"}));
+        save(json!({"file":"pinned","scope":"global","description":"固定规则","text":"保留签名","mode":"always"}));
+        let q = |message:&str| memory_write(&state, "context", &json!({
+            "recall_only":true,"message":message,"limit":10
+        })).unwrap();
+        let result = q("帮我修改聊天界面");
+        let text = result["text"].as_str().unwrap();
+        assert!(text.contains("圆角使用公共组件"));
+        assert!(text.contains("保留签名"));
+        assert!(!text.contains("喜欢说唱"));
+        assert_eq!(result["listed"], 1);
+        assert_eq!(q("继续")["listed"], 0);
+        assert_eq!(q("继续")["always"], 1);
+    }
+
+    #[test]
+    fn recall_stays_in_project_and_has_bounded_output() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = SharedStoreState { home_dir: tmp.path().into() };
+        let project_a = tmp.path().join("alpha").to_string_lossy().into_owned();
+        let project_b = tmp.path().join("beta").to_string_lossy().into_owned();
+        for n in 0..6 {
+            memory_write(&state, "save", &json!({"file":format!("layout-{n}"),"scope":"project","project":project_a,
+                "description":"layout", "text":"A".repeat(3000)})).unwrap();
+        }
+        memory_write(&state, "save", &json!({"file":"layout","scope":"project","project":project_b,
+            "description":"layout","text":"B_PRIVATE"})).unwrap();
+        let result = memory_write(&state,"context",&json!({"recall_only":true,"message":"layout",
+            "project":project_a,"limit":50})).unwrap();
+        let text = result["text"].as_str().unwrap();
+        assert_eq!(result["listed"], 3);
+        assert!(text.chars().count() <= 2600);
+        assert!(text.contains('…'));
+        assert!(!text.contains("B_PRIVATE"));
+        let no_project = memory_write(&state,"context",&json!({"recall_only":true,"message":"layout"})).unwrap();
+        assert_eq!(no_project["text"], "");
+    }
+
+    #[test]
+    fn app_memory_output_saves_updates_and_ignores_replays() {
+        let tmp=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:tmp.path().into()};
+        let sync = |text: &str| memory_write(&state,"sync",&json!({
+            "write_only":true,"agent":"codex","turns":[{"role":"assistant","text":text}]
+        })).unwrap();
+        let first = "```antigem-memory\nfile: preference.md\nscope: global\n---\nfirst\n```";
+        let update = "```antigem-memory\nfile: preference.md\nscope: global\n---\nupdated\n```";
+        assert_eq!(sync(first)["applied"][0]["action"],"saved");
+        assert_eq!(sync(update)["applied"][0]["action"],"updated");
+        assert_eq!(sync(first)["count"],0);
+        assert_eq!(sync("```antigem-memory\nfile: preference.md\nscope: global\ndelete: true\n```")["applied"][0]["action"],"error");
+        assert_eq!(sync("```antigem-memory\nfile: unsafe.md\nscope: project\n---\nno project\n```")["applied"][0]["action"],"error");
+        assert_eq!(sync("~~~md\n```antigem-memory\nfile: example.md\nscope: global\n---\nexample\n```\n~~~")["count"],0);
+        assert_eq!(sync("```antigem-memory\nfile: incomplete.md\nscope: global\n---\nincomplete")["count"],0);
+        assert!(read(tmp.path(), &format!("{MEM}/global/preference.md")).unwrap().unwrap().contains("updated"));
     }
     #[test]
     fn native_import_provenance_survives_user_edits(){

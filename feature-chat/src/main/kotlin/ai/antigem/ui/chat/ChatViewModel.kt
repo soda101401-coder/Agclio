@@ -39,6 +39,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1391,6 +1393,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return SendMessageResult.QUEUED_FOR_UPLOAD
     }
 
+    private val recallSendGate = Mutex()
+
     private fun sendNow(
         content: String,
         paseoTurnBehavior: String? = null,
@@ -1417,9 +1421,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (content.isBlank() && batchAttachments.isEmpty()) {
             return SendMessageResult.REJECTED
         }
+        val memoryAgent = origin.agent ?: newChatAgent.value
+        val memoryStartedAt = System.currentTimeMillis()
+        val memoryScope = if (!ai.antigem.data.memory.AgentMemory.enabled.value ||
+            !ai.antigem.data.memory.AgentMemory.canRecall(memoryAgent) || origin.paseo || origin.cloud) null
+        else if (AuthPreferences.isRemoteEndpoint()) ai.antigem.data.memory.MemoryBridgeClient.storageScope()
+        else origin.localRuntimeId?.takeIf { it.isNotBlank() }?.let {
+            ai.antigem.data.local.RustPublicServices.memoryScope(it)
+        }
+        val memoryPreviousIds = if (memoryScope == null) emptySet() else messages.value
+            .filter { it.role == MessageRole.ASSISTANT && it.conversationId == origin.conversationId }
+            .map { it.id }.toSet()
+        fun armMemory(id: String) {
+            if (memoryScope != null && !content.trimStart().startsWith("/")) {
+                ai.antigem.data.agent.MemorySync.arm(id, memoryAgent, memoryScope, memoryStartedAt, memoryPreviousIds)
+            }
+        }
         val recovered = java.util.concurrent.atomic.AtomicBoolean(false)
         val recoverUnsent: (String) -> Unit = { failedId ->
             if (recovered.compareAndSet(false, true)) viewModelScope.launch(Dispatchers.Main) {
+                ai.antigem.data.agent.MemorySync.disarm(failedId, memoryStartedAt)
                 val focused = store.currentConversation.value?.id == failedId
                 if (focused) {
                     _attachments.update { current -> (batchAttachments + current).distinctBy { it.id } }
@@ -1449,6 +1470,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 acpBackend.sendPromptWithReceipt(id, prompt, batchAttachments, recoverUnsent)
             }.getOrDefault(false)
             if (!ok) return SendMessageResult.REJECTED
+            armMemory(id)
             rememberCopies(id, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin, batchAttachments)
             return finishDirectSubmission(origin.attachmentIds)
         }
@@ -1536,7 +1558,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val localFacts = facts != null
         // Expanded custom prompts are model input, not a CLI slash operation.
         val nativeSlash = typed.trimStart().startsWith("/") && (typed == content || origin.agent == AgentKind.AGY)
-        val ctxAgent = origin.agent?.name
+        val ctxAgent = (origin.agent ?: newChatAgent.value).name
         val ctxModel = backendRegistry.backendOf(origin.agent).selectedModelId.value.takeIf { it.isNotBlank() }
         val ctxWorkspace = currentConversation.value?.workspaceUri
         val (prompt, fp) = if (nativeSlash) expanded to null else
@@ -1545,7 +1567,60 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 includeBuiltIn = localFacts, facts = facts,
                 agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace
             )
-        val wantsMemory = !nativeSlash && origin.agent != null &&
+        val localRecall = !nativeSlash && localFacts && !isCurrentChatActivelyRunning.value &&
+            content.isNotBlank() && memoryScope?.startsWith("session:local:") == true
+        if (localRecall && memoryScope != null) {
+            val backend = backendRegistry.backendOf(origin.agent)
+            viewModelScope.launch(Dispatchers.Main) {
+                recallSendGate.withLock {
+                    // Recall must never retarget an already composed message or delay native steering.
+                    fun sameDestination() = !nativeTerminalOpen && origin.snapshot().matchesDestination(currentSendOrigin().snapshot())
+                    if (!sameDestination()) {
+                        recoverUnsent(chatId.orEmpty())
+                        return@withLock
+                    }
+                    val recall = if (!isCurrentChatActivelyRunning.value &&
+                        ai.antigem.data.memory.AgentMemory.canRecall(memoryAgent)) {
+                        ai.antigem.data.memory.MemoryBridgeClient.recall(
+                            ctxWorkspace, content, memoryScope, ai.antigem.data.memory.AgentMemory.listLimit.value
+                        )
+                    } else null
+                    if (!sameDestination()) {
+                        recoverUnsent(chatId.orEmpty())
+                        return@withLock
+                    }
+                    val securityPending = _confirmedComposerChoices.value.any { (key, value) ->
+                        key.binding.backend === sendBackend && value.inFlight != null && value.securityScope != null &&
+                            (key.binding.conversationId == origin.conversationId ||
+                                (value.securityScope != ai.antigem.data.agent.AgentControlScope.SESSION &&
+                                    key.binding.scope == sendBackend?.confirmedChatOptionsScope()))
+                    }
+                    if (securityPending) {
+                        recoverUnsent(chatId.orEmpty())
+                        return@withLock
+                    }
+                    val memText = ai.antigem.data.memory.AgentMemory.recallText(chatId, memoryScope, recall)
+                        .takeIf { !isCurrentChatActivelyRunning.value && ai.antigem.data.memory.AgentMemory.canRecall(memoryAgent) }
+                    val finalPrompt = if (memText != null) {
+                        val hidden = PromptExpansion.hidden(memText)
+                        if (memoryAgent == AgentKind.DSH) "$prompt\n\n$hidden" else "$hidden\n\n$prompt"
+                    } else prompt
+                    val ok = runCatching {
+                        backend.sendMessageWithReceipt(finalPrompt, onNotSent = recoverUnsent) { acceptedId ->
+                            armMemory(acceptedId)
+                            if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
+                                gc.markAccepted(acceptedId, fp, includeBuiltIn = localFacts, facts = facts,
+                                    agent = ctxAgent, modelId = ctxModel, workspaceUri = ctxWorkspace)
+                            ai.antigem.data.memory.AgentMemory.markRecall(acceptedId, memoryScope, memText)
+                        }
+                    }.getOrDefault(false)
+                    if (ok) rememberCopies(chatId, refs, origin, batchAttachments)
+                    else recoverUnsent(chatId.orEmpty())
+                }
+            }
+            return SendMessageResult.SUBMITTED
+        }
+        val wantsMemory = AuthPreferences.isRemoteEndpoint() && !nativeSlash && origin.agent != null &&
             ai.antigem.data.memory.AgentMemory.wants(chatId, origin.agent)
         if (wantsMemory) {
             val agent = origin.agent!!
@@ -1566,6 +1641,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 } else prompt
                 val ok = runCatching {
                     backendRegistry.backendOf(agent).sendMessageWithReceipt(finalPrompt, onNotSent = recoverUnsent) { acceptedId ->
+                        armMemory(acceptedId)
                         if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
                             gc.markAccepted(
                                 acceptedId, fp, includeBuiltIn = localFacts, facts = facts,
@@ -1581,6 +1657,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
         val dispatched = runCatching {
             backendRegistry.backendOf(origin.agent).sendMessageWithReceipt(prompt, onNotSent = recoverUnsent) { acceptedId ->
+                armMemory(acceptedId)
                 if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
                     gc.markAccepted(
                         acceptedId, fp, includeBuiltIn = localFacts, facts = facts,
@@ -1702,6 +1779,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     override suspend fun loadCodexMessages(conversationId: String): List<ChatMessage> =
         codexBackend.loadMessages(conversationId)
     suspend fun loadPaseoMessages(conversationId: String): List<ChatMessage> = paseoBackend.loadMessages(conversationId)
+    override suspend fun loadMemoryMessages(conversation: Conversation): List<ChatMessage> =
+        when {
+            conversation.acpProvider != null -> acpBackend.sessions.value[conversation.id]?.transcript?.messages.orEmpty()
+            conversation.paseo -> loadPaseoMessages(conversation.id)
+            conversation.agent == AgentKind.DSH -> loadDshMessages(conversation.id)
+            else -> super.loadMemoryMessages(conversation)
+        }
 
     /** Sidebar export / share of a DSH chat that is not open. */
     suspend fun loadDshMessages(conversationId: String): List<ChatMessage> = dshBackend.loadMessages(conversationId)

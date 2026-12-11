@@ -3,7 +3,10 @@ package ai.antigem.data.memory
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.remote.BridgeHttpClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -15,13 +18,18 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.net.URLEncoder
+import kotlin.coroutines.resume
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
@@ -157,6 +165,45 @@ object MemoryBridgeClient {
         }
     }
 
+    /** Optional local recall: the native turn must proceed even if storage is slow or unavailable. */
+    suspend fun recall(project: String?, message: String, scope: String, limit: Int): String? {
+        if (AuthPreferences.isRemoteEndpoint() || !scope.startsWith("session:local:") ||
+            scope.endsWith(":unavailable") || message.isBlank()) return null
+        return try {
+            val body = JSONObject().put("project", project.orEmpty())
+                .put("message", message.take(4000)).put("limit", limit.coerceIn(0, 3))
+                .put("recall_only", true)
+            val req = request("/context", scope).post(body.toString().toRequestBody(jsonType)).build()
+            withTimeoutOrNull(500L) {
+                suspendCancellableCoroutine<String?> { continuation ->
+                    val call = client.newCall(req)
+                    continuation.invokeOnCancellation { call.cancel() }
+                    call.enqueue(object : Callback {
+                        override fun onFailure(call: Call, e: IOException) {
+                            if (continuation.isActive) continuation.resume(null)
+                        }
+                        override fun onResponse(call: Call, response: Response) {
+                            val text = response.use { resp ->
+                                runCatching {
+                                    if (!resp.isSuccessful) return@runCatching null
+                                    val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                                    if (obj["recall_v1"]?.jsonPrimitive?.booleanOrNull != true ||
+                                        obj["success"]?.jsonPrimitive?.booleanOrNull != true) null
+                                    else obj["text"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                                }.getOrNull()
+                            }
+                            if (continuation.isActive) continuation.resume(text)
+                        }
+                    })
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /** Scans assistant replies for ```antigem-memory blocks and commits any new changes atomically. */
     suspend fun sync(
         chatId: String,
@@ -178,6 +225,7 @@ object MemoryBridgeClient {
             .put("title", title)
             .put("turns", arr)
             .put("history", history)
+            .put("write_only", true)
         return post("/sync", body, syncClient, scope).mapCatching { obj ->
             obj.field<List<Applied>>("applied").orEmpty()
         }
