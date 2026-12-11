@@ -3094,7 +3094,7 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int) {
 
     val scrollState = rememberScrollState()
     Surface(
-        shape = RoundedCornerShape(AgclioDesign.radius.md),
+        shape = RoundedCornerShape(AgclioDesign.radii.md),
         color = scheme.surface,
         border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
         modifier = Modifier.fillMaxWidth()
@@ -3630,10 +3630,6 @@ private fun A2UiHeatmapView(node: A2UiNode.Heatmap) {
                                     if (ratio <= 0f) scheme.surfaceVariant.copy(alpha = 0.65f)
                                     else scheme.primary.copy(alpha = 0.18f + 0.82f * ratio)
                                 )
-                                .let { m ->
-                                    if (isSel) m.background(Color.Transparent)
-                                    else m
-                                }
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
