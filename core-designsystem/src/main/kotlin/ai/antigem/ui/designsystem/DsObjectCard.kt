@@ -44,6 +44,7 @@ fun DsObjectCard(
     onCheckedChange: ((Boolean) -> Unit)? = null,
     menuLabel: String = "更多操作",
     menu: (@Composable ColumnScope.() -> Unit)? = null,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     var menuOpen by remember { mutableStateOf(false) }
@@ -107,6 +108,7 @@ fun DsObjectCard(
                 }
             }
         }
+        footer?.let { it() }
     }
 }
 

@@ -470,90 +470,69 @@ private fun ProviderSummaryRow(
     onEdit: () -> Unit,
     onRemove: () -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = row.entry.displayName,
-                    style = AgclioDesign.typography.rowTitle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = buildString {
-                        append(row.entry.provider)
-                        row.currentProtocol?.let { append(" · ").append(protocolDisplayName(it)) }
-                        if (row.currentModels.isNotEmpty()) append(" · ${row.currentModels.size} 个自定义模型")
-                    },
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            val (pillText, pillTone) = when {
-                !row.entry.error.isNullOrBlank() -> "配置异常" to DsStatusTone.DANGER
-                row.credential?.configured == true -> "已配 Key" to DsStatusTone.SUCCESS
-                row.active -> "已就绪" to DsStatusTone.SUCCESS
-                else -> "待配 Key" to DsStatusTone.WARNING
-            }
-            DsStatusPill(label = pillText, tone = pillTone)
-        }
-
-        if (!row.currentBaseUrl.isNullOrBlank()) {
-            Text(
-                text = "Base URL: ${row.currentBaseUrl}",
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        row.credential?.masked?.let { masked ->
-            Text(
-                text = "凭证: $masked${row.credential.source?.let { " ($it)" }.orEmpty()}",
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        row.entry.error?.let { err ->
-            Text(
-                text = err,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-
-        if (canEdit || row.removable) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val stateLabel = when {
+        !row.entry.error.isNullOrBlank() -> "配置异常"
+        row.credential?.configured == true -> "已配 Key"
+        row.active -> "已就绪"
+        else -> "待配 Key"
+    }
+    val meta = buildString {
+        append(row.entry.provider)
+        row.currentProtocol?.let { append(" · ").append(protocolDisplayName(it)) }
+        if (row.currentModels.isNotEmpty()) append(" · ${row.currentModels.size} 个自定义模型")
+        append(" · ").append(stateLabel)
+    }
+    ai.antigem.ui.designsystem.DsObjectCard(
+        title = row.entry.displayName,
+        meta = meta,
+        menuLabel = "提供方操作",
+        menu = if (canEdit || row.removable) {
+            {
                 if (canEdit) {
-                    DsButton(
-                        text = "编辑配置",
-                        kind = DsButtonKind.SECONDARY,
-                        leadingIcon = DsRoundedIcons.Edit,
+                    ai.antigem.ui.designsystem.DsActionItem(
+                        text = { Text("编辑配置") },
+                        leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
                         enabled = !busy,
-                        onClick = onEdit
+                        onClick = onEdit,
                     )
                 }
                 if (row.removable) {
-                    DsButton(
-                        text = "移除",
-                        kind = DsButtonKind.DANGER,
-                        leadingIcon = DsRoundedIcons.Delete,
+                    ai.antigem.ui.designsystem.DsActionItem(
+                        text = { Text("移除") },
+                        leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
+                        destructive = true,
                         enabled = !busy,
-                        onClick = onRemove
+                        onClick = onRemove,
                     )
                 }
             }
-        }
-    }
+        } else null,
+        footer = {
+            row.currentBaseUrl?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    text = "Base URL: $it",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            row.credential?.masked?.let { masked ->
+                Text(
+                    text = "凭证: $masked${row.credential.source?.let { src -> " ($src)" }.orEmpty()}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            row.entry.error?.let { err ->
+                Text(
+                    text = err,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        },
+    )
 }
 
 @Composable
