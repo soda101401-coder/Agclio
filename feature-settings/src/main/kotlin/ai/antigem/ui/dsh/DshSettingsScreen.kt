@@ -375,14 +375,11 @@ private fun DshAccountPage(backend: DshChatBackend) {
                         Spacer(Modifier.height(12.dp))
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        DsButton(
-                            text = "退出登录",
-                            kind = DsButtonKind.DANGER,
-                            leadingIcon = DsRoundedIcons.Logout,
-                            onClick = { confirmSignOut = true }
-                        )
-                    }
+                    ai.antigem.ui.designsystem.DsDangerRow(
+                        label = "退出登录",
+                        detail = "需确认",
+                        onClick = { confirmSignOut = true },
+                    )
 
                     accountState.links?.let { links ->
                         Spacer(Modifier.height(10.dp))
