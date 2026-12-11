@@ -1,5 +1,7 @@
 # 构建 Agclio
 
+本文供编译、构建与发布专责人员使用；常规开发人员只提交 main，不执行这些任务。
+
 正式 ARM64 构建使用 JDK 21、Android SDK、NDK 28.2.13676358、Rust 1.99.1（根目录 rust-toolchain.toml）、Python ≥3.12、Git、make 和必要 Linux 工具。工程编译验证与 APK 打包可在具备完整工具链的 Linux 构建宿主执行，也可使用 GitHub Actions；手机主要用于安装和真机验收。本地与远程受管 Bridge 均由 Rust Workspace 提供；Go 工程已退出当前源码树与构建任务。Linux 服务器使用独立的 Linux server artifacts 工作流，不复用 Android ELF。
 安装 SDK Platform 37.1、SDK Platform 36 和 Build Tools 36.0.0，并通过 `ANDROID_HOME` 指定 SDK 路径。
 Gradle 版本由仓库中的 Wrapper 固定。
@@ -74,8 +76,37 @@ cargo xtask apk --mode release-fast --rust-jni-dir /absolute/path/to/jniLibs --p
 
 - 日常保留 Gradle Build Cache、Configuration Cache、Kotlin 增量编译与 Cargo 缓存，不无故 clean。按宿主资源选择并发和 JVM 参数，以相同工具链和任务的实测判断收益。
 - 原生输入按完整指纹复用，Kotlin/UI 修改不应触发未变化的 Rust 或第三方组件重建。Android 交叉编译走 `cargo xtask`；独立 Linux 与 Termux 不混用不兼容二进制；Codex Cloud 复用现有 CLI，不独立编译其上游依赖树。
-- 编译、模块测试、Rust 宿主验证、Android 交叉验证和 APK 打包按实际任务选择，命令及 CI profile 见 [开发验证矩阵](CONTRIBUTING.md#3-验证矩阵)。不以全量 APK 构建替代编译检查。
+- 编译、模块测试、Rust 宿主验证、Android 交叉验证和 APK 打包按实际任务选择，命令及 CI profile 见 [编译与验证矩阵](#编译与验证矩阵)。不以全量 APK 构建替代编译检查。
 - 构建并发布 APK 前记录完整提交 SHA、源分支、工作区状态、versionCode 与产物校验信息；APK、Linux rootfs、CLI 和原生组件独立更新，保留版本兼容及来源校验。
+
+## 编译与验证矩阵
+
+由编译构建专责人员按改动范围选择验证。静态检查不等于实际编译或真机验收。
+
+| 改动 | 命令 |
+|---|---|
+| Kotlin 编译（Release） | `./gradlew --continue --parallel --max-workers=2 compileReleaseKotlin compileReleaseJavaWithJavac compileKotlin compileJava` |
+| Kotlin 编译（Debug） | `./gradlew --continue --parallel --max-workers=2 compileDebugKotlin compileDebugJavaWithJavac compileKotlin compileJava` |
+| 模块回归测试 | `./gradlew --continue testReleaseUnitTest -x :app:testReleaseUnitTest :core-domain:test :core-protocol:test -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false` |
+| Rust 工作区验证 | `CARGO_BUILD_JOBS=4 cargo xtask rust-validate` |
+| Rust + NDK 交叉验证 | `cargo xtask rust-validate --ndk "$ANDROID_HOME/ndk/28.2.13676358"` |
+| UI 设计系统 | `python3 scripts/check_ui_design_system.py --self-test` 与 `python3 scripts/check_ui_design_system.py --base <基线条目>` |
+| 聊天样式截图 | `./gradlew :core-ui-components:updateDebugChatStylesDefaultTestSuite -Pandroid.experimental.enableScreenshotTest=true -Pandroid.experimental.testSuiteSupport=true` |
+
+云端验证使用 `CI Verification`（`.github/workflows/ci-verify.yml`），手动触发时可按改动选择 profile：
+
+| profile | 覆盖 |
+|---|---|
+| `normal` | Kotlin 编译 + 模块回归测试 + Rust 验证 + UI 设计系统检查 |
+| `release-compile` | 只编译 Release 生产代码及 JVM 模块；不运行测试、不打包 |
+| `debug-check` | Debug 编译 + 回归测试 |
+| `runtime-only` | 终端/运行环境相关模块编译与单测 |
+| `chat-previews` | 聊天样式截图渲染与产物上传 |
+| `rust-only` | 仅 Rust 工作区验证 |
+| `rust-edition-audit` | Rust 验证 + Android NDK 交叉编译 |
+| `ui-only` | 仅 UI 设计系统检查 |
+
+云端验证使用 main 的指定提交；启动长时任务前检查是否已有同类进程。
 
 ## CI 与正式发布
 

@@ -1,20 +1,10 @@
 # 参与开发
 
-本文件补充 [AGENTS.md](../AGENTS.md) 中未展开的操作细节：环境要求、提交规范、验证矩阵与发布流程。规则冲突时以 AGENTS.md 为准。
+本文件说明开发与提交规范；全局规则以 [AGENTS.md](../AGENTS.md) 为准。
 
 ## 1. 环境要求
 
-编译验证可在具备完整工具链的 Linux 构建宿主或 GitHub Actions 执行。手机主要用于安装和真机验收。编译检查与 APK 打包是不同任务。
-
-| 组件 | 版本 |
-|---|---|
-| JDK | 21（Temurin） |
-| Android SDK Platform | `android-36`、`android-37.1` |
-| Build Tools | `36.0.0` |
-| NDK | `28.2.13676358` |
-| Rust | `1.99.1`（根目录 `rust-toolchain.toml` 固定） |
-| Python | ≥ 3.12 |
-| 其他 | Git、make、必要 Linux 工具 |
+开发人员无需配置编译构建工具链。
 
 获取仓库：
 
@@ -43,34 +33,9 @@ cd Agclio
 - 一个提交只做一件事；说明用中文或英文均可，正文写清验证结果。
 - 提交前核对 `git status`，不要把临时脚本、构建产物、签名材料带入。
 
-## 3. 验证矩阵
+## 3. 静态检查
 
-按改动范围选择最小充分验证。静态检查不等于最终验收，未验证项要在交付说明中列出。
-
-| 改动 | 命令 |
-|---|---|
-| Kotlin 编译（Release） | `./gradlew --continue --parallel --max-workers=2 compileReleaseKotlin compileReleaseJavaWithJavac compileKotlin compileJava` |
-| Kotlin 编译（Debug） | `./gradlew --continue --parallel --max-workers=2 compileDebugKotlin compileDebugJavaWithJavac compileKotlin compileJava` |
-| 模块回归测试 | `./gradlew --continue testReleaseUnitTest -x :app:testReleaseUnitTest :core-domain:test :core-protocol:test -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false` |
-| Rust 工作区验证 | `CARGO_BUILD_JOBS=4 cargo xtask rust-validate` |
-| Rust + NDK 交叉验证 | `cargo xtask rust-validate --ndk "$ANDROID_HOME/ndk/28.2.13676358"` |
-| UI 设计系统 | `python3 scripts/check_ui_design_system.py --self-test` 与 `python3 scripts/check_ui_design_system.py --base <基线条目>` |
-| 聊天样式截图 | `./gradlew :core-ui-components:updateDebugChatStylesDefaultTestSuite -Pandroid.experimental.enableScreenshotTest=true -Pandroid.experimental.testSuiteSupport=true` |
-
-云端验证使用 `CI Verification`（`.github/workflows/ci-verify.yml`），手动触发时可按改动选择 profile：
-
-| profile | 覆盖 |
-|---|---|
-| `normal` | Kotlin 编译 + 模块回归测试 + Rust 验证 + UI 设计系统检查 |
-| `release-compile` | 只编译 Release 生产代码及 JVM 模块；不运行测试、不打包 |
-| `debug-check` | Debug 编译 + 回归测试 |
-| `runtime-only` | 终端/运行环境相关模块编译与单测 |
-| `chat-previews` | 聊天样式截图渲染与产物上传 |
-| `rust-only` | 仅 Rust 工作区验证 |
-| `rust-edition-audit` | Rust 验证 + Android NDK 交叉编译 |
-| `ui-only` | 仅 UI 设计系统检查 |
-
-云端验证使用 main 的指定提交；启动长时任务前检查是否已有同类进程。
+开发人员按改动范围执行静态检查，核对差异和文档；不执行编译、构建或发布。编译验证由专责人员按 [构建与验证规范](build-zh-cn.md#编译与验证矩阵) 执行。
 
 ## 4. 版本与发布
 
