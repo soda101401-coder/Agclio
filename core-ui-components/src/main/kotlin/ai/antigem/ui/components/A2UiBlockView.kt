@@ -27,6 +27,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -3712,12 +3713,10 @@ private fun A2UiHeatmapView(node: A2UiNode.Heatmap) {
                                 ) { selectedCell = if (selectedCell == flatIdx) -1 else flatIdx }
                         ) {
                             if (isSel) {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = Color.Transparent,
-                                    border = BorderStroke(1.5.dp, scheme.onSurface),
-                                    modifier = Modifier.size(cellSize)
-                                ) {}
+                                Spacer(
+                                    Modifier.matchParentSize()
+                                        .border(1.5.dp, scheme.onSurface, RoundedCornerShape(4.dp))
+                                )
                             }
                         }
                     }
