@@ -174,8 +174,24 @@ private class InteractiveWebPageView(
     val bridge = InteractiveUiJsBridge(context, onToast)
 }
 
-/**
- * Injects a lightweight ResizeObserver + runtime error bridge into both full HTML documents
+/** Maps a guest/shared-project path (or a workspace-relative one) to the app-readable host file. */
+private fun resolvePreviewFile(context: android.content.Context, raw: String): File {
+    val trimmed = raw.removePrefix("file://").trim().trim('"', '\'')
+    val absolute = if (trimmed.startsWith("/")) {
+        trimmed
+    } else {
+        val workspace = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path
+            ?.removePrefix("file://")
+            ?.trimEnd('/')
+        if (workspace.isNullOrBlank()) trimmed else "$workspace/$trimmed"
+    }
+    val host = runCatching {
+        ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(context, absolute)
+    }.getOrDefault(absolute)
+    return File(host)
+}
+
+/** Injects a lightweight ResizeObserver + runtime error bridge into both full HTML documents
  * and HTML fragments so inline cards size cleanly to content without nested scroll fighting.
  */
 internal fun buildInteractiveDocument(htmlCode: String, isDark: Boolean): String {
@@ -336,7 +352,11 @@ fun InteractiveUiView(
     var fileMissing by remember(spec.filePath) { mutableStateOf(false) }
     var fileTick by remember(spec.filePath) { mutableIntStateOf(0) }
 
-    val watchedFile = remember(spec.filePath) { spec.filePath?.let(::File) }
+    // 预览块里的 file: 是运行环境里的路径（guest），直接 File() 在 App 侧读不到；
+    // 先映射回 App 可读的宿主路径，否则永远停在「等待本地文件」。
+    val watchedFile = remember(spec.filePath, context) {
+        spec.filePath?.let { resolvePreviewFile(context, it) }
+    }
     if (watchedFile != null) {
         DisposableEffect(watchedFile.absolutePath) {
             val parent = watchedFile.parentFile
