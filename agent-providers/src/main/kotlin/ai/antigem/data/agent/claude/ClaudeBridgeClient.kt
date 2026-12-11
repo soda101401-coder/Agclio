@@ -6,7 +6,8 @@ import ai.antigem.data.local.RustClaudeRuntime
 import kotlinx.coroutines.CancellationException
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.RemoteServerManager
-import ai.antigem.data.agent.remoteComponentJob
+import ai.antigem.data.agent.pollRemoteAgentCliJob
+import ai.antigem.data.agent.startRemoteAgentCliJob
 import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -518,17 +519,17 @@ class ClaudeBridgeClient(
         nativeManage<ClaudeCommandOutput>("plugin", args = org.json.JSONObject().put("action", action).put("body", org.json.JSONObject(ClaudeJson.encodeToString(body))), targetRuntimeId = targetRuntimeId)
             ?: post("/plugins/$action", ClaudeJson.encodeToString(body))
 
-    suspend fun cliJob(): Result<ClaudeCliJob?> =
-        if (managedRemote()) runCatching {
-            remoteComponentJob("claude")?.let { job ->
-                if (!job.running && job.exit_code == 0)
-                    job.copy(log = job.log + "\n请在任务结束后重启远程服务以启用新版本。")
-                else job
-            }
-        } else if (AuthPreferences.isRemoteEndpoint()) get<ClaudeCliJobResponse>("/cli/job").mapCatching {
+    suspend fun cliJob(): Result<ClaudeCliJob?> = pollRemoteAgentCliJob(
+        agent = "claude",
+        managedRemote = managedRemote(),
+        managedComponent = true,
+        completedNotice = "\n请在任务结束后重启远程服务以启用新版本。",
+    ) {
+        get<ClaudeCliJobResponse>("/cli/job").getOrThrow().let {
             check(it.success) { it.error ?: "CLI 任务不可用" }
             it.job
-        } else Result.failure(IllegalStateException("Local CLI jobs belong to APP components"))
+        }
+    }
 
     /** Saves an attachment of chat [sessionId] on the bridge; Claude is given its path. */
     suspend fun saveAttachment(sessionId: String, name: String, mimeType: String, base64: String): Result<ClaudeSavedAttachment> =
@@ -538,15 +539,17 @@ class ClaudeBridgeClient(
         ?: call(Request.Builder().url(url("/sandbox")).get().build(), slowClient)
 
     /** action: install | update */
-    suspend fun startCliJob(action: String): Result<ClaudeCliJob> {
-        if (action !in setOf("install", "update")) return Result.failure(IllegalArgumentException("Invalid CLI action"))
-        return if (managedRemote()) runCatching {
-            check(context?.let(RemoteServerManager::usesManagedRustClaudeComponent) == true) { "自定义 Claude 路径由服务器管理员更新。" }
-            checkNotNull(remoteComponentJob("claude", action))
-        } else if (AuthPreferences.isRemoteEndpoint()) post<ClaudeCliJobResponse>("/cli/$action").mapCatching {
+    suspend fun startCliJob(action: String): Result<ClaudeCliJob> = startRemoteAgentCliJob(
+        agent = "claude",
+        displayName = "Claude",
+        action = action,
+        managedRemote = managedRemote(),
+        managedComponent = context?.let(RemoteServerManager::usesManagedRustClaudeComponent) == true,
+    ) {
+        post<ClaudeCliJobResponse>("/cli/$action").getOrThrow().let {
             check(it.success) { it.error ?: (if (action == "install") "安装" else "更新") + "无法启动" }
             checkNotNull(it.job) { "CLI 未返回组件任务" }
-        } else Result.failure(IllegalStateException("Local CLI jobs belong to APP components"))
+        }
     }
 
     /**

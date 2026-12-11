@@ -1,7 +1,8 @@
 package ai.antigem.data.agent.codex
 
 import ai.antigem.data.agent.AgentCliJobResponse
-import ai.antigem.data.agent.remoteComponentJob
+import ai.antigem.data.agent.pollRemoteAgentCliJob
+import ai.antigem.data.agent.startRemoteAgentCliJob
 import ai.antigem.data.local.RustCodexRuntime
 import android.content.Context
 
@@ -494,28 +495,24 @@ class CodexBridgeClient(
     }
 
     /** Starts installing ("install") or updating ("update") Codex on the server. */
-    suspend fun startCliJob(action: String): Result<CodexCliJob> = runCatching {
-        require(action in setOf("install", "update"))
-        check(AuthPreferences.isRemoteEndpoint()) { "Local CLI jobs belong to APP components" }
-        if (context != null && RemoteServerManager.usesManagedRustCodex(context)) {
-            check(RemoteServerManager.usesManagedRustCodexComponent(context)) { "自定义 Codex 路径由服务器管理员更新。" }
-            return@runCatching checkNotNull(remoteComponentJob("codex", action)) { "服务器未返回组件任务。" }
-        }
+    suspend fun startCliJob(action: String): Result<CodexCliJob> = startRemoteAgentCliJob(
+        agent = "codex",
+        displayName = "Codex",
+        action = action,
+        managedRemote = context != null && RemoteServerManager.usesManagedRustCodex(context),
+        managedComponent = context != null && RemoteServerManager.usesManagedRustCodexComponent(context),
+    ) {
         val r = CodexJson.decodeFromString<AgentCliJobResponse>(execute(post("/cli/$action", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "无法开始 $action")
         r.job ?: CodexCliJob(kind = action, running = true)
     }
 
-    suspend fun cliJob(): Result<CodexCliJob?> = runCatching {
-        check(AuthPreferences.isRemoteEndpoint()) { "Local CLI jobs belong to APP components" }
-        if (context != null && RemoteServerManager.usesManagedRustCodex(context)) {
-            if (!RemoteServerManager.usesManagedRustCodexComponent(context)) return@runCatching null
-            return@runCatching remoteComponentJob("codex")?.let { job ->
-                if (!job.running && job.exit_code == 0)
-                    job.copy(log = job.log + "\n已安装到远程组件库；请在任务结束后重启 Codex 服务以启用新版本。")
-                else job
-            }
-        }
+    suspend fun cliJob(): Result<CodexCliJob?> = pollRemoteAgentCliJob(
+        agent = "codex",
+        managedRemote = context != null && RemoteServerManager.usesManagedRustCodex(context),
+        managedComponent = context != null && RemoteServerManager.usesManagedRustCodexComponent(context),
+        completedNotice = "\n已安装到远程组件库；请在任务结束后重启 Codex 服务以启用新版本。",
+    ) {
         val r = CodexJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build()))
         if (!r.success) error(r.error ?: "无法读取 CLI 任务")
         r.job

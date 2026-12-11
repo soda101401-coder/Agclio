@@ -1,7 +1,8 @@
 package ai.antigem.data.agent.opencode
 
 import ai.antigem.data.agent.AgentCliJobResponse
-import ai.antigem.data.agent.remoteComponentJob
+import ai.antigem.data.agent.pollRemoteAgentCliJob
+import ai.antigem.data.agent.startRemoteAgentCliJob
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RustOpenCodeRuntime
 import android.content.Context
@@ -567,32 +568,28 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     }
 
     /** Local install/update is app-owned. Only a remote server owns its own job. */
-    suspend fun startCliJob(action: String): Result<OpenCodeCliJob> = runCatching {
-        require(action in setOf("install", "update"))
-        check(AuthPreferences.isRemoteEndpoint()) { "Local CLI jobs belong to APP components" }
-        if (app?.let(RemoteServerManager::usesManagedRustOpenCode) == true) {
-            check(app?.let(RemoteServerManager::usesManagedRustOpenCodeComponent) == true) { "自定义 OpenCode 路径由服务器管理员更新。" }
-            return@runCatching checkNotNull(remoteComponentJob("opencode", action)) { "服务器未返回组件任务。" }
-        }
+    suspend fun startCliJob(action: String): Result<OpenCodeCliJob> = startRemoteAgentCliJob(
+        agent = "opencode",
+        displayName = "OpenCode",
+        action = action,
+        managedRemote = app?.let(RemoteServerManager::usesManagedRustOpenCode) == true,
+        managedComponent = app?.let(RemoteServerManager::usesManagedRustOpenCodeComponent) == true,
+    ) {
         val r = OpenCodeJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/$action")).post("{}".toRequestBody(jsonType)).build()))
         if (!r.success) error(r.error ?: "无法开始 $action")
         r.job ?: OpenCodeCliJob(kind = action, running = true)
-    }.onFailure { if (it is CancellationException) throw it }
+    }
 
-    suspend fun cliJob(): Result<OpenCodeCliJob?> = runCatching {
-        check(AuthPreferences.isRemoteEndpoint()) { "Local CLI jobs belong to APP components" }
-        if (app?.let(RemoteServerManager::usesManagedRustOpenCode) == true) {
-            if (app?.let(RemoteServerManager::usesManagedRustOpenCodeComponent) != true) return@runCatching null
-            return@runCatching remoteComponentJob("opencode")?.let { job ->
-                if (!job.running && job.exit_code == 0)
-                    job.copy(log = job.log + "\n请在所有远程任务结束后重启 Rust 服务以启用新版本。")
-                else job
-            }
-        }
+    suspend fun cliJob(): Result<OpenCodeCliJob?> = pollRemoteAgentCliJob(
+        agent = "opencode",
+        managedRemote = app?.let(RemoteServerManager::usesManagedRustOpenCode) == true,
+        managedComponent = app?.let(RemoteServerManager::usesManagedRustOpenCodeComponent) == true,
+        completedNotice = "\n请在所有远程任务结束后重启 Rust 服务以启用新版本。",
+    ) {
         val r = OpenCodeJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build()))
         if (!r.success) error(r.error ?: "无法读取 CLI 任务")
         r.job
-    }.onFailure { if (it is CancellationException) throw it }
+    }
 
     // ---- provider sign-in
 

@@ -55,6 +55,42 @@ private val componentWatchClient by lazy {
     componentClient.newBuilder().readTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
 }
 
+/** Shared remote CLI install/update entry used by Claude, Codex, and OpenCode bridge clients. */
+internal suspend fun startRemoteAgentCliJob(
+    agent: String,
+    displayName: String,
+    action: String,
+    managedRemote: Boolean,
+    managedComponent: Boolean,
+    legacyStart: suspend () -> AgentCliJob,
+): Result<AgentCliJob> = runCatching {
+    require(action in setOf("install", "update")) { "Invalid CLI action" }
+    check(AuthPreferences.isRemoteEndpoint()) { "Local CLI jobs belong to APP components" }
+    if (managedRemote) {
+        check(managedComponent) { "自定义 $displayName 路径由服务器管理员更新。" }
+        return@runCatching checkNotNull(remoteComponentJob(agent, action)) { "服务器未返回组件任务。" }
+    }
+    legacyStart()
+}.onFailure { if (it is CancellationException) throw it }
+
+/** Shared remote CLI job status poll used by Claude, Codex, and OpenCode bridge clients. */
+internal suspend fun pollRemoteAgentCliJob(
+    agent: String,
+    managedRemote: Boolean,
+    managedComponent: Boolean,
+    completedNotice: String,
+    legacyPoll: suspend () -> AgentCliJob?,
+): Result<AgentCliJob?> = runCatching {
+    check(AuthPreferences.isRemoteEndpoint()) { "Local CLI jobs belong to APP components" }
+    if (managedRemote) {
+        if (!managedComponent) return@runCatching null
+        return@runCatching remoteComponentJob(agent)?.let { job ->
+            if (!job.running && job.exit_code == 0) job.copy(log = job.log + completedNotice) else job
+        }
+    }
+    legacyPoll()
+}.onFailure { if (it is CancellationException) throw it }
+
 /** Native remote component service owns jobs; adapt its snapshot to the existing Agent UI. */
 internal suspend fun remoteComponentJob(agent: String, action: String? = null,
     expectedId: String? = null, expectedEndpoint: String? = null,
