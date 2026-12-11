@@ -1613,6 +1613,19 @@ object LinuxEnvironmentManager {
         if (argv.first() == "/bin/sh") argv
         else listOf("/bin/sh", "-c", "exec \"${'$'}@\"", "sh") + argv
 
+    // Shared Node.js and Python are mounted read-only under Crest (or live in
+    // versioned portable directories). Redirect global/user installs into the
+    // writable home prefixes already on GUEST_PATH without setting PIP_USER=1,
+    // which would break pip inside Python virtualenvs.
+    internal fun sharedToolUserEnv(tools: SharedTools.Binding, guestHome: String = "/root"): Map<String, String> = buildMap {
+        if (tools.guestRoot(SharedTool.NODE).isNotEmpty()) {
+            put("NPM_CONFIG_PREFIX", "$guestHome/.npm-global")
+        }
+        if (tools.guestRoot(SharedTool.PYTHON).isNotEmpty()) {
+            put("PYTHONUSERBASE", "$guestHome/.local")
+        }
+    }
+
     internal fun resolveGuestExecutable(
         runtime: RuntimeEnvironment, name: String, cwd: String, overrides: Map<String, String>
     ): String {
@@ -2064,6 +2077,7 @@ object LinuxEnvironmentManager {
             put("PATH", tools.path(GUEST_PATH))
             put("TERM", "xterm-256color")
             put("TMPDIR", "/tmp")
+            putAll(sharedToolUserEnv(tools))
             tools.guestRoot(SharedTool.JAVA).takeIf(String::isNotEmpty)?.let { put("JAVA_HOME", it) }
             tools.guestRoot(SharedTool.GIT).takeIf(String::isNotEmpty)?.let {
                 put("GIT_EXEC_PATH", "$it/libexec/git-core")
