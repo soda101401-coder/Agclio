@@ -214,6 +214,27 @@ sealed class A2UiNode {
         val items: List<TimelineItem>,
         val title: String? = null,
     ) : A2UiNode()
+
+    /** One headline percentage in a ring, with the figure's meaning beside it. */
+    data class Gauge(
+        val value: Double,
+        val label: String,
+        val caption: String? = null,
+        val tone: A2UiTone = A2UiTone.DEFAULT,
+    ) : A2UiNode()
+
+    /** Ordered stages (修改 → 检查 → 提交 → 推送) with done/current/pending state. */
+    data class Steps(
+        val items: List<StepItem>,
+        val title: String? = null,
+    ) : A2UiNode()
+
+    /** Dense value grid: one cell per file/day, tinted by magnitude. */
+    data class Heatmap(
+        val values: List<Double>,
+        val columns: Int = 7,
+        val caption: String? = null,
+    ) : A2UiNode()
     data class TextBlock(
         val text: String,
         val style: String = "body",
@@ -618,6 +639,12 @@ data class TimelineItem(
     val status: String? = null,
 )
 
+data class StepItem(
+    val label: String,
+    /** done | current | pending */
+    val state: String = "done",
+)
+
 private fun parseCompactNode(obj: JsonObject, dataModel: JsonObject): A2UiNode? {
     val type = (obj.str("type") ?: obj.str("component")).orEmpty().lowercase()
     return when (type) {
@@ -715,6 +742,40 @@ private fun parseCompactNode(obj: JsonObject, dataModel: JsonObject): A2UiNode? 
             }.orEmpty()
             items.takeIf { it.isNotEmpty() }
                 ?.let { A2UiNode.Diff(it, resolveString(obj["title"], dataModel)) }
+        }
+        "gauge", "ring" -> {
+            val value = (obj["value"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+                ?: (obj["percent"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+                ?: return null
+            A2UiNode.Gauge(
+                value = value,
+                label = resolveString(obj["label"] ?: obj["title"], dataModel) ?: "进度",
+                caption = resolveString(obj["caption"] ?: obj["detail"], dataModel),
+                tone = A2UiTone.parse(obj.str("tone") ?: obj.str("status")),
+            )
+        }
+        "steps", "stepper", "stage_track" -> {
+            val arr = (obj["items"] ?: obj["steps"]) as? JsonArray
+            val items = arr?.mapNotNull { el ->
+                val o = el as? JsonObject ?: return@mapNotNull null
+                val label = resolveString(o["label"] ?: o["title"], dataModel) ?: return@mapNotNull null
+                StepItem(label, o.str("state")?.lowercase() ?: "done")
+            }.orEmpty()
+            items.takeIf { it.isNotEmpty() }
+                ?.let { A2UiNode.Steps(it, resolveString(obj["title"], dataModel)) }
+        }
+        "heatmap", "heat" -> {
+            val arr = (obj["values"] ?: obj["items"]) as? JsonArray
+            val values = arr?.mapNotNull { el ->
+                ((el as? JsonPrimitive)?.contentOrNull)?.toDoubleOrNull()
+            }.orEmpty()
+            values.takeIf { it.isNotEmpty() }?.let {
+                A2UiNode.Heatmap(
+                    values = it,
+                    columns = obj.str("columns")?.toIntOrNull()?.coerceIn(1, 31) ?: 7,
+                    caption = resolveString(obj["caption"], dataModel),
+                )
+            }
         }
         "timeline", "commits", "history" -> {
             val arr = (obj["items"] ?: obj["rows"]) as? JsonArray
@@ -1291,6 +1352,9 @@ private fun A2UiNodeView(
         is A2UiNode.Compare -> A2UiCompareView(node)
         is A2UiNode.Diff -> A2UiDiffView(node)
         is A2UiNode.Timeline -> A2UiTimelineView(node)
+        is A2UiNode.Gauge -> A2UiGaugeView(node)
+        is A2UiNode.Steps -> A2UiStepsView(node)
+        is A2UiNode.Heatmap -> A2UiHeatmapView(node)
         is A2UiNode.TextBlock -> A2UiTextView(
             node = node,
             resolvedText = resolveLiveText(node.template, node.text, initialDataModel, formValues)
@@ -1595,6 +1659,9 @@ private fun A2UiNode.isMajorVisualSection(): Boolean =
         this is A2UiNode.Compare ||
         this is A2UiNode.Diff ||
         this is A2UiNode.Timeline ||
+        this is A2UiNode.Gauge ||
+        this is A2UiNode.Steps ||
+        this is A2UiNode.Heatmap ||
         this is A2UiNode.KeyValue
 
 @Composable
@@ -2564,6 +2631,134 @@ private fun A2UiTimelineView(node: A2UiNode.Timeline) {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = AppColors.success)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun A2UiGaugeView(node: A2UiNode.Gauge) {
+    val scheme = MaterialTheme.colorScheme
+    val fraction = (if (node.value > 1.0) node.value / 100.0 else node.value).coerceIn(0.0, 1.0).toFloat()
+    val tint = when (node.tone) {
+        A2UiTone.SUCCESS -> AppColors.success
+        A2UiTone.WARNING -> AppColors.warning
+        A2UiTone.ERROR -> AppColors.danger
+        A2UiTone.INFO -> scheme.primary
+        else -> scheme.primary
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(76.dp)) {
+                val stroke = 7.dp.toPx()
+                drawArc(
+                    color = scheme.surfaceVariant,
+                    startAngle = -90f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+                drawArc(
+                    color = tint,
+                    startAngle = -90f,
+                    sweepAngle = 360f * fraction,
+                    useCenter = false,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+            }
+            Text(
+                text = "${(fraction * 100).roundToInt()}%",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(node.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            node.caption?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun A2UiStepsView(node: A2UiNode.Steps) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs),
+    ) {
+        node.items.forEach { step ->
+            val done = step.state == "done"
+            val current = step.state == "current"
+            val fill = when {
+                done -> AppColors.success
+                current -> scheme.primary
+                else -> scheme.surfaceVariant
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(fill),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        done -> Icon(
+                            imageVector = DsRoundedIcons.Check,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        current -> Box(
+                            Modifier.size(8.dp).clip(CircleShape).background(Color.White)
+                        )
+                        else -> Unit
+                    }
+                }
+                Text(
+                    text = step.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (done || current) scheme.onSurface else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun A2UiHeatmapView(node: A2UiNode.Heatmap) {
+    val scheme = MaterialTheme.colorScheme
+    val max = node.values.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        node.values.chunked(node.columns.coerceAtLeast(1)).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                row.forEach { value ->
+                    val ratio = (value / max).coerceIn(0.0, 1.0).toFloat()
+                    Box(
+                        Modifier
+                            .size(12.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(
+                                if (ratio <= 0f) scheme.surfaceVariant
+                                else scheme.primary.copy(alpha = 0.15f + 0.85f * ratio)
+                            )
+                    )
+                }
+            }
+        }
+        node.caption?.let {
+            Text(it, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
         }
     }
 }
