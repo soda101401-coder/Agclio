@@ -255,6 +255,16 @@
     <string name="servers_settings_screen_server_control">"Server control"</string>
     <string name="servers_settings_screen_ssh_tunnels">"SSH tunnels:"</string>
     <string name="servers_settings_screen_start">"Start"</string>
+    <string name="servers_settings_screen_connection_status">%1$s: %2$s</string>
+    <string name="servers_settings_screen_connection_online">Connected</string>
+    <string name="servers_settings_screen_address_invalid">Invalid address</string>
+    <string name="servers_settings_screen_address_not_applied">Address not applied</string>
+    <string name="servers_settings_screen_probe_testing">Testing address…</string>
+    <string name="servers_settings_screen_bridge_probe_responded">Bridge test succeeded: %1$s</string>
+    <string name="servers_settings_screen_probe_failed">Address test failed: %1$s</string>
+    <string name="servers_settings_screen_hub_probe_responded">HTTP responded (%1$s). This does not verify the Hub connection.</string>
+    <string name="servers_settings_screen_server_log_empty">No output has been read yet.</string>
+    <string name="servers_settings_screen_server_log_cached">SSH is disconnected. Only previously read output is shown.</string>
     <string name="servers_settings_screen_server_log">"Server log"</string>
     <string name="settings_dialog_the_app_isn_t_installed_termux_commands">"The app isn't installed: termux-* commands say so until you install it or choose Built-in."</string>
     <string name="settings_dialog_live_preview">"Live Preview"</string>

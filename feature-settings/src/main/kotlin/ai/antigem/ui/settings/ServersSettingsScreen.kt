@@ -128,7 +128,7 @@ private suspend fun probeHub(url: String, edge: Pair<String, String>? = null): P
         val code = try { conn.responseCode } finally { conn.disconnect() }
         when {
             code in 502..504 -> false to "代理返回 $code：它连不上 hub（agy --hub 在那个端口上跑着吗？）"
-            code in 200..499 -> true to "返回 HTTP $code"
+            code in 200..499 -> true to "HTTP $code"
             else -> false to "返回 HTTP $code"
         }
     } catch (e: Exception) {
@@ -253,6 +253,11 @@ internal fun ServersSubScreen(
     var isTestingBridge by remember { mutableStateOf(false) }
     var sshTestStatus by remember { mutableStateOf<Pair<Boolean?, String>?>(null) }
     var isTestingSsh by remember { mutableStateOf(false) }
+    LaunchedEffect(remote, tunnel, edgeName, edgeValue) {
+        hubTestStatus = null
+        bridgeTestStatus = null
+    }
+    LaunchedEffect(securityToken) { bridgeTestStatus = null }
     var saveFeedback by remember { mutableStateOf<String?>(null) }
     var saveIsError by remember { mutableStateOf(false) }
     var applying by remember { mutableStateOf(false) }
@@ -574,11 +579,17 @@ internal fun ServersSubScreen(
         else -> "server"
     }
     val rustHostStatus by LocalServerManager.rustHostStatus.collectAsState()
-    val liveBridge = if (remote)
-        runtime == activeRuntime && bridgeText.trim().trimEnd('/') == currentBridgeUrl.trim().trimEnd('/') && isBridgeOnline
+    val bridgePort = ai.antigem.data.preferences.AppBuildConfig.bridgePort
+    val hubPort = ai.antigem.data.preferences.AppBuildConfig.hubPort
+    val bridgeAddress = AuthPreferences.normalizeServerUrl(bridgeText, bridgePort)
+    val hubAddress = AuthPreferences.normalizeServerUrl(hubText, hubPort)
+    val bridgeAddressApplied = runtime == activeRuntime && bridgeAddress != null &&
+        bridgeAddress.trimEnd('/') == AuthPreferences.normalizeServerUrl(currentBridgeUrl, bridgePort)?.trimEnd('/')
+    val hubAddressApplied = runtime == activeRuntime && hubAddress != null &&
+        hubAddress.trimEnd('/') == AuthPreferences.normalizeServerUrl(currentHubUrl, hubPort)?.trimEnd('/')
+    val liveBridge = if (remote) bridgeAddressApplied && isBridgeOnline
         else rustHostStatus is LocalServerStatus.Running && LocalServerManager.rustHostConnection().generation != null
-    val liveHub = remote && runtime == activeRuntime &&
-        hubText.trim().trimEnd('/') == currentHubUrl.trim().trimEnd('/') && isServerOnline
+    val liveHub = remote && hubAddressApplied && isServerOnline
     var previousInstallerState by remember { mutableStateOf(installerState) }
     LaunchedEffect(installerState) {
         if (previousInstallerState !is ai.antigem.data.local.LocalInstallerState.Success && installerState is ai.antigem.data.local.LocalInstallerState.Success && !remote && !phoneChroot) {
@@ -875,7 +886,7 @@ internal fun ServersSubScreen(
             if (tunnel) Hint("SSH 隧道使用 127.0.0.1 与服务端监听端口。")
             RuntimeFormCard {
                 Text("IDE Bridge", style = AntiGemDesign.typography.rowTitle)
-                StatusLine(bridgeTestStatus?.first ?: liveBridge, "Bridge", AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort) ?: "地址无效")
+                StatusLine(liveBridge, "Bridge", bridgeAddress != null, bridgeAddressApplied)
                 bridgeTestStatus?.let {
                     if (it.first == null) DsLoadingRow(label = it.second)
                     else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
@@ -900,27 +911,42 @@ internal fun ServersSubScreen(
                         modifier = Modifier.fillMaxWidth(),
                         minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
-                            val url = AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
-                            if (url == null) { bridgeTestStatus = false to "地址无效"; return@DsButton }
+                            val url = bridgeAddress
+                            if (url == null) {
+                                bridgeTestStatus = false to context.getString(R.string.servers_settings_screen_address_invalid)
+                                return@DsButton
+                            }
+                            if (isTestingBridge) return@DsButton
+                            val testedToken = securityToken
+                            val testedEdge = edgeOrNull()
+                            val testedTunnel = tunnel
                             isTestingBridge = true
-                            bridgeTestStatus = null to "正在连接 $url…"
+                            bridgeTestStatus = null to context.getString(R.string.servers_settings_screen_probe_testing)
                             coroutineScope.launch {
-                                val (ok, msg) = probeBridge(url, securityToken, edgeOrNull())
-                                isTestingBridge = false
-                                bridgeTestStatus = ok to (if (ok) "桥接可访问（$msg）" else "桥接：$msg")
+                                try {
+                                    val (ok, msg) = probeBridge(url, testedToken, testedEdge)
+                                    if (remote && tunnel == testedTunnel &&
+                                        url == AuthPreferences.normalizeServerUrl(bridgeText, bridgePort) &&
+                                        testedToken == securityToken && testedEdge == edgeOrNull()
+                                    ) {
+                                        bridgeTestStatus = ok to context.getString(
+                                            if (ok) R.string.servers_settings_screen_bridge_probe_responded
+                                            else R.string.servers_settings_screen_probe_failed, msg)
+                                    } else bridgeTestStatus = null
+                                } finally {
+                                    isTestingBridge = false
+                                }
                             }
                         }
                     )
             }
             RuntimeFormCard {
                 Text("AGY Hub", style = AntiGemDesign.typography.rowTitle)
-                StatusLine(hubTestStatus?.first ?: liveHub, "Hub", AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort) ?: "地址无效")
-                AgyRemoteControlStatus(online = liveHub && AuthPreferences.normalizeServerUrl(hubText,
-                    ai.antigem.data.preferences.AppBuildConfig.hubPort) == AuthPreferences.normalizeServerUrl(
-                    AuthPreferences.currentHubUrl, ai.antigem.data.preferences.AppBuildConfig.hubPort))
+                StatusLine(liveHub, "Hub", hubAddress != null, hubAddressApplied)
+                AgyRemoteControlStatus(online = liveHub)
                 hubTestStatus?.let {
                     if (it.first == null) DsLoadingRow(label = it.second)
-                    else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+                    else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.NEUTRAL else DsStatusTone.DANGER)
                 }
                 DsTextField(
                     value = hubText,
@@ -941,14 +967,29 @@ internal fun ServersSubScreen(
                         modifier = Modifier.fillMaxWidth(),
                         minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
-                            val url = AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)
-                            if (url == null) { hubTestStatus = false to "地址无效"; return@DsButton }
+                            val url = hubAddress
+                            if (url == null) {
+                                hubTestStatus = false to context.getString(R.string.servers_settings_screen_address_invalid)
+                                return@DsButton
+                            }
+                            if (isTestingHub) return@DsButton
+                            val testedEdge = edgeOrNull()
+                            val testedTunnel = tunnel
                             isTestingHub = true
-                            hubTestStatus = null to "正在连接 $url…"
+                            hubTestStatus = null to context.getString(R.string.servers_settings_screen_probe_testing)
                             coroutineScope.launch {
-                                val (ok, msg) = probeHub(url, edgeOrNull())
-                                isTestingHub = false
-                                hubTestStatus = ok to (if (ok) "Hub 可访问（$msg）" else "Hub：$msg")
+                                try {
+                                    val (ok, msg) = probeHub(url, testedEdge)
+                                    if (remote && tunnel == testedTunnel &&
+                                        url == AuthPreferences.normalizeServerUrl(hubText, hubPort) && testedEdge == edgeOrNull()
+                                    ) {
+                                        hubTestStatus = ok to context.getString(
+                                            if (ok) R.string.servers_settings_screen_hub_probe_responded
+                                            else R.string.servers_settings_screen_probe_failed, msg)
+                                    } else hubTestStatus = null
+                                } finally {
+                                    isTestingHub = false
+                                }
                             }
                         }
                     )
@@ -1602,9 +1643,18 @@ private fun RustHostControls() {
 }
 
 @Composable
-private fun StatusLine(online: Boolean, label: String, address: String) {
-    DsStatusPill(label = "$label: " + if (online) "已连接" else if (address == "地址无效") address else "未连接",
-        tone = if (online) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL, lifecycleDot = true)
+private fun StatusLine(online: Boolean, label: String, valid: Boolean, applied: Boolean) {
+    val status = when {
+        !valid -> R.string.servers_settings_screen_address_invalid
+        !applied -> R.string.servers_settings_screen_address_not_applied
+        online -> R.string.servers_settings_screen_connection_online
+        else -> R.string.workspace_runtime_not_connected
+    }
+    DsStatusPill(
+        label = stringResource(R.string.servers_settings_screen_connection_status, label, stringResource(status)),
+        tone = if (valid && applied && online) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL,
+        lifecycleDot = true
+    )
 }
 
 @Composable
@@ -1660,13 +1710,24 @@ private fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit
 @Composable
 private fun ServerLogDialog(context: Context, onDismiss: () -> Unit) {
     val log by RemoteServerManager.log.collectAsState()
+    val ssh by RemoteServerManager.sshState.collectAsState()
     DsConfirmDialog(
         title = stringResource(R.string.servers_settings_screen_server_log),
         confirmLabel = stringResource(R.string.agent_sheet_ui_refresh),
         dismissLabel = stringResource(R.string.accounts_ui_close),
+        confirmEnabled = ssh.connected,
         onConfirm = { RemoteServerManager.refreshLog(context) },
         onDismiss = onDismiss
     ) {
-        DsTextLogPanel(text = log.ifBlank { "（空：桥接还没有输出，或 SSH 未连接）" }, maxHeight = 340.dp)
+        if (!ssh.connected) DsHintBanner(
+            text = stringResource(R.string.servers_settings_screen_server_log_cached),
+            tone = DsStatusTone.NEUTRAL
+        )
+        if (log.isBlank()) {
+            Text(stringResource(R.string.servers_settings_screen_server_log_empty),
+                style = AntiGemDesign.typography.rowSubtitle)
+        } else {
+            DsTextLogPanel(text = log, maxHeight = 340.dp)
+        }
     }
 }

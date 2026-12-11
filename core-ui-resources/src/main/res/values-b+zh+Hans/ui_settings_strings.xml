@@ -255,6 +255,16 @@
     <string name="servers_settings_screen_server_control">"服务器控制"</string>
     <string name="servers_settings_screen_ssh_tunnels">"SSH 隧道："</string>
     <string name="servers_settings_screen_start">"启动"</string>
+    <string name="servers_settings_screen_connection_status">%1$s：%2$s</string>
+    <string name="servers_settings_screen_connection_online">已连接</string>
+    <string name="servers_settings_screen_address_invalid">地址无效</string>
+    <string name="servers_settings_screen_address_not_applied">地址未应用</string>
+    <string name="servers_settings_screen_probe_testing">正在测试地址…</string>
+    <string name="servers_settings_screen_bridge_probe_responded">桥接地址测试通过：%1$s</string>
+    <string name="servers_settings_screen_probe_failed">地址测试失败：%1$s</string>
+    <string name="servers_settings_screen_hub_probe_responded">HTTP 已响应（%1$s），不代表 Hub 已连接。</string>
+    <string name="servers_settings_screen_server_log_empty">尚未读到服务器输出。</string>
+    <string name="servers_settings_screen_server_log_cached">SSH 未连接，仅显示上次读取的输出。</string>
     <string name="servers_settings_screen_server_log">"服务器日志"</string>
     <string name="settings_dialog_the_app_isn_t_installed_termux_commands">"该应用未安装：在你安装它或选择“内置”之前，termux-* 命令都会如此提示。"</string>
     <string name="settings_dialog_live_preview">"实时预览"</string>
