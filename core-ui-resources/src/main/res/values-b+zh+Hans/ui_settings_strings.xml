@@ -45,7 +45,10 @@
     <string name="agent_history_screen_the_agents_can_no_longer_look_it">"智能体无法再查找，并且该聊天记录不会再次保存。聊天本身会保留。"</string>
     <string name="agent_memory_screen_mcp_auto_attach">自动接入共享记忆 MCP</string>
     <string name="agent_memory_screen_mcp_remote_unavailable">远程连接不支持自动接入，本机设置仍保留。</string>
-    <string name="agent_memory_screen_mcp_local_description">仅适用于支持 HTTP MCP 的本机 ACP 会话。</string>
+    <string name="agent_memory_screen_mcp_local_description">用于支持 HTTP MCP 的本机 ACP 会话（不含 AGY）和本机 DSH 引擎。开启不代表已接通。</string>
+    <string name="agent_memory_screen_access_does_not_attach">读写授权不会替 Agent 接入记忆工具。</string>
+    <string name="agent_memory_screen_extract_off">不调用后台提炼模型。</string>
+    <string name="agent_memory_screen_extract_off_local">不调用后台提炼模型。回复里的旧版记忆块不会自动保存。可在本页添加记忆，或使用已接入记忆工具的 Agent。</string>
     <string name="agent_memory_screen_mcp_address">本机 Memory MCP 地址</string>
     <string name="agent_memory_screen_mcp_copy">复制</string>
     <string name="agent_memory_screen_mcp_copied">已复制</string>

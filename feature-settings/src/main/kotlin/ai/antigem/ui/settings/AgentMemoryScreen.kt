@@ -189,6 +189,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                 )
                 1 -> DsSettingsRow(
                     title = stringResource(R.string.memory_manage_agent_access),
+                    subtitle = stringResource(R.string.agent_memory_screen_access_does_not_attach),
                     icon = DsRoundedIcons.Security,
                     expanded = showPermissions,
                     onClick = permissionToggle
@@ -379,7 +380,10 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                     DsExpandableContent(expanded = extractMode == "off") {
                         Box(Modifier.padding(top = 8.dp)) {
                             DsHintBanner(
-                                text = "当前不调用额外提炼模型，零额外费用与耗电；仍保留首条注入、回复记忆块和 MCP 读写。",
+                                text = stringResource(
+                                    if (remoteEndpoint) R.string.agent_memory_screen_extract_off
+                                    else R.string.agent_memory_screen_extract_off_local
+                                ),
                                 tone = DsStatusTone.NEUTRAL
                             )
                         }
