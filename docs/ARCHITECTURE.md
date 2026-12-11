@@ -42,7 +42,8 @@ Agclio 是 Android 上的本地 AI 编程工作区，集成 Agent、运行环境
 - APP 负责环境、CLI 安装库存、用户操作与展示；通过公共桥接及 Agent 原生协议调用执行能力。Rust 负责底层执行与必要的连接管理；原生 CLI 负责自身业务及状态。
 - 当前支持独立 Linux 和远程环境；本机提供 Crest、PRoot 及显式选择的实验性 Burrow。Termux 和 rooted chroot 已退役，旧环境数据仍须保留或迁移。环境管理位于 `core-platform`，受管 daemon 按 `runtimeId` 隔离。
 - `AgentPersistentStorage` 按 profile 管理 Agent 持久数据，与 rootfs、执行器和 CLI 安装独立；`AttachedFiles` 管理会话附件，`CacheJanitor` 管理临时缓存。缓存清理与环境重装不触碰持久数据。附件按原生能力直接输入，必要时复用所属环境文件服务，不向 CLI 暴露 APP 私有路径。
-\n### UI 管理
+
+### UI 管理
 
 当前设计系统采用四层独立管理，公共实现集中在 `core-designsystem`，跨业务复合组件由 `core-ui-components` 管理。
 
