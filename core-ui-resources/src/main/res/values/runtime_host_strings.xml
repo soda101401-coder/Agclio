@@ -1,6 +1,12 @@
 <resources>
     <string name="runtime_host_boundary">The independent service owns background commands and persistent terminal tabs. Leaving the UI does not stop them. Agent tasks retain their original owner.</string>
     <string name="runtime_host_status">Background service running · %2$d active · %3$s · %4$s</string>
+    <string name="runtime_host_foreground">Foreground keep-alive active</string>
+    <string name="runtime_host_background">Standard background</string>
+    <string name="runtime_host_wake_on">Sleep prevention on</string>
+    <string name="runtime_host_wake_off">Sleep prevention off</string>
+    <string name="runtime_host_output_tail">Recent output</string>
+    <string name="runtime_host_operation_pending">Waiting for the current action…</string>
     <string name="runtime_host_disconnected">Service disconnected; current execution status unknown</string>
     <string name="runtime_host_refresh">Refresh service connection and status</string>
     <string name="runtime_host_stop_all">Stop interruptible service tasks</string>

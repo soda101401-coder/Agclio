@@ -4,7 +4,11 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.local.*
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.components.toVisualStatus
+import ai.antigem.ui.designsystem.DsConnectionNotice
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -16,6 +20,7 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -32,6 +37,9 @@ private data class BackgroundTarget(val distro: LinuxTerminalRuntime?, val polic
     } } ?: "Android Native"
 }
 
+private fun RuntimeHostPhase.runtimeHostStatusRes(connected: Boolean): Int =
+    (if (!connected && active) RuntimeHostPhase.UNKNOWN else this).toVisualStatus().labelRes
+
 @Composable
 internal fun RuntimeHostSettings(cardBg: Color) {
     val context = LocalContext.current
@@ -40,6 +48,8 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     val connected by RuntimeHostClient.connected.collectAsState()
     val pageOperation = rememberSettingsOperation()
     val busy by pageOperation.busy
+    var initialConnecting by remember { mutableStateOf(true) }
+    var reconnecting by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var target by remember { mutableStateOf<BackgroundTarget?>(null) }
@@ -63,17 +73,22 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         }
     }
 
-    fun control(block: () -> Unit) {
-        pageOperation.launch(scope, onStart = { error = null }) {
+    fun control(connecting: Boolean = false, block: () -> Unit) {
+        pageOperation.launch(scope, onStart = {
+            error = null
+            reconnecting = connecting
+        }) {
             try { withContext(Dispatchers.IO) { block() } }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { error = failure.message.orEmpty() }
+            finally { reconnecting = false }
         }
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(app) {
         try { withContext(Dispatchers.IO) { RuntimeHostClient.connect(app) } }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { error = failure.message.orEmpty() }
+        finally { initialConnecting = false }
     }
     LaunchedEffect(app) {
         // Observe the existing in-process registry only while this page is present.
@@ -100,13 +115,25 @@ internal fun RuntimeHostSettings(cardBg: Color) {
 
     val status = snapshot
     if (status != null && connected) {
-        val foregroundText = if (status.foreground) "前台保活中" else "普通后台"
-        val wakeText = if (status.wakeHeld) "防休眠已开启" else "防休眠未开启"
+        val foregroundText = stringResource(if (status.foreground) R.string.runtime_host_foreground
+            else R.string.runtime_host_background)
+        val wakeText = stringResource(if (status.wakeHeld) R.string.runtime_host_wake_on else R.string.runtime_host_wake_off)
         Text(stringResource(R.string.runtime_host_status, status.servicePid, status.activeCount,
             foregroundText, wakeText), style = AntiGemDesign.typography.rowSubtitle)
     }
-    if (!connected) Text(stringResource(R.string.runtime_host_disconnected))
-    error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+    val connectionBusy = initialConnecting || busy
+    if (connectionBusy && !connected) {
+        DsLoadingRow(stringResource(if (initialConnecting || reconnecting) R.string.workspace_runtime_connecting
+            else R.string.runtime_host_operation_pending))
+    } else if (!connected) {
+        DsConnectionNotice(
+            title = stringResource(R.string.runtime_host_disconnected),
+            detail = error,
+            actionLabel = stringResource(R.string.workspace_runtime_reconnect),
+            onAction = { control(connecting = true) { RuntimeHostClient.connect(app) } }
+        )
+    }
+    if (connected) error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
     requested?.let { Text(stringResource(R.string.runtime_host_pending, it), style = AntiGemDesign.typography.rowSubtitle) }
 
     val targets = buildList {
@@ -118,10 +145,10 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             }
         }
     }
-    DsSettingsGroup(3, containerColor = cardBg) { index ->
-        when (index) {
+    DsSettingsGroup(if (connected) 3 else 2, containerColor = cardBg) { index ->
+        when (if (connected) index else index + 1) {
             0 -> DsSettingsRow(title = stringResource(R.string.runtime_host_refresh), icon = DsRoundedIcons.Refresh,
-                enabled = !busy, showChevron = false, onClick = { control { RuntimeHostClient.connect(app) } })
+                enabled = !connectionBusy, showChevron = false, onClick = { control(connecting = true) { RuntimeHostClient.connect(app) } })
             1 -> DsSettingsRow(title = stringResource(R.string.runtime_host_stop_all), icon = DsRoundedIcons.Stop, destructive = true,
                 enabled = connected && !busy && status?.sessions?.any { it.phase.active && it.packageAction == null && it.generation == status?.generation } == true, showChevron = false,
                 onClick = { stoppingAll = status?.generation })
@@ -151,16 +178,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         DsSectionHeader(stringResource(R.string.linux_settings_background_tasks))
         DsSettingsGroup(sessions.size, containerColor = cardBg) { index ->
             val session = sessions[index]
-            val label = stringResource(when (session.phase) {
-                RuntimeHostPhase.STARTING -> R.string.runtime_host_starting
-                RuntimeHostPhase.RUNNING -> R.string.runtime_host_running
-                RuntimeHostPhase.STOPPING -> R.string.runtime_host_stopping
-                RuntimeHostPhase.EXITED -> R.string.runtime_host_exited
-                RuntimeHostPhase.NONZERO -> R.string.runtime_host_nonzero
-                RuntimeHostPhase.CANCELLED -> R.string.runtime_host_cancelled
-                RuntimeHostPhase.FAILED -> R.string.runtime_host_failed
-                RuntimeHostPhase.LOST, RuntimeHostPhase.UNKNOWN -> R.string.runtime_host_unknown
-            })
+            val label = stringResource(session.phase.runtimeHostStatusRes(connected))
             val kind = stringResource(when (session.kind) {
                 RuntimeHostKind.COMMAND -> R.string.runtime_host_kind_command
                 RuntimeHostKind.ANDROID_PTY, RuntimeHostKind.LINUX_PTY, RuntimeHostKind.TERMUX_PTY -> R.string.runtime_host_kind_pty
@@ -168,8 +186,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 RuntimeHostKind.SSH -> R.string.runtime_host_kind_ssh
             })
             DsSettingsRow(title = session.environment + " · " + session.executor,
-                subtitle = listOfNotNull(kind, if (!connected && session.phase.active)
-                    stringResource(R.string.runtime_host_unknown) else label, session.packageAction, session.packageName?.takeIf { it.isNotBlank() },
+                subtitle = listOfNotNull(kind, label, session.packageAction, session.packageName?.takeIf { it.isNotBlank() },
                     session.exitCode?.let { "exit=$it" }).joinToString(" · "),
                 icon = DsRoundedIcons.Terminal,
                 showChevron = true, onClick = { detailId = session.requestId })
@@ -275,20 +292,31 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                     selected = choice, onSelect = { target = it })
                 DsTextField(value = command, onValueChange = { command = it },
                     label = stringResource(R.string.runtime_host_command), singleLine = false, minLines = 2, maxLines = 6,
-                        placeholder = "输入要执行的命令",
                         colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
             })
     }
     detailId?.let { id ->
+        var logsExpanded by rememberSaveable(id) { mutableStateOf(false) }
         val session = status?.sessions?.firstOrNull { it.requestId == id }
         SettingsSubPage(title = session?.environment ?: id, onBack = { detailId = null }) {
             if (session != null) {
                 DsSettingsGroup(1, containerColor = cardBg) {
-                    DsSettingsRow(title = session.executor, subtitle = session.phase.name, icon = DsRoundedIcons.Terminal)
+                    DsSettingsRow(title = session.executor, subtitle = stringResource(session.phase.runtimeHostStatusRes(connected)),
+                        icon = DsRoundedIcons.Terminal)
                 }
                 session.executionId?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
                 session.detail?.let { Hint(it) }
-                if (session.outputTail.isNotEmpty()) LogBox(session.outputTail.lines())
+                if (session.outputTail.isNotEmpty()) {
+                    DsDisclosureHeader(
+                        title = stringResource(R.string.runtime_host_output_tail),
+                        expanded = logsExpanded,
+                        onToggle = { logsExpanded = !logsExpanded },
+                        compact = true
+                    )
+                    DsExpandableContent(expanded = logsExpanded) {
+                        LogBox(session.outputTail.lines())
+                    }
+                }
                 if (connected && !busy && session.phase.active && session.packageAction == null &&
                     session.phase != RuntimeHostPhase.STOPPING && session.generation == status?.generation) {
                     DsSettingsGroup(1, containerColor = cardBg) {
