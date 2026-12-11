@@ -422,6 +422,7 @@ internal object LinuxSystemBindings {
             HardlinkMetadata.CLEAR,
             HardlinkMetadata.CREST,
             HardlinkMetadata.PROOT,
+            HardlinkMetadata.BURROW,
             HardlinkMetadata.LEGACY,
         )) { "Unsupported hardlink format for migration: $metadata" }
         if (metadata == HardlinkMetadata.CLEAR) {

@@ -37,4 +37,22 @@ class LinuxProbeHintTest {
         assertNull(LinuxCompatibility.decodeCrestResult(output.replace("identity=available", "identity=unavailable")))
         assertNull(LinuxCompatibility.decodeCrestResult(output.replace("agclio-filesystem=ready", "")))
     }
+
+    @Test fun burrowHintRetainsObservedCapabilitiesAndRejectsShellOnlySuccess() {
+        val output = listOf("identity=available", "permissions=available",
+            "hardlink=available", "flock=available", "package-prerequisites=available",
+            "agclio-filesystem=ready").joinToString("\n")
+        val observation = checkNotNull(LinuxCompatibility.decodeBurrowResult(output))
+        assertEquals(LinuxExecutorMode.BURROW_NORMAL, observation.mode)
+        assertEquals("AVAILABLE", observation.capabilities["hardlinks"])
+        assertEquals("AVAILABLE", observation.capabilities["identity"])
+        assertEquals("AVAILABLE", observation.capabilities["permissions"])
+        assertEquals("AVAILABLE", observation.capabilities["fileLocks"])
+        assertEquals("AVAILABLE", observation.capabilities["packagePrerequisites"])
+        assertEquals("UNSUPPORTED", observation.capabilities["readOnlyMappings"])
+        assertNull(LinuxCompatibility.decodeBurrowResult(""))
+        assertNull(LinuxCompatibility.decodeBurrowResult("agclio-burrow=ready"))
+        assertNull(LinuxCompatibility.decodeBurrowResult(output.replace("identity=available", "identity=unavailable")))
+        assertNull(LinuxCompatibility.decodeBurrowResult(output.replace("agclio-filesystem=ready", "")))
+    }
 }

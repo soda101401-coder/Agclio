@@ -29,22 +29,38 @@ internal object LinuxCompatibility {
     private fun crestKey(context: Context, root: File, executor: File) = key(context, *rootFiles(root),
         LinuxSystemBindings.executorOwnerFile(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"))
 
+    internal data class BurrowObservation(val mode: LinuxExecutorMode, val capabilities: Map<String, String>)
+    private val burrowModes = ConcurrentHashMap<Key, BurrowObservation>()
+    private fun burrowKey(context: Context, root: File, executor: File) = key(context, *rootFiles(root),
+        LinuxSystemBindings.executorOwnerFile(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"))
+
+    private fun decodeFilesystemCapabilities(output: String): Map<String, String>? {
+        if (output.lineSequence().none { it == "agclio-filesystem=ready" } ||
+            result(output, "identity") != Capability.AVAILABLE) return null
+        return mapOf(
+            "hardlinks" to when (hardLinkResult(output)) {
+                HardLinks.AVAILABLE -> HardLinks.AVAILABLE.name
+                HardLinks.UNAVAILABLE -> HardlinkState.UNAVAILABLE.name
+                HardLinks.UNKNOWN -> HardlinkState.UNKNOWN.name
+            },
+            "identity" to result(output, "identity").name,
+            "permissions" to result(output, "permissions").name,
+            "fileLocks" to result(output, "flock").name,
+            "packagePrerequisites" to result(output, "package-prerequisites").name
+        )
+    }
+
     internal fun decodeCrestResult(value: String): CrestObservation? {
         val parts = value.split('\n', limit = 2)
         if (parts.size != 2) return null
         val backed = parts[0].toBooleanStrictOrNull() ?: return null
-        val output = parts[1]
-        if (output.lineSequence().none { it == "agclio-filesystem=ready" } ||
-            result(output, "identity") != Capability.AVAILABLE) return null
-        return CrestObservation(if (backed) LinuxExecutorMode.CREST_FILE_BACKED else LinuxExecutorMode.CREST_NORMAL,
-            mapOf("hardlinks" to when (hardLinkResult(output)) {
-                HardLinks.AVAILABLE -> HardLinks.AVAILABLE.name
-                HardLinks.UNAVAILABLE -> HardlinkState.UNAVAILABLE.name
-                HardLinks.UNKNOWN -> HardlinkState.UNKNOWN.name
-            }, "identity" to result(output, "identity").name,
-                "permissions" to result(output, "permissions").name,
-                "fileLocks" to result(output, "flock").name,
-                "packagePrerequisites" to result(output, "package-prerequisites").name))
+        val capabilities = decodeFilesystemCapabilities(parts[1]) ?: return null
+        return CrestObservation(if (backed) LinuxExecutorMode.CREST_FILE_BACKED else LinuxExecutorMode.CREST_NORMAL, capabilities)
+    }
+
+    internal fun decodeBurrowResult(output: String): BurrowObservation? {
+        val capabilities = decodeFilesystemCapabilities(output) ?: return null
+        return BurrowObservation(LinuxExecutorMode.BURROW_NORMAL, capabilities + ("readOnlyMappings" to "UNSUPPORTED"))
     }
     internal class ProbeCleanupUncertain(message: String) : java.io.IOException(message)
     internal class HostProbeFailed(message: String) : java.io.IOException(message)
@@ -203,7 +219,7 @@ internal object LinuxCompatibility {
     // launches still use the normal supervisor and report their real failures.
     // Never persist a failed or incompletely reaped probe.
     private fun resultFile(context: Context, distro: LinuxTerminalRuntime?, kind: String): File? {
-        require(kind in setOf("host-crest", "host-proot", "host-burrow", "crest", "proot"))
+        require(kind in setOf("host-crest", "host-proot", "host-burrow", "crest", "proot", "burrow"))
         if (distro == null && !kind.startsWith("host-")) return null
         val root = File(context.cacheDir.canonicalFile, "linux-probe-hints-v1")
         val nofollow = java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -306,6 +322,24 @@ internal object LinuxCompatibility {
                 return@computeIfAbsent decoded
             }
             error("Crest rootfs preflight: " + attempts.joinToString("; "))
+        }
+    }
+
+    fun burrowMode(context: Context, root: File, executor: File,
+        distro: LinuxTerminalRuntime? = null,
+        plan: () -> LocalPtyLaunch): BurrowObservation {
+        val key = burrowKey(context, root, executor)
+        return burrowModes.computeIfAbsent(key) {
+            readResult(context, distro, "burrow", key)?.let(::decodeBurrowResult)?.let {
+                return@computeIfAbsent it
+            }
+            val observation = probe(context, plan(), distro, LinuxExecutor.BURROW)
+            val decoded = if (observation.marker("agclio-filesystem=ready")) decodeBurrowResult(observation.output) else null
+            if (decoded != null) {
+                saveResult(context, distro, "burrow", key, observation.output)
+                return@computeIfAbsent decoded
+            }
+            error("Burrow rootfs preflight: " + observation.detail())
         }
     }
 

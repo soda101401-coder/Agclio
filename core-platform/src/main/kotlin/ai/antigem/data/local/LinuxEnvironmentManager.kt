@@ -244,6 +244,7 @@ object LinuxEnvironmentManager {
         return when (metadata) {
             LinuxSystemBindings.HardlinkMetadata.CREST -> preference == LinuxExecutorPreference.PROOT || preference == LinuxExecutorPreference.BURROW
             LinuxSystemBindings.HardlinkMetadata.PROOT -> preference == LinuxExecutorPreference.CREST || preference == LinuxExecutorPreference.BURROW
+            LinuxSystemBindings.HardlinkMetadata.BURROW -> preference != LinuxExecutorPreference.BURROW
             LinuxSystemBindings.HardlinkMetadata.LEGACY -> true
             else -> false
         }
@@ -522,6 +523,7 @@ object LinuxEnvironmentManager {
                                     LinuxSystemBindings.HardlinkMetadata.CLEAR,
                                     LinuxSystemBindings.HardlinkMetadata.CREST,
                                     LinuxSystemBindings.HardlinkMetadata.PROOT,
+                                    LinuxSystemBindings.HardlinkMetadata.BURROW,
                                 )) { "Unsupported hardlink backing; operation refused" }
                             }
                             val txn = LinuxMaintenanceTransaction.begin(app, distro, operation)
@@ -1207,6 +1209,7 @@ object LinuxEnvironmentManager {
             LinuxSystemBindings.HardlinkMetadata.CLEAR,
             LinuxSystemBindings.HardlinkMetadata.CREST,
             LinuxSystemBindings.HardlinkMetadata.PROOT,
+            LinuxSystemBindings.HardlinkMetadata.BURROW,
         ))
         require(Files.isDirectory(root.toPath(), NOFOLLOW_LINKS) &&
             listOf("/etc", "/root", "/usr").all { LinuxRootfsIdentity.resolve(root, it)?.isDirectory == true }) {
@@ -1845,12 +1848,18 @@ object LinuxEnvironmentManager {
                     capabilities = observed.capabilities
                     observed.mode
                 } else if (executor == LinuxExecutor.BURROW) {
-                    capabilities = mapOf(
-                        "hardlinks" to "UNVERIFIED",
-                        "guestDiagnostics" to "DEFERRED",
-                        "readOnlyMappings" to "UNSUPPORTED",
-                    )
-                    LinuxExecutorMode.BURROW_NORMAL
+                    LinuxSystemBindings.prepareGuestDevices(root)
+                    val observed = LinuxCompatibility.burrowMode(context, root, binary, distro = distro) {
+                        burrowPlan(
+                            context, root,
+                            listOf("/bin/sh", "-ec", LinuxCompatibility.filesystemProbe),
+                            "", "", "/",
+                            mapOf("PATH" to GUEST_PATH, "HOME" to "/root", "TERM" to "xterm-256color"),
+                            isolatedProbe = true,
+                        )
+                    }
+                    capabilities = observed.capabilities
+                    observed.mode
                 } else {
                     val loader = binaries[1]
                     LinuxSystemBindings.prepareGuestDevices(root)
@@ -1960,31 +1969,35 @@ object LinuxEnvironmentManager {
         browserDirectory: File? = null,
         agentDataMounts: List<Pair<String, String>> = emptyList()
     ): LocalPtyLaunch {
-        require(!isolatedProbe) { "Burrow launch probes use the minimal host command" }
         val executable = executorFiles(context, LinuxExecutor.BURROW).first()
         require(executable.isFile && executable.canExecute()) { "This command requires the packaged Burrow backend" }
+        val scratch = LinuxSystemBindings.executorScratch(context.cacheDir, requireNotNull(root.parentFile).name)
         val procBinds = LinuxSystemBindings.prepareProcFallbacks(
             root, File("/proc"), LinuxSystemBindings.bootTimeSeconds)
-        // Burrow discovers the same rootfs-local .l2s store as PRoot. This
-        // creates no owner marker and is only reachable after the CLEAR gate.
-        LinuxSystemBindings.ensureProotL2sStore(root)
+        // Burrow discovers the same rootfs-local .l2s store as PRoot. Skip
+        // creating it during isolated preflight probes on unowned rootfses.
+        if (!isolatedProbe) {
+            LinuxSystemBindings.ensureProotL2sStore(root)
+        }
         val args = buildList {
             addAll(listOf("burrow", "-r", root.absolutePath))
             LinuxSystemBindings.deviceBinds(File("/dev")).forEach { addAll(listOf("-b", it)) }
             addAll(listOf("-b", "/proc"))
             procBinds.forEach { addAll(listOf("-b", it)) }
-            addAll(listOf("-b", "$projects:$GUEST_PROJECTS"))
-            agentDataMounts.forEach { (hostPath, guestPath) -> addAll(listOf("-b", "$hostPath:$guestPath")) }
-            if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
-            browserDirectory?.let { addAll(listOf("-b", "${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}")) }
+            if (!isolatedProbe) {
+                addAll(listOf("-b", "$projects:$GUEST_PROJECTS"))
+                agentDataMounts.forEach { (hostPath, guestPath) -> addAll(listOf("-b", "$hostPath:$guestPath")) }
+                if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
+                browserDirectory?.let { addAll(listOf("-b", "${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}")) }
+            }
             addAll(listOf("-w", guestCwd, "--", "/usr/bin/env", "-i"))
             addAll(guestEnv.map { (key, value) -> "$key=$value" })
             addAll(listOf("/bin/sh", "-c", "umask 022; exec \"\$@\"", "sh"))
             addAll(argv)
         }
+        val hostEnvironment = AndroidHostRuntime.environment(context) + ("TMPDIR" to scratch.absolutePath)
         return LocalPtyLaunch(executable.absolutePath, context.filesDir.absolutePath,
-            args.toTypedArray(), AndroidHostRuntime.environment(context)
-                .map { "${it.key}=${it.value}" }.toTypedArray())
+            args.toTypedArray(), hostEnvironment.map { "${it.key}=${it.value}" }.toTypedArray())
     }
 
     internal fun launchPlan(

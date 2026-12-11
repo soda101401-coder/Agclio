@@ -232,6 +232,7 @@ object LinuxEnvironmentBackups {
             if (hardlinkMetadata in setOf(
                 LinuxSystemBindings.HardlinkMetadata.CREST,
                 LinuxSystemBindings.HardlinkMetadata.PROOT,
+                LinuxSystemBindings.HardlinkMetadata.BURROW,
                 LinuxSystemBindings.HardlinkMetadata.LEGACY,
             )) {
                 // Persistent bind sources keep links into the store that the

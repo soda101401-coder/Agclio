@@ -301,6 +301,33 @@ class LinuxSystemBindingsTest {
         } finally { parent.deleteRecursively() }
     }
 
+    @Test fun dematerializeHardlinkMetadataConvertsBurrowL2sStoreAndAllowsSwitchingOut() {
+        val parent = Files.createTempDirectory("agclio-burrow-demat").toFile().canonicalFile
+        try {
+            val root = parent.resolve("rootfs").apply { mkdirs() }
+            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.BURROW)
+            val l2s = LinuxSystemBindings.ensureProotL2sStore(root)
+            val backing = l2s.resolve(".l2s.12345.0002").apply { writeText("burrow-payload") }
+            val intermediate = l2s.resolve(".l2s.12345").toPath()
+            Files.createSymbolicLink(intermediate, backing.toPath())
+            val usrBin = root.resolve("usr/bin").apply { mkdirs() }
+            val linkA = usrBin.resolve("tool-a").toPath()
+            val linkB = usrBin.resolve("tool-b").toPath()
+            Files.createSymbolicLink(linkA, intermediate)
+            Files.createSymbolicLink(linkB, intermediate)
+
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.BURROW, LinuxSystemBindings.hardlinkMetadata(root))
+            val materialized = LinuxSystemBindings.dematerializeHardlinkMetadata(root)
+            assertEquals(2, materialized)
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.hardlinkMetadata(root))
+            assertFalse(l2s.exists())
+            assertTrue(Files.isRegularFile(linkA, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            assertTrue(Files.isRegularFile(linkB, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            assertEquals("burrow-payload", linkA.toFile().readText())
+            assertEquals("burrow-payload", linkB.toFile().readText())
+        } finally { parent.deleteRecursively() }
+    }
+
     @Test fun clearL2sStoreWithStaleOwnerRemainsSwitchable() {
         val parent = Files.createTempDirectory("agclio-clear-owner").toFile().canonicalFile
         try {
