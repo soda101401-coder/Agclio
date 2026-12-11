@@ -3007,26 +3007,61 @@ private fun A2UiKeyValueView(items: List<Pair<String, String>>) {
     }
 }
 
-/** Structured cells are literal data; switches to native rich table when rich cells or sorting are used. */
+internal fun estimateTableTextWidthDp(text: String): Float {
+    var width = 0f
+    for (ch in text) {
+        width += when {
+            ch.code > 0x2E80 -> 12.5f
+            ch.isWhitespace() -> 4f
+            ch in 'A'..'Z' -> 7.4f
+            else -> 6.5f
+        }
+    }
+    return width
+}
+
+internal fun computeResponsiveColumnWidths(
+    naturalWidths: List<Float>,
+    minWidths: List<Float>,
+    availableWidthDp: Float,
+    fitToViewport: Boolean
+): List<Float> {
+    if (naturalWidths.isEmpty()) return emptyList()
+    if (availableWidthDp <= 0f || !availableWidthDp.isFinite()) return naturalWidths
+    val totalNatural = naturalWidths.sum()
+    if (totalNatural <= 0f) return List(naturalWidths.size) { availableWidthDp / naturalWidths.size }
+
+    if (totalNatural <= availableWidthDp) {
+        val extra = availableWidthDp - totalNatural
+        return naturalWidths.map { w -> w + extra * (w / totalNatural) }
+    }
+
+    if (!fitToViewport) return naturalWidths
+
+    // Fit <=3 columns cleanly into phone width without horizontal scrolling.
+    val floors = minWidths.mapIndexed { i, m -> m.coerceAtMost(availableWidthDp / naturalWidths.size) }
+    val floorSum = floors.sum()
+    if (floorSum >= availableWidthDp) {
+        val scale = availableWidthDp / floorSum
+        return floors.map { it * scale }
+    }
+    val remaining = availableWidthDp - floorSum
+    val cappedWeights = naturalWidths.mapIndexed { i, w ->
+        val excess = (w - floors[i]).coerceAtLeast(0f)
+        // Dampen extreme single-column lengths so short label columns don't get crushed.
+        kotlin.math.sqrt(excess.toDouble()).toFloat().coerceAtLeast(0.5f)
+    }
+    val weightSum = cappedWeights.sum().coerceAtLeast(1f)
+    return floors.mapIndexed { i, f -> f + remaining * (cappedWeights[i] / weightSum) }
+}
+
+/** Native minimalist table embedded directly in A2UiAppCard (no nested box, responsive on narrow screens). */
 @Composable
 private fun A2UiTableView(node: A2UiNode.Table) {
     val columnCount = maxOf(node.columns.size, node.rows.maxOfOrNull { it.size } ?: 0)
     if (columnCount == 0) return
-    val useRichTable = node.sortable || node.richRows.any { row -> row.any { it.isRich } }
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (useRichTable) {
-            A2UiRichTableView(node, columnCount)
-        } else {
-            MarkdownTableView(
-                table = MarkdownBlock.Table(
-                    headers = node.columns,
-                    rows = node.rows,
-                    // 结构化内容多为文本（路径、结论）；右对齐会把长串挤成乱码，统一左对齐更易读。
-                    alignments = List(columnCount) { TableAlignment.LEFT }
-                ),
-                literalCells = true
-            )
-        }
+        A2UiRichTableView(node, columnCount)
         node.caption?.takeIf { it.isNotBlank() }?.let { caption ->
             Spacer(Modifier.height(AgclioDesign.spacing.xs))
             Text(
@@ -3071,40 +3106,71 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int) {
     }
 
     val colRightAligned = remember(sourceRows, columnCount) {
-        List(columnCount) { c -> sourceRows.any { it.getOrNull(c)?.numeric == true } }
-    }
-    val colWidths = remember(node.columns, sourceRows, columnCount) {
         List(columnCount) { c ->
-            val headerLen = node.columns.getOrNull(c)?.length ?: 0
-            val hasSpark = sourceRows.any { (it.getOrNull(c)?.sparkline?.size ?: 0) >= 2 }
-            val hasProgress = sourceRows.any { it.getOrNull(c)?.progress != null }
-            val hasDelta = sourceRows.any { it.getOrNull(c)?.delta != null }
-            val maxText = sourceRows.maxOfOrNull { row ->
-                val cell = row.getOrNull(c)
-                (cell?.displayText?.length ?: 0) + (cell?.delta?.length ?: 0)
-            } ?: 0
-            when {
-                hasSpark -> 88.dp
-                hasProgress -> 122.dp
-                hasDelta -> 124.dp
-                else -> (maxOf(headerLen, maxText) * 9 + 28).coerceIn(72, 168).dp
+            sourceRows.any { cell ->
+                val item = cell.getOrNull(c)
+                item?.numeric == true || item?.progress != null || (item?.sparkline?.size ?: 0) >= 2
             }
         }
     }
+    val colSpecs = remember(node.columns, sourceRows, columnCount) {
+        List(columnCount) { c ->
+            val headerW = estimateTableTextWidthDp(node.columns.getOrNull(c).orEmpty()) + if (node.sortable) 16f else 0f
+            val hasSpark = sourceRows.any { (it.getOrNull(c)?.sparkline?.size ?: 0) >= 2 }
+            val hasProgress = sourceRows.any { it.getOrNull(c)?.progress != null }
+            val hasDelta = sourceRows.any { it.getOrNull(c)?.delta != null }
+            val hasBadge = sourceRows.any { it.getOrNull(c)?.badge != null }
+            val maxContentW = sourceRows.maxOfOrNull { row ->
+                val cell = row.getOrNull(c)
+                val base = estimateTableTextWidthDp(cell?.displayText.orEmpty())
+                val delta = cell?.delta?.let { estimateTableTextWidthDp(it) + 6f } ?: 0f
+                val badgeExtra = if (cell?.badge != null) 22f else 0f
+                base + delta + badgeExtra
+            } ?: 0f
+            val natural = when {
+                hasSpark -> 82f
+                hasProgress -> maxOf(108f, headerW + 18f)
+                hasDelta -> maxOf(110f, maxContentW + 18f).coerceAtMost(160f)
+                hasBadge -> maxOf(76f, maxContentW + 16f).coerceAtMost(130f)
+                else -> (maxOf(headerW, maxContentW) + 18f).coerceIn(58f, 240f)
+            }
+            val minW = when {
+                hasSpark -> 76f
+                hasProgress -> 98f
+                hasBadge -> 66f
+                else -> (headerW + 16f).coerceIn(54f, 112f)
+            }
+            natural to minW
+        }
+    }
 
-    val scrollState = rememberScrollState()
-    Surface(
-        shape = RoundedCornerShape(AgclioDesign.radii.md),
-        color = scheme.surface,
-        border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.horizontalScroll(scrollState)) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val availableWidthDp = maxWidth.value
+        val hasBounded = maxWidth != androidx.compose.ui.unit.Dp.Infinity &&
+            maxWidth != androidx.compose.ui.unit.Dp.Unspecified &&
+            availableWidthDp > 0f
+        val fitToViewport = hasBounded && columnCount <= 3
+        val finalWidths = remember(colSpecs, availableWidthDp, fitToViewport, hasBounded) {
+            computeResponsiveColumnWidths(
+                naturalWidths = colSpecs.map { it.first },
+                minWidths = colSpecs.map { it.second },
+                availableWidthDp = if (hasBounded) availableWidthDp else 0f,
+                fitToViewport = fitToViewport
+            ).map { it.dp }
+        }
+        val needsHorizontalScroll = !fitToViewport &&
+            hasBounded &&
+            finalWidths.sumOf { it.value.toDouble() } > availableWidthDp + 1.0
+        val tableMod = if (needsHorizontalScroll) {
+            Modifier.horizontalScroll(rememberScrollState())
+        } else {
+            Modifier.fillMaxWidth()
+        }
+
+        Column(modifier = tableMod) {
             if (node.columns.isNotEmpty()) {
                 Row(
-                    modifier = Modifier
-                        .background(scheme.surfaceVariant.copy(alpha = 0.45f))
-                        .padding(horizontal = 8.dp, vertical = 9.dp),
+                    modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     for (c in 0 until columnCount) {
@@ -3118,7 +3184,7 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int) {
                         }
                         Box(
                             modifier = Modifier
-                                .width(colWidths[c])
+                                .width(finalWidths[c])
                                 .let { m ->
                                     if (node.sortable) {
                                         m.clickable(
@@ -3133,14 +3199,17 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int) {
                                         }
                                     } else m
                                 }
-                                .padding(horizontal = 6.dp),
+                                .padding(
+                                    start = if (c == 0) 0.dp else 8.dp,
+                                    end = if (c == columnCount - 1) 0.dp else 8.dp
+                                ),
                             contentAlignment = if (right) Alignment.CenterEnd else Alignment.CenterStart
                         ) {
                             Text(
                                 text = title + sortMark,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (sortCol == c) scheme.primary else scheme.onSurfaceVariant,
+                                color = if (sortCol == c) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.85f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -3153,19 +3222,22 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int) {
             displayRows.forEachIndexed { rIdx, row ->
                 if (rIdx > 0) DsHairlineDivider()
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.padding(vertical = 9.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
                     for (c in 0 until columnCount) {
                         val cell = row.getOrNull(c) ?: A2UiTableCell("")
                         val right = colRightAligned[c] || cell.numeric
                         Box(
                             modifier = Modifier
-                                .width(colWidths[c])
-                                .padding(horizontal = 6.dp),
+                                .width(finalWidths[c])
+                                .padding(
+                                    start = if (c == 0) 0.dp else 8.dp,
+                                    end = if (c == columnCount - 1) 0.dp else 8.dp
+                                ),
                             contentAlignment = if (right) Alignment.CenterEnd else Alignment.CenterStart
                         ) {
-                            A2UiRichTableCellView(cell = cell, firstCol = c == 0)
+                            A2UiRichTableCellView(cell = cell, firstCol = c == 0, rightAligned = right)
                         }
                     }
                 }
@@ -3175,12 +3247,12 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int) {
 }
 
 @Composable
-private fun A2UiRichTableCellView(cell: A2UiTableCell, firstCol: Boolean) {
+private fun A2UiRichTableCellView(cell: A2UiTableCell, firstCol: Boolean, rightAligned: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     when {
         cell.sparkline.size >= 2 -> {
             val lineColor = if (cell.tone != A2UiTone.DEFAULT) toneAccentColor(cell.tone) else scheme.primary
-            Canvas(modifier = Modifier.width(66.dp).height(20.dp)) {
+            Canvas(modifier = Modifier.width(64.dp).height(20.dp)) {
                 val minV = cell.sparkline.minOrNull() ?: 0.0
                 val maxV = cell.sparkline.maxOrNull() ?: 1.0
                 val span = (maxV - minV).takeIf { it > 0.0 } ?: 1.0
@@ -3242,7 +3314,7 @@ private fun A2UiRichTableCellView(cell: A2UiTableCell, firstCol: Boolean) {
                 )
                 Box(
                     modifier = Modifier
-                        .width(44.dp)
+                        .width(42.dp)
                         .height(5.dp)
                         .clip(RoundedCornerShape(99.dp))
                         .background(scheme.surfaceVariant)
@@ -3267,12 +3339,16 @@ private fun A2UiRichTableCellView(cell: A2UiTableCell, firstCol: Boolean) {
                 Text(
                     text = cell.text,
                     style = MaterialTheme.typography.bodySmall.copy(
+                        lineHeight = 19.sp,
                         fontFeatureSettings = if (cell.numeric) "tnum" else null
                     ),
                     fontWeight = if (firstCol) FontWeight.Medium else FontWeight.Normal,
-                    color = if (cell.tone != A2UiTone.DEFAULT) toneForegroundColor(cell.tone) else scheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    color = when {
+                        cell.tone != A2UiTone.DEFAULT -> toneForegroundColor(cell.tone)
+                        firstCol -> scheme.onSurface
+                        else -> scheme.onSurface.copy(alpha = 0.88f)
+                    },
+                    textAlign = if (rightAligned) TextAlign.End else TextAlign.Start
                 )
                 cell.delta?.takeIf { it.isNotBlank() }?.let { d ->
                     val dTone = cell.deltaTone ?: A2UiTone.DEFAULT

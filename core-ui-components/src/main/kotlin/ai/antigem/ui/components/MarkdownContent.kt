@@ -1769,14 +1769,14 @@ fun MarkdownTableView(
         }
     }
 
-    // Compute consistent natural column widths for every column based on maximum content length
-    val colNaturalWidths = remember(normalizedHeaders, normalizedRows, numCols) {
+    // Compute consistent natural column widths (distinguishing CJK vs ASCII) and fit <=3 cols into viewport
+    val colSpecs = remember(normalizedHeaders, normalizedRows, numCols) {
         (0 until numCols).map { colIdx ->
-            val headerLen = normalizedHeaders.getOrNull(colIdx)?.length ?: 0
-            val maxRowLen = normalizedRows.maxOfOrNull { it.getOrNull(colIdx)?.length ?: 0 } ?: 0
-            val maxLen = maxOf(headerLen, maxRowLen)
-            // Average character width ~8.5dp at 13sp + padding (24dp) + safety buffer
-            (maxLen * 8.5f + 28f).coerceIn(80f, 280f)
+            val headerW = estimateTableTextWidthDp(normalizedHeaders.getOrNull(colIdx).orEmpty())
+            val maxRowW = normalizedRows.maxOfOrNull { estimateTableTextWidthDp(it.getOrNull(colIdx).orEmpty()) } ?: 0f
+            val natural = (maxOf(headerW, maxRowW) + 26f).coerceIn(64f, 260f)
+            val minW = (headerW + 24f).coerceIn(58f, 116f)
+            natural to minW
         }
     }
 
@@ -1797,23 +1797,16 @@ fun MarkdownTableView(
         val hasBoundedWidth = maxWidth != androidx.compose.ui.unit.Dp.Infinity &&
                 maxWidth != androidx.compose.ui.unit.Dp.Unspecified &&
                 availableWidthDp > 0f
-        val totalNaturalWidth = colNaturalWidths.sum()
         val dividerTotalWidth = ((numCols - 1).coerceAtLeast(0) * gridWidth.value)
         val netAvailableWidth = (availableWidthDp - dividerTotalWidth).coerceAtLeast(0f)
 
-        // Scale widths to fill available space if it fits comfortably without wrapping too small,
-        // otherwise retain natural widths and allow smooth horizontal scrolling.
-        val finalWidths = remember(colNaturalWidths, netAvailableWidth, totalNaturalWidth, hasBoundedWidth) {
-            if (hasBoundedWidth && netAvailableWidth > totalNaturalWidth && totalNaturalWidth > 0f) {
-                val scale = netAvailableWidth / totalNaturalWidth
-                if (scale <= 2.2f) {
-                    colNaturalWidths.map { (it * scale).dp }
-                } else {
-                    colNaturalWidths.map { (it * 1.5f).dp }
-                }
-            } else {
-                colNaturalWidths.map { it.dp }
-            }
+        val finalWidths = remember(colSpecs, netAvailableWidth, hasBoundedWidth, numCols) {
+            computeResponsiveColumnWidths(
+                naturalWidths = colSpecs.map { it.first },
+                minWidths = colSpecs.map { it.second },
+                availableWidthDp = if (hasBoundedWidth) netAvailableWidth else 0f,
+                fitToViewport = hasBoundedWidth && numCols <= 3
+            ).map { it.dp }
         }
 
         val tableTotalWidth = remember(finalWidths, numCols, gridWidth) {

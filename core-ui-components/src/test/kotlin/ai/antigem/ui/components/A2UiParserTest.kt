@@ -455,4 +455,18 @@ class A2UiParserTest {
         assertEquals(listOf("一", "二", "三"), heatmap.colLabels)
         assertEquals("次", heatmap.unit)
     }
+
+    @Test
+    fun fitsNarrowTwoColumnTableInsidePhoneWidthWithoutOverflow() {
+        val widths = computeResponsiveColumnWidths(
+            naturalWidths = listOf(175f, 260f),
+            minWidths = listOf(84f, 84f),
+            availableWidthDp = 320f,
+            fitToViewport = true
+        )
+        assertEquals(2, widths.size)
+        assertEquals(320f, widths.sum(), 0.5f)
+        assertTrue(widths[0] in 84f..160f)
+        assertTrue(widths[1] > widths[0])
+    }
 }
