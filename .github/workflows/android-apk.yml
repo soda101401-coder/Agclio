@@ -150,7 +150,7 @@ jobs:
           )
           case "$BUILD_TYPE" in
             signed-release)
-              args+=(--audit-ndk "$ANDROID_HOME/ndk/28.2.13676358" --output-name "AntiGem-v$APK_VERSION-zh-CN-arm64.apk")
+              args+=(--audit-ndk "$ANDROID_HOME/ndk/28.2.13676358" --output-name "Agclio-v$APK_VERSION-zh-CN-arm64.apk")
               ;;
             signed-fast)
               args+=(--output-name "Agclio-arm64-signed-fast.apk")
@@ -172,7 +172,7 @@ jobs:
           name: apk-verification-failure
           path: |
             output/
-            app/build/outputs/apk/release/antiGem-release.apk
+            app/build/outputs/apk/release/Agclio-release.apk
           if-no-files-found: ignore
 
       - name: Record build provenance
@@ -225,7 +225,7 @@ jobs:
             echo "::error::Release tag already exists: $RELEASE_TAG"
             exit 1
           fi
-          apk="output/AntiGem-v$APK_VERSION-zh-CN-arm64.apk"
+          apk="output/Agclio-v$APK_VERSION-zh-CN-arm64.apk"
           proot_src="output/Agclio-$RELEASE_TAG-proot-source.tar.gz"
           gh release create "$RELEASE_TAG" "$apk" "output/Agclio-$RELEASE_TAG-mapping.zip" "$proot_src" \
             --target "$GITHUB_SHA" --draft --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/apk-release-notes.md"

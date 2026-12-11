@@ -103,7 +103,7 @@
     <string name="ide_screen_opening_it_in_the_text_editor_may">"在文本编辑器中打开它可能会显示乱码、导致延迟或损坏文件（如果保存）。"</string>
     <string name="ide_screen_open_anyway">"无论如何打开"</string>
     <string name="ide_screen_add_run_configuration_2">"添加运行配置"</string>
-    <string name="ide_screen_saved_into_antigem_run_json_in_your">"保存到工作区根目录下的 .antigem/run.json 中。"</string>
+    <string name="ide_screen_saved_into_antigem_run_json_in_your">"保存到工作区根目录下的 .agclio/run.json 中。"</string>
     <string name="ide_screen_quick_presets">"快速预设："</string>
     <string name="ide_screen_profile_name">"个人资料名称"</string>
     <string name="ide_screen_command_to_execute">"执行命令"</string>

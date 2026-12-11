@@ -364,7 +364,7 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
 
     // 4. Verify built APK
     let verify_timer = StageTimer::start("apk-verification");
-    let archive_base = if chroot { "antiGem-chroot" } else { "antiGem" };
+    let archive_base = if chroot { "Agclio-chroot" } else { "Agclio" };
     let built_apk = root
         .join("app/build/outputs/apk")
         .join(mode.gradle_dir())
@@ -494,7 +494,7 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
         (false, ApkMode::Debug) => "-debug",
     };
     let final_name = output_name
-        .unwrap_or_else(|| format!("AntiGem-v{}{suffix}.apk", version.version_name));
+        .unwrap_or_else(|| format!("Agclio-v{}{suffix}.apk", version.version_name));
     let final_apk = output_dir.join(&final_name);
     fs::copy(&built_apk, &final_apk)
         .map_err(|e| format!("Failed to copy built APK to {}: {e}", final_apk.display()))?;

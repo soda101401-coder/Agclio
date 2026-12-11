@@ -44,7 +44,7 @@ body:
     attributes:
       label: Which APK file did you install?
       description: The exact file name from the releases page.
-      placeholder: "antiGem-arm64.apk"
+      placeholder: "Agclio-arm64.apk"
     validations:
       required: true
 
@@ -93,7 +93,7 @@ body:
       label: What did you do, step by step?
       placeholder: |
         1. Uninstalled the old version
-        2. Installed antiGem-arm64.apk
+        2. Installed Agclio-arm64.apk
         3. Opened the app, chose Claude Code + OpenCode
         4. Setup stopped at "Verifying shell" with an error
     validations:

@@ -197,7 +197,7 @@ android {
 
     base {
         // Preserve historical ARM64 artifact names.
-        archivesName.set("antiGem$apkSuffix")
+        archivesName.set("Agclio$apkSuffix")
     }
 
     compileOptions {

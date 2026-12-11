@@ -147,7 +147,7 @@ class AppUpdateManager(private val context: Context) {
             if (!isValidApkReleaseTag(preferredTag, versionName)) return@runCatching ""
             val tagRequest = Request.Builder()
                 .url("$FORK_RELEASE_TAG_API/$preferredTag")
-                .header("User-Agent", "AntiGem-CN-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
+                .header("User-Agent", "Agclio-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
                 .build()
             return@runCatching httpClient.newCall(tagRequest).execute().use { response ->
                 if (!response.isSuccessful) "" else selectApkDownloadUrlFromReleaseJson(
@@ -163,7 +163,7 @@ class AppUpdateManager(private val context: Context) {
         for (page in 1..FORK_RELEASES_MAX_PAGES) {
             val request = Request.Builder()
                 .url("$FORK_RELEASES_API_BASE?per_page=$FORK_RELEASES_PER_PAGE&page=$page")
-                .header("User-Agent", "AntiGem-CN-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
+                .header("User-Agent", "Agclio-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
                 .build()
             val pageSize = httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@use -1
@@ -187,9 +187,9 @@ class AppUpdateManager(private val context: Context) {
         )
 
         fun expectedApkAssetName(versionName: String, suffix: String): String = when (suffix) {
-            "-chroot" -> "AntiGem-v$versionName-zh-CN-arm64-chroot.apk"
-            "-x86_64" -> "AntiGem-v$versionName-zh-CN-x86_64.apk"
-            else -> "AntiGem-v$versionName-zh-CN-arm64.apk"
+            "-chroot" -> "Agclio-v$versionName-zh-CN-arm64-chroot.apk"
+            "-x86_64" -> "Agclio-v$versionName-zh-CN-x86_64.apk"
+            else -> "Agclio-v$versionName-zh-CN-arm64.apk"
         }
 
         fun parseApkReleaseRevision(tagName: String, versionName: String): Int? {
@@ -287,11 +287,11 @@ class AppUpdateManager(private val context: Context) {
     private fun isPublished(url: String): Boolean =
         ai.antigem.data.local.GitHubNetworkHelper.headProbeWithFailover(
             directUrl = url,
-            userAgent = "antiGem-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}"
+            userAgent = "Agclio-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}"
         )
 
     /**
-     * The chroot build (AntiGem-v<version>-chroot.apk) for an install of the normal build, which has no Ubuntu chroot:
+     * The chroot build (Agclio-v<version>-chroot.apk) for an install of the normal build, which has no Ubuntu chroot:
      * of the newest release when it has one, else of this app's version. Same app and signing key, so it installs over
      * this one and keeps all data.
      */
@@ -300,7 +300,7 @@ class AppUpdateManager(private val context: Context) {
             val latest = runCatching {
                 val request = Request.Builder()
                     .url(versionJsonUrl)
-                    .header("User-Agent", "antiGem-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
+                    .header("User-Agent", "Agclio-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
                     .header("Cache-Control", "no-cache")
                     .build()
                 httpClient.newCall(request).execute().use { r ->
@@ -339,12 +339,12 @@ class AppUpdateManager(private val context: Context) {
     ): Result<File> = withContext(Dispatchers.IO) {
         try {
             val targetDir = context.externalCacheDir ?: context.cacheDir
-            val targetFile = File(targetDir, "antiGem_update_${System.currentTimeMillis()}.apk")
+            val targetFile = File(targetDir, "agclio_update_${System.currentTimeMillis()}.apk")
             var lastUiUpdate = 0L
             ai.antigem.data.local.GitHubNetworkHelper.downloadFileWithFailover(
                 directUrl = downloadUrl,
                 destination = targetFile,
-                userAgent = "antiGem-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}"
+                userAgent = "Agclio-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}"
             ) { downloadedBytes, totalBytes ->
                 val now = System.currentTimeMillis()
                 if (now - lastUiUpdate >= 100L || (totalBytes > 0L && downloadedBytes >= totalBytes)) {

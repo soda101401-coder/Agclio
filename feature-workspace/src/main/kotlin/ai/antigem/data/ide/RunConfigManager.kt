@@ -30,11 +30,14 @@ object RunConfigManager {
     private const val TAG = "RunConfigManager"
 
     /** The project's run commands, shared by the IDE's Run button, the Run panel and the agents. */
-    const val PROJECT_FILE = ".antigem/run.json"
+    const val PROJECT_FILE = ".agclio/run.json"
+    /** Previous Agclio/AntiGem path; still read and carried over when [PROJECT_FILE] does not exist yet. */
+    const val LEGACY_ANTIGEM_FILE = ".antigem/run.json"
     /** Where the IDE kept them before; still read when a project has no [PROJECT_FILE] yet. */
     const val LEGACY_FILE = ".ide/launch.json"
-    /** Commands for any folder (Run panel → Global), in the Termux home. */
-    const val GLOBAL_FILE = ".antigem/global-run.json"
+    /** Commands for any folder (Run panel → Global), in the app home. */
+    const val GLOBAL_FILE = ".agclio/global-run.json"
+    const val LEGACY_ANTIGEM_GLOBAL_FILE = ".antigem/global-run.json"
 
     private val json = Json {
         prettyPrint = true
@@ -58,7 +61,7 @@ object RunConfigManager {
     }
 
     fun loadConfigurations(projectPath: String): List<RunConfiguration> {
-        val file = listOf(File(projectPath, PROJECT_FILE), File(projectPath, LEGACY_FILE)).firstOrNull { it.isFile }
+        val file = listOf(File(projectPath, PROJECT_FILE), File(projectPath, LEGACY_ANTIGEM_FILE), File(projectPath, LEGACY_FILE)).firstOrNull { it.isFile }
             ?: return emptyList()
         return try {
             parseConfigurations(file.readText())
@@ -89,8 +92,8 @@ object RunConfigManager {
         val file = getLaunchFile(projectPath)
         if (!file.exists()) {
             // A project that still has the IDE's old file: carry its commands over instead of starting from a sample
-            val legacy = File(projectPath, LEGACY_FILE)
-            if (legacy.isFile && runCatching { file.writeText(legacy.readText()) }.isSuccess) return file
+            val legacy = listOf(File(projectPath, LEGACY_ANTIGEM_FILE), File(projectPath, LEGACY_FILE)).firstOrNull { it.isFile }
+            if (legacy != null && runCatching { file.writeText(legacy.readText()) }.isSuccess) return file
             val sampleConfigs = mutableListOf<RunConfiguration>()
             if (activeFilePath != null) {
                 val defaultRunner = getDefaultRunnerForFile(activeFilePath, projectPath)
@@ -150,8 +153,10 @@ object RunConfigManager {
         File(ai.antigem.data.local.RuntimeEnvironments.appRuntime(context).homePath, GLOBAL_FILE)
 
     suspend fun loadGlobal(context: android.content.Context): List<RunConfiguration> = withContext(Dispatchers.IO) {
-        val file = globalFile(context)
-        if (!file.isFile) emptyList() else runCatching { parseConfigurations(file.readText()) }.getOrDefault(emptyList())
+        val home = ai.antigem.data.local.RuntimeEnvironments.appRuntime(context).homePath
+        val file = listOf(File(home, GLOBAL_FILE), File(home, LEGACY_ANTIGEM_GLOBAL_FILE)).firstOrNull { it.isFile }
+            ?: return@withContext emptyList()
+        runCatching { parseConfigurations(file.readText()) }.getOrDefault(emptyList())
     }
 
     suspend fun saveGlobal(context: android.content.Context, configs: List<RunConfiguration>): Boolean = withContext(Dispatchers.IO) {

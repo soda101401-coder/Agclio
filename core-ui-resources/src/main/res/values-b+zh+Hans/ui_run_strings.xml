@@ -15,8 +15,8 @@
     <string name="run_screen_folder_optional">"文件夹（可选）"</string>
     <string name="run_screen_android_empty_the_project_folder">"android · 空 = 项目文件夹"</string>
     <string name="run_screen_save_to">"保存到"</string>
-    <string name="run_screen_kept_in_the_app_s_home_antigem">保存在应用主目录（~/.antigem/global-run.json）；在面板中所选文件夹中运行。</string>
-    <string name="run_screen_saved_in_the_project_s_antigem_run">保存在项目的 .antigem/run.json 中，IDE 和智能体也会使用它。</string>
+    <string name="run_screen_kept_in_the_app_s_home_antigem">保存在应用主目录（~/.agclio/global-run.json）；在面板中所选文件夹中运行。</string>
+    <string name="run_screen_saved_in_the_project_s_antigem_run">保存在项目的 .agclio/run.json 中，IDE 和智能体也会使用它。</string>
     <string name="run_screen_nothing_running">"没有运行。"</string>
     <string name="run_screen_show_commands">"显示命令"</string>
     <string name="run_screen_stop_and_close">"停止并关闭"</string>

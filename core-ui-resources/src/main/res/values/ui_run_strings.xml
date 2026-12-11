@@ -15,8 +15,8 @@
     <string name="run_screen_folder_optional">"Folder (optional)"</string>
     <string name="run_screen_android_empty_the_project_folder">"android  ·  empty = the project folder"</string>
     <string name="run_screen_save_to">"Save to"</string>
-    <string name="run_screen_kept_in_the_app_s_home_antigem">"Kept in the app's home (~/.antigem/global-run.json); runs in the folder picked in the panel."</string>
-    <string name="run_screen_saved_in_the_project_s_antigem_run">"Saved in the project's .antigem/run.json, which the IDE and the agents use too."</string>
+    <string name="run_screen_kept_in_the_app_s_home_antigem">"Kept in the app's home (~/.agclio/global-run.json); runs in the folder picked in the panel."</string>
+    <string name="run_screen_saved_in_the_project_s_antigem_run">"Saved in the project's .agclio/run.json, which the IDE and the agents use too."</string>
     <string name="run_screen_nothing_running">"Nothing running."</string>
     <string name="run_screen_show_commands">"Show commands"</string>
     <string name="run_screen_stop_and_close">"Stop and close"</string>

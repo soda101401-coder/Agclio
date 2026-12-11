@@ -446,9 +446,9 @@ private fun CommandsView(
             when (filter) {
                 CommandFilter.PROJECT -> {
                     if (folder.isBlank()) {
-                        item { EmptyHint("先在上面选一个文件夹：它的命令保存在该文件夹的 .antigem/run.json 里。") }
+                        item { EmptyHint("先在上面选一个文件夹：它的命令保存在该文件夹的 .agclio/run.json 里。") }
                     } else {
-                        if (projectFileBroken) item { Banner("这个文件夹里的 .antigem/run.json 不是有效的 JSON。修好它（或删掉）才能看到其中的命令。", AppColors.danger) }
+                        if (projectFileBroken) item { Banner("这个文件夹里的 .agclio/run.json 不是有效的 JSON。修好它（或删掉）才能看到其中的命令。", AppColors.danger) }
                         if (usableProject.isEmpty() && !loading && !projectFileBroken) {
                             item {
                                 EmptyHint(
