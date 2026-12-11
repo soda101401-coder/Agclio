@@ -5,7 +5,6 @@ import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalEnvironmentManager
-import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.data.preferences.AuthPreferences
 import android.app.Application
 import android.util.Log
@@ -1368,7 +1367,7 @@ class CodexChatBackend(
     }
 
     fun canChangeWorkingDirectory(): Boolean =
-        !AuthPreferences.currentRemoteMode && !ChrootManager.isActiveNow()
+        !AuthPreferences.currentRemoteMode
 
     fun updateWorkspace(path: String) {
         val conversation = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return

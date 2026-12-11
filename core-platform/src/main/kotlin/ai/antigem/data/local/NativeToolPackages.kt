@@ -292,6 +292,19 @@ internal object NativeToolPackages {
         return installPackage(context, origin, null, null, false, onLine, githubCli = true)
     }
 
+    private fun archiveSha256(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                val size = input.read(buffer)
+                if (size < 0) break
+                digest.update(buffer, 0, size)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
     /**
      * Independent Linux guests run unprivileged under Android SELinux where dpkg hardlinks
      * (e.g. /var/lib/dpkg/status-old) fail with EACCES. Install the official static arm64

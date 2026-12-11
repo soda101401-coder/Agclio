@@ -276,7 +276,7 @@ object AdbConnectManager {
                         "apt-get update -q && apt-get install -y -q --no-install-recommends $keep adb fastboot"
                     LinuxSystemManagement.PackageFamily.APK ->
                         "apk add --no-cache android-tools"
-                    LinuxSystemManagement.PackageFamily.DNF ->
+                    LinuxSystemManagement.PackageFamily.RPM ->
                         "dnf install -y android-tools"
                 }
             } else {

@@ -58,6 +58,11 @@ object RemoteServerManager {
     private val _log = MutableStateFlow("")
     val log: StateFlow<String> = _log.asStateFlow()
 
+    data class LocalForwardStatus(val serverPort: Int, val opened: Boolean)
+
+    private val _localForwards = MutableStateFlow<Map<Int, LocalForwardStatus>>(emptyMap())
+    val localForwards: StateFlow<Map<Int, LocalForwardStatus>> = _localForwards.asStateFlow()
+
     private val _tunnels = MutableStateFlow<List<String>>(emptyList())
     val tunnels: StateFlow<List<String>> = _tunnels.asStateFlow()
 
@@ -160,6 +165,7 @@ object RemoteServerManager {
         supervisor = null
         try { control?.disconnect() } catch (_: Exception) {}
         control = null
+        _localForwards.value = emptyMap()
         _tunnels.value = emptyList()
         _ssh.value = SshState(false, "未连接")
     }
@@ -193,7 +199,8 @@ object RemoteServerManager {
      * Phone 127.0.0.1:<local> -> server 127.0.0.1:<server> for the bridge and the hub (SSH-tunnel mode) and every enabled
      * user forward. A forward that already runs is left alone, so open connections through it are not cut.
      */
-    private fun syncLocalForwards(s: Session, active: MutableList<String>) {
+    private fun syncLocalForwards(s: Session, active: MutableList<String>): Map<Int, LocalForwardStatus> {
+        val statuses = mutableMapOf<Int, LocalForwardStatus>()
         if (ownedSession !== s) { ownedLocal.clear(); ownedSession = s }
         val wanted = linkedMapOf<Int, Pair<Int, String>>()
         if (AuthPreferences.currentRemoteTunnel) {
@@ -218,24 +225,28 @@ object RemoteServerManager {
         wanted.forEach { (lp, v) ->
             val (rp, label) = v
             if (ownedLocal[lp] == rp) {
+                statuses[lp] = LocalForwardStatus(rp, opened = true)
                 active += "手机 127.0.0.1:$lp → 服务器 :$rp（$label）"
                 return@forEach
             }
             try {
                 s.setPortForwardingL("127.0.0.1", lp, "127.0.0.1", rp)
                 ownedLocal[lp] = rp
+                statuses[lp] = LocalForwardStatus(rp, opened = true)
                 active += "手机 127.0.0.1:$lp → 服务器 :$rp（$label）"
             } catch (e: Exception) {
+                statuses[lp] = LocalForwardStatus(rp, opened = false)
                 Log.w(TAG, "Local forward $lp -> $rp failed: ${e.message}")
                 active += "$label：手机端口 $lp 未转发（${e.message?.take(60)}）"
             }
         }
+        return statuses
     }
 
     @Synchronized
     private fun syncTunnels(s: Session) {
         val active = mutableListOf<String>()
-        syncLocalForwards(s, active)
+        val localStatuses = syncLocalForwards(s, active)
 
         // reverse: the agents on the server reach the phone's MCP server (terminal, Android, notes, theme)
         val remotePort = DataUiBridge.localBridgeDefaultPort()
@@ -248,7 +259,10 @@ object RemoteServerManager {
             Log.w(TAG, "Reverse forward $remotePort failed: ${e.message}")
             active += "端口 $remotePort 未转发（${e.message?.take(60)}）"
         }
-        _tunnels.value = active
+        if (control === s && s.isConnected) {
+            _localForwards.value = localStatuses
+            _tunnels.value = active
+        }
     }
 
     /** Re-opens the forwards, e.g. after the phone's MCP server rebound to another port. */

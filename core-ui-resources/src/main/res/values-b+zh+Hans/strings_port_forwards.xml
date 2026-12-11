@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="forward_rules">转发规则（%1$d）</string>
+    <string name="forward_add">添加转发</string>
+    <string name="forward_empty">暂无端口转发</string>
+    <string name="forward_disabled">已关闭</string>
+    <string name="forward_open">已打开</string>
+    <string name="forward_failed">端口打开失败</string>
+    <string name="forward_apply_server">应用服务器模式后启动</string>
+    <string name="forward_wait_ssh">等待 SSH 连接</string>
+    <string name="forward_opening">正在打开…</string>
+    <string name="forward_port_name">端口 %1$d</string>
+    <string name="forward_summary">%1$d → %2$d · %3$s</string>
+    <string name="forward_edit">编辑转发</string>
+    <string name="forward_invalid_server">请输入 1 到 65535 之间的服务器端口。</string>
+    <string name="forward_invalid_local">请输入 1024 到 65535 之间的手机端口。</string>
+    <string name="forward_reserved">手机端口已被应用占用。</string>
+    <string name="forward_duplicate">手机端口已在列表中。</string>
+    <string name="forward_name_optional">名称（可选）</string>
+    <string name="forward_server_port">服务器端口</string>
+    <string name="forward_phone_port">手机端口</string>
+    <string name="forward_phone_port_hint">留空时使用服务器端口。</string>
+    <string name="forward_copy">复制地址</string>
+    <string name="forward_copied">已复制地址</string>
+    <string name="forward_delete">删除转发</string>
+    <string name="forward_confirm_delete">删除此端口转发？</string>
+    <string name="forward_title">端口转发</string>
+</resources>

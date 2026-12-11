@@ -633,6 +633,7 @@ internal fun ServersSubScreen(
                     page == RuntimePage.LINUX -> stringResource(R.string.linux_independent_title)
                     page == RuntimePage.HOST_TASKS -> stringResource(R.string.linux_settings_host_tasks)
                     page == RuntimePage.CONNECTION && !remote -> stringResource(R.string.rust_host_title)
+                    page == RuntimePage.FORWARDS -> stringResource(R.string.forward_title)
                     else -> page.title
                 }
                 DsSettingsRow(
@@ -811,7 +812,7 @@ internal fun ServersSubScreen(
             SettingsSubPage(title = stringResource(R.string.rust_host_title), onBack = { runtimePage = null }) {
                 RustHostControls()
             }
-        } else SettingsSubPage(title = page.title, onBack = { runtimePage = null }) {
+        } else SettingsSubPage(title = if (page == RuntimePage.FORWARDS) stringResource(R.string.forward_title) else page.title, onBack = { runtimePage = null }) {
             when (page) {
                 RuntimePage.LINUX, RuntimePage.HOST_TASKS -> Unit // Separate pages handled above.
                 RuntimePage.CONNECTION -> {
@@ -1282,7 +1283,7 @@ private enum class RuntimePage(val title: String, val icon: androidx.compose.ui.
     PATHS("智能体路径", DsRoundedIcons.Terminal),
     SSH("SSH 配置", DsRoundedIcons.Lock),
     PROXY("代理访问头", DsRoundedIcons.Security),
-    FORWARDS("端口转发", DsRoundedIcons.Ethernet),
+    FORWARDS("Port forwarding", DsRoundedIcons.Ethernet),
     LINUX("Linux", DsRoundedIcons.Runtime)
 }
 
@@ -1312,8 +1313,9 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
     var serverPort by remember { mutableStateOf("") }
     var localPort by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val tunnels by RemoteServerManager.tunnels.collectAsState()
+    var serverError by remember { mutableStateOf<Int?>(null) }
+    var localError by remember { mutableStateOf<Int?>(null) }
+    val forwards by RemoteServerManager.localForwards.collectAsState()
     val ssh by RemoteServerManager.sshState.collectAsState()
     val live = AuthPreferences.currentRemoteMode
 
@@ -1327,28 +1329,29 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
         serverPort = item?.serverPort?.toString().orEmpty()
         localPort = item?.localPort?.toString().orEmpty()
         name = item?.name.orEmpty()
-        error = null
+        serverError = null
+        localError = null
         editing = index
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("转发规则（${list.size}）", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-        DsIconButton(icon = DsRoundedIcons.Add, label = "添加转发", onClick = { edit(-1) })
+    DsSectionHeader(stringResource(R.string.forward_rules, list.size)) {
+        DsIconButton(icon = DsRoundedIcons.Add, label = stringResource(R.string.forward_add), onClick = { edit(-1) })
     }
-    if (list.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Server, title = "暂无端口转发")
+    if (list.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Server, title = stringResource(R.string.forward_empty))
     else DsSettingsGroup(list.size, containerColor = cardBg) { index ->
         val f = list[index]
-        val active = live && tunnels.any { it.startsWith("phone 127.0.0.1:${f.localPort} ") }
-        val failed = live && tunnels.any { it.contains("phone port ${f.localPort} not forwarded") }
-        val state = when {
-            !f.enabled -> "已关闭"
-            active -> "已启用"
-            failed -> "端口打开失败"
-            !live -> "应用服务器模式后启动"
-            !ssh.connected -> "等待 SSH 连接"
-            else -> "正在打开…"
-        }
-        DsSettingsRow(title = f.name.ifBlank { "端口 ${f.serverPort}" },
-            subtitle = "${f.serverPort} → ${f.localPort} · $state",
+        val status = forwards[f.localPort]?.takeIf { live && ssh.connected && it.serverPort == f.serverPort }
+        val active = status?.opened == true
+        val failed = status?.opened == false
+        val state = stringResource(when {
+            !f.enabled -> R.string.forward_disabled
+            active -> R.string.forward_open
+            failed -> R.string.forward_failed
+            !live -> R.string.forward_apply_server
+            !ssh.connected -> R.string.forward_wait_ssh
+            else -> R.string.forward_opening
+        })
+        DsSettingsRow(title = f.name.ifBlank { stringResource(R.string.forward_port_name, f.serverPort) },
+            subtitle = stringResource(R.string.forward_summary, f.serverPort, f.localPort, state),
             leading = { Surface(Modifier.size(8.dp), shape = CircleShape,
                 color = when { active && f.enabled -> QuotaGreen; failed && f.enabled -> AppColors.danger; f.enabled -> AppColors.warning; else -> subtle }) {} },
             trailing = { DsSwitch(checked = f.enabled, onCheckedChange = { on ->
@@ -1356,46 +1359,51 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
             }) }, showChevron = true, onClick = { edit(index) })
     }
     editing?.let { index ->
-        DsConfirmDialog(title = if (index < 0) "添加转发" else "编辑转发", confirmLabel = "保存", dismissLabel = "取消",
+        DsConfirmDialog(title = stringResource(if (index < 0) R.string.forward_add else R.string.forward_edit),
+            confirmLabel = stringResource(R.string.claude_providers_page_save),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onDismiss = { editing = null },
             onConfirm = {
-                val sp = serverPort.toIntOrNull()
-                val lp = localPort.toIntOrNull() ?: sp
-                error = when {
-                    sp == null || sp !in 1..65535 -> "请输入服务器端口（1-65535）。"
-                    lp == null || lp !in 1024..65535 -> "手机端口需在 1024-65535 之间。"
-                    lp in reservedPorts -> "手机端口已被应用占用。"
-                    list.withIndex().any { it.index != index && it.value.localPort == lp } -> "手机端口已在列表中。"
+                val sp = serverPort.trim().toIntOrNull()
+                val lp = if (localPort.isBlank()) sp else localPort.trim().toIntOrNull()
+                serverError = if (sp == null || sp !in 1..65535) R.string.forward_invalid_server else null
+                localError = when {
+                    localPort.isBlank() && serverError != null -> null
+                    lp == null || lp !in 1024..65535 -> R.string.forward_invalid_local
+                    lp in reservedPorts -> R.string.forward_reserved
+                    list.withIndex().any { it.index != index && it.value.localPort == lp } -> R.string.forward_duplicate
                     else -> null
                 }
-                if (error == null && sp != null && lp != null) {
+                if (serverError == null && localError == null && sp != null && lp != null) {
                     val item = AuthPreferences.PortForward(sp, lp, name.trim(), list.getOrNull(index)?.enabled ?: true)
                     persist(if (index < 0) list + item else list.toMutableList().also { it[index] = item })
                     editing = null
                 }
             }) {
-            DsTextField(name, { name = it.take(40) }, label = "名称（可选）", placeholder = "例如 Web 预览", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-            Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                DsTextField(serverPort, { serverPort = it.filter(Char::isDigit).take(5); error = null }, label = "服务器端口",
-                    modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        placeholder = "例如 3000",
-                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-                DsTextField(localPort, { localPort = it.filter(Char::isDigit).take(5); error = null }, label = "手机端口",
-                    placeholder = serverPort, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-            }
-            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            DsTextField(name, { name = it.take(40) },
+                label = stringResource(R.string.forward_name_optional))
+            DsTextField(serverPort, { serverPort = it; serverError = null; if (localPort.isBlank()) localError = null },
+                label = stringResource(R.string.forward_server_port),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                supportingText = serverError?.let { stringResource(it) }, isError = serverError != null)
+            DsTextField(localPort, { localPort = it; localError = null },
+                label = stringResource(R.string.forward_phone_port),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                supportingText = stringResource(localError ?: R.string.forward_phone_port_hint),
+                isError = localError != null)
             list.getOrNull(index)?.let { item ->
-                DsSettingsRow(title = "复制地址", icon = DsRoundedIcons.Copy, onClick = {
+                DsSettingsRow(title = stringResource(R.string.forward_copy), icon = DsRoundedIcons.Copy, onClick = {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                     cm?.setPrimaryClip(android.content.ClipData.newPlainText("Forwarded address", "http://127.0.0.1:${item.localPort}"))
-                    AppToastHelper.showToast("已复制地址", ChatToastType.SUCCESS)
+                    AppToastHelper.showToast(context.getString(R.string.forward_copied), ChatToastType.SUCCESS)
                 })
-                DsSettingsRow(title = "删除转发", destructive = true, onClick = { editing = null; deleting = index })
+                DsSettingsRow(title = stringResource(R.string.forward_delete), destructive = true, onClick = { editing = null; deleting = index })
             }
         }
     }
     deleting?.let { index ->
-        DsConfirmDialog(title = "删除端口转发？", confirmLabel = "删除", dismissLabel = "取消", destructive = true,
+        DsConfirmDialog(title = stringResource(R.string.forward_confirm_delete), confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel), destructive = true,
             onConfirm = { persist(list.filterIndexed { i, _ -> i != index }); deleting = null },
             onDismiss = { deleting = null })
     }
