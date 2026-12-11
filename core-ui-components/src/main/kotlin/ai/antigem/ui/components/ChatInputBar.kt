@@ -52,6 +52,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
@@ -92,6 +93,20 @@ import java.io.File
 
 /** Measured composer surface width, provided to the chat's modal model picker. */
 val LocalChatComposerWidth = compositionLocalOf<Dp?> { null }
+
+// Keep the Markdown paragraph boundary in the draft while showing just one
+// empty typing line after a quote. Ordinary text and intentional extra lines are unchanged.
+private val compactQuoteTail = OutputTransformation {
+    compactQuoteSeparatorIndex(asCharSequence())?.let { delete(it, it + 1) }
+}
+
+internal fun compactQuoteSeparatorIndex(text: CharSequence): Int? {
+    if (text.length < 4 || !text.endsWith("\n\n")) return null
+    val quoteEnd = text.length - 2
+    val quoteStart = text.lastIndexOf('\n', quoteEnd - 1) + 1
+    if (quoteStart + 1 >= quoteEnd || text[quoteStart] != '>' || text[quoteStart + 1] != ' ') return null
+    return quoteEnd
+}
 
 /**
  * Claude Android style unified input bar:
@@ -266,6 +281,7 @@ fun ChatInputBar(
                         )
                         androidx.compose.foundation.text.BasicTextField(
                             state = textFieldState,
+                            outputTransformation = compactQuoteTail,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester)
