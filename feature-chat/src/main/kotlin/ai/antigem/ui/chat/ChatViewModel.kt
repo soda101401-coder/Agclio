@@ -286,7 +286,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
         if (AgentKind.OPENCODE in agents) openCodeBackend.start() else openCodeBackend.stop()
         if (AgentKind.CODEX in agents) codexBackend.start() else codexBackend.stop()
-        if (AgentKind.DSH in agents) dshBackend.start() else dshBackend.stop()
+        if (AgentKind.DSH in agents) dshBackend.start() else dshBackend.stop(stopLocalEngine = true)
         val cur = store.currentConversation.value
         if (cur == null || (cur.acpProvider == null && cur.agent !in agents)) startNewChat()
         // Local Agent selection is applied to the individual native backends

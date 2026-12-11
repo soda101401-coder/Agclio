@@ -184,6 +184,7 @@ fun AgentHubControlCard(
 ) {
     val actual = agent in enabled
     val canTurnOff = enabled.size > 1
+    val requiresRestart = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     var pendingTarget by remember(agent, enabled) { mutableStateOf<Set<AgentKind>?>(null) }
     val colors = MaterialTheme.colorScheme
     val cardBg = dsGroupedCardColor()
@@ -226,7 +227,12 @@ fun AgentHubControlCard(
                         checked = actual,
                         onCheckedChange = { next ->
                             if (next != actual && (next || canTurnOff)) {
-                                pendingTarget = if (next) enabled + agent else enabled - agent
+                                val nextSet = if (next) enabled + agent else enabled - agent
+                                if (requiresRestart) {
+                                    pendingTarget = nextSet
+                                } else {
+                                    onApply(nextSet)
+                                }
                             }
                         },
                         enabled = !isApplying && (!actual || canTurnOff)
@@ -239,7 +245,11 @@ fun AgentHubControlCard(
         }
         if (!actual) {
             ai.antigem.ui.designsystem.DsHintBanner(
-                text = "当前智能体未启用。开启上方开关并重启应用后，即可配置账号、CLI 与模型。",
+                text = if (requiresRestart) {
+                    "当前智能体未启用。开启上方开关并重启应用后，即可配置账号、CLI 与模型。"
+                } else {
+                    "当前智能体未启用。开启上方开关后，即可配置账号、CLI 与模型。"
+                },
                 tone = ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
             )
         }
