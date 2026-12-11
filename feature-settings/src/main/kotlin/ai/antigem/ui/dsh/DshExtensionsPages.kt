@@ -219,99 +219,36 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                 val probe = probeResults[name]
                 val isBusy = busyServer == name
 
-                SettingsContentCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    name,
-                                    style = AgclioDesign.typography.rowTitle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val (pillLabel, pillTone) = when {
-                                    live?.isConnected == true -> (live.toolCount?.let { "已连接 · $it 工具" } ?: "已连接") to DsStatusTone.SUCCESS
-                                    live?.isConnecting == true -> "连接中" to DsStatusTone.WARNING
-                                    live?.isFailed == true -> "异常" to DsStatusTone.DANGER
-                                    !enabled || live?.isDisabled == true -> "已停用" to DsStatusTone.NEUTRAL
-                                    else -> transport to DsStatusTone.NEUTRAL
-                                }
-                                DsStatusPill(label = pillLabel, tone = pillTone)
-                            }
-                            Text(
-                                endpoint,
-                                style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (isConfigured) {
-                            if (cfg != null && (cfg["url"] != null || cfg["command"] != null)) {
-                                DsButton(
-                                    text = "编辑",
-                                    kind = DsButtonKind.SECONDARY,
-                                    enabled = !isBusy,
-                                    onClick = { editServer = name to cfg }
-                                )
-                            }
-                            DsSwitch(
-                                checked = enabled,
-                                enabled = !isBusy,
-                                onCheckedChange = { next ->
-                                    scope.launch {
-                                        busyServer = name
-                                        backend.setMcpServerEnabled(name, next)
-                                            .onSuccess {
-                                                feedback = (if (next) "已启用 $name" else "已停用 $name") to true
-                                                reload()
-                                            }
-                                            .onFailure { feedback = (it.message ?: "切换失败") to false }
-                                        busyServer = null
+                val stateLabel = when {
+                    live?.isConnected == true -> live.toolCount?.let { "已连接 · $it 工具" } ?: "已连接"
+                    live?.isConnecting == true -> "连接中"
+                    live?.isFailed == true -> "异常"
+                    !enabled || live?.isDisabled == true -> "已停用"
+                    else -> transport
+                }
+                ai.antigem.ui.designsystem.DsObjectCard(
+                    title = name,
+                    meta = "$endpoint · $stateLabel",
+                    menuLabel = "服务器操作",
+                    checked = if (isConfigured) enabled else null,
+                    onCheckedChange = if (isConfigured) {
+                        { next ->
+                            scope.launch {
+                                busyServer = name
+                                backend.setMcpServerEnabled(name, next)
+                                    .onSuccess {
+                                        feedback = (if (next) "已启用 $name" else "已停用 $name") to true
+                                        reload()
                                     }
-                                }
-                            )
+                                    .onFailure { feedback = (it.message ?: "切换失败") to false }
+                                busyServer = null
+                            }
                         }
-                    }
-
-                    live?.lastError?.takeIf { it.isNotBlank() }?.let { err ->
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            err,
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = AppColors.danger
-                        )
-                    }
-
-                    probe?.let { p ->
-                        Spacer(Modifier.height(6.dp))
-                        val text = if (p.ok) {
-                            val title = listOfNotNull(p.serverName, p.serverVersion).joinToString(" ")
-                            val toolsText = if (p.toolNames.isNotEmpty()) "发现 ${p.toolNames.size} 个工具" else "连接成功"
-                            if (title.isNotBlank()) "探测成功：$title · $toolsText" else "探测成功：$toolsText"
-                        } else {
-                            "探测失败：${p.errorMessage ?: p.stage ?: "未知错误"}"
-                        }
-                        Text(
-                            text,
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = if (p.ok) AppColors.success else AppColors.danger
-                        )
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DsButton(
-                            text = if (isBusy) "处理中…" else "测试连接",
-                            leadingIcon = DsRoundedIcons.Play,
-                            kind = DsButtonKind.SECONDARY,
+                    } else null,
+                    menu = {
+                        ai.antigem.ui.designsystem.DsActionItem(
+                            text = { Text(if (isBusy) "处理中…" else "测试连接") },
+                            leadingIcon = { Icon(DsRoundedIcons.Play, null) },
                             enabled = !isBusy,
                             onClick = {
                                 scope.launch {
@@ -321,13 +258,12 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                                         .onFailure { feedback = (it.message ?: "探测失败") to false }
                                     busyServer = null
                                 }
-                            }
+                            },
                         )
                         if (enabled) {
-                            DsButton(
-                                text = "重启",
-                                leadingIcon = DsRoundedIcons.Refresh,
-                                kind = DsButtonKind.SECONDARY,
+                            ai.antigem.ui.designsystem.DsActionItem(
+                                text = { Text("重启") },
+                                leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
                                 enabled = !isBusy,
                                 onClick = {
                                     scope.launch {
@@ -337,20 +273,49 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                                             .onFailure { feedback = (it.message ?: "重启失败") to false }
                                         busyServer = null
                                     }
-                                }
+                                },
                             )
                         }
                         if (isConfigured) {
-                            DsButton(
-                                text = "删除",
-                                leadingIcon = DsRoundedIcons.Delete,
-                                kind = DsButtonKind.DANGER,
+                            ai.antigem.ui.designsystem.DsActionItem(
+                                text = { Text("编辑") },
+                                leadingIcon = { Icon(DsRoundedIcons.Edit, null) },
                                 enabled = !isBusy,
-                                onClick = { confirmDelete = name }
+                                onClick = { cfg?.let { editServer = name to it } },
+                            )
+                            ai.antigem.ui.designsystem.DsActionItem(
+                                text = { Text("删除") },
+                                leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
+                                destructive = true,
+                                enabled = !isBusy,
+                                onClick = { confirmDelete = name },
                             )
                         }
-                    }
-                }
+                    },
+                    footer = {
+                        live?.lastError?.takeIf { it.isNotBlank() }?.let { err ->
+                            Text(
+                                text = err,
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = AppColors.danger,
+                            )
+                        }
+                        probe?.let { p ->
+                            val text = if (p.ok) {
+                                val title = listOfNotNull(p.serverName, p.serverVersion).joinToString(" ")
+                                val toolsText = if (p.toolNames.isNotEmpty()) "发现 ${p.toolNames.size} 个工具" else "连接成功"
+                                if (title.isNotBlank()) "探测成功：$title · $toolsText" else "探测成功：$toolsText"
+                            } else {
+                                "探测失败：${p.errorMessage ?: p.stage ?: "未知错误"}"
+                            }
+                            Text(
+                                text = text,
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = if (p.ok) AppColors.success else AppColors.danger,
+                            )
+                        }
+                    },
+                )
             }
         }
     }
