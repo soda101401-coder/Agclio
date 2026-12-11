@@ -835,13 +835,19 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
         val config = launchConfig(selected, provider, directory, applyPermissionMode = applyPermissionMode)
         val command = if (!independent) config.command else {
-            val executable = try {
-                selected.resolveExecutable(config.command.first(), directory, config.environment)
-            } catch (failure: java.io.IOException) {
-                if (provider.id == "opencode") {
-                    throw java.io.IOException("OpenCode ACP requires an executable installed inside the selected Linux environment for PRoot.", failure)
+            val firstCmd = config.command.first()
+            val hostBinary = if (firstCmd.startsWith("/")) selected.hostFile(firstCmd) else null
+            val executable = if (hostBinary != null && hostBinary.isFile && hostBinary.canExecute()) {
+                firstCmd
+            } else {
+                try {
+                    selected.resolveExecutable(firstCmd, directory, config.environment)
+                } catch (failure: java.io.IOException) {
+                    if (provider.id == "opencode") {
+                        throw java.io.IOException("OpenCode ACP requires an executable installed inside the selected Linux environment for PRoot.", failure)
+                    }
+                    throw failure
                 }
-                throw failure
             }
             listOf(executable) + config.command.drop(1)
         }
@@ -1296,7 +1302,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         executionUnavailable(runtime)?.let { error(it) }
         val provider = checkNotNull(AcpPreferences.builtIn(AgentKind.AGY))
         val result = nativeAccountOperation(runtime, provider, "", action, applyPermissionMode = false,
-            authMethod = authMethod, onDiagnostic = onDiagnostic)
+            authMethod = authMethod, onAuthUrl = onDiagnostic, onDiagnostic = onDiagnostic)
         val init = checkNotNull(result.obj("initialization")) { "AGY 未返回原生初始化结果" }
         val auth = result.obj("authentication")
         val statusError = result["statusError"]?.let {

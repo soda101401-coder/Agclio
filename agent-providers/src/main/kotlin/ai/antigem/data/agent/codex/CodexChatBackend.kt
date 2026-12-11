@@ -180,6 +180,9 @@ class CodexChatBackend(
     private val _login = MutableStateFlow<CodexLogin?>(null)
     /** The sign-in in progress, if any. */
     val login: StateFlow<CodexLogin?> = _login.asStateFlow()
+    private val _startingLogin = MutableStateFlow(false)
+    /** True while an account/login/start request is in flight for the current account scope. */
+    val startingLoginState: StateFlow<Boolean> = _startingLogin.asStateFlow()
 
     private val _availableModels = MutableStateFlow<List<AiModel>>(emptyList())
     override val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
@@ -867,6 +870,7 @@ class CodexChatBackend(
         val selected = RustCodexRuntime.existingBinding(application)
         _login.value = if (AuthPreferences.isRemoteEndpoint()) loginAttempts[null]
             else selected?.let { loginAttempts[it] }
+        _startingLogin.value = defaultAccountScope() in startingLogin
     }
 
     /**
@@ -875,42 +879,57 @@ class CodexChatBackend(
      */
     fun startLogin(deviceCode: Boolean) {
         val origin = defaultAccountScope()
-        backendScope.launch(worker) {
-            if (origin != defaultAccountScope()) return@launch
-            if (!startingLogin.add(origin)) return@launch
+        backendScope.launch(Dispatchers.IO) {
+            val acquired = withContext(worker) {
+                if (origin != defaultAccountScope()) return@withContext false
+                if (!startingLogin.add(origin)) return@withContext false
+                _startingLogin.value = true
+                true
+            }
+            if (!acquired) return@launch
             var owner: RustCodexRuntime.Binding? = null
             var dispatched = false
             try {
                 val type = if (deviceCode) "chatgptDeviceCode" else "chatgpt"
                 val binding = client.captureLocalBinding()
                 owner = binding
-                if (origin != defaultAccountScope() || !controlsDefault(binding)) return@launch
-                if (loginAttempts[binding] != null) {
-                    publishLogin()
-                    return@launch
-                }
-                dispatched = true
-                client.rpc("account/login/start", buildJsonObject { put("type", type) }, binding = binding)
-                    .onSuccess { res ->
-                        val login = nativeLogin(res.obj(), binding)
-                        if (login == null) {
-                            _toasts.tryEmit("无法启动登录：Codex 未返回完整的授权信息。")
-                            return@onSuccess
-                        }
-                        if (binding == null && origin != defaultAccountScope()) return@onSuccess
-                        loginAttempts[binding] = login
+                val shouldDispatch = withContext(worker) {
+                    if (origin != defaultAccountScope() || !controlsDefault(binding)) return@withContext false
+                    if (loginAttempts[binding] != null) {
                         publishLogin()
-                        val completion = earlyLoginCompletions.remove(binding to login.loginId)
-                        if (completion != null) completeLogin(login.loginId, completion, binding)
+                        return@withContext false
                     }
-                    .onFailure { _toasts.tryEmit("无法启动登录：${it.message}") }
+                    true
+                }
+                if (!shouldDispatch) return@launch
+                dispatched = true
+                val rpcResult = client.rpc("account/login/start", buildJsonObject { put("type", type) }, binding = binding)
+                withContext(worker) {
+                    rpcResult
+                        .onSuccess { res ->
+                            val login = nativeLogin(res.obj(), binding)
+                            if (login == null) {
+                                _toasts.tryEmit("无法启动登录：Codex 未返回完整的授权信息。")
+                                return@onSuccess
+                            }
+                            if (binding == null && origin != defaultAccountScope()) return@onSuccess
+                            loginAttempts[binding] = login
+                            publishLogin()
+                            val completion = earlyLoginCompletions.remove(binding to login.loginId)
+                            if (completion != null) completeLogin(login.loginId, completion, binding)
+                        }
+                        .onFailure { _toasts.tryEmit("无法启动登录：${it.message}") }
+                }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 _toasts.tryEmit("无法启动登录：${failure.message}")
             } finally {
-                startingLogin.remove(origin)
-                if (dispatched) earlyLoginCompletions.keys.removeAll { it.first === owner }
+                withContext(kotlinx.coroutines.NonCancellable + worker) {
+                    startingLogin.remove(origin)
+                    if (dispatched) earlyLoginCompletions.keys.removeAll { it.first === owner }
+                    publishLogin()
+                }
             }
         }
     }

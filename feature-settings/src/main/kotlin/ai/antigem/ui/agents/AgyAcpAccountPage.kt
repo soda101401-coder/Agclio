@@ -247,7 +247,11 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             }
         }
         if (busy) {
-            DsLoadingRow(label = if (signingIn) "请在浏览器中完成 Google 授权" else "正在检查 AGY")
+            DsLoadingRow(label = when {
+                signingIn && loginUrl == null -> "正在拉起 Google 授权页面…"
+                signingIn -> "请在浏览器中完成 Google 授权"
+                else -> "正在检查 AGY"
+            })
             if (signingIn && loginUrl != null) {
                 DsButton(text = "打开 Google 授权页面", onClick = {
                     loginUrl?.let { openAgentSignInBrowser(context, it) }

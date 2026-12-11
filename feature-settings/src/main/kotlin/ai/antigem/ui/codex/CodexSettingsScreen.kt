@@ -217,6 +217,7 @@ fun CodexSettingsScreen(
     val account by backend.account.collectAsState()
     val limits by backend.rateLimits.collectAsState()
     val login by backend.login.collectAsState()
+    val startingLogin by backend.startingLoginState.collectAsState()
     val observedJob by backend.cliJob.collectAsState()
     val job = observedJob?.takeIf { ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() }
     var loading by remember { mutableStateOf(false) }
@@ -321,6 +322,8 @@ fun CodexSettingsScreen(
                         onClick = {
                             backend.startLogin(deviceCode = useDeviceCode)
                         },
+                        enabled = !startingLogin,
+                        loading = startingLogin,
                         kind = DsButtonKind.PRIMARY
                     )
                     Text(
@@ -334,6 +337,7 @@ fun CodexSettingsScreen(
                         text = stringResource(if (useDeviceCode) R.string.codex_settings_screen_sign_in_with_chatgpt
                             else R.string.codex_settings_screen_use_a_code),
                         onClick = { alternateLogin = !alternateLogin },
+                        enabled = !startingLogin,
                         kind = DsButtonKind.TEXT
                     )
                 }
