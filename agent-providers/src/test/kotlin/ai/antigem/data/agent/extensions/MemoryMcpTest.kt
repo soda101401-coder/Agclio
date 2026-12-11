@@ -86,4 +86,40 @@ class MemoryMcpTest {
         assertTrue(memoryMcpLooksLikeAgclio(rwConfig))
         assertTrue(memoryMcpLooksLikeAgclio(roConfig))
     }
+
+    @Test
+    fun planMemoryMcpActionCoversAttachRefreshConflictAndRemoval() {
+        val current = memoryMcpConfig(endpoint, AgentKind.CODEX)
+        val stale = JsonObject(current + ("url" to JsonPrimitive("http://127.0.0.1:38124/api/mcp/memory")))
+        val foreign = buildJsonObject { put("url", "https://example.com/mcp") }
+
+        assertEquals(
+            MemoryMcpAction.Upsert(endpoint, replacing = false),
+            planMemoryMcpAction(AgentKind.CODEX, shouldAttach = true, existingPresent = false, existingConfig = null, resolveEndpoint = { endpoint }),
+        )
+        assertEquals(
+            MemoryMcpAction.NoOp,
+            planMemoryMcpAction(AgentKind.CODEX, shouldAttach = true, existingPresent = true, existingConfig = current, resolveEndpoint = { endpoint }),
+        )
+        assertEquals(
+            MemoryMcpAction.Upsert(endpoint, replacing = true),
+            planMemoryMcpAction(AgentKind.CODEX, shouldAttach = true, existingPresent = true, existingConfig = stale, resolveEndpoint = { endpoint }),
+        )
+        assertEquals(
+            MemoryMcpAction.NoOp,
+            planMemoryMcpAction(AgentKind.CODEX, shouldAttach = true, existingPresent = true, existingConfig = foreign, resolveEndpoint = { endpoint }),
+        )
+        assertEquals(
+            MemoryMcpAction.NoOp,
+            planMemoryMcpAction(AgentKind.OPENCODE, shouldAttach = true, existingPresent = true, existingConfig = null, resolveEndpoint = { endpoint }),
+        )
+        assertEquals(
+            MemoryMcpAction.Remove,
+            planMemoryMcpAction(AgentKind.CLAUDE, shouldAttach = false, existingPresent = true, existingConfig = current, resolveEndpoint = { endpoint }),
+        )
+        assertEquals(
+            MemoryMcpAction.NoOp,
+            planMemoryMcpAction(AgentKind.DSH, shouldAttach = false, existingPresent = true, existingConfig = current, isExistingEnabled = false, resolveEndpoint = { endpoint }),
+        )
+    }
 }

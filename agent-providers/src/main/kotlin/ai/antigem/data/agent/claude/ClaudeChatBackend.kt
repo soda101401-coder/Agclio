@@ -668,57 +668,38 @@ class ClaudeChatBackend(
     /** Synchronize the shared MCP before a new Claude process starts; never overwrite another server. */
     private suspend fun ensureMemoryMcpAttached(): Result<Boolean> = runCatching {
         if (processLive || AuthPreferences.isRemoteEndpoint()) return@runCatching false
-        val shouldAttach = ai.antigem.data.memory.AgentMemory.shouldAutoAttachMcp(
-            AgentKind.CLAUDE,
-            ai.antigem.data.agent.acp.AcpPreferences.get(application).memoryMcpAutoInject,
-        )
         val runtimeId = ai.antigem.data.local.RuntimeEnvironments.current(application).id
         val existing = client.mcpServers(targetRuntimeId = runtimeId).getOrThrow().servers
             .firstOrNull { it.name == ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME }
-        val current = existing?.config
-        if (!shouldAttach) {
-            if (current != null && ai.antigem.data.agent.extensions.memoryMcpLooksLikeAgclio(current)) {
-                client.removeMcpServer(
-                    ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
-                    scope = "user",
-                    cwd = null,
-                    targetRuntimeId = runtimeId,
-                ).getOrThrow().also { check(it.success) { "Claude shared memory MCP removal failed" } }
-                return@runCatching true
-            }
-            return@runCatching false
-        }
-        val readOnly = ai.antigem.data.memory.AgentMemory.isMcpReadOnly(AgentKind.CLAUDE)
-        val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(application, runtimeId, readOnly = readOnly)
-            ?: return@runCatching false
-        if (current != null) {
-            if (ai.antigem.data.agent.extensions.memoryMcpMatches(endpoint, AgentKind.CLAUDE, current)) {
-                return@runCatching false
-            }
-            if (!ai.antigem.data.agent.extensions.memoryMcpLooksLikeAgclio(current)) {
-                return@runCatching false
-            }
+        suspend fun removeExisting() {
             client.removeMcpServer(
                 ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
                 scope = "user",
                 cwd = null,
                 targetRuntimeId = runtimeId,
             ).getOrThrow().also { check(it.success) { "Claude shared memory MCP removal failed" } }
-        } else if (existing != null) {
-            // An uninspectable same-name entry is not safe to replace.
-            return@runCatching false
         }
-        client.addMcpServer(
-            ClaudeMcpAddRequest(
-                name = ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
-                scope = "user",
-                transport = "http",
-                url = endpoint.url,
-                headers = endpoint.headers,
-            ),
-            targetRuntimeId = runtimeId,
-        ).getOrThrow().also { check(it.success) { "Claude shared memory MCP add failed" } }
-        true
+        ai.antigem.data.agent.extensions.reconcileLocalMemoryMcp(
+            context = application,
+            agent = AgentKind.CLAUDE,
+            runtimeId = runtimeId,
+            existingPresent = existing != null,
+            existingConfig = existing?.config,
+            onRemove = { removeExisting() },
+            onUpsert = { endpoint, replacing ->
+                if (replacing) removeExisting()
+                client.addMcpServer(
+                    ClaudeMcpAddRequest(
+                        name = ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
+                        scope = "user",
+                        transport = "http",
+                        url = endpoint.url,
+                        headers = endpoint.headers,
+                    ),
+                    targetRuntimeId = runtimeId,
+                ).getOrThrow().also { check(it.success) { "Claude shared memory MCP add failed" } }
+            },
+        )
     }
 
     override fun checkpointKey(message: ChatMessage): String? =

@@ -2122,45 +2122,31 @@ class OpenCodeChatBackend(
         preferredLocation: OpenCodeBridgeClient.McpLocation? = null,
     ): Result<Boolean> = runCatching {
         if (AuthPreferences.isRemoteEndpoint()) return@runCatching false
-        val shouldAttach = ai.antigem.data.memory.AgentMemory.shouldAutoAttachMcp(
-            AgentKind.OPENCODE,
-            ai.antigem.data.agent.acp.AcpPreferences.get(application).memoryMcpAutoInject,
-        )
         val runtimeId = ai.antigem.data.local.RuntimeEnvironments.current(application).id
         val location = preferredLocation ?: client.catalogLocation(expectedRuntimeId = runtimeId)
         val existing = client.mcpList(location).getOrThrow()
             .firstOrNull { it.name == ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME }
-        val current = existing?.config
-        if (!shouldAttach) {
-            if (current != null && ai.antigem.data.agent.extensions.memoryMcpLooksLikeAgclio(current)) {
+        ai.antigem.data.agent.extensions.reconcileLocalMemoryMcp(
+            context = application,
+            agent = AgentKind.OPENCODE,
+            runtimeId = runtimeId,
+            existingPresent = existing != null,
+            existingConfig = existing?.config,
+            onRemove = {
                 client.removeMcp(
                     ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
                     location = location,
                 ).getOrThrow()
-                return@runCatching true
-            }
-            return@runCatching false
-        }
-        val readOnly = ai.antigem.data.memory.AgentMemory.isMcpReadOnly(AgentKind.OPENCODE)
-        val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(application, runtimeId, readOnly = readOnly)
-            ?: return@runCatching false
-        if (current != null) {
-            if (ai.antigem.data.agent.extensions.memoryMcpMatches(endpoint, AgentKind.OPENCODE, current)) {
-                return@runCatching false
-            }
-            if (!ai.antigem.data.agent.extensions.memoryMcpLooksLikeAgclio(current)) {
-                return@runCatching false
-            }
-        } else if (existing != null) {
-            // An uninspectable same-name entry is not safe to replace.
-            return@runCatching false
-        }
-        client.addRemoteMcp(
-            ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
-            endpoint.url,
-            endpoint.headers,
-            location = location,
-        ).getOrThrow().let { true }
+            },
+            onUpsert = { endpoint, _ ->
+                client.addRemoteMcp(
+                    ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
+                    endpoint.url,
+                    endpoint.headers,
+                    location = location,
+                ).getOrThrow()
+            },
+        )
     }
 
     private fun attachmentPart(a: ChatAttachment, files: MutableList<JsonObject>, notes: MutableList<String>, replay: Boolean = false) {

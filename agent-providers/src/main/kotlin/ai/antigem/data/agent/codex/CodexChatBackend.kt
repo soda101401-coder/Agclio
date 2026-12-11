@@ -3649,48 +3649,32 @@ class CodexChatBackend(
     /** Synchronize the shared MCP before a new Codex thread is created; keep unrelated names untouched. */
     private suspend fun ensureMemoryMcpAttached(binding: RustCodexRuntime.Binding?): Result<Boolean> = runCatching {
         if (AuthPreferences.isRemoteEndpoint()) return@runCatching false
-        val shouldAttach = ai.antigem.data.memory.AgentMemory.shouldAutoAttachMcp(
-            AgentKind.CODEX,
-            ai.antigem.data.agent.acp.AcpPreferences.get(application).memoryMcpAutoInject,
-        )
         val configured = configuredMcpServers(binding).getOrThrow()
         val existing = configured[ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME] as? JsonObject
-        if (!shouldAttach) {
-            if (existing != null && ai.antigem.data.agent.extensions.memoryMcpLooksLikeAgclio(existing)) {
+        val runtimeId = binding?.runtime?.id
+            ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
+        ai.antigem.data.agent.extensions.reconcileLocalMemoryMcp(
+            context = application,
+            agent = AgentKind.CODEX,
+            runtimeId = runtimeId,
+            existingPresent = existing != null,
+            existingConfig = existing,
+            onRemove = {
                 removeMcp(
                     ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
                     expectedTarget = mcpSettingsTarget(),
                 ).getOrThrow()
-                return@runCatching true
-            }
-            return@runCatching false
-        }
-        val runtimeId = binding?.runtime?.id
-            ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
-        val readOnly = ai.antigem.data.memory.AgentMemory.isMcpReadOnly(AgentKind.CODEX)
-        val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(application, runtimeId, readOnly = readOnly)
-            ?: return@runCatching false
-        if (existing != null) {
-            if (ai.antigem.data.agent.extensions.memoryMcpMatches(endpoint, AgentKind.CODEX, existing)) {
-                return@runCatching false
-            }
-            if (!ai.antigem.data.agent.extensions.memoryMcpLooksLikeAgclio(existing)) {
-                return@runCatching false
-            }
-            return@runCatching addRemoteMcp(
-                ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
-                endpoint.url,
-                endpoint.headers,
-                expectedTarget = mcpSettingsTarget(),
-                editing = true,
-            ).getOrThrow().let { true }
-        }
-        addRemoteMcp(
-            ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
-            endpoint.url,
-            endpoint.headers,
-            expectedTarget = mcpSettingsTarget(),
-        ).getOrThrow().let { true }
+            },
+            onUpsert = { endpoint, replacing ->
+                addRemoteMcp(
+                    ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
+                    endpoint.url,
+                    endpoint.headers,
+                    expectedTarget = mcpSettingsTarget(),
+                    editing = replacing,
+                ).getOrThrow()
+            },
+        )
     }
 
     /**
