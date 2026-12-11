@@ -1099,5 +1099,4 @@ class DshRpcClient(
         )
     }
 
-    private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
 }

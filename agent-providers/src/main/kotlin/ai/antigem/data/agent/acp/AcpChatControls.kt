@@ -205,8 +205,6 @@ internal fun JsonObject.agyNonSandboxMode(): String? {
 
 internal const val LEGACY_MODE = "session/set_mode"
 
-private fun JsonObject.obj(key: String) = get(key) as? JsonObject
-private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
 
 /** AGY 1.5.22 introduced a standalone, zero-turn quota command with the same JSON envelope. */
 internal fun agyUsageArguments(version: String, disabledSlashCommands: JsonElement?): List<String>? {

@@ -3949,7 +3949,6 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
 
         private fun JsonObject.str(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
-        private fun JsonObject.obj(key: String) = get(key) as? JsonObject
         private fun JsonObject.int(key: String) = (get(key) as? JsonPrimitive)?.intOrNull ?: 0
         private fun <T> List<T>.replaceLast(transform: (T) -> T): List<T> =
             if (isEmpty()) this else transform(last()).let { next ->

@@ -2,8 +2,6 @@ package ai.antigem.data.agent.acp
 
 import kotlinx.serialization.json.*
 
-private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
-private fun JsonObject.obj(key: String) = get(key) as? JsonObject
 private fun JsonObject.number(key: String) = (get(key) as? JsonPrimitive)?.doubleOrNull
 private fun JsonElement.stringValue() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 

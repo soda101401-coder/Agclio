@@ -220,7 +220,6 @@ internal object AcpRegistry {
 
     private fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
     private fun JsonObject.httpsUrl(key: String) = string(key)?.trim()?.takeIf { it.startsWith("https://") }
-    private fun JsonObject.obj(key: String) = get(key) as? JsonObject
 
     private fun JsonObject.arguments(): List<String>? {
         val value = get("args") ?: return emptyList()

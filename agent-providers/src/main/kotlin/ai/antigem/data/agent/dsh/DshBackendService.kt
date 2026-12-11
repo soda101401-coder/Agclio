@@ -2477,7 +2477,6 @@ class DshBackendService(
         )
     }
 
-    private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
 
     companion object {
         private const val TAG = "DshBackendService"

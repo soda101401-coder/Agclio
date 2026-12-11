@@ -10,8 +10,6 @@ import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ToolCall
 import kotlinx.serialization.json.*
 
-private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
-private fun JsonObject.obj(key: String) = get(key) as? JsonObject
 private fun JsonObject.objects(key: String) = (get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
 private fun JsonObject.line(key: String) = (get(key) as? JsonPrimitive)?.takeUnless { it.isString }
     ?.longOrNull?.takeIf { it in 1L..4294967295L }

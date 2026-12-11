@@ -1424,7 +1424,6 @@ class DshTranscript(
 
     private fun TreeMap<Int, JsonObject>.lastKeyOrNull(): Int? = if (isEmpty()) null else lastKey()
 
-    private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
     private fun JsonObject.bool(key: String): Boolean? = (get(key) as? JsonPrimitive)?.booleanOrNull
     private fun JsonObject.int(key: String): Int? = (get(key) as? JsonPrimitive)?.intOrNull
     private fun JsonObject.long(key: String): Long? = (get(key) as? JsonPrimitive)?.longOrNull
