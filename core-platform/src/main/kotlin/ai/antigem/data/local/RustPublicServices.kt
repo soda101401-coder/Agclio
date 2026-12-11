@@ -719,7 +719,7 @@ object RustPublicServices {
     }
 
     fun systemExplorerPath(context: Context, distro: LinuxTerminalRuntime, guestPath: String): String {
-        require(!AuthPreferences.isRemoteEndpoint() && managesLocal(context)) { "Local file service unavailable" }
+        require(!AuthPreferences.isRemoteEndpoint() && managesLocal(context)) { "本地文件服务暂不可用" }
         val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
             ?: error("Select the independent Linux environment first")
         require(runtime.distro == distro && runtime.isInstalled) { "Select this distribution in runtime settings first" }
@@ -727,15 +727,15 @@ object RustPublicServices {
     }
 
     private fun guestExplorerPath(context: Context, runtime: RuntimeEnvironment.IndependentLinux, guestPath: String): String {
-        require(!AuthPreferences.isRemoteEndpoint() && localServicesAvailable(context, runtime)) { "Local file service unavailable" }
+        require(!AuthPreferences.isRemoteEndpoint() && localServicesAvailable(context, runtime)) { "本地文件服务暂不可用" }
         val distro = runtime.distro
         LinuxEnvironmentLease.use(context, distro).use {
             val base = "/@agclio-guest/" + distro.container + "/" + persistenceHomeIdentity(context, runtime)
             if (guestPath == "/root") return base + "/root"
-            val scope = requireNotNull(guestSystemScopes[guestPath]) { "Unsupported guest directory" }
+            val scope = requireNotNull(guestSystemScopes[guestPath]) { "当前文件服务不支持访问此目录" }
             val root = LinuxEnvironmentManager.rootfs(context, distro).absoluteFile
             val target = File(root, guestPath.removePrefix("/"))
-            require(target.canonicalFile == target && target.isDirectory) { "Directory missing or linked; use guest terminal" }
+            require(target.canonicalFile == target && target.isDirectory) { "目录不存在或为符号链接，请在终端中打开" }
             return base + "/system/" + guestRootIdentity(context, runtime) + "/" + scope
         }
     }
@@ -782,7 +782,7 @@ object RustPublicServices {
         val rootIdentity = if (input?.startsWith(base + "/system/") == true) guestRootIdentity(context, runtime) else null
         val systemBase = rootIdentity?.let { base + "/system/" + it + "/" }
         val systemScope = systemBase?.let { prefix ->
-            require(input != null && input.startsWith(prefix)) { "Guest rootfs changed" }
+            require(input != null && input.startsWith(prefix)) { "Linux 运行环境已变化，请重新打开文件管理器" }
             input.removePrefix(prefix).substringBefore('/').also { require(it in guestSystemScopes.values) }
         }
         val prefix = if (systemScope != null) systemBase + systemScope else base + "/root"

@@ -1251,16 +1251,68 @@ private fun rememberChatLinkHandlers(
     }
     val localFileLinks = currentConv?.let { !it.isCloud && (!it.paseo || linkRuntimeId != null) } == true &&
         !AuthPreferences.isRemoteEndpoint()
+    // 当模型只输出文件名或相对子路径（如 ChatStyle.kt、ui/chat/ChatScreen.kt）时，
+    // 先检查直接拼接路径；若不存在则在当前工作区中按路径后缀/文件名自动定位真实文件。
+    suspend fun resolveRelativeFallback(rawPath: String, directPath: String, searchRoot: String?): String {
+        val trimmed = rawPath.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("/") || trimmed.startsWith("~")) return directPath
+        if (ai.antigem.data.files.FileProbe.probe(directPath) !is ai.antigem.data.files.FileProbe.Result.Unavailable) {
+            return directPath
+        }
+        val rootDir = searchRoot?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return directPath
+        val wantDir = trimmed.endsWith("/")
+        val normalized = trimmed.removePrefix("./").trimEnd('/')
+        if (normalized.isEmpty()) return directPath
+        val rootName = rootDir.substringAfterLast('/')
+        if (rootName.isNotEmpty() && normalized.startsWith("$rootName/", ignoreCase = true)) {
+            val stripped = "$rootDir/${normalized.substring(rootName.length + 1)}"
+            if (ai.antigem.data.files.FileProbe.probe(stripped) !is ai.antigem.data.files.FileProbe.Result.Unavailable) {
+                return stripped
+            }
+        }
+        val candidates = ai.antigem.data.files.FileExplorerApi.searchFileNames(
+            dir = rootDir,
+            query = normalized,
+            limit = 50,
+            filesOnly = !wantDir
+        )
+        val suffix = "/$normalized"
+        val best = candidates
+            .filter { if (wantDir) it.isDir else !it.isDir }
+            .mapNotNull { entry ->
+                val clean = entry.path.trimEnd('/')
+                val score = when {
+                    clean.endsWith(suffix, ignoreCase = false) -> 0
+                    clean.endsWith(suffix, ignoreCase = true) -> 1
+                    !normalized.contains('/') && entry.name.equals(normalized, ignoreCase = false) -> 2
+                    !normalized.contains('/') && entry.name.equals(normalized, ignoreCase = true) -> 3
+                    else -> return@mapNotNull null
+                }
+                Triple(score, clean.length, entry.path)
+            }
+            .minWithOrNull(compareBy<Triple<Int, Int, String>>({ it.first }, { it.second }))
+        return best?.third ?: directPath
+    }
+
     // All file-reference actions use the same session directory and runtime binding.
     suspend fun resolveFileReference(reference: ChatSourceReference): String =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            if (!localFileLinks) return@withContext resolveChatFileLink(reference.path, linkWorkspace)
+            if (!localFileLinks) {
+                val direct = resolveChatFileLink(reference.path, linkWorkspace)
+                val root = linkWorkspace?.removePrefix("file://")?.takeIf { it.isNotBlank() }
+                return@withContext resolveRelativeFallback(reference.path, direct, root)
+            }
             val runtimeId = linkRuntimeId ?: throw java.io.IOException("无法确认文件所属会话的运行环境。")
             val runtime = ai.antigem.data.local.RuntimeEnvironments.byId(context, runtimeId)
                 ?: throw java.io.IOException("会话所属运行环境不可用。")
             val home = runtime.homePath
-            val resolved = resolveChatFileLink(reference.path, linkWorkspace?.ifBlank { home } ?: home, home)
-            ai.antigem.data.local.RustPublicServices.chatFilePath(context, resolved, runtimeId)
+            val baseDir = linkWorkspace?.ifBlank { home } ?: home
+            val resolved = resolveChatFileLink(reference.path, baseDir, home)
+            val mapped = ai.antigem.data.local.RustPublicServices.chatFilePath(context, resolved, runtimeId)
+            val searchRoot = runCatching {
+                ai.antigem.data.local.RustPublicServices.chatFilePath(context, baseDir.removePrefix("file://"), runtimeId)
+            }.getOrNull()
+            resolveRelativeFallback(reference.path, mapped, searchRoot)
         }
 
     fun withChatFile(rawUrl: String, action: (String, ChatSourceReference) -> Unit) {
@@ -1273,7 +1325,8 @@ private fun rememberChatLinkHandlers(
                 throw e
             } catch (e: Exception) {
                 Log.w("ChatScreen", "Unable to resolve chat file link", e)
-                AppToastHelper.showToast(e.message ?: context.getString(R.string.workspace_file_cannot_read, rawUrl), ChatToastType.ERROR)
+                val fallback = context.getString(R.string.workspace_file_cannot_read, rawUrl)
+                AppToastHelper.showToast(ai.antigem.data.files.FileExplorerApi.localizeError(e.message, fallback), ChatToastType.ERROR)
             }
         }
     }

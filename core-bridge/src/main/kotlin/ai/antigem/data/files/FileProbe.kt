@@ -51,7 +51,7 @@ object FileProbe {
                     Result.Found(s.path.ifBlank { path }, name, s.size, textual, mime, local = false)
                 }
             },
-            onFailure = { Result.Unavailable(it.message?.takeIf { m -> m.isNotBlank() } ?: "无法打开 $name") }
+            onFailure = { Result.Unavailable(FileExplorerApi.localizeError(it.message, "无法打开 $name")) }
         )
     }
 

@@ -136,14 +136,65 @@ object FileExplorerApi {
             runCatching { File(path).canonicalFile == shared.canonicalFile }.getOrDefault(false)
         } == true
 
+    /** 将本地/远程文件桥接或底层系统返回的英文错误文案统一转换为中文提示。 */
+    fun localizeError(raw: String?, fallback: String = "操作失败"): String {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return fallback
+        if (text.any { it in '\u4E00'..'\u9FFF' }) return text
+        val lower = text.lowercase()
+        return when {
+            "no such file or directory" in lower || "file not found" in lower || "not found" in lower ->
+                "文件或目录不存在"
+            "permission denied" in lower ->
+                "没有访问权限"
+            "not a directory" in lower ->
+                "路径不是有效目录"
+            "is a directory" in lower ->
+                "目标是文件夹，无法作为文件打开"
+            "not a regular file" in lower ->
+                "目标不是普通文件"
+            "outside shared projects" in lower ->
+                "路径不在共享项目目录范围内，请在终端中查看"
+            "guest environment changed" in lower || "rootfs changed" in lower || "termux home changed" in lower ->
+                "运行环境已变化，请重新打开文件管理器或刷新会话"
+            "missing guest identity" in lower || "invalid guest identity" in lower || "missing rootfs" in lower || "invalid rootfs" in lower ->
+                "运行环境标识无效，请重新打开会话"
+            "local file service unavailable" in lower ->
+                "本地文件服务暂不可用"
+            "unsupported guest directory" in lower || "unsupported system scope" in lower || "unsupported guest operation" in lower ->
+                "当前文件服务不支持访问此目录"
+            "directory missing or linked" in lower || "linked or mounted directory" in lower || "mounted system scope" in lower || "mounted home subtree" in lower ->
+                "目录不存在或为挂载/符号链接目录，请在终端中打开"
+            "read-only" in lower ->
+                "此路径为只读目录，无法修改"
+            "file too large" in lower || "exceeds editor limit" in lower ->
+                "文件过大，无法在编辑器中打开"
+            "invalid guest path" in lower || "invalid path" in lower || "invalid directory path" in lower ||
+                "file path required" in lower || "missing file path" in lower || "missing guest path" in lower ->
+                "文件路径无效"
+            "directory has too many entries" in lower ->
+                "目录文件过多，请使用搜索功能"
+            "unsupported file type" in lower || "unsupported source type" in lower ->
+                "不支持的文件类型"
+            "already exists" in lower ->
+                "目标文件或目录已存在"
+            "failed to connect" in lower || "connection refused" in lower || "connect timed out" in lower ||
+                "timed out" in lower || "timeout" in lower ->
+                "连接文件服务失败或超时，请稍后重试"
+            "unexpected end of stream" in lower || "broken pipe" in lower || "connection reset" in lower ->
+                "文件服务连接中断，请重试"
+            else -> fallback
+        }
+    }
+
     private fun errorOf(code: Int, body: String?): String {
         val msg = runCatching { JSONObject(body ?: "").optString("error") }.getOrNull().orEmpty()
-        return when {
-            msg.isNotBlank() -> msg
-            code == 404 -> "文件不存在或当前文件服务不支持此操作。"
-            code == 401 -> "文件服务拒绝了请求（安全令牌）。"
+        val fallback = when (code) {
+            404 -> "文件不存在或当前文件服务不支持此操作。"
+            401 -> "文件服务拒绝了请求（安全令牌）。"
             else -> "请求失败（$code）"
         }
+        return if (msg.isNotBlank()) localizeError(msg, fallback) else fallback
     }
 
     private fun mutationMarker(path: String, body: JSONObject): String? {
@@ -177,7 +228,8 @@ object FileExplorerApi {
         } catch (e: Exception) {
             Log.w(TAG, "POST $path failed: ${e.message}")
             val message = if (AuthPreferences.isRemoteEndpoint()) "远程文件操作失败" else "本地文件操作失败"
-            0 to JSONObject().put("error", e.message?.takeIf { it.isNotBlank() }?.let { "$message：$it" } ?: message)
+            val detail = localizeError(e.message, "")
+            0 to JSONObject().put("error", if (detail.isNotBlank()) "$message：$detail" else message)
         }
         }
     }
@@ -193,7 +245,8 @@ object FileExplorerApi {
                 if (!call.isCanceled()) Log.w(TAG, "GET $path failed: ${e.message}")
                 val message = if (AuthPreferences.isRemoteEndpoint()) "远程文件服务请求失败"
                     else "本地文件服务请求失败"
-                return 0 to JSONObject().put("error", e.message?.takeIf { it.isNotBlank() }?.let { "$message：$it" } ?: message)
+                val detail = localizeError(e.message, "")
+                return 0 to JSONObject().put("error", if (detail.isNotBlank()) "$message：$detail" else message)
             }
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : okhttp3.Callback {
@@ -214,7 +267,7 @@ object FileExplorerApi {
             })
         }
 
-    private fun JSONObject.err(code: Int) = optString("error").ifBlank { errorOf(code, null) }
+    private fun JSONObject.err(code: Int) = optString("error").takeIf { it.isNotBlank() }?.let { localizeError(it, errorOf(code, null)) } ?: errorOf(code, null)
 
     private fun parseEntry(o: JSONObject) = ExplorerEntry(
         name = o.optString("name"),
@@ -419,7 +472,7 @@ object FileExplorerApi {
      * Empty on any failure.
      */
     suspend fun searchFileNames(dir: String, query: String, limit: Int = 50, filesOnly: Boolean = true): List<ExplorerEntry> {
-        val hidden = if (query.startsWith(".")) 1 else 0
+        val hidden = if (query.startsWith(".") || query.contains("/.")) 1 else 0
         val files = if (filesOnly) 1 else 0
         val call = client.newCall(
             Request.Builder()
@@ -567,7 +620,7 @@ object FileExplorerApi {
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            FsResult(false, error = e.message ?: "下载失败")
+            FsResult(false, error = localizeError(e.message, "下载失败"))
         } finally {
             temporary?.delete()
         }

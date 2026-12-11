@@ -1995,7 +1995,7 @@ internal val WEB_LINK = Regex("""(?i)(?<![\w@])(?:(?:https?://|www\.)[^\s<>"`\u3
 internal val ARTIFACT_PATH = Regex("""(?<![\w:/@.-])(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)*[\w.%~+@-]+\.(?:md|markdown|mdx|pdf|apk|apks|xapk|zip|tar|gz|7z|docx|xlsx|pptx|txt|log|json|jsonl|xml|yaml|yml|toml|ini|cfg|conf|properties|csv|kt|kts|rs|py|js|ts|tsx|html|css|java|sh|png|jpg|jpeg|webp|gif|svg|mp4|mp3|wav|diff|patch)(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)?(?![\w./-])""", RegexOption.IGNORE_CASE)
 
 // Directories with a trailing slash and well-known extensionless project files.
-internal val PROJECT_REFERENCE = Regex("""(?<![\w:/@.-])(?:(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)+|(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)*(?:Dockerfile|Makefile|Jenkinsfile|README|LICENSE|\.gitignore|\.gitattributes|\.editorconfig|\.env|\.npmrc|\.bashrc))(?![\w./-])""", RegexOption.IGNORE_CASE)
+internal val PROJECT_REFERENCE = Regex("""(?<![\w:/@.-])(?:(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)+(?![\w./-\u4E00-\u9FFF])|(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)*(?:Dockerfile|Makefile|Jenkinsfile|README|LICENSE|\.gitignore|\.gitattributes|\.editorconfig|\.env|\.npmrc|\.bashrc)(?![\w./-]))""", RegexOption.IGNORE_CASE)
 internal val FILE_URI_REFERENCE = Regex("""(?i)file:///[^\s<>"`,;，。；：！？、（）【】《》]+""")
 internal val GIT_HASH = Regex("""(?i)(?<![\w#])(?=[a-f0-9]{7,40}(?![\w]))(?=[a-f0-9]*[0-9])(?=[a-f0-9]*[a-f])[a-f0-9]{7,40}(?![\w])""")
 private val OUTPUT_REFERENCE = Regex(
@@ -2273,9 +2273,9 @@ private fun appendPlainTextWithSemanticIcons(
 private fun estimateFilePillWidthSp(label: String): Float {
     var textSp = 0f
     for (ch in label) {
-        textSp += if (ch.code < 128) 7.55f else 12.8f
+        textSp += if (ch.code < 128) 8.05f else 13.5f
     }
-    return (textSp + 36f).coerceIn(58f, 300f)
+    return (textSp + 40f).coerceIn(64f, 320f)
 }
 
 private fun fileTypeIconColor(targetPath: String, isDir: Boolean, isDark: Boolean, fallback: Color): Color {
@@ -2321,12 +2321,12 @@ private fun appendFilePathPill(
         inlineContentMap[pillId] = InlineTextContent(
             placeholder = Placeholder(
                 width = widthSp.sp,
-                height = 20.5.sp,
+                height = 24.sp,
                 placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
             )
         ) {
             val scheme = MaterialTheme.colorScheme
-            val pillShape = RoundedCornerShape(8.dp)
+            val pillShape = RoundedCornerShape(9.dp)
             val bg = scheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.052f)
             val borderColor = scheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.45f)
             val fg = if (muted) scheme.onSurface.copy(alpha = 0.72f) else scheme.onSurface
@@ -2345,23 +2345,23 @@ private fun appendFilePathPill(
                             val handler = fileLinkHandler ?: ActiveFileLinkHandlerHolder.current
                             handler?.onOpenFile?.invoke(targetPath)
                         }
-                        .padding(horizontal = 7.dp, vertical = 1.dp),
+                        .padding(horizontal = 8.5.dp, vertical = 2.5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
                         imageVector = if (isDir) PhosphorDuotoneIcons.Folder else PhosphorDuotoneIcons.FileText,
                         contentDescription = null,
                         tint = iconTint,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(14.5.dp)
                     )
                     Text(
                         text = trimmed,
                         color = fg,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 12.sp,
-                        lineHeight = 14.5.sp,
+                        fontSize = 12.8.sp,
+                        lineHeight = 16.sp,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
