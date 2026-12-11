@@ -61,7 +61,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,7 +76,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
-import kotlin.math.roundToInt
 
 internal data class InteractiveUiSpec(
     val htmlCode: String,
@@ -154,9 +152,9 @@ internal class InteractiveUiJsBridge(
     }
 
     @JavascriptInterface
-    fun onHeight(px: Int) {
-        if (px > 0) {
-            mainHandler.post { onHeight?.invoke(px) }
+    fun onHeight(cssHeight: Int) {
+        if (cssHeight > 0) {
+            mainHandler.post { onHeight?.invoke(cssHeight) }
         }
     }
 
@@ -685,14 +683,12 @@ private fun InteractiveWebCanvas(
     val kept = !fill
     val cache = LocalChatWebViewCache.current
     val slot = if (kept) keptWebViewSlot("interactive_ui") else null
-    val density = LocalDensity.current
     val cachedHeight = remember(slot) { slot?.let { cache?.height(it) } }
     var heightDp by remember(slot) { mutableIntStateOf(cachedHeight ?: 120) }
     var measured by remember(slot) { mutableStateOf(cachedHeight != null) }
-    val onHeight: (Int) -> Unit = { px ->
-        // WebView 报上来的是设备像素，必须换算成 dp；否则 3x 屏上 520dp 上限会变成 1500+px。
-        val dp = with(density) { px.toDp().value.roundToInt() }
-        heightDp = dp.coerceIn(48, 520)
+    val onHeight: (Int) -> Unit = { cssHeight ->
+        // The page reports CSS pixels, which are dp at its initial viewport scale of 1.
+        heightDp = cssHeight.coerceIn(48, 520)
         measured = true
         if (slot != null) cache?.setHeight(slot, heightDp)
     }

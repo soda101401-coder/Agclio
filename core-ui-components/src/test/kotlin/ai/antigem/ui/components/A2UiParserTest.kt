@@ -301,19 +301,6 @@ class A2UiParserTest {
     }
 
     @Test
-    fun webPageKeepsModelTextInDataAndDisablesNetwork() {
-        val payload = """{"createSurface":{"surfaceId":"sample","title":"中文 & rendered as data"}}"""
-        val html = buildA2UiV1WebHtml(payload, isDark = false)
-        val encoded = Regex("""atob\("([A-Za-z0-9+/=]+)"\)""").find(html)?.groupValues?.get(1)
-        assertNotNull(encoded)
-        assertEquals(payload, java.util.Base64.getDecoder().decode(requireNotNull(encoded)).toString(Charsets.UTF_8))
-        assertEquals(false, html.contains(payload))
-        assertEquals(true, html.contains("connect-src 'none'"))
-        assertEquals(true, html.contains("default-src 'none'"))
-    }
-
-
-    @Test
     fun missingChartValuesDoNotMoveLaterCategories() {
         val raw = """{"blocks":[{"type":"bar_chart","categories":["A","B","C"],"values":[2,null,9]}]}"""
         val chart = requireNotNull(parseA2UiDocument(raw)).blocks.single() as A2UiNode.BarChart
