@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.FileObserver
 import android.os.Handler
@@ -14,17 +15,28 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 
 /**
  * The Linux equivalent of Termux's URL opener. No authentication or callback
  * proxy: the CLI opens a URL, Android displays it, the CLI handles OAuth.
  */
 object LinuxBrowserBridge {
+    data class BrowserOpenEvent(
+        val url: String,
+        val openedByBridge: Boolean,
+        val timestampMs: Long = System.currentTimeMillis(),
+    )
+
     internal const val GUEST_DIR = "/root/.agclio-browser"
     private val observers = mutableListOf<FileObserver>()
     private val main = Handler(Looper.getMainLooper())
     private var resumed: Activity? = null
     private val pendingOpeners = mutableMapOf<java.nio.file.Path, Runnable>()
+    private val mutableOpenEvents = MutableSharedFlow<BrowserOpenEvent>(extraBufferCapacity = 8)
+    val openEvents: SharedFlow<BrowserOpenEvent> = mutableOpenEvents.asSharedFlow()
 
     internal fun openerScript(directory: String = GUEST_DIR): String = """
         #!/bin/sh
@@ -97,43 +109,53 @@ object LinuxBrowserBridge {
                 Files.createDirectories(dir.toPath())
                 // Do not replay old authorization URLs after process death.
                 dir.listFiles()?.filter { it.name.startsWith(".request.") }?.forEach { it.delete() }
-                @Suppress("DEPRECATION")
-                val observer = object : FileObserver(dir.absolutePath, FileObserver.MOVED_TO) {
-                    override fun onEvent(event: Int, path: String?) {
-                        if (path == null || !path.startsWith(".request.") || !path.endsWith(".url") || '/' in path) return
-                        val request = File(dir, path).toPath()
-                        val raw = runCatching {
-                            Files.newInputStream(request, NOFOLLOW_LINKS).use {
-                                it.readNBytes(8193).decodeToString()
-                            }
-                        }.getOrNull()
-                        val uri = raw?.takeIf { it.length <= 8192 && it.none(Char::isISOControl) }
-                            ?.let(Uri::parse)?.takeIf {
-                                it.scheme in setOf("https", "http") &&
-                                    !it.host.isNullOrBlank() && it.userInfo == null
-                            }
-                        val open = Runnable {
-                            // The CLI removes the request when it times out or is cancelled.
-                            if (!Files.isRegularFile(request, NOFOLLOW_LINKS)) return@Runnable
-                            val activity = resumed
-                            val opened = uri != null && activity != null && runCatching {
-                                activity.startActivity(Intent(Intent.ACTION_VIEW, uri)
-                                    .addCategory(Intent.CATEGORY_BROWSABLE))
-                            }.isSuccess
-                            runCatching {
-                                Files.deleteIfExists(request)
-                                Files.createFile(File(dir, path.removeSuffix(".url") +
-                                    if (opened) ".ok" else ".fail").toPath())
-                            }
+                fun handleEvent(path: String?) {
+                    if (path == null || !path.startsWith(".request.") || !path.endsWith(".url") || '/' in path) return
+                    val request = File(dir, path).toPath()
+                    val raw = runCatching {
+                        Files.newInputStream(request, NOFOLLOW_LINKS).use {
+                            it.readNBytes(8193).decodeToString()
                         }
-                        main.post {
-                            if (uri == null || resumed != null) open.run()
-                            else {
-                                // Allow a short activity transition, within the CLI's existing deadline.
-                                pendingOpeners[request] = open
-                                main.postDelayed({ pendingOpeners.remove(request) }, 5_000L)
-                            }
+                    }.getOrNull()
+                    val uri = raw?.takeIf { it.length <= 8192 && it.none(Char::isISOControl) }
+                        ?.let(Uri::parse)?.takeIf {
+                            it.scheme in setOf("https", "http") &&
+                                !it.host.isNullOrBlank() && it.userInfo == null
                         }
+                    val open = Runnable {
+                        // The CLI removes the request when it times out or is cancelled.
+                        if (!Files.isRegularFile(request, NOFOLLOW_LINKS)) return@Runnable
+                        val activity = resumed
+                        val opened = uri != null && activity != null && runCatching {
+                            activity.startActivity(Intent(Intent.ACTION_VIEW, uri)
+                                .addCategory(Intent.CATEGORY_BROWSABLE))
+                        }.isSuccess
+                        if (uri != null) {
+                            mutableOpenEvents.tryEmit(BrowserOpenEvent(uri.toString(), opened))
+                        }
+                        runCatching {
+                            Files.deleteIfExists(request)
+                            Files.createFile(File(dir, path.removeSuffix(".url") +
+                                if (opened) ".ok" else ".fail").toPath())
+                        }
+                    }
+                    main.post {
+                        if (uri == null || resumed != null) open.run()
+                        else {
+                            // Allow a short activity transition, within the CLI's existing deadline.
+                            pendingOpeners[request] = open
+                            main.postDelayed({ pendingOpeners.remove(request) }, 5_000L)
+                        }
+                    }
+                }
+                val observer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    object : FileObserver(dir, FileObserver.MOVED_TO) {
+                        override fun onEvent(event: Int, path: String?) = handleEvent(path)
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    object : FileObserver(dir.absolutePath, FileObserver.MOVED_TO) {
+                        override fun onEvent(event: Int, path: String?) = handleEvent(path)
                     }
                 }
                 observers += observer

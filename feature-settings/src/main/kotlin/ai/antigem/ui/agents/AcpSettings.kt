@@ -8,6 +8,7 @@ import ai.antigem.data.agent.acp.AcpCatalogEntry
 import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpProvider
+import ai.antigem.data.local.LinuxBrowserBridge
 import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
@@ -1300,13 +1301,28 @@ private fun AcpAccountDialog(
     var busyLabel by remember(provider.id) { mutableStateOf("正在检测 ACP 握手与登录状态…") }
     var error by remember(provider.id) { mutableStateOf<String?>(null) }
     var loginUrl by remember(provider.id) { mutableStateOf<String?>(null) }
+    var bridgeOpenedUrl by remember(provider.id) { mutableStateOf<String?>(null) }
     var terminal by remember(provider.id) { mutableStateOf<LocalPtySession?>(null) }
 
     val canTerminal = runtime.isInstalled && runtime.capabilities.supportsPty && runtime.supportsStdio &&
         !AuthPreferences.currentRemoteMode &&
         runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX)
 
-    AutoOpenAgentSignIn(loginAttempt, loginUrl, enabled = signingIn)
+    LaunchedEffect(provider.id, signingIn) {
+        if (!signingIn) return@LaunchedEffect
+        LinuxBrowserBridge.openEvents.collect { event ->
+            loginUrl = event.url
+            if (event.openedByBridge) {
+                bridgeOpenedUrl = event.url
+            }
+        }
+    }
+
+    AutoOpenAgentSignIn(
+        attempt = loginAttempt,
+        url = loginUrl,
+        enabled = signingIn && (bridgeOpenedUrl == null || bridgeOpenedUrl != loginUrl),
+    )
 
     fun launchAction(
         label: String,
@@ -1319,7 +1335,10 @@ private fun AcpAccountDialog(
         loginAttempt = if (isSignIn) UUID.randomUUID().toString() else null
         busyLabel = label
         error = null
-        if (isSignIn) loginUrl = null
+        if (isSignIn) {
+            loginUrl = null
+            bridgeOpenedUrl = null
+        }
         operation = scope.launch {
             try {
                 block()
@@ -1335,13 +1354,17 @@ private fun AcpAccountDialog(
         }
     }
 
-    fun refreshProbe(forceHandshake: Boolean = true) {
+    fun refreshProbe(forceHandshake: Boolean = true, fallbackHandshakeIfUnauthed: Boolean = false) {
         if (!forceHandshake && probe != null && probe?.supportsProtocolAuthStatus == false) {
             operation?.cancel()
             operation = scope.launch {
-                runCatching { backend.refreshCachedProbeAuth(provider) }
-                    .getOrNull()
-                    ?.let { probe = it }
+                val fast = runCatching { backend.refreshCachedProbeAuth(provider) }.getOrNull()
+                if (fast != null) probe = fast
+                if (fallbackHandshakeIfUnauthed && !fast?.authState.equals("authenticated", ignoreCase = true)) {
+                    launchAction("正在验证登录状态…") {
+                        probe = backend.probe(provider)
+                    }
+                }
             }
             return
         }
@@ -1622,7 +1645,7 @@ private fun AcpAccountDialog(
         fun closeTerminal() {
             session.close()
             terminal = null
-            refreshProbe(forceHandshake = false)
+            refreshProbe(forceHandshake = false, fallbackHandshakeIfUnauthed = true)
         }
         DsContentDialog(
             onDismiss = ::closeTerminal,

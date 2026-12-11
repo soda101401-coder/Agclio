@@ -664,5 +664,28 @@ class AcpConnectionTest {
         }
     }
 
+    @Test
+    fun nonJsonStdoutLinesRouteToDiagnosticsWithoutClosingConnection() = runBlocking {
+        val process = shell("""
+            read -r init
+            printf '\n'
+            printf '%s\n' 'Opening browser: https://copilot.tencent.com/login?state=xyz'
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+            read -r ext
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"userNickname":"Tester","token":"abc"}}'
+            read -r unsupported
+            printf '%s\n' '{"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"Method not found"}}'
+            read -r done
+        """)
+        val diagnostics = java.util.concurrent.CopyOnWriteArrayList<String>()
+        connect(process, {}, { error("Unexpected permission request") }, { diagnostics += it }).use { connection ->
+            val client = AcpClient.initialize(connection)
+            assertTrue(diagnostics.any { "https://copilot.tencent.com/login?state=xyz" in it })
+            val userInfo = client.requestExtension("_codebuddy.ai/getUserInfo") as? JsonObject
+            assertEquals(JsonPrimitive("Tester"), userInfo?.get("userNickname"))
+            assertEquals(null, client.requestExtension("_unknown/method"))
+        }
+    }
+
     private fun shell(script: String): Process = ProcessBuilder("sh", "-c", script.trimIndent()).start()
 }

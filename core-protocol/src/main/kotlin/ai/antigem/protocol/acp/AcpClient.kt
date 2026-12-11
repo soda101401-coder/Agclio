@@ -85,6 +85,18 @@ class AcpClient private constructor(
         return requestObject("auth/status", buildJsonObject {}, timeoutMillis = 5_000)
     }
 
+    /** Optional vendor ACP extension request (e.g. `_codebuddy.ai/getUserInfo`). */
+    suspend fun requestExtension(
+        method: String,
+        params: JsonObject = JsonObject(emptyMap()),
+        timeoutMillis: Long = 5_000,
+    ): JsonElement? = try {
+        connection.request(method, params, timeoutMillis = timeoutMillis)
+    } catch (failure: AcpRpcException) {
+        val code = ((failure.error as? JsonObject)?.get("code") as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
+        if (code == -32601 || code == -32602) null else throw failure
+    }
+
     suspend fun newSession(
         cwd: String,
         mcpServers: JsonArray = JsonArray(emptyList()),

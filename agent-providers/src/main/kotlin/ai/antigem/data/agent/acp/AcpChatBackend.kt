@@ -1348,6 +1348,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             },
             onPermission = { permissionResult(null) },
             onDiagnostic = onDiagnostic,
+            onElicitation = if (action == "login") { message ->
+                val params = message.obj("params")
+                if (params?.str("mode") == "url") {
+                    extractSignInUrlFromJson(params)?.let(onAuthUrl)
+                    buildJsonObject { put("action", "accept") }
+                } else {
+                    buildJsonObject { put("action", "decline") }
+                }
+            } else null,
+            urlElicitation = action == "login",
         )
         try {
             val client = AcpClient.initialize(
@@ -1374,7 +1384,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
             }
             var statusError: JsonElement? = null
-            val rawAuth = try {
+            val protocolAuth = try {
                 client.authenticationStatus() ?: pushedAuthStatus
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1386,16 +1396,20 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 statusError = JsonPrimitive(failure.message ?: "ACP 账户状态不可用")
                 pushedAuthStatus
             }
+            val rawAuth = protocolAuth ?: if (
+                AcpCliAuthProbe.identifyCli(provider) == AcpCliAuthProbe.CliFamily.CODEBUDDY
+            ) {
+                runCatching { client.requestExtension("_codebuddy.ai/getUserInfo") }
+                    .getOrNull()
+                    ?.let(::parseCodeBuddyUserInfoAuth)
+            } else null
             val auth = rawAuth ?: if (action == "login" && statusError == null) {
+                val identity = authRpcResult?.let(::extractAcpAuthIdentity)
                 val authObj = authRpcResult as? JsonObject
-                val identity = authObj?.let { obj ->
-                    obj.str("userNickname")
-                        ?: obj.str("userName")
-                        ?: obj.str("email")
-                        ?: obj.str("account")
-                        ?: obj.str("userId")
-                }
-                if (identity != null || authObj?.get("success") == JsonPrimitive(true)) {
+                val explicitSuccess = authObj?.get("success") == JsonPrimitive(true) ||
+                    authObj?.get("authenticated") == JsonPrimitive(true)
+                // ACP v1 `authenticate` returns `{}` (or user metadata) on success; only `success == false` fails.
+                if (identity != null || explicitSuccess || authObj != null) {
                     buildJsonObject {
                         put("state", "authenticated")
                         if (!identity.isNullOrBlank()) put("email", identity)
@@ -3882,9 +3896,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun accountIdentity(auth: JsonObject, legacyEmail: Boolean = false): String? {
         if (auth.str("state") == "unauthenticated") return null
         val account = (auth["accounts"] as? JsonArray)?.filterIsInstance<JsonObject>()
-            ?.firstOrNull { it["active"] == JsonPrimitive(true) } ?: return null
-        val email = account.str("email") ?: return null
-        return if (legacyEmail) email else listOf(email, account["organization"]?.toString().orEmpty()).joinToString("|")
+            ?.firstOrNull { it["active"] == JsonPrimitive(true) }
+        if (account != null) {
+            val email = account.str("email") ?: return null
+            return if (legacyEmail) email else listOf(email, account["organization"]?.toString().orEmpty()).joinToString("|")
+        }
+        return if (legacyEmail) auth.str("email")?.takeIf { it.isNotBlank() } else null
     }
 
     private fun editConversation(id: String, edit: (Conversation) -> Conversation) = change(id, persist = true) {
@@ -3978,5 +3995,59 @@ internal fun extractAcpSignInUrl(element: JsonElement, depth: Int = 0): String? 
             null
         }
         else -> null
+    }
+}
+
+private val ACP_AUTH_IDENTITY_KEYS = listOf(
+    "userNickname",
+    "nickname",
+    "userName",
+    "username",
+    "displayName",
+    "email",
+    "account",
+    "login",
+    "uid",
+    "userId",
+    "name",
+)
+
+internal fun extractAcpAuthIdentity(element: JsonElement, depth: Int = 0): String? {
+    if (depth > 4) return null
+    val obj = element as? JsonObject ?: return null
+    for (key in ACP_AUTH_IDENTITY_KEYS) {
+        val value = (obj[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+        if (!value.isNullOrBlank()) return value
+    }
+    for (nestedKey in listOf("user", "userInfo", "account", "data", "profile")) {
+        obj[nestedKey]?.let { nested ->
+            extractAcpAuthIdentity(nested, depth + 1)?.let { return it }
+        }
+    }
+    return null
+}
+
+internal fun parseCodeBuddyUserInfoAuth(element: JsonElement): JsonObject? {
+    val obj = element as? JsonObject ?: return null
+    val loggedInFlag = (obj["isLoggedIn"] as? JsonPrimitive)?.booleanOrNull
+        ?: (obj["loggedIn"] as? JsonPrimitive)?.booleanOrNull
+        ?: (obj["authenticated"] as? JsonPrimitive)?.booleanOrNull
+    val hasToken = listOf("token", "accessToken", "access_token").any { key ->
+        val top = (obj[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.isNotBlank() == true
+        val nested = (obj["data"] as? JsonObject)?.get(key)?.let {
+            (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.isNotBlank() == true
+        } == true
+        top || nested
+    }
+    val identity = extractAcpAuthIdentity(obj)
+    val authenticated = when {
+        loggedInFlag == false -> false
+        loggedInFlag == true -> true
+        hasToken || identity != null -> true
+        else -> false
+    }
+    return buildJsonObject {
+        put("state", if (authenticated) "authenticated" else "unauthenticated")
+        if (authenticated && !identity.isNullOrBlank()) put("email", identity)
     }
 }

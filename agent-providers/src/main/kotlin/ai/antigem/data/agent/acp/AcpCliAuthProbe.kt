@@ -85,17 +85,19 @@ internal object AcpCliAuthProbe {
         val checkCmd = when (family) {
             CliFamily.CODEBUDDY -> {
                 val customDir = effectiveEnv["CODEBUDDY_CONFIG_DIR"]?.takeIf { it.isNotBlank() }
-                val dirsExpr = if (customDir != null) {
-                    "${shellQuote(customDir)} \"\$HOME/.codebuddy\""
-                } else {
-                    "\"\$HOME/.codebuddy\""
-                }
+                val xdgData = effectiveEnv["XDG_DATA_HOME"]?.takeIf { it.isNotBlank() }
+                val dirsExpr = buildList {
+                    if (customDir != null) add(shellQuote(customDir))
+                    add("\"\$HOME/.codebuddy\"")
+                    if (xdgData != null) add(shellQuote("${xdgData.trimEnd('/')}/codebuddy"))
+                    add("\"\$HOME/.local/share/codebuddy\"")
+                }.joinToString(" ")
                 """
                 found=0
                 for dir in $dirsExpr; do
                   if [ -d "${'$'}dir/auth" ] && [ -n "${'$'}(ls -A "${'$'}dir/auth" 2>/dev/null)" ]; then
                     found=1; break
-                  elif [ -s "${'$'}dir/auth.json" ] || [ -s "${'$'}dir/credentials.json" ] || [ -s "${'$'}dir/.credentials.json" ] || [ -s "${'$'}dir/oauth.json" ] || [ -s "${'$'}dir/token.json" ]; then
+                  elif [ -s "${'$'}dir/auth.json" ] || [ -s "${'$'}dir/credentials.json" ] || [ -s "${'$'}dir/.credentials.json" ] || [ -s "${'$'}dir/oauth.json" ] || [ -s "${'$'}dir/token.json" ] || [ -s "${'$'}dir/session.json" ]; then
                     found=1; break
                   fi
                 done
@@ -266,7 +268,9 @@ internal object AcpCliAuthProbe {
 
         return when (family) {
             CliFamily.CODEBUDDY -> {
-                val bases = candidateBases(mergedEnv["CODEBUDDY_CONFIG_DIR"], ".codebuddy")
+                val xdgDataBases = candidateBases(mergedEnv["XDG_DATA_HOME"], ".local/share")
+                    .map { "$it/codebuddy" }
+                val bases = (candidateBases(mergedEnv["CODEBUDDY_CONFIG_DIR"], ".codebuddy") + xdgDataBases).distinct()
                 val hasAccountCreds = bases.any { base ->
                     val authDir = hostFile(context, runtime, "$base/auth")
                     val hasAuthDir = authDir != null && authDir.isDirectory &&
@@ -275,7 +279,8 @@ internal object AcpCliAuthProbe {
                         nonEmptyFile(hostFile(context, runtime, "$base/credentials.json")) ||
                         nonEmptyFile(hostFile(context, runtime, "$base/.credentials.json")) ||
                         nonEmptyFile(hostFile(context, runtime, "$base/oauth.json")) ||
-                        nonEmptyFile(hostFile(context, runtime, "$base/token.json"))
+                        nonEmptyFile(hostFile(context, runtime, "$base/token.json")) ||
+                        nonEmptyFile(hostFile(context, runtime, "$base/session.json"))
                     hasAuthDir || hasAuthFile
                 }
                 val hasCustomModels = !hasAccountCreds && bases.any { base ->

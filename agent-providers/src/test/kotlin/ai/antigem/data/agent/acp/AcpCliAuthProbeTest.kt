@@ -124,4 +124,21 @@ class AcpCliAuthProbeTest {
         val noUrl = Json.parseToJsonElement("""{"jsonrpc":"2.0","method":"auth/status_update","params":{"state":"pending"}}""")
         assertNull(extractAcpSignInUrl(noUrl))
     }
+
+    @Test
+    fun `parseCodeBuddyUserInfoAuth handles authenticated and unauthenticated responses`() {
+        val authed = parseCodeBuddyUserInfoAuth(
+            Json.parseToJsonElement("""{"token":"tok_123","user":{"userNickname":"Alice"}}"""),
+        )
+        assertEquals("authenticated", authed?.get("state")?.toString()?.trim('"'))
+        assertEquals("Alice", authed?.get("email")?.toString()?.trim('"'))
+
+        val unauthed = parseCodeBuddyUserInfoAuth(
+            Json.parseToJsonElement("""{"isLoggedIn":false}"""),
+        )
+        assertEquals("unauthenticated", unauthed?.get("state")?.toString()?.trim('"'))
+
+        val emptyObj = parseCodeBuddyUserInfoAuth(Json.parseToJsonElement("""{}"""))
+        assertEquals("unauthenticated", emptyObj?.get("state")?.toString()?.trim('"'))
+    }
 }

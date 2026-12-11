@@ -143,7 +143,19 @@ class AcpConnection(
     }
 
     private suspend fun receive(line: String) {
-        val message = Json.parseToJsonElement(line) as? JsonObject
+        val trimmed = line.trim()
+        if (trimmed.isEmpty()) return
+        if (!trimmed.startsWith("{")) {
+            onDiagnostic(line)
+            return
+        }
+        val parsed = try {
+            Json.parseToJsonElement(trimmed)
+        } catch (_: Exception) {
+            onDiagnostic(line)
+            return
+        }
+        val message = parsed as? JsonObject
             ?: throw IOException("Expected an ACP JSON-RPC object")
         if (message["jsonrpc"] != JsonPrimitive("2.0")) throw IOException("Invalid JSON-RPC version")
         val method = (message["method"] as? JsonPrimitive)?.content
