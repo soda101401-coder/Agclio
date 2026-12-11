@@ -288,8 +288,8 @@ internal fun TurnUsageDetailsBody(
 
             val hasTimingGroup = !usage.model.isNullOrBlank() ||
                 (responseDurationMs != null && responseDurationMs > 0L) ||
-                (usage.firstTokenLatencyMs != null && usage.firstTokenLatencyMs > 0) ||
-                (usage.tokensPerSecond != null && usage.tokensPerSecond > 0.0)
+                (usage.firstTokenLatencyMs?.let { it > 0L } == true) ||
+                (usage.tokensPerSecond?.let { it > 0.0 } == true)
             val hasCacheGroup = usage.reasoningTokens > 0 || usage.cachedTokens > 0 || usage.cacheCreationTokens > 0
             val hasMetaGroup = stepCount > 0 || usage.requestCount > 0 ||
                 replyConsumptionLabel(usage) != null ||

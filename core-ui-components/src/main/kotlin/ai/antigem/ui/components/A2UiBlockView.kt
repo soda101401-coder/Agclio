@@ -1240,98 +1240,99 @@ fun A2UiBlockView(
     val scheme = MaterialTheme.colorScheme
     A2UiAppCard(modifier) {
         A2UiCardEnter {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            val hasTitle = !document.title.isNullOrBlank()
-            val hasSubtitle = !document.subtitle.isNullOrBlank()
-            if (hasTitle || hasSubtitle || showRaw) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                val hasTitle = !document.title.isNullOrBlank()
+                val hasSubtitle = !document.subtitle.isNullOrBlank()
+                if (hasTitle || hasSubtitle || showRaw) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        if (hasTitle) {
-                            Text(
-                                text = document.title.orEmpty(),
-                                fontSize = 17.sp,
-                                lineHeight = 22.sp,
-                                letterSpacing = (-0.25).sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = scheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        Column(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            if (hasTitle) {
+                                Text(
+                                    text = document.title.orEmpty(),
+                                    fontSize = 17.sp,
+                                    lineHeight = 22.sp,
+                                    letterSpacing = (-0.25).sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (hasSubtitle) {
+                                Text(
+                                    text = document.subtitle.orEmpty(),
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 17.sp,
+                                    color = scheme.onSurfaceVariant
+                                )
+                            }
                         }
-                        if (hasSubtitle) {
-                            Text(
-                                text = document.subtitle.orEmpty(),
-                                fontSize = 12.5.sp,
-                                lineHeight = 17.sp,
-                                color = scheme.onSurfaceVariant
+                        if (devDebugEnabled) {
+                            DsIconButton(
+                                icon = if (showRaw) DsRoundedIcons.Eye else DsRoundedIcons.Code,
+                                label = stringResource(if (showRaw) R.string.a2ui_view_surface else R.string.a2ui_view_json),
+                                onClick = { showRaw = !showRaw },
+                                modifier = Modifier.size(28.dp).alpha(if (showRaw) 1f else 0.45f)
                             )
                         }
                     }
-                    if (devDebugEnabled) {
-                        DsIconButton(
-                            icon = if (showRaw) DsRoundedIcons.Eye else DsRoundedIcons.Code,
-                            label = stringResource(if (showRaw) R.string.a2ui_view_surface else R.string.a2ui_view_json),
-                            onClick = { showRaw = !showRaw },
-                            modifier = Modifier.size(28.dp).alpha(if (showRaw) 1f else 0.45f)
+                }
+
+                if (devDebugEnabled && showRaw) {
+                    CodeBlock(code = json, language = "json", modifier = Modifier.fillMaxWidth())
+                } else {
+                    document.blocks.forEachIndexed { idx, node ->
+                        if (idx > 0 && node.isMajorVisualSection() && document.blocks[idx - 1].isMajorVisualSection()) {
+                            DsHairlineDivider(modifier = Modifier.padding(vertical = 2.dp))
+                        }
+                        A2UiNodeView(
+                            node = node,
+                            initialDataModel = document.initialDataModel,
+                            formValues = formValues,
+                            onAction = dispatchNativeAction
                         )
                     }
-                }
-            }
-
-            if (devDebugEnabled && showRaw) {
-                CodeBlock(code = json, language = "json", modifier = Modifier.fillMaxWidth())
-            } else {
-                document.blocks.forEachIndexed { idx, node ->
-                    if (idx > 0 && node.isMajorVisualSection() && document.blocks[idx - 1].isMajorVisualSection()) {
-                        DsHairlineDivider(modifier = Modifier.padding(vertical = 2.dp))
-                    }
-                    A2UiNodeView(
-                        node = node,
-                        initialDataModel = document.initialDataModel,
-                        formValues = formValues,
-                        onAction = dispatchNativeAction
-                    )
-                }
-                if (handedOff || pendingLocalAction != null) {
-                    Text(
-                        text = stringResource(
-                            when {
-                                handedOff -> R.string.a2ui_action_handed_off
-                                copied -> R.string.a2ui_native_copied
-                                else -> R.string.a2ui_action_local_only
-                            }
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant
-                    )
-                }
-                pendingLocalAction?.let { payload ->
-                    DsButton(
-                        text = stringResource(R.string.a2ui_action_copy),
-                        onClick = {
-                            val clipboard = context.getSystemService(ClipboardManager::class.java)
-                            if (clipboard != null) {
-                                val clip = ClipData.newPlainText(context.getString(R.string.a2ui_action_copy), payload)
-                                clip.description.extras = PersistableBundle().apply {
-                                    putBoolean("android.content.extra.IS_SENSITIVE", true)
+                    if (handedOff || pendingLocalAction != null) {
+                        Text(
+                            text = stringResource(
+                                when {
+                                    handedOff -> R.string.a2ui_action_handed_off
+                                    copied -> R.string.a2ui_native_copied
+                                    else -> R.string.a2ui_action_local_only
                                 }
-                                clipboard.setPrimaryClip(clip)
-                                copied = true
-                            }
-                        },
-                        kind = DsButtonKind.TEXT,
-                        size = DsButtonSize.COMPACT
-                    )
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant
+                        )
+                    }
+                    pendingLocalAction?.let { payload ->
+                        DsButton(
+                            text = stringResource(R.string.a2ui_action_copy),
+                            onClick = {
+                                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                                if (clipboard != null) {
+                                    val clip = ClipData.newPlainText(context.getString(R.string.a2ui_action_copy), payload)
+                                    clip.description.extras = PersistableBundle().apply {
+                                        putBoolean("android.content.extra.IS_SENSITIVE", true)
+                                    }
+                                    clipboard.setPrimaryClip(clip)
+                                    copied = true
+                                }
+                            },
+                            kind = DsButtonKind.TEXT,
+                            size = DsButtonSize.COMPACT
+                        )
+                    }
                 }
             }
         }
@@ -1727,7 +1728,6 @@ private fun A2UiMetricsRow(items: List<MetricItem>) {
                     }
                 }
             }
-        }
         }
     }
 }
@@ -2524,7 +2524,7 @@ private fun A2UiTableView(node: A2UiNode.Table) {
 @Composable
 private fun A2UiCompareView(node: A2UiNode.Compare) {
     val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
         node.items.forEach { item ->
             Text(
                 text = item.label,
@@ -2533,7 +2533,7 @@ private fun A2UiCompareView(node: A2UiNode.Compare) {
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg),
             ) {
                 Text(
                     text = item.before,
@@ -2562,7 +2562,7 @@ private fun A2UiCompareView(node: A2UiNode.Compare) {
 @Composable
 private fun A2UiDiffView(node: A2UiNode.Diff) {
     val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         node.items.forEach { item ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2611,7 +2611,7 @@ private fun A2UiDiffView(node: A2UiNode.Diff) {
 @Composable
 private fun A2UiTimelineView(node: A2UiNode.Timeline) {
     val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         node.items.forEach { item ->
             Row(verticalAlignment = Alignment.Top) {
                 Box(
@@ -2621,7 +2621,7 @@ private fun A2UiTimelineView(node: A2UiNode.Timeline) {
                         .clip(CircleShape)
                         .background(scheme.onSurfaceVariant)
                 )
-                Spacer(Modifier.width(AntiGemDesign.spacing.sm))
+                Spacer(Modifier.width(AgclioDesign.spacing.sm))
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = item.title,
@@ -2633,7 +2633,7 @@ private fun A2UiTimelineView(node: A2UiNode.Timeline) {
                     }
                 }
                 item.status?.let {
-                    Spacer(Modifier.width(AntiGemDesign.spacing.sm))
+                    Spacer(Modifier.width(AgclioDesign.spacing.sm))
                     Text(it, style = MaterialTheme.typography.labelSmall, color = AppColors.success)
                 }
             }
@@ -2655,7 +2655,7 @@ private fun A2UiGaugeView(node: A2UiNode.Gauge) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(76.dp)) {
@@ -2695,7 +2695,7 @@ private fun A2UiStepsView(node: A2UiNode.Steps) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
     ) {
         node.items.forEach { step ->
             val done = step.state == "done"
@@ -2769,7 +2769,6 @@ private fun A2UiHeatmapView(node: A2UiNode.Heatmap) {
     }
 }
 
-@Composable
 /**
  * One shared entrance for every structured card: fade plus a 12dp rise, once, honoring the
  * app's reduced-motion policy. Nothing animates on later recompositions.

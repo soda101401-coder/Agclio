@@ -97,7 +97,7 @@ val LocalChatComposerWidth = compositionLocalOf<Dp?> { null }
 // Keep the Markdown paragraph boundary in the draft while showing just one
 // empty typing line after a quote. Ordinary text and intentional extra lines are unchanged.
 private val compactQuoteTail = OutputTransformation {
-    compactQuoteSeparatorIndex(asCharSequence())?.let { delete(it, it + 1) }
+    compactQuoteSeparatorIndex(asCharSequence())?.let { replace(it, it + 1, "") }
 }
 
 internal fun compactQuoteSeparatorIndex(text: CharSequence): Int? {

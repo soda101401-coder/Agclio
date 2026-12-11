@@ -2155,7 +2155,7 @@ class DshBackendService(
         val usages = messages.mapNotNull { it.tokenUsage }
         val transcript = activeTranscript
         val hostWindow = transcript?.contextWindow
-        val hostOccupancy = transcript?.contextOccupancyTokens?.toLong()
+        val hostOccupancy = transcript?.contextOccupancyTokens
         if (usages.isEmpty() && hostWindow == null && hostOccupancy == null) return
         val now = System.currentTimeMillis()
         var totalIn = 0L
@@ -2201,7 +2201,7 @@ class DshBackendService(
         val latest = usages.lastOrNull()
         val usageUsed = latest?.let {
             (it.promptTokens + it.cachedTokens + it.cacheCreationTokens).takeIf { v -> v > 0 } ?: it.totalTokens
-        } ?: 0L
+        } ?: 0
         // contextPressure 投影 = 上次采样 + 之后的上下文增减，代表「下一次请求」的占用；
         // 按消息 usage 拼出来的值在压缩或剪枝之后会停在旧数字上，看起来就不准。
         val currentUsed = hostOccupancy ?: usageUsed

@@ -348,7 +348,7 @@ private fun SessionCumulativeBody(
     cacheEfficiencyFraction: Float?,
     cacheEfficiencyPct: Int,
     modelRecords: List<ai.antigem.domain.model.ModelUsageRecord>,
-    compactionRecords: List<ai.antigem.domain.model.CompactionRecord>,
+    compactionRecords: List<ai.antigem.domain.model.ContextCompactionRecord>,
     userMessagesCount: Int,
     assistantMessagesCount: Int,
     toolsExecutedCount: Int,
