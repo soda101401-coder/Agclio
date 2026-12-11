@@ -221,7 +221,7 @@ fun ChatInputBar(
             }
             val glowConfig by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()
             val showActiveGlow = (isStreaming || isBackgroundActive) && glowConfig.isEnabled
-            val composerRadius = AntiGemDesign.radii.composer
+            val composerRadius = AgclioDesign.radii.composer
             val composerShape = RoundedCornerShape(composerRadius)
             val composerBase = MaterialTheme.colorScheme.surface
             val hasGlassBackdrop = ai.antigem.ui.designsystem.dsMaterialHasBackdrop()
@@ -327,13 +327,13 @@ fun ChatInputBar(
                         ) {
                             if (isUploadingAttachment) {
                                 Surface(
-                                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                                    shape = RoundedCornerShape(AgclioDesign.radii.md),
                                     color = MaterialTheme.colorScheme.background,
-                                    border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                    border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                                 ) {
                                     DsLoadingRow(
                                         label = stringResource(R.string.chat_input_bar_preparing_attachment),
-                                        modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm)
+                                        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.sm)
                                     )
                                 }
                             }
@@ -353,9 +353,9 @@ fun ChatInputBar(
                                 }
 
                                 Surface(
-                                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                                    shape = RoundedCornerShape(AgclioDesign.radii.md),
                                     color = MaterialTheme.colorScheme.background,
-                                    border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                    border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically
@@ -575,7 +575,7 @@ fun ChatInputBar(
                                     }
                             )
                         val modelBorder = BorderStroke(
-                            AntiGemDesign.borders.hairline,
+                            AgclioDesign.borders.hairline,
                             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                         )
                         val modelPillContent: @Composable () -> Unit = {
@@ -625,7 +625,7 @@ fun ChatInputBar(
                         }
                         if (quickEnabled) {
                             Surface(
-                                shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+                                shape = RoundedCornerShape(AgclioDesign.radii.pill),
                                 color = composerControlFill,
                                 modifier = modelPillModifier,
                                 border = modelBorder,
@@ -635,7 +635,7 @@ fun ChatInputBar(
                             Surface(
                                 onClick = onOpenModelSelector,
                                 interactionSource = modelInteraction,
-                                shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+                                shape = RoundedCornerShape(AgclioDesign.radii.pill),
                                 color = composerControlFill,
                                 modifier = modelPillModifier,
                                 border = modelBorder,
@@ -672,12 +672,12 @@ fun ChatInputBar(
                     }
 
                     // 3. Bottom Action Row: [+] [Model Chip] ... [Voice / Send / Stop Button]
-                    val actionBtnSize = AntiGemDesign.sizes.composerActionButton
+                    val actionBtnSize = AgclioDesign.sizes.composerActionButton
                     val highContrastBg = dsHighContrastFill()
                     val highContrastFg = dsOnHighContrastFill()
                     val plusRotation by animateFloatAsState(
                         targetValue = if (isAttachmentMenuOpen) 45f else 0f,
-                        animationSpec = AppMotion.Springs.snappy(AntiGemDesign.reducedMotion),
+                        animationSpec = AppMotion.Springs.snappy(AgclioDesign.reducedMotion),
                         label = "composer_plus_rotation"
                     )
                     Row(
@@ -841,12 +841,12 @@ private fun Modifier.composerContextBorder(
 
     val animatedFraction by animateFloatAsState(
         targetValue = targetFraction,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
         label = "composer_context_fraction"
     )
     val animatedColor by animateColorAsState(
         targetValue = targetColor,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
         label = "composer_context_color"
     )
 

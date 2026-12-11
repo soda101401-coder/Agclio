@@ -9,7 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonElement
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import androidx.compose.material3.Text
 import androidx.compose.ui.window.DialogProperties
 
@@ -57,7 +57,7 @@ internal fun AgyNativeMcpFieldRows(snapshot: AgyNativeConfigSnapshot, server: St
                 Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(activeTool, style = AntiGemDesign.typography.rowTitle)
+                Text(activeTool, style = AgclioDesign.typography.rowTitle)
                 AgyNativeFieldRows(nativeAgyToolFields(snapshot.text, server, activeTool), enabled) { field ->
                     tool = null
                     onEdit(field)

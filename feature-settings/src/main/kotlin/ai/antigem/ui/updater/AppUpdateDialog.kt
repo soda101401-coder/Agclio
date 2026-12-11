@@ -7,7 +7,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -89,7 +89,7 @@ fun AppUpdateDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(AntiGemDesign.spacing.xl)
+                    .padding(AgclioDesign.spacing.xl)
             ) {
                 // Header with themed icon
                 Row(
@@ -102,7 +102,7 @@ fun AppUpdateDialog(
                         tint = DsRoundedIcons.foreground(),
                         modifier = Modifier.size(DsRoundedIcons.popoverSize)
                     )
-                    Spacer(modifier = Modifier.width(AntiGemDesign.spacing.md))
+                    Spacer(modifier = Modifier.width(AgclioDesign.spacing.md))
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -125,7 +125,7 @@ fun AppUpdateDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                        .clip(RoundedCornerShape(AgclioDesign.radii.md))
                         .background(surfaceVariantColor.copy(alpha = 0.5f))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -181,9 +181,9 @@ fun AppUpdateDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 160.dp)
-                        .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                        .clip(RoundedCornerShape(AgclioDesign.radii.md))
                         .background(changelogBg)
-                        .border(1.dp, onSurfaceColor.copy(alpha = 0.08f), RoundedCornerShape(AntiGemDesign.radii.md))
+                        .border(1.dp, onSurfaceColor.copy(alpha = 0.08f), RoundedCornerShape(AgclioDesign.radii.md))
                         .drawWithContent {
                             drawContent()
                             val max = changelogScroll.maxValue
@@ -253,7 +253,7 @@ fun AppUpdateDialog(
                     is DownloadState.Downloading -> {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                         ) {
                             if (state.totalBytes > 0L) {
                                 val progress = state.progress.coerceIn(0f, 1f)
@@ -264,7 +264,7 @@ fun AppUpdateDialog(
                                 )
                                 Text(
                                     text = "${formatSize(state.downloadedBytes)} / ${formatSize(state.totalBytes)}",
-                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    style = AgclioDesign.typography.rowSubtitle,
                                     color = onSurfaceVariantColor,
                                     modifier = Modifier.align(Alignment.End)
                                 )
@@ -272,12 +272,12 @@ fun AppUpdateDialog(
                                 DsLoadingRow(label = stringResource(R.string.app_update_dialog_downloading))
                                 if (state.downloadedBytes > 0L) Text(
                                     text = formatSize(state.downloadedBytes),
-                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    style = AgclioDesign.typography.rowSubtitle,
                                     color = onSurfaceVariantColor
                                 )
                             }
                         }
-                        Spacer(Modifier.height(AntiGemDesign.spacing.md))
+                        Spacer(Modifier.height(AgclioDesign.spacing.md))
                     }
                     is DownloadState.Completed -> {
                         DsHintBanner(
@@ -293,14 +293,14 @@ fun AppUpdateDialog(
                                 else -> DsStatusTone.SUCCESS
                             }
                         )
-                        Spacer(Modifier.height(AntiGemDesign.spacing.md))
+                        Spacer(Modifier.height(AgclioDesign.spacing.md))
                     }
                     is DownloadState.Error -> {
                         DsHintBanner(
                             text = stringResource(R.string.app_update_dialog_download_failed, state.message.toString()),
                             tone = DsStatusTone.DANGER
                         )
-                        Spacer(Modifier.height(AntiGemDesign.spacing.md))
+                        Spacer(Modifier.height(AgclioDesign.spacing.md))
                     }
                     else -> {}
                 }
@@ -342,13 +342,13 @@ fun AppUpdateDialog(
                     kind = DsButtonKind.TEXT,
                     leadingIcon = DsRoundedIcons.External
                 )
-                Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 if (githubOpenFailed) {
                     DsHintBanner(
                         text = stringResource(R.string.app_update_dialog_open_github_failed),
                         tone = DsStatusTone.WARNING
                     )
-                    Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                    Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 }
                 if (!updateInfo.isCritical && !downloading) {
                     DsActionPair(

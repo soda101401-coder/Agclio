@@ -4,7 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.domain.model.QueuedMessage
 import ai.antigem.domain.model.QueuedMessageDelivery
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsButton
@@ -44,8 +44,8 @@ fun QueuedMessagesCard(
     ) {
         DsCard(
             contentPadding = PaddingValues(
-                horizontal = AntiGemDesign.spacing.md,
-                vertical = AntiGemDesign.spacing.xs
+                horizontal = AgclioDesign.spacing.md,
+                vertical = AgclioDesign.spacing.xs
             ),
             flat = true
         ) {
@@ -89,31 +89,31 @@ private fun QueuedRow(
     }
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
             Text(
                 text = status,
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
             )
             if (msg.isPending) {
-                if (AntiGemDesign.reducedMotion) {
+                if (AgclioDesign.reducedMotion) {
                     Text(
                         stringResource(R.string.queued_messages_card_pending),
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = colors.onSurfaceVariant
                     )
                 } else {
                     DsActivityIndicator(
                         strokeWidth = 1.5.dp,
                         color = colors.onSurfaceVariant,
-                        modifier = Modifier.size(AntiGemDesign.iconSizes.sm)
+                        modifier = Modifier.size(AgclioDesign.iconSizes.sm)
                     )
                 }
             }
@@ -123,14 +123,14 @@ private fun QueuedRow(
                     label = stringResource(R.string.queued_messages_card_delete, msg.text.take(60)),
                     onClick = { onDelete(msg.id) },
                     tint = colors.onSurfaceVariant,
-                    iconSize = AntiGemDesign.iconSizes.sm,
+                    iconSize = AgclioDesign.iconSizes.sm,
                     modifier = Modifier.size(32.dp)
                 )
             }
         }
         Text(
             text = label.replace(Regex("\\s+"), " ").trim(),
-            style = AntiGemDesign.typography.rowTitle.copy(fontWeight = FontWeight.Normal),
+            style = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Normal),
             color = if (msg.text.isBlank()) colors.onSurfaceVariant else colors.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis

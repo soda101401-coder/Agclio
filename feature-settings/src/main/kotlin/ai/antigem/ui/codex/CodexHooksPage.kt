@@ -1,7 +1,7 @@
 package ai.antigem.ui.codex
 
 import ai.antigem.data.agent.codex.CodexChatBackend
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.rememberSettingsOperation
@@ -45,11 +45,11 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         SettingsContentCard {
-            Text("Hooks", style = AntiGemDesign.typography.rowTitle)
+            Text("Hooks", style = AgclioDesign.typography.rowTitle)
             Text("修改后的 Hook 需重新信任后才会生效。",
-                style = AntiGemDesign.typography.rowSubtitle)
+                style = AgclioDesign.typography.rowSubtitle)
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-            inventory?.diagnostics?.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+            inventory?.diagnostics?.forEach { Text(it, style = AgclioDesign.typography.rowSubtitle) }
             if (!busy && inventory?.hooks?.isEmpty() == true) {
                 DsEmptyState(icon = DsRoundedIcons.Code, title = "当前工作区未配置 Hooks", kind = DsEmptyStateKind.INLINE)
             }
@@ -64,20 +64,20 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
                     "PreInvocation" -> "模型调用前（PreInvocation）"
                     "PostInvocation" -> "模型调用后（PostInvocation）"
                     else -> hook.event
-                }, style = AntiGemDesign.typography.rowTitle)
+                }, style = AgclioDesign.typography.rowTitle)
                 Text(listOf(hook.source, hook.handlerType, when (hook.trustStatus) {
                     "trusted" -> "已信任"
                     "managed" -> "受管理"
                     "modified" -> "已修改，待审核"
                     "untrusted" -> "待审核"
                     else -> hook.trustStatus
-                }).filter { it.isNotBlank() }.joinToString(" · "), style = AntiGemDesign.typography.rowSubtitle)
+                }).filter { it.isNotBlank() }.joinToString(" · "), style = AgclioDesign.typography.rowSubtitle)
                 SelectionContainer {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(hook.sourcePath, style = AntiGemDesign.typography.rowSubtitle)
-                        if (hook.cwd.isNotBlank()) Text(hook.cwd, style = AntiGemDesign.typography.rowSubtitle)
-                        hook.matcher?.let { Text("匹配：$it", style = AntiGemDesign.typography.rowSubtitle) }
-                        hook.timeoutSec?.let { Text("超时：$it 秒", style = AntiGemDesign.typography.rowSubtitle) }
+                        Text(hook.sourcePath, style = AgclioDesign.typography.rowSubtitle)
+                        if (hook.cwd.isNotBlank()) Text(hook.cwd, style = AgclioDesign.typography.rowSubtitle)
+                        hook.matcher?.let { Text("匹配：$it", style = AgclioDesign.typography.rowSubtitle) }
+                        hook.timeoutSec?.let { Text("超时：$it 秒", style = AgclioDesign.typography.rowSubtitle) }
                         hook.handler?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     }
                 }
@@ -97,7 +97,7 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
                 }
                 if (hook.trustStatus in setOf("untrusted", "modified") &&
                     (hook.source == "plugin" || hook.handlerType != "command")) {
-                    Text("此类型需要在官方 TUI 中审核完整内容。", style = AntiGemDesign.typography.rowSubtitle)
+                    Text("此类型需要在官方 TUI 中审核完整内容。", style = AgclioDesign.typography.rowSubtitle)
                 }
             }
         }
@@ -111,7 +111,7 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
             }, onDismiss = { review = null }) {
             SelectionContainer {
                 Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
-                    Text(hook.sourcePath, style = AntiGemDesign.typography.rowSubtitle)
+                    Text(hook.sourcePath, style = AgclioDesign.typography.rowSubtitle)
                     Text(hook.handler.orEmpty(), style = MaterialTheme.typography.bodyMedium)
                 }
             }

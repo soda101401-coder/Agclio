@@ -6,7 +6,7 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -74,8 +74,8 @@ fun StemRenderingScreen() {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AgclioDesign.spacing.screenHorizontal),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
     ) {
         DsSettingsGroup(1) {
             Column {
@@ -90,8 +90,8 @@ fun StemRenderingScreen() {
                 )
                 DsExpandableContent(expanded = showBundle || status is RenderBundle.Status.Downloading ||
                     status == RenderBundle.Status.Extracting || status is RenderBundle.Status.Failed) {
-                    Column(Modifier.padding(AntiGemDesign.spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    Column(Modifier.padding(AgclioDesign.spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         when (val st = status) {
                             is RenderBundle.Status.Downloading -> {
                                 if (st.total > 0) {
@@ -138,10 +138,10 @@ fun StemRenderingScreen() {
             )
         }
         if (!installed) Text(stringResource(R.string.agclio_chat_render_requires_bundle),
-            style = AntiGemDesign.typography.rowSubtitle, color = muted)
+            style = AgclioDesign.typography.rowSubtitle, color = muted)
         if (active.any { it.library.contains("TikZ", ignoreCase = true) }) {
             Text(stringResource(R.string.agclio_chat_render_tikz_cost),
-                style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                style = AgclioDesign.typography.rowSubtitle, color = muted)
         }
 
         DsSettingsGroup(2) { index ->
@@ -160,7 +160,7 @@ fun StemRenderingScreen() {
                         SelectionContainer {
                             Text(text.ifBlank { stringResource(R.string.agclio_chat_no_prompt) },
                                 fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, lineHeight = 16.sp,
-                                modifier = Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md))
+                                modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md))
                         }
                     }
                 }

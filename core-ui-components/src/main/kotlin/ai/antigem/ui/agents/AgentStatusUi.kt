@@ -2,7 +2,7 @@ package ai.antigem.ui.agents
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
@@ -186,7 +186,7 @@ fun AgentSetupPrompt(
     Column(
         modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
         AgentMark(entry.agent, size = 48.dp)
         Row(

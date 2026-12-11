@@ -5,7 +5,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Add
 
@@ -43,8 +43,8 @@ fun CustomSlashCommandsScreen() {
     var creating by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)) {
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AgclioDesign.spacing.screenHorizontal),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)) {
         DsSettingsGroup(1) {
             DsSettingsRow(
                 title = stringResource(R.string.custom_slash_commands_screen_restore_defaults),

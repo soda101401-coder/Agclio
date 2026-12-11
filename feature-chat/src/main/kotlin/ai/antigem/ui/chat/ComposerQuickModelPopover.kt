@@ -1,7 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.domain.model.ModelFamily
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.BrandLogo
 import ai.antigem.ui.components.BrandLogoSizes
 import ai.antigem.ui.components.BrandLogoTone
@@ -123,7 +123,7 @@ internal fun ComposerQuickModelPopover(
     val haptic = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val rowHeight = AntiGemDesign.sizes.touchTarget * maxOf(1f, density.fontScale / 1.4f)
+    val rowHeight = AgclioDesign.sizes.touchTarget * maxOf(1f, density.fontScale / 1.4f)
     val scroll = rememberScrollState()
     val resolvedHover = drag.hovered.takeIf { drag.sliding }
     val highlightIndex = entries.indexOfFirst { it.id == if (drag.sliding) resolvedHover?.id else currentModelId }
@@ -151,8 +151,8 @@ internal fun ComposerQuickModelPopover(
         ) {
             DsFloatingPopover(
                 modifier = Modifier.width(composerWidth),
-                contentPadding = PaddingValues(AntiGemDesign.spacing.sm),
-                cornerRadius = AntiGemDesign.radii.composer,
+                contentPadding = PaddingValues(AgclioDesign.spacing.sm),
+                cornerRadius = AgclioDesign.radii.composer,
                 backdrop = true
             ) {
                 Box(
@@ -194,7 +194,7 @@ internal fun ComposerQuickModelPopover(
                                                     imageVector = if (entry.isMore) DsRoundedIcons.MoreHorizontal else DsRoundedIcons.Model,
                                                     contentDescription = null,
                                                     tint = colors.onSurfaceVariant,
-                                                    modifier = Modifier.size(AntiGemDesign.iconSizes.sm)
+                                                    modifier = Modifier.size(AgclioDesign.iconSizes.sm)
                                                 )
                                             }
                                         },
@@ -205,10 +205,10 @@ internal fun ComposerQuickModelPopover(
                                                     imageVector = DsRoundedIcons.Right,
                                                     contentDescription = null,
                                                     tint = colors.onSurfaceVariant,
-                                                    modifier = Modifier.size(AntiGemDesign.iconSizes.xs)
+                                                    modifier = Modifier.size(AgclioDesign.iconSizes.xs)
                                                 )
                                             } else {
-                                                Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+                                                Box(Modifier.size(AgclioDesign.iconSizes.md), contentAlignment = Alignment.Center) {
                                                     DsAnimatedSelectionCheck(isCurrent)
                                                 }
                                             }

@@ -2,7 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.ProjectItem
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -67,7 +67,7 @@ fun ProjectPickerDialog(
             DsFloatingPopover(
                 modifier = Modifier.width(panelWidth).heightIn(max = maxHeight * 0.88f),
                 contentPadding = PaddingValues(0.dp),
-                cornerRadius = AntiGemDesign.radii.composer,
+                cornerRadius = AgclioDesign.radii.composer,
                 backdrop = true
             ) {
                 ProjectPickerContent(
@@ -250,7 +250,7 @@ fun ProjectPickerContent(
                             Icon(
                                 DsRoundedIcons.Right,
                                 contentDescription = null,
-                                modifier = Modifier.size(AntiGemDesign.iconSizes.md),
+                                modifier = Modifier.size(AgclioDesign.iconSizes.md),
                                 tint = colors.onSurfaceVariant
                             )
                         },
@@ -289,7 +289,7 @@ fun ProjectPickerContent(
                         Icon(
                             DsRoundedIcons.Right,
                             contentDescription = null,
-                            modifier = Modifier.size(AntiGemDesign.iconSizes.md),
+                            modifier = Modifier.size(AgclioDesign.iconSizes.md),
                             tint = colors.onSurfaceVariant
                         )
                     },
@@ -346,7 +346,7 @@ fun WorkspacePickerRow(
                         Icon(
                             DsRoundedIcons.Check,
                             contentDescription = null,
-                            modifier = Modifier.size(AntiGemDesign.iconSizes.md),
+                            modifier = Modifier.size(AgclioDesign.iconSizes.md),
                             tint = LocalContentColor.current
                         )
                     }

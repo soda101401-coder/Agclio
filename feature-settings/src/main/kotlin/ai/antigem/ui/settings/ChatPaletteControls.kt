@@ -64,7 +64,7 @@ internal fun ChatPaletteControls() {
     val palette = manager.colors(dark)
     val previewBg = if (dark) Color(0xFF171717) else Color.White
     if (manager.custom) {
-        Text(stringResource(R.string.chat_palette_base), style = AntiGemDesign.typography.rowTitle)
+        Text(stringResource(R.string.chat_palette_base), style = AgclioDesign.typography.rowTitle)
         SettingsSegments(presets, manager.preset, manager::setBase)
         DsAnchoredChoiceRow(
             stringResource(R.string.chat_palette_role),
@@ -92,18 +92,18 @@ internal fun ChatPaletteControls() {
             },
             placeholder = "#RRGGBB"
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsButton(stringResource(R.string.chat_palette_apply), {
                 parsed?.let { manager.setColor(dark, role, it) }
             }, enabled = parsed != null, kind = DsButtonKind.TEXT)
             DsButton(stringResource(R.string.chat_palette_reset), manager::reset, kind = DsButtonKind.TEXT)
         }
     }
-    Text(stringResource(R.string.chat_palette_preview), style = AntiGemDesign.typography.rowSubtitle)
-    Surface(shape = RoundedCornerShape(AntiGemDesign.radii.lg), color = previewBg, modifier = Modifier.fillMaxWidth()) {
+    Text(stringResource(R.string.chat_palette_preview), style = AgclioDesign.typography.rowSubtitle)
+    Surface(shape = RoundedCornerShape(AgclioDesign.radii.lg), color = previewBg, modifier = Modifier.fillMaxWidth()) {
         Column(
-            Modifier.padding(AntiGemDesign.spacing.md),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+            Modifier.padding(AgclioDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 ChatColorRole.entries.forEach { item ->
@@ -111,9 +111,9 @@ internal fun ChatPaletteControls() {
                 }
             }
             ChatColorRole.entries.forEach { item ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     Box(Modifier.size(7.dp).clip(CircleShape).background(palette[item]))
-                    Text(roleLabel(item), style = AntiGemDesign.typography.rowSubtitle, color = palette[item])
+                    Text(roleLabel(item), style = AgclioDesign.typography.rowSubtitle, color = palette[item])
                 }
             }
         }

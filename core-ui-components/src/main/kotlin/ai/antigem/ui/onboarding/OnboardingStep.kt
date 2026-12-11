@@ -1,7 +1,7 @@
 package ai.antigem.ui.onboarding
 
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import androidx.compose.ui.res.stringResource
@@ -87,7 +87,7 @@ fun OnboardingStepScreen(
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            stringResource(R.string.onboarding_step_step_of, step.toString(), total.toString()), style = AntiGemDesign.typography.sectionTitle,
+                            stringResource(R.string.onboarding_step_step_of, step.toString(), total.toString()), style = AgclioDesign.typography.sectionTitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -107,10 +107,10 @@ fun OnboardingStepScreen(
                         contentAlignment = Alignment.Center
                     ) { icon() }
                     Spacer(Modifier.height(16.dp))
-                    Text(title, style = AntiGemDesign.typography.pageTitle, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface)
+                    Text(title, style = AgclioDesign.typography.pageTitle, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        subtitle, style = AntiGemDesign.typography.rowSubtitle, textAlign = TextAlign.Center,
+                        subtitle, style = AgclioDesign.typography.rowSubtitle, textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(22.dp))
@@ -128,12 +128,12 @@ fun OnboardingStepScreen(
                         text = primaryLabel,
                         onClick = onPrimary,
                         enabled = primaryEnabled,
-                        minHeight = AntiGemDesign.sizes.primaryPillHeight,
+                        minHeight = AgclioDesign.sizes.primaryPillHeight,
                         modifier = Modifier.fillMaxWidth()
                     )
                     footnote?.let {
                         Spacer(Modifier.height(8.dp))
-                        Text(it, style = AntiGemDesign.typography.rowSubtitle, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(it, style = AgclioDesign.typography.rowSubtitle, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

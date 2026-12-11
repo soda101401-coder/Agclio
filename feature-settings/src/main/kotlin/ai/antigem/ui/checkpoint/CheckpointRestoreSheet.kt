@@ -5,7 +5,7 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsIndeterminateTrack
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.theme.AppMotion
 
@@ -121,7 +121,7 @@ fun CheckpointRestoreSheet(
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 22.dp)
-                .navigationBarsPadding().animateContentSize(animationSpec = AppMotion.standardTween(reducedMotion = AntiGemDesign.reducedMotion))
+                .navigationBarsPadding().animateContentSize(animationSpec = AppMotion.standardTween(reducedMotion = AgclioDesign.reducedMotion))
         ) {
             SheetHeader(checkpoint, onRestoreChat != null)
             Spacer(Modifier.height(14.dp))
@@ -243,7 +243,7 @@ private fun SheetHeader(cp: CheckpointSummary, fromChat: Boolean) {
             else stringResource(R.string.checkpoint_restore_sheet_restore_this_checkpoint),
         subtitle = listOfNotNull(agent?.label(), formatCheckpointTime(cp.time)).joinToString(" · "),
         leading = {
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(AntiGemDesign.radii.md)).background(color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(AgclioDesign.radii.md)).background(color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
                 Icon(DsRoundedIcons.History, null, tint = color, modifier = Modifier.size(22.dp))
             }
         }

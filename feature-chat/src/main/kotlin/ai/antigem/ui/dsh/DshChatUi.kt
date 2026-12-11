@@ -10,7 +10,7 @@ import ai.antigem.protocol.dsh.DshActionCard
 import ai.antigem.ui.components.openAgentSignInBrowser
 import androidx.compose.ui.platform.LocalContext
 import ai.antigem.protocol.dsh.DshApprovalRequest
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.agents.AgentSheetHeader
 import ai.antigem.ui.components.AgentRequestFrame
@@ -219,7 +219,7 @@ internal fun DshActionCardsPanel(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
         cards.forEach { card ->
             var busyVerb by remember(card.cardId, card.phase) { mutableStateOf<String?>(null) }
@@ -292,9 +292,9 @@ internal fun DshGoalBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+        shape = RoundedCornerShape(AgclioDesign.radii.md),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -546,9 +546,9 @@ private fun DshJobsDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = AntiGemDesign.spacing.lg)
-                .padding(bottom = AntiGemDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             AgentSheetHeader(
                 agent = AgentKind.DSH,
@@ -561,7 +561,7 @@ private fun DshJobsDialog(
                     .fillMaxWidth()
                     .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 if (jobs.isEmpty()) {
                     Text(
@@ -574,7 +574,7 @@ private fun DshJobsDialog(
                         val active = job.id == selectedJobId
                         Surface(
                             onClick = { selectedJobId = job.id },
-                            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                            shape = RoundedCornerShape(AgclioDesign.radii.md),
                             color = if (active) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -586,7 +586,7 @@ private fun DshJobsDialog(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = job.label,
-                                        style = AntiGemDesign.typography.rowTitle,
+                                        style = AgclioDesign.typography.rowTitle,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -596,7 +596,7 @@ private fun DshJobsDialog(
                                             job.progress?.let { append(" · ").append(it) }
                                             job.exitCode?.let { append(" · exit ").append(it) }
                                         },
-                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        style = AgclioDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -621,7 +621,7 @@ private fun DshJobsDialog(
 
                     selectedJob?.let { job ->
                         Surface(
-                            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                            shape = RoundedCornerShape(AgclioDesign.radii.md),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -691,9 +691,9 @@ private fun DshTeamBoardDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = AntiGemDesign.spacing.lg)
-                .padding(bottom = AntiGemDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             AgentSheetHeader(
                 agent = AgentKind.DSH,
@@ -702,7 +702,7 @@ private fun DshTeamBoardDialog(
             )
 
             Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                shape = RoundedCornerShape(AgclioDesign.radii.md),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -713,7 +713,7 @@ private fun DshTeamBoardDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("启用团队协作模式", style = AntiGemDesign.typography.rowTitle)
+                    Text("启用团队协作模式", style = AgclioDesign.typography.rowTitle)
                     DsSwitch(
                         checked = teamState.enabled,
                         enabled = !toggling,
@@ -733,7 +733,7 @@ private fun DshTeamBoardDialog(
                     .fillMaxWidth()
                     .heightIn(max = 380.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 if (teamState.tasks.isEmpty()) {
                     Text(
@@ -744,7 +744,7 @@ private fun DshTeamBoardDialog(
                 } else {
                     teamState.tasks.forEach { task ->
                         Surface(
-                            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                            shape = RoundedCornerShape(AgclioDesign.radii.md),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -759,7 +759,7 @@ private fun DshTeamBoardDialog(
                                 ) {
                                     Text(
                                         text = task.subject,
-                                        style = AntiGemDesign.typography.rowTitle,
+                                        style = AgclioDesign.typography.rowTitle,
                                         modifier = Modifier.weight(1f)
                                     )
                                     val blocked = task.status == "pending" && !task.ready
@@ -781,7 +781,7 @@ private fun DshTeamBoardDialog(
                                 task.owner?.let { owner ->
                                     Text(
                                         text = "负责人：$owner",
-                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        style = AgclioDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -833,9 +833,9 @@ internal fun DshSessionRefPickerDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = AntiGemDesign.spacing.lg)
-                .padding(bottom = AntiGemDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             AgentSheetHeader(
                 agent = AgentKind.DSH,
@@ -856,7 +856,7 @@ internal fun DshSessionRefPickerDialog(
                     .fillMaxWidth()
                     .heightIn(max = 360.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 if (loading && items.isEmpty()) {
                     Text(
@@ -875,7 +875,7 @@ internal fun DshSessionRefPickerDialog(
                         DsCard(
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             borderColor = androidx.compose.ui.graphics.Color.Transparent,
-                            cornerRadius = AntiGemDesign.radii.md,
+                            cornerRadius = AgclioDesign.radii.md,
                             contentPadding = PaddingValues(0.dp),
                             flat = true
                         ) {

@@ -56,7 +56,7 @@ import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.OpenTab
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsCircleIconButton
@@ -430,7 +430,7 @@ fun IdeScreen(
                             icon = DsRoundedIcons.FolderOpen,
                             contentDescription = stringResource(R.string.workspace_ide_open_project_or_file),
                             onClick = { coroutineScope.launch { if (drawerState.isClosed) drawerState.open() else drawerState.close() } },
-                            size = AntiGemDesign.sizes.topBarCircleButton,
+                            size = AgclioDesign.sizes.topBarCircleButton,
                             iconSize = DsRoundedIcons.toolbarSize,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         )
@@ -606,7 +606,7 @@ fun IdeScreen(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.md))
                                     .background(dsSoftSelectedFill())
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -916,7 +916,7 @@ fun IdeScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 color = if (isSelected) dsSoftSelectedFill() else Color.Transparent,
                                 border = if (isSelected) BorderStroke(
-                                    AntiGemDesign.borders.hairline,
+                                    AgclioDesign.borders.hairline,
                                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                                 ) else null,
                                 modifier = Modifier
@@ -1736,7 +1736,7 @@ private fun AddRunProfileDialog(
 
             Surface(
                 color = dsSoftSelectedFill(),
-                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+                shape = RoundedCornerShape(AgclioDesign.radii.sm),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {

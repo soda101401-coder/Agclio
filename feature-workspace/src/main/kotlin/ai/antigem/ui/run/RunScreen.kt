@@ -49,7 +49,7 @@ import ai.antigem.data.run.RunStatus
 import ai.antigem.data.run.RunTemplate
 import ai.antigem.data.run.RunTemplateGroup
 import ai.antigem.data.run.RunTemplates
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.WorkspaceFolderBrowserDialog
@@ -328,21 +328,21 @@ private fun PanelHeader(
             iconSize = 24.dp
         )
         Box(
-            Modifier.size(34.dp).clip(RoundedCornerShape(AntiGemDesign.radii.sm)).background(dsSoftSelectedFill()),
+            Modifier.size(34.dp).clip(RoundedCornerShape(AgclioDesign.radii.sm)).background(dsSoftSelectedFill()),
             contentAlignment = Alignment.Center
         ) { Icon(DsRoundedIcons.Play, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp)) }
         Spacer(Modifier.width(10.dp))
         Text(
             stringResource(R.string.agy_cloud_ui_run),
-            style = AntiGemDesign.typography.pageTitle,
+            style = AgclioDesign.typography.pageTitle,
             color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(Modifier.weight(1f))
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                .clip(RoundedCornerShape(AgclioDesign.radii.md))
                 .background(dsGroupedCardColor())
-                .border(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(AntiGemDesign.radii.md))
+                .border(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(AgclioDesign.radii.md))
         ) {
             Row(
                 Modifier.padding(3.dp),
@@ -365,7 +365,7 @@ private fun PanelHeader(
 private fun SegmentButton(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
             .background(if (selected) dsSoftSelectedFill() else Color.Transparent)
             .clickable(enabled = enabled, onClick = onClick)
     ) {
@@ -376,7 +376,7 @@ private fun SegmentButton(label: String, selected: Boolean, enabled: Boolean = t
             color = when {
                 selected -> MaterialTheme.colorScheme.onSurface
                 enabled -> MaterialTheme.colorScheme.onSurfaceVariant
-                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AntiGemDesign.alpha.disabled)
+                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled)
             },
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -419,7 +419,7 @@ private fun CommandsView(
         FolderRow(folder, activeProjectPath, ideProjects, recent, onPickFolder, onBrowse)
 
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = 6.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             CommandFilter.entries.forEach { f ->
@@ -433,15 +433,15 @@ private fun CommandsView(
         }
 
         if (cannotRun) {
-            Box(Modifier.padding(horizontal = AntiGemDesign.spacing.screenHorizontal)) {
+            Box(Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal)) {
                 Banner("这台电脑不允许手机执行命令。请在电脑上开启（shell 访问），或切换到手机。", AppColors.warning)
             }
         }
 
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.listItemGap)
+            contentPadding = PaddingValues(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.listItemGap)
         ) {
             if (loading) {
                 item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { DsLoadingRow(label = "正在加载命令…") } }
@@ -504,7 +504,7 @@ private fun CommandsView(
             Modifier
                 .fillMaxWidth()
                 .background(dsGroupedCanvasColor())
-                .padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = 10.dp),
+                .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 10.dp),
             horizontalArrangement = Arrangement.End
         ) {
             DsPrimaryPillButton(
@@ -526,17 +526,17 @@ private fun FolderRow(
     onBrowse: () -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
-    Box(Modifier.padding(start = AntiGemDesign.spacing.screenHorizontal, end = AntiGemDesign.spacing.screenHorizontal, top = 12.dp, bottom = 4.dp)) {
+    Box(Modifier.padding(start = AgclioDesign.spacing.screenHorizontal, end = AgclioDesign.spacing.screenHorizontal, top = 12.dp, bottom = 4.dp)) {
         DsGroupedCard(
             modifier = Modifier
-                .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
+                .clip(RoundedCornerShape(AgclioDesign.radii.cardGroup))
                 .clickable { menu = true }
         ) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
                         .size(36.dp)
-                        .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                         .background(dsSoftSelectedFill()),
                     contentAlignment = Alignment.Center
                 ) {
@@ -546,7 +546,7 @@ private fun FolderRow(
                 Column(Modifier.weight(1f)) {
                     Text(
                         if (folder.isBlank()) stringResource(R.string.run_screen_choose_a_folder) else folder.substringAfterLast('/').ifBlank { folder },
-                        style = AntiGemDesign.typography.rowTitle,
+                        style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     if (folder.isNotBlank()) {
@@ -600,7 +600,7 @@ private fun CommandRow(
     var confirmDelete by remember { mutableStateOf(false) }
     DsGroupedCard(
         modifier = Modifier
-            .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
+            .clip(RoundedCornerShape(AgclioDesign.radii.cardGroup))
             .combinedClickable(onClick = onRun, onLongClick = { menu = true })
     ) {
         Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -618,7 +618,7 @@ private fun CommandRow(
                 )
             }
             Column(Modifier.weight(1f).padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(name, style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(name, style = AgclioDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(command, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (!cwd.isNullOrBlank() && cwd != "\${workspaceFolder}") {
                     Text(stringResource(R.string.run_screen_in, cwd.toString()), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f), maxLines = 1)
@@ -656,7 +656,7 @@ private fun CommandRow(
 private fun TemplateRow(t: RunTemplate, onRun: () -> Unit, onAdd: (() -> Unit)?) {
     DsGroupedCard(
         modifier = Modifier
-            .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
+            .clip(RoundedCornerShape(AgclioDesign.radii.cardGroup))
             .clickable(onClick = onRun)
     ) {
         Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -674,7 +674,7 @@ private fun TemplateRow(t: RunTemplate, onRun: () -> Unit, onAdd: (() -> Unit)?)
                 )
             }
             Column(Modifier.weight(1f).padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(t.name, style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(t.name, style = AgclioDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     (t.cwd?.let { "cd $it && " } ?: "") + t.command,
                     fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis
@@ -782,7 +782,7 @@ private fun CommandEditorDialog(
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        Text(stringResource(R.string.run_screen_save_to), style = AntiGemDesign.typography.sectionTitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.run_screen_save_to), style = AgclioDesign.typography.sectionTitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DsPresetChip("本项目", selected = !global, onClick = { if (canSaveToProject) global = false })
             DsPresetChip("全局（任何文件夹）", selected = global, onClick = { global = true })
@@ -826,13 +826,13 @@ private fun RunsView(
         ) {
             runs.forEach { run ->
                 val isSel = run.id == selected.id
-                val chipShape = RoundedCornerShape(AntiGemDesign.radii.md)
+                val chipShape = RoundedCornerShape(AgclioDesign.radii.md)
                 Box(
                     modifier = Modifier
                         .clip(chipShape)
                         .background(if (isSel) dsSoftSelectedFill() else dsGroupedCardColor())
                         .border(
-                            width = if (isSel) 1.dp else AntiGemDesign.borders.hairline,
+                            width = if (isSel) 1.dp else AgclioDesign.borders.hairline,
                             color = if (isSel) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                             shape = chipShape
                         )
@@ -877,13 +877,13 @@ private fun RunsView(
                 )
             }
             if (selected.status == RunStatus.RUNNING) {
-                val stopShape = RoundedCornerShape(AntiGemDesign.radii.pill)
+                val stopShape = RoundedCornerShape(AgclioDesign.radii.pill)
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 4.dp)
                         .clip(stopShape)
                         .background(AppColors.danger.copy(alpha = 0.14f))
-                        .border(AntiGemDesign.borders.hairline, AppColors.danger.copy(alpha = 0.35f), stopShape)
+                        .border(AgclioDesign.borders.hairline, AppColors.danger.copy(alpha = 0.35f), stopShape)
                         .clickable { RunManager.stop(selected.id) }
                 ) {
                     Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -943,7 +943,7 @@ private fun RunsView(
 @Composable
 private fun StatusDot(status: RunStatus, modifier: Modifier = Modifier) {
     when (status) {
-        RunStatus.RUNNING -> if (AntiGemDesign.reducedMotion) {
+        RunStatus.RUNNING -> if (AgclioDesign.reducedMotion) {
             Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_runs),
                 tint = DsRoundedIcons.foreground(), modifier = modifier)
         } else {
@@ -1014,14 +1014,14 @@ private fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
                 onClick = { RunPanel.show(target?.id) },
                 shape = CircleShape,
                 color = dsGroupedCardColor(),
-                border = BorderStroke(AntiGemDesign.borders.strong, ring.copy(alpha = 0.85f)),
+                border = BorderStroke(AgclioDesign.borders.strong, ring.copy(alpha = 0.85f)),
                 shadowElevation = 10.dp,
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     when {
                         running > 0 -> {
-                            if (!AntiGemDesign.reducedMotion) {
+                            if (!AgclioDesign.reducedMotion) {
                                 DsActivityIndicator(Modifier.size(36.dp), color = ring)
                             }
                             Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_runs), tint = ring, modifier = Modifier.size(22.dp))
@@ -1035,7 +1035,7 @@ private fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
                 Box(
                     Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface),
                     contentAlignment = Alignment.Center
-                ) { Text("$running", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.surface) }
+                ) { Text("$running", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.surface) }
             }
         }
     }

@@ -11,7 +11,7 @@ import ai.antigem.ui.designsystem.DsStatusTone
 
 import ai.antigem.ui.designsystem.DsHintBanner
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.DshLocalRuntime
@@ -165,7 +165,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                     modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter)
                 )
                 Text(stringResource(R.string.shared_tools_sdk_license_note), modifier = Modifier.padding(SettingsDesign.PageGutter),
-                    style = AntiGemDesign.typography.rowSubtitle)
+                    style = AgclioDesign.typography.rowSubtitle)
                 DsActionItem(text = { Text(stringResource(R.string.shared_tools_sdk_terms)) },
                     onClick = { uriHandler.openUri("https://developer.android.com/studio#terms-and-conditions") })
                 DsActionItem(text = { Text(stringResource(R.string.shared_tools_sdk_accept)) },
@@ -183,11 +183,11 @@ internal fun SharedToolsScreen(cardBg: Color) {
         inventory?.let { data ->
             Text(stringResource(R.string.shared_tools_storage,
                 Formatter.formatFileSize(context, data.values.sumOf { it.bytes })),
-                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val cacheBytes = data.values.sumOf { it.cacheBytes }
             if (cacheBytes > 0L) Text(stringResource(R.string.shared_tools_cached_downloads,
                 Formatter.formatFileSize(context, cacheBytes)),
-                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         CliRepositoryImportSection(cardBg = cardBg, runtime = runtime, refreshRevision = inventoryRetry)
         val pendingImportTools = remember(inventory, currentEnvDevTools, runtime.id) {
@@ -224,7 +224,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                 var showSdkNote by remember { mutableStateOf(false) }
                 DsDisclosureHeader(title = "Android SDK / NDK 说明", expanded = showSdkNote, onToggle = { showSdkNote = !showSdkNote }, compact = true)
                 DsExpandableContent(expanded = showSdkNote) {
-                    Text(stringResource(R.string.shared_tools_android_note), style = AntiGemDesign.typography.rowSubtitle,
+                    Text(stringResource(R.string.shared_tools_android_note), style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val sdk = sdkStatus
@@ -336,7 +336,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                             ) {
                                 Text(
                                     text = tool.title,
-                                    style = AntiGemDesign.typography.rowTitle,
+                                    style = AgclioDesign.typography.rowTitle,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -355,7 +355,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                     }
                                     Text(
                                         text = metaLine,
-                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        style = AgclioDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -510,7 +510,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                         }
 
                         if (busy) {
-                            val barModifier = Modifier.fillMaxWidth().padding(top = AntiGemDesign.spacing.sm)
+                            val barModifier = Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.sm)
                             ComponentTransferProgress(
                                 label = status,
                                 modifier = barModifier,
@@ -527,7 +527,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                             DsHintBanner(
                                 text = "检查更新失败：$checkError",
                                 tone = DsStatusTone.DANGER,
-                                modifier = Modifier.padding(top = AntiGemDesign.spacing.sm)
+                                modifier = Modifier.padding(top = AgclioDesign.spacing.sm)
                             )
                         }
 
@@ -536,14 +536,14 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                 DsHintBanner(
                                     text = state?.message.orEmpty(),
                                     tone = DsStatusTone.DANGER,
-                                    modifier = Modifier.padding(top = AntiGemDesign.spacing.sm)
+                                    modifier = Modifier.padding(top = AgclioDesign.spacing.sm)
                                 )
                             } else {
                                 Text(
                                     text = state?.message.orEmpty(),
-                                    modifier = Modifier.padding(top = AntiGemDesign.spacing.xs),
+                                    modifier = Modifier.padding(top = AgclioDesign.spacing.xs),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = AntiGemDesign.typography.rowSubtitle
+                                    style = AgclioDesign.typography.rowSubtitle
                                 )
                             }
                         }
@@ -724,7 +724,7 @@ private fun CliRepositoryImportSection(
             if (running) {
                 val barModifier = Modifier.fillMaxWidth()
                     .padding(horizontal = SettingsDesign.PageGutter)
-                    .padding(bottom = AntiGemDesign.spacing.sm)
+                    .padding(bottom = AgclioDesign.spacing.sm)
                 ComponentTransferProgress(
                     label = subtitle,
                     modifier = barModifier,
@@ -793,19 +793,19 @@ private fun CliRepositoryImportSection(
         DsBottomSheet(onDismiss = { showImportSheet = false }, skipPartiallyExpanded = true) {
             Column(
                 modifier = Modifier.fillMaxWidth().fillMaxHeight(0.88f)
-                    .padding(horizontal = AntiGemDesign.spacing.screenHorizontal)
+                    .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
             ) {
                 Text(
                     text = stringResource(R.string.cli_import_title),
-                    modifier = Modifier.padding(bottom = AntiGemDesign.spacing.md),
-                    style = AntiGemDesign.typography.pageTitle
+                    modifier = Modifier.padding(bottom = AgclioDesign.spacing.md),
+                    style = AgclioDesign.typography.pageTitle
                 )
                 Column(
                     modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                        .padding(bottom = AntiGemDesign.spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
+                        .padding(bottom = AgclioDesign.spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         DsSectionHeader(stringResource(R.string.cli_import_tools))
                         DsSettingsGroup(tools.size, containerColor = cardBg) { index ->
                             val tool = tools[index]
@@ -825,7 +825,7 @@ private fun CliRepositoryImportSection(
                             )
                         }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         DsSectionHeader(stringResource(R.string.cli_import_destinations))
                         DsSettingsGroup(environments.size + 1, containerColor = cardBg) { index ->
                             if (index == 0) {
@@ -851,8 +851,8 @@ private fun CliRepositoryImportSection(
                 }
                 DsHairlineDivider()
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                    modifier = Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                 ) {
                     DsSectionHeader(
                         title = stringResource(R.string.cli_import_summary, pickedTools.size, pickedEnvs.size),
@@ -906,7 +906,7 @@ private fun CliRepositoryImportSection(
                             text = {
                                 Column {
                                     Text("${env.title} · ${item.toolId}")
-                                    Text(item.path.orEmpty(), style = AntiGemDesign.typography.rowSubtitle)
+                                    Text(item.path.orEmpty(), style = AgclioDesign.typography.rowSubtitle)
                                 }
                             },
                             onClick = {
@@ -956,7 +956,7 @@ private fun CliImportChoiceRow(
                 Icon(
                     DsRoundedIcons.Remove,
                     contentDescription = null,
-                    modifier = Modifier.size(AntiGemDesign.iconSizes.md),
+                    modifier = Modifier.size(AgclioDesign.iconSizes.md),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {

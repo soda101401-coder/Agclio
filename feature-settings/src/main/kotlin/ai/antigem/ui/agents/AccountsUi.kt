@@ -1,7 +1,7 @@
 package ai.antigem.ui.agents
 
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -57,7 +57,7 @@ fun AccountsDialog(
     DsContentDialog(onDismiss = onDismiss, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.accounts_ui_accounts), style = AntiGemDesign.typography.pageTitle,
+                Text(stringResource(R.string.accounts_ui_accounts), style = AgclioDesign.typography.pageTitle,
                     modifier = Modifier.weight(1f))
                 DsCircleIconButton(
                     icon = DsRoundedIcons.Close,
@@ -79,7 +79,7 @@ fun AccountsDialog(
                         }
                     }
                 } else {
-                    Text(stringResource(R.string.accounts_ui_no_agents), style = AntiGemDesign.typography.rowSubtitle,
+                    Text(stringResource(R.string.accounts_ui_no_agents), style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -94,12 +94,12 @@ private fun AccountOverviewRow(item: AccountOverviewItem, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         AgentMark(entry.agent, size = 36.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(entry.agent.label(), style = AntiGemDesign.typography.rowTitle,
+            Text(entry.agent.label(), style = AgclioDesign.typography.rowTitle,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(entry.label, style = AntiGemDesign.typography.rowSubtitle,
+            Text(entry.label, style = AgclioDesign.typography.rowSubtitle,
                 color = entry.color, maxLines = 1, overflow = TextOverflow.Ellipsis)
             item.identity?.takeIf { it.isNotBlank() }?.let { identity ->
-                Text(identity, style = AntiGemDesign.typography.rowSubtitle,
+                Text(identity, style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

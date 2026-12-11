@@ -34,7 +34,7 @@ import ai.antigem.data.preferences.DeveloperDebugPrefs
 import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.data.ssh.SshSessionFactory
 import ai.antigem.theme.AppColors
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -473,14 +473,14 @@ internal fun ServersSubScreen(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { profileWithSecrets = !profileWithSecrets }) {
                     DsCheckbox(checked = profileWithSecrets, onCheckedChange = { profileWithSecrets = it })
                     Column {
-                        Text(stringResource(R.string.servers_settings_screen_include_ssh_password_and_key), style = AntiGemDesign.typography.rowSubtitle)
-                        Text(stringResource(R.string.servers_settings_screen_off_by_default_anyone_using_this_phone), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.servers_settings_screen_include_ssh_password_and_key), style = AgclioDesign.typography.rowSubtitle)
+                        Text(stringResource(R.string.servers_settings_screen_off_by_default_anyone_using_this_phone), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (profileWithSecrets) {
                     Text(
                         text = "注：SSH 密码、私钥和代理密钥将随配置保存在本机应用数据中，请注意设备访问安全。",
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -488,7 +488,7 @@ internal fun ServersSubScreen(
             if (authPrefs.listProfiles(remote).any { it.optString("name") == profileName.trim() } && profileName.isNotBlank()) {
                 Text(
                     text = stringResource(R.string.servers_settings_screen_a_profile_with_this_name_will_be),
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = AppColors.warning
                 )
             }
@@ -646,7 +646,7 @@ internal fun ServersSubScreen(
                     trailing = {
                         if (value != null) Text(
                             value,
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = if (page == RuntimePage.CONNECTION && liveBridge && (!remote || liveHub)) QuotaGreen else subtle
                         )
                     },
@@ -824,7 +824,7 @@ internal fun ServersSubScreen(
             } else {
             if (tunnel) Hint("SSH 隧道使用 127.0.0.1 与服务端监听端口。")
             RuntimeFormCard {
-                Text("IDE Bridge", style = AntiGemDesign.typography.rowTitle)
+                Text("IDE Bridge", style = AgclioDesign.typography.rowTitle)
                 StatusLine(liveBridge, "Bridge", bridgeAddress != null, bridgeAddressApplied)
                 bridgeTestStatus?.let {
                     if (it.first == null) DsLoadingRow(label = it.second)
@@ -848,7 +848,7 @@ internal fun ServersSubScreen(
                         enabled = !isTestingBridge,
                         loading = isTestingBridge,
                         modifier = Modifier.fillMaxWidth(),
-                        minHeight = AntiGemDesign.sizes.touchTarget,
+                        minHeight = AgclioDesign.sizes.touchTarget,
                         onClick = {
                             val url = bridgeAddress
                             if (url == null) {
@@ -880,7 +880,7 @@ internal fun ServersSubScreen(
                     )
             }
             RuntimeFormCard {
-                Text("AGY Hub", style = AntiGemDesign.typography.rowTitle)
+                Text("AGY Hub", style = AgclioDesign.typography.rowTitle)
                 StatusLine(liveHub, "Hub", hubAddress != null, hubAddressApplied)
                 AgyRemoteControlStatus(online = liveHub)
                 hubTestStatus?.let {
@@ -904,7 +904,7 @@ internal fun ServersSubScreen(
                         enabled = !isTestingHub,
                         loading = isTestingHub,
                         modifier = Modifier.fillMaxWidth(),
-                        minHeight = AntiGemDesign.sizes.touchTarget,
+                        minHeight = AgclioDesign.sizes.touchTarget,
                         onClick = {
                             val url = hubAddress
                             if (url == null) {
@@ -935,8 +935,8 @@ internal fun ServersSubScreen(
             }
             if (remote && !tunnel) RuntimeFormCard {
 
-                    Text(stringResource(R.string.servers_settings_screen_ports_on_the_server), style = AntiGemDesign.typography.rowTitle)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    Text(stringResource(R.string.servers_settings_screen_ports_on_the_server), style = AgclioDesign.typography.rowTitle)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         DsTextField(
                             value = listenBridge,
                             onValueChange = { listenBridge = it.filter(Char::isDigit); saveFeedback = null },
@@ -1027,15 +1027,15 @@ internal fun ServersSubScreen(
                 RuntimePage.SSH -> {
             // ----- SSH -----
             DsGroupedCard(containerColor = cardBg) {
-                Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+                Column(Modifier.padding(AgclioDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(DsRoundedIcons.Terminal, null, tint = subtle, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.servers_settings_screen_ssh_access), style = AntiGemDesign.typography.rowTitle)
+                            Text(stringResource(R.string.servers_settings_screen_ssh_access), style = AgclioDesign.typography.rowTitle)
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         DsTextField(
                             value = sshHost,
                             onValueChange = { sshHost = it; sshTestStatus = null; saveFeedback = null },
@@ -1064,7 +1064,7 @@ internal fun ServersSubScreen(
                         singleLine = true
                     )
                     var authTab by remember(sshKey.isNotBlank()) { mutableStateOf(if (sshKey.isNotBlank()) "key" else "password") }
-                    Text("认证凭据", style = AntiGemDesign.typography.rowTitle)
+                    Text("认证凭据", style = AgclioDesign.typography.rowTitle)
                     SettingsSegments(listOf("password" to "密码", "key" to "私钥"), authTab, { authTab = it })
                     if (authTab == "password") {
                         if (sshKey.isNotBlank()) {
@@ -1084,19 +1084,19 @@ internal fun ServersSubScreen(
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_choose_key_file),
                             kind = DsButtonKind.SECONDARY,
                             modifier = Modifier.weight(1f),
-                            minHeight = AntiGemDesign.sizes.touchTarget,
+                            minHeight = AgclioDesign.sizes.touchTarget,
                             onClick = { keyPicker.launch(arrayOf("*/*")) }
                         )
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_paste_key),
                             kind = DsButtonKind.SECONDARY,
                             modifier = Modifier.weight(1f),
-                            minHeight = AntiGemDesign.sizes.touchTarget,
+                            minHeight = AgclioDesign.sizes.touchTarget,
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                                 val text = cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
@@ -1130,14 +1130,14 @@ internal fun ServersSubScreen(
                         if (it.first == null) DsLoadingRow(label = it.second)
                         else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_test_ssh),
                             kind = DsButtonKind.SECONDARY,
                             enabled = !isTestingSsh,
                             loading = isTestingSsh,
                             modifier = Modifier.weight(1f),
-                            minHeight = AntiGemDesign.sizes.touchTarget,
+                            minHeight = AgclioDesign.sizes.touchTarget,
                             onClick = {
                                 val host = sshHost.trim()
                                 if (host.isBlank() || sshUser.isBlank()) { sshTestStatus = false to "请先填写主机和用户名"; return@DsButton }
@@ -1163,7 +1163,7 @@ internal fun ServersSubScreen(
                             text = stringResource(R.string.servers_settings_screen_forget_host_key),
                             kind = DsButtonKind.SECONDARY,
                             modifier = Modifier.weight(1f),
-                            minHeight = AntiGemDesign.sizes.touchTarget,
+                            minHeight = AgclioDesign.sizes.touchTarget,
                             onClick = {
                                 SshSessionFactory.forgetHostKey(sshHost.trim(), sshPort.toIntOrNull() ?: 22)
                                 AppToastHelper.showToast(context.getString(R.string.settings_host_key_forgotten), ChatToastType.SUCCESS, longDuration = true)
@@ -1177,12 +1177,12 @@ internal fun ServersSubScreen(
                 }
                 RuntimePage.PROXY -> {
             DsGroupedCard(containerColor = cardBg) {
-                Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+                Column(Modifier.padding(AgclioDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(DsRoundedIcons.Security, null, tint = subtle, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.servers_settings_screen_proxy_access_header_second_layer), style = AntiGemDesign.typography.rowTitle)
+                            Text(stringResource(R.string.servers_settings_screen_proxy_access_header_second_layer), style = AgclioDesign.typography.rowTitle)
                         }
                     }
                     DsTextField(
@@ -1202,13 +1202,13 @@ internal fun ServersSubScreen(
                         supportingText = stringResource(R.string.servers_settings_screen_empty_off),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_generate),
                             kind = DsButtonKind.SECONDARY,
                             leadingIcon = DsRoundedIcons.RouteSwitch,
                             modifier = Modifier.weight(1f),
-                            minHeight = AntiGemDesign.sizes.touchTarget,
+                            minHeight = AgclioDesign.sizes.touchTarget,
                             onClick = { edgeValue = AuthPreferences.generateEdgeHeaderValue(); saveFeedback = null }
                         )
                         DsButton(
@@ -1217,7 +1217,7 @@ internal fun ServersSubScreen(
                             enabled = edgeValue.isNotBlank(),
                             leadingIcon = DsRoundedIcons.Copy,
                             modifier = Modifier.weight(1f),
-                            minHeight = AntiGemDesign.sizes.touchTarget,
+                            minHeight = AgclioDesign.sizes.touchTarget,
                             onClick = {
                                 val nginxVar = "http_" + edgeName.trim().lowercase().replace('-', '_')
                                 val snippet = "map \$$nginxVar \$antigem_key_ok { default 0; \"${edgeValue.trim()}\" 1; }\n\n" +
@@ -1276,7 +1276,7 @@ internal fun ServersSubScreen(
 private fun RuntimeFormCard(content: @Composable () -> Unit) {
     SettingsGroupCard {
         Column(Modifier.padding(SettingsDesign.PageGutter),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) { content() }
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) { content() }
     }
 }
 
@@ -1448,23 +1448,23 @@ internal fun AgyHubOwnerControls() {
     })
     state.runtimeLabel?.let { label ->
         val exec = state.executor?.let { " · 执行器 $it" }.orEmpty()
-        Text("实际运行环境：$label$exec", style = AntiGemDesign.typography.rowSubtitle)
+        Text("实际运行环境：$label$exec", style = AgclioDesign.typography.rowSubtitle)
     }
     state.cliPath?.let {
-        Text("CLI 路径：$it", style = AntiGemDesign.typography.rowSubtitle)
+        Text("CLI 路径：$it", style = AgclioDesign.typography.rowSubtitle)
     }
     state.componentVersion?.let {
-        Text("已绑定 AGY CLI：$it", style = AntiGemDesign.typography.rowSubtitle)
+        Text("已绑定 AGY CLI：$it", style = AgclioDesign.typography.rowSubtitle)
     }
     state.lsVersion?.let {
-        Text("原生语言服务：$it", style = AntiGemDesign.typography.rowSubtitle)
+        Text("原生语言服务：$it", style = AgclioDesign.typography.rowSubtitle)
     }
     state.exitCode?.let { code ->
-        Text("退出码：$code", style = AntiGemDesign.typography.rowSubtitle)
+        Text("退出码：$code", style = AgclioDesign.typography.rowSubtitle)
     }
     state.exitedAtMs?.let { time ->
         Text("退出时间：${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time))}",
-            style = AntiGemDesign.typography.rowSubtitle)
+            style = AgclioDesign.typography.rowSubtitle)
     }
     state.error?.takeIf { state.phase in setOf(LocalServerManager.AgyHubPreviewPhase.FAILED, LocalServerManager.AgyHubPreviewPhase.UNREACHABLE) }?.let {
         DsHintBanner(text = it, tone = DsStatusTone.WARNING)
@@ -1537,14 +1537,14 @@ private fun RustHostControls() {
     val running = status is LocalServerStatus.Running
     val busy = status is LocalServerStatus.Starting || status is LocalServerStatus.Stopping
     RuntimeFormCard {
-        Text(stringResource(R.string.rust_host_title), style = AntiGemDesign.typography.rowTitle)
+        Text(stringResource(R.string.rust_host_title), style = AgclioDesign.typography.rowTitle)
         DsStatusPill(label = stringResource(label),
             tone = status.toDsStatusTone(), lifecycleDot = true)
         (status as? LocalServerStatus.Error)?.let {
             DsHintBanner(text = it.message, tone = DsStatusTone.DANGER)
         }
-        connection.baseUrl?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
-        version?.let { Text("版本 $it", style = AntiGemDesign.typography.rowSubtitle) }
+        connection.baseUrl?.let { Text(it, style = AgclioDesign.typography.rowSubtitle) }
+        version?.let { Text("版本 $it", style = AgclioDesign.typography.rowSubtitle) }
         tested?.let {
             ai.antigem.ui.designsystem.DsStatusPill(
                 label = if (it) "桥接可访问" else "桥接不可访问",
@@ -1605,19 +1605,19 @@ private fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit
     val tone = status.toDsStatusTone()
 
     DsGroupedCard(containerColor = cardBg) {
-        Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-            Text(stringResource(R.string.servers_settings_screen_server_control), style = AntiGemDesign.typography.rowTitle)
+        Column(Modifier.padding(AgclioDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+            Text(stringResource(R.string.servers_settings_screen_server_control), style = AgclioDesign.typography.rowTitle)
             Row(verticalAlignment = Alignment.Top) {
                 Column {
                     DsStatusPill(label = label, tone = tone, lifecycleDot = true)
-                    if (detail.isNotBlank()) Text(detail, style = AntiGemDesign.typography.rowSubtitle, color = subtle)
+                    if (detail.isNotBlank()) Text(detail, style = AgclioDesign.typography.rowSubtitle, color = subtle)
                 }
             }
-            Text("SSH: " + ssh.message, style = AntiGemDesign.typography.rowSubtitle,
+            Text("SSH: " + ssh.message, style = AgclioDesign.typography.rowSubtitle,
                 color = if (ssh.connected) dsStatusContentColor(DsStatusTone.SUCCESS) else subtle)
             if (tunnels.isNotEmpty()) {
-                Text(stringResource(R.string.servers_settings_screen_ssh_tunnels), style = AntiGemDesign.typography.rowSubtitle, color = subtle)
-                tunnels.forEach { Text("• $it", style = AntiGemDesign.typography.codeInline, color = subtle) }
+                Text(stringResource(R.string.servers_settings_screen_ssh_tunnels), style = AgclioDesign.typography.rowSubtitle, color = subtle)
+                tunnels.forEach { Text("• $it", style = AgclioDesign.typography.codeInline, color = subtle) }
             }
             val running = status is LocalServerStatus.Running
             val busy = status is LocalServerStatus.Starting || status is LocalServerStatus.Stopping
@@ -1631,7 +1631,7 @@ private fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit
                 DsAction(stringResource(R.string.chat_input_bar_stop),
                     onClick = { LocalServerManager.stopServer() }, enabled = status !is LocalServerStatus.Stopping)
             ))
-            DsButton(text = stringResource(R.string.servers_settings_screen_server_log), kind = DsButtonKind.TEXT, modifier = Modifier.fillMaxWidth(), minHeight = AntiGemDesign.sizes.touchTarget, onClick = onShowLog)
+            DsButton(text = stringResource(R.string.servers_settings_screen_server_log), kind = DsButtonKind.TEXT, modifier = Modifier.fillMaxWidth(), minHeight = AgclioDesign.sizes.touchTarget, onClick = onShowLog)
         }
     }
 }
@@ -1650,12 +1650,12 @@ private fun ServerLogDialog(context: Context, onDismiss: () -> Unit) {
     ) {
         if (!ssh.connected) Text(
             text = stringResource(R.string.servers_settings_screen_server_log_cached),
-            style = AntiGemDesign.typography.rowSubtitle,
+            style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (log.isBlank()) {
             Text(stringResource(R.string.servers_settings_screen_server_log_empty),
-                style = AntiGemDesign.typography.rowSubtitle)
+                style = AgclioDesign.typography.rowSubtitle)
         } else {
             DsTextLogPanel(text = log, maxHeight = 340.dp)
         }

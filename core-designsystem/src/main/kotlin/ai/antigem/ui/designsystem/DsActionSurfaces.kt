@@ -1,6 +1,6 @@
 package ai.antigem.ui.designsystem
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -69,7 +69,7 @@ fun DsActionItem(
     leadingIconSize: Dp = DsRoundedIcons.popoverSize
 ) {
     val baseColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-    val contentColor = if (enabled) baseColor else baseColor.copy(alpha = AntiGemDesign.alpha.disabled)
+    val contentColor = if (enabled) baseColor else baseColor.copy(alpha = AgclioDesign.alpha.disabled)
     val rowFill by dsAnimatedSelectionFill(selected == true)
     val interactive = enabled && LocalActionSurfaceInteractive.current
     val action = if (selected == null) Modifier.clickable(enabled = interactive, role = Role.Button, onClick = onClick)
@@ -78,22 +78,22 @@ fun DsActionItem(
         ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)) {
             Row(
                 modifier = Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                    .clip(RoundedCornerShape(AgclioDesign.radii.md))
                     .background(rowFill)
                     .then(action)
-                    .heightIn(min = AntiGemDesign.sizes.touchTarget)
-                    .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs),
+                    .heightIn(min = AgclioDesign.sizes.touchTarget)
+                    .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (leadingIcon != null) {
                     Box(Modifier.size(leadingIconSize), contentAlignment = Alignment.Center) { leadingIcon() }
-                    Spacer(Modifier.width(AntiGemDesign.spacing.md))
+                    Spacer(Modifier.width(AgclioDesign.spacing.md))
                 }
                 Box(Modifier.weight(1f)) { text() }
                 if (trailingIcon != null || selected != null) {
-                    Spacer(Modifier.width(AntiGemDesign.spacing.md))
+                    Spacer(Modifier.width(AgclioDesign.spacing.md))
                     if (trailingIcon != null) trailingIcon()
-                    else Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+                    else Box(Modifier.size(AgclioDesign.iconSizes.md), contentAlignment = Alignment.Center) {
                         DsAnimatedSelectionCheck(selected == true, enabled)
                     }
                 }
@@ -107,10 +107,10 @@ fun DsActionItem(
 fun Modifier.dsGestureMenuHighlight(index: Int, rowHeight: Dp): Modifier {
     if (index < 0) return this
     val fill = dsSoftSelectedFill()
-    val radius = AntiGemDesign.radii.md
+    val radius = AgclioDesign.radii.md
     val highlightY by animateDpAsState(
         targetValue = rowHeight * index,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
         label = "gesture_menu_highlight"
     )
     return drawBehind {
@@ -134,7 +134,7 @@ fun DsGestureMenuActionItem(
     trailingIcon: (@Composable () -> Unit)? = null,
     leadingIconSize: Dp = DsRoundedIcons.popoverSize
 ) {
-    val reducedMotion = AntiGemDesign.reducedMotion
+    val reducedMotion = AgclioDesign.reducedMotion
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val progress by animateFloatAsState(
         targetValue = if (highlighted) 1f else 0f,
@@ -242,7 +242,7 @@ fun DsCompactPopoverMotion(
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable () -> Unit
 ) {
-    val reducedMotion = AntiGemDesign.reducedMotion
+    val reducedMotion = AgclioDesign.reducedMotion
     val visibility = remember { Animatable(if (reducedMotion) 1f else 0f) }
     val latestOnClosed by rememberUpdatedState(onClosed)
     var closeDelivered by remember { mutableStateOf(false) }
@@ -277,7 +277,7 @@ fun DsAnchoredPopupMotion(
     origin: TransformOrigin,
     content: @Composable () -> Unit
 ) {
-    val reduced = AntiGemDesign.reducedMotion
+    val reduced = AgclioDesign.reducedMotion
     AnimatedVisibility(
         visibleState = visibleState,
         enter = AppMotion.Transitions.popoverEnter(reduced, origin),
@@ -315,7 +315,7 @@ fun DsAnchoredPopup(
         }
     }
     val density = LocalDensity.current
-    val padding = AntiGemDesign.spacing.md
+    val padding = AgclioDesign.spacing.md
     val edge = with(density) { padding.roundToPx() }
     var origin by remember { mutableStateOf(TransformOrigin.Center) }
     val provider = remember(edge, preferAbove, belowAnchor) {
@@ -366,7 +366,7 @@ fun DsAnchoredPopup(
                             Column(
                                 Modifier.heightIn(max = maxHeight)
                                     .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                                    .padding(vertical = AntiGemDesign.spacing.xs),
+                                    .padding(vertical = AgclioDesign.spacing.xs),
                                 content = content
                             )
                         }
@@ -391,11 +391,11 @@ fun <T> DsAnchoredChoiceRow(
     val currentOnSelect by rememberUpdatedState(onSelect)
     Box(modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.md))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.md))
                 .background(if (expanded) dsSoftSelectedFill() else Color.Transparent)
                 .clickable(enabled = options.isNotEmpty() && pendingSelection == null, role = Role.Button) { expanded = true }
-                .heightIn(min = AntiGemDesign.sizes.settingsRowMinHeight)
-                .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
+                .heightIn(min = AgclioDesign.sizes.settingsRowMinHeight)
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
@@ -462,7 +462,7 @@ fun DsActionSheet(
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true, sheetState = state) {
         Column(
             Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
-                .padding(bottom = AntiGemDesign.spacing.xl)
+                .padding(bottom = AgclioDesign.spacing.xl)
         ) {
             CompositionLocalProvider(LocalActionSurfaceInteractive provides !closing) {
                 content(launchAction)

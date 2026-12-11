@@ -26,7 +26,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.AnimatedVisibility
@@ -85,7 +85,7 @@ import androidx.compose.ui.window.DialogProperties
 fun ApplyModalWindowMotion() {
     val view = androidx.compose.ui.platform.LocalView.current
     val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-    val reduced = AntiGemDesign.reducedMotion
+    val reduced = AgclioDesign.reducedMotion
     SideEffect {
         window?.setWindowAnimations(
             if (reduced) 0 else ai.antigem.core.designsystem.R.style.DsModalWindowMotion
@@ -129,9 +129,9 @@ fun DsModalDialog(
     DsModalDialog(onDismissRequest = onDismissRequest, properties = properties) {
         Surface(
             modifier = modifier,
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            shape = RoundedCornerShape(AgclioDesign.radii.sheet),
             color = dsGroupedCardColor(),
-            tonalElevation = AntiGemDesign.elevation.flat,
+            tonalElevation = AgclioDesign.elevation.flat,
             border = border,
             content = content
         )
@@ -151,7 +151,7 @@ fun DsContentDialog(
     DsModalDialog(onDismissRequest = onDismiss, properties = properties) {
         DsCard(
             modifier = modifier,
-            cornerRadius = AntiGemDesign.radii.sheet,
+            cornerRadius = AgclioDesign.radii.sheet,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
         ) {
             content()
@@ -201,13 +201,13 @@ private fun DsContentPanel(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
-        modifier = modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        modifier = modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
             Text(
                 text = title,
@@ -221,7 +221,7 @@ private fun DsContentPanel(
                 contentDescription = closeLabel,
                 onClick = onDismiss,
                 size = 44.dp,
-                iconSize = AntiGemDesign.iconSizes.sm,
+                iconSize = AgclioDesign.iconSizes.sm,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 shadowElevation = 0.dp,
@@ -231,7 +231,7 @@ private fun DsContentPanel(
         Column(
             modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
             content = content
         )
     }
@@ -255,16 +255,16 @@ fun DsConfirmDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = properties,
-        shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+        shape = RoundedCornerShape(AgclioDesign.radii.sheet),
         containerColor = dsGroupedCardColor(),
-        tonalElevation = AntiGemDesign.elevation.flat,
+        tonalElevation = AgclioDesign.elevation.flat,
         title = {
             ApplyModalWindowMotion()
             Text(title, style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
         },
         text = if (message != null || content != null) {
             {
-                Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                     if (message != null) Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     content?.invoke(this)
                 }
@@ -282,7 +282,7 @@ fun DsConfirmDialog(
 
 @Composable
 private fun dsFocusedFieldFill(fill: Color): Color =
-    lerp(fill, MaterialTheme.colorScheme.onSurface, AntiGemDesign.alpha.subtleBg)
+    lerp(fill, MaterialTheme.colorScheme.onSurface, AgclioDesign.alpha.subtleBg)
 
 @Composable
 private fun dsKeyboardFocusBorder(): Color =
@@ -294,11 +294,11 @@ private fun dsKeyboardFocusBorder(): Color =
 fun dsTextFieldColors(containerColor: Color = dsGroupedCanvasColor()): TextFieldColors {
     val colors = MaterialTheme.colorScheme
     val focusedFill = dsFocusedFieldFill(containerColor)
-    val errorFill = lerp(containerColor, colors.errorContainer, AntiGemDesign.alpha.emphasisBorder)
+    val errorFill = lerp(containerColor, colors.errorContainer, AgclioDesign.alpha.emphasisBorder)
     val text = dsReadableForeground(containerColor, colors.onSurface)
     val hint = dsReadableForeground(containerColor, colors.onSurfaceVariant)
-    val disabledFill = dsDisabledActionFill(containerColor, colors.surface, AntiGemDesign.alpha.secondaryText)
-    val disabledText = dsReadableForeground(disabledFill, colors.onSurfaceVariant.copy(alpha = AntiGemDesign.alpha.disabled), 3f)
+    val disabledFill = dsDisabledActionFill(containerColor, colors.surface, AgclioDesign.alpha.secondaryText)
+    val disabledText = dsReadableForeground(disabledFill, colors.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled), 3f)
     return OutlinedTextFieldDefaults.colors(
         focusedContainerColor = focusedFill,
         unfocusedContainerColor = containerColor,
@@ -349,10 +349,10 @@ fun DsTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
-    shape: Shape = RoundedCornerShape(AntiGemDesign.radii.md),
+    shape: Shape = RoundedCornerShape(AgclioDesign.radii.md),
     colors: TextFieldColors = dsTextFieldColors()
 ) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
         if (label != null) {
             Text(
                 label,
@@ -403,7 +403,7 @@ fun DsTextField(
         singleLine = true,
         isError = isError,
         supportingText = supportingText?.let { { Text(it) } },
-        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+        shape = RoundedCornerShape(AgclioDesign.radii.md),
         colors = dsTextFieldColors(),
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions
@@ -428,7 +428,7 @@ fun DsStateTextField(
         textStyle = textStyle,
         modifier = modifier,
         lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.MultiLine(maxHeightInLines = maxLines),
-        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+        shape = RoundedCornerShape(AgclioDesign.radii.md),
         colors = dsTextFieldColors()
     )
 }
@@ -542,7 +542,7 @@ fun DsCompactSearchField(
     val focused by interaction.collectIsFocusedAsState()
     val fill = if (focused) dsFocusedFieldFill(containerColor) else containerColor
     val focusBorder = if (focused) dsKeyboardFocusBorder() else Color.Transparent
-    val shape = RoundedCornerShape(AntiGemDesign.radii.sm)
+    val shape = RoundedCornerShape(AgclioDesign.radii.sm)
     val readableText = dsReadableForeground(fill, textColor)
     val readableMuted = dsReadableForeground(fill, mutedColor)
     val readableCursor = dsReadableForeground(fill, cursorColor, 3f)
@@ -649,7 +649,7 @@ fun DsSwitch(
             checkedThumbColor = dsOnHighContrastFill(),
             checkedTrackColor = dsHighContrastFill(),
             uncheckedThumbColor = if (isAppInDarkTheme()) colors.onSurface else colors.surface,
-            uncheckedTrackColor = colors.onSurface.copy(alpha = AntiGemDesign.alpha.emphasisBorder),
+            uncheckedTrackColor = colors.onSurface.copy(alpha = AgclioDesign.alpha.emphasisBorder),
             uncheckedBorderColor = Color.Transparent
         )
     )
@@ -667,7 +667,7 @@ fun DsCheckbox(
     ) else Modifier
     Box(
         modifier.then(interaction).size(
-            if (onCheckedChange != null) AntiGemDesign.sizes.touchTarget else AntiGemDesign.iconSizes.md
+            if (onCheckedChange != null) AgclioDesign.sizes.touchTarget else AgclioDesign.iconSizes.md
         ),
         contentAlignment = Alignment.Center
     ) {
@@ -706,7 +706,7 @@ fun DsSlider(
         onValueChangeFinished = onValueChangeFinished,
         colors = SliderDefaults.colors(
             thumbColor = dsHighContrastFill(), activeTrackColor = dsHighContrastFill(),
-            inactiveTrackColor = colors.onSurface.copy(alpha = AntiGemDesign.alpha.emphasisBorder)
+            inactiveTrackColor = colors.onSurface.copy(alpha = AgclioDesign.alpha.emphasisBorder)
         )
     )
 }
@@ -715,15 +715,15 @@ fun DsSlider(
 @Composable
 fun DsSelectionCheck(enabled: Boolean = true) {
     Icon(DsRoundedIcons.Check, contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else AntiGemDesign.alpha.disabled),
-        modifier = Modifier.size(AntiGemDesign.iconSizes.md))
+        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled),
+        modifier = Modifier.size(AgclioDesign.iconSizes.md))
 }
 
 
 /** Selection feedback uses the shared motion policy; the caller reserves the icon footprint. */
 @Composable
 fun DsAnimatedSelectionCheck(selected: Boolean, enabled: Boolean = true) {
-    val reduced = AntiGemDesign.reducedMotion
+    val reduced = AgclioDesign.reducedMotion
     AnimatedVisibility(
         visible = selected,
         enter = AppMotion.Transitions.selectionEnter(reduced),
@@ -750,10 +750,10 @@ fun DsChoiceSurface(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+        shape = RoundedCornerShape(AgclioDesign.radii.md),
         color = if (selected) dsSoftSelectedFill() else if (question) Color.Transparent else dsGroupedCardColor(),
         border = BorderStroke(
-            width = if (selected) AntiGemDesign.borders.thin else AntiGemDesign.borders.hairline,
+            width = if (selected) AgclioDesign.borders.thin else AgclioDesign.borders.hairline,
             color = if (selected) colors.onSurface.copy(alpha = if (question) 0.22f else 0.2f)
             else colors.outlineVariant.copy(alpha = if (question) 0.5f else if (dark) 0.55f else 0.25f)
         ),

@@ -33,7 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.text.font.FontFamily
 
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsGroupedCard
@@ -101,11 +101,11 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 
 object SettingsDesign {
-    val PageGutter: Dp @Composable get() = AntiGemDesign.spacing.lg
-    val GroupSpacing: Dp @Composable get() = AntiGemDesign.spacing.xxl
-    val ItemSpacing: Dp @Composable get() = AntiGemDesign.spacing.xxs
-    val LargeCorner: Dp @Composable get() = AntiGemDesign.radii.cardGroup
-    val SmallCorner: Dp @Composable get() = AntiGemDesign.spacing.xs
+    val PageGutter: Dp @Composable get() = AgclioDesign.spacing.lg
+    val GroupSpacing: Dp @Composable get() = AgclioDesign.spacing.xxl
+    val ItemSpacing: Dp @Composable get() = AgclioDesign.spacing.xxs
+    val LargeCorner: Dp @Composable get() = AgclioDesign.radii.cardGroup
+    val SmallCorner: Dp @Composable get() = AgclioDesign.spacing.xs
 
     @Composable
     fun groupShape(
@@ -216,7 +216,7 @@ internal fun SettingsSubPage(
                     .imePadding()
                     .then(if (scrollContent) Modifier.verticalScroll(scrollState) else Modifier.fillMaxSize())
                     .padding(SettingsDesign.PageGutter),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
                 content()
             }
@@ -276,11 +276,11 @@ internal fun SettingsSectionFooter(
 ) {
     Text(
         text = text,
-        style = AntiGemDesign.typography.rowSubtitle,
+        style = AgclioDesign.typography.rowSubtitle,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = SettingsDesign.PageGutter, vertical = AntiGemDesign.spacing.xs)
+            .padding(horizontal = SettingsDesign.PageGutter, vertical = AgclioDesign.spacing.xs)
     )
 }
 
@@ -294,7 +294,7 @@ internal fun SettingsSection(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
     ) {
         if (!title.isNullOrBlank()) {
             DsSectionHeader(title = title, trailing = action)
@@ -358,7 +358,7 @@ internal fun <T> SettingsRadioGroup(
                 val checked = option == selected
                 Box(
                     Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                        .clip(RoundedCornerShape(AgclioDesign.radii.md))
                         .background(if (checked) dsSoftSelectedFill() else Color.Transparent)
                         .selectable(checked, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(option) })
                 ) {
@@ -367,7 +367,7 @@ internal fun <T> SettingsRadioGroup(
                         description = description(option),
                         icon = icon(option),
                         trailing = {
-                            Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(AgclioDesign.iconSizes.md), contentAlignment = Alignment.Center) {
                                 if (checked) DsSelectionCheck(enabled)
                             }
                         }
@@ -409,7 +409,7 @@ internal fun SettingsKeyValueCard(
 @Composable
 internal fun SettingsInsetBlock(
     modifier: Modifier = Modifier,
-    radius: Dp = AntiGemDesign.radii.sm,
+    radius: Dp = AgclioDesign.radii.sm,
     content: @Composable BoxScope.() -> Unit
 ) = DsInsetBlock(modifier = modifier, radius = radius, content = content)
 
@@ -423,7 +423,7 @@ internal fun AgentSettingsStatusHeader(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ai.antigem.ui.components.AgentBrandLogo(
@@ -434,11 +434,11 @@ internal fun AgentSettingsStatusHeader(
         )
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
         ) {
-            Text(title, style = AntiGemDesign.typography.rowTitle)
+            Text(title, style = AgclioDesign.typography.rowTitle)
             if (!status.isNullOrBlank()) {
-                Text(status, style = AntiGemDesign.typography.rowSubtitle, color = statusColor)
+                Text(status, style = AgclioDesign.typography.rowSubtitle, color = statusColor)
             }
         }
     }
@@ -454,14 +454,14 @@ internal fun SettingsFormDialog(
 ) {
     ai.antigem.ui.designsystem.DsContentDialog(onDismiss = onDismiss) {
         Column(
-            modifier = Modifier.fillMaxWidth().imePadding().padding(AntiGemDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+            modifier = Modifier.fillMaxWidth().imePadding().padding(AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            Text(title, style = AntiGemDesign.typography.pageTitle)
+            Text(title, style = AgclioDesign.typography.pageTitle)
             Column(
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
                     .heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                 content = content
             )
             if (footer != null) footer()
@@ -509,7 +509,7 @@ internal fun AgentCliPath(
     if (popup) {
         AgentSettingsDetails(title, DsRoundedIcons.Terminal) {
             SelectionContainer {
-                Text(path, style = AntiGemDesign.typography.codeInline)
+                Text(path, style = AgclioDesign.typography.codeInline)
             }
         }
         return
@@ -562,7 +562,7 @@ internal fun AgentMcpPresets(items: List<AgentMcpPresetUi>) {
 internal fun AgentMcpHeader(count: Int, onAdd: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.codex_mcp_page_servers, count.toString()),
-            style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+            style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
         DsIconButton(icon = DsRoundedIcons.Add, label = stringResource(R.string.browser_screen_add), onClick = onAdd)
     }
 }
@@ -599,8 +599,8 @@ internal fun ComponentUpdateActions(
             comparison != null -> stringResource(R.string.plugin_repositories_tab_update_available, installedVersion.orEmpty(), latest)
             else -> stringResource(R.string.agclio_component_version_unknown, latest)
         }
-        Text(message, style = AntiGemDesign.typography.rowSubtitle,
-            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xxs),
+        Text(message, style = AgclioDesign.typography.rowSubtitle,
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xxs),
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (comparison == null || comparison > 0) {
             AgentSettingAction(stringResource(R.string.agclio_cli_update), DsRoundedIcons.Download,
@@ -727,7 +727,7 @@ internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?
     val output = local?.log ?: log
     var expanded by remember(action) { mutableStateOf(false) }
     val title = stringResource(if (action == "update") R.string.agclio_cli_update else R.string.agclio_cli_install)
-    Column(Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.sm)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm)) {
         if (active) {
             ComponentTransferProgress(
                 label = stringResource(R.string.agclio_cli_running, title),
@@ -747,9 +747,9 @@ internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?
                 else -> stringResource(R.string.main_ui_finished_exit, result.toString())
             }
             if (result != null && result != 0 && !(local != null && result == 130)) DsHintBanner(text = status, tone = DsStatusTone.DANGER)
-            else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 if (result == 0) DsSelectionCheck()
-                Text(status, style = AntiGemDesign.typography.rowSubtitle)
+                Text(status, style = AgclioDesign.typography.rowSubtitle)
             }
         }
         if (output.isNotBlank()) {

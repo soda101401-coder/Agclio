@@ -57,7 +57,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentRequestFrame
 import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.ui.components.label
@@ -116,7 +116,7 @@ fun AgentApprovalPanel(
     submissionPending: ((String) -> Boolean)? = null,
 ) {
     val item = items.firstOrNull() ?: return
-    val reducedMotion = AntiGemDesign.reducedMotion
+    val reducedMotion = AgclioDesign.reducedMotion
     val pulseScale = remember { Animatable(1f) }
     LaunchedEffect(item.key, reducedMotion) {
         if (reducedMotion) {

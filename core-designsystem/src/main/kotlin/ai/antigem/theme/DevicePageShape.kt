@@ -43,7 +43,7 @@ fun rememberDevicePageShape(): Shape {
 private fun observeDevicePageShape(): Shape {
     val view = LocalView.current
     val configuration = LocalConfiguration.current
-    val fallbackRadius = AntiGemDesign.radii.sheet
+    val fallbackRadius = AgclioDesign.radii.sheet
     val fallback = remember(fallbackRadius) { AbsoluteRoundedCornerShape(fallbackRadius) }
 
     fun readShape(insets: WindowInsets): Shape {

@@ -23,7 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -65,7 +65,7 @@ fun AttachmentSelectorBottomSheet(
     onOpenDshGoal: (() -> Unit)? = null,
     anchor: IntRect? = null
 ) {
-    val menuPadding = AntiGemDesign.spacing.sm
+    val menuPadding = AgclioDesign.spacing.sm
     val maxWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - menuPadding * 2).coerceAtLeast(1.dp).coerceAtMost(220.dp)
     var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
     fun close(action: () -> Unit = {}) {
@@ -83,7 +83,7 @@ fun AttachmentSelectorBottomSheet(
         ) {
             DsFloatingPopover(
                 modifier = Modifier.widthIn(min = minOf(132.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max),
-                contentPadding = PaddingValues(horizontal = AntiGemDesign.spacing.xs, vertical = AntiGemDesign.spacing.sm),
+                contentPadding = PaddingValues(horizontal = AgclioDesign.spacing.xs, vertical = AgclioDesign.spacing.sm),
                 backdrop = true
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -95,7 +95,7 @@ fun AttachmentSelectorBottomSheet(
                         onOpenCodexGoal != null || onOpenCodexBackgroundTerminals != null ||
                         (paseoFoldLabel != null && onTogglePaseoFold != null) || onDelegatePaseoTask != null ||
                         onOpenDshSessionRef != null || onOpenDshTrajectory != null || onOpenDshGoal != null) {
-                        DsHairlineDivider(modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs))
+                        DsHairlineDivider(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs))
                     }
                     if (onOpenSkills != null) {
                         AttachmentAction(stringResource(R.string.agclio_attachment_menu_skills), DsRoundedIcons.Skills, afterClose == null) { close { onOpenSkills() } }

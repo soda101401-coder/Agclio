@@ -5,7 +5,7 @@ import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.TokenUsage
 import ai.antigem.domain.model.ToolCall
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.GeminiTheme
 import android.content.res.Configuration
@@ -29,8 +29,8 @@ private fun ChatComponentsPreview() {
     GeminiTheme(darkTheme = isDark) {
         Surface(color = MaterialTheme.colorScheme.background) {
             Column(
-                modifier = Modifier.padding(AntiGemDesign.spacing.md),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                modifier = Modifier.padding(AgclioDesign.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 val reply = remember {
                     ChatMessage(

@@ -3,7 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
@@ -115,12 +115,12 @@ fun FileDetailsDialog(
 
     ai.antigem.ui.designsystem.DsContentDialog(
         onDismiss = onDismiss,
-        modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm)
+        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.sm)
     ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(AntiGemDesign.spacing.lg)
+                    .padding(AgclioDesign.spacing.lg)
                     .verticalScroll(rememberScrollState())
             ) {
                 // Header: Icon + Name + Badge
@@ -134,7 +134,7 @@ fun FileDetailsDialog(
                         tint = DsRoundedIcons.foreground(),
                         modifier = Modifier.size(DsRoundedIcons.fileListSize)
                     )
-                    Spacer(Modifier.width(AntiGemDesign.spacing.md))
+                    Spacer(Modifier.width(AgclioDesign.spacing.md))
                     Text(
                         text = name,
                         style = MaterialTheme.typography.titleLarge,
@@ -142,7 +142,7 @@ fun FileDetailsDialog(
                     )
                 }
 
-                Spacer(Modifier.height(AntiGemDesign.spacing.lg))
+                Spacer(Modifier.height(AgclioDesign.spacing.lg))
 
                 DsGroupedCard(containerColor = dsGroupedCanvasColor()) {
                     DetailRow(
@@ -212,7 +212,7 @@ fun FileDetailsDialog(
                         )
                     }
                 }
-                Spacer(Modifier.height(AntiGemDesign.spacing.lg))
+                Spacer(Modifier.height(AgclioDesign.spacing.lg))
 
                 DsButton(
                     text = stringResource(R.string.accounts_ui_close),
@@ -236,17 +236,17 @@ private fun DetailRow(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
-            .heightIn(min = AntiGemDesign.sizes.touchTarget)
-            .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm)
+            .heightIn(min = AgclioDesign.sizes.touchTarget)
+            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm)
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(DsRoundedIcons.popoverSize))
-        Spacer(Modifier.width(AntiGemDesign.spacing.md))
+        Spacer(Modifier.width(AgclioDesign.spacing.md))
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
         ) {
-            Text(label, style = AntiGemDesign.typography.rowSubtitle,
+            Text(label, style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 value,
@@ -261,7 +261,7 @@ private fun DetailRow(
                 label = actionDescription.orEmpty(),
                 onClick = onActionClick,
                 iconSize = DsRoundedIcons.popoverSize,
-                modifier = Modifier.size(AntiGemDesign.sizes.touchTarget)
+                modifier = Modifier.size(AgclioDesign.sizes.touchTarget)
             )
         }
     }

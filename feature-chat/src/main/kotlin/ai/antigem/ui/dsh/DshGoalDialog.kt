@@ -2,7 +2,7 @@ package ai.antigem.ui.dsh
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsContentDialog
@@ -25,8 +25,8 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
     val goal by backend.goalState.collectAsStateWithLifecycle()
     DsContentDialog(onDismiss = onDismiss) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
+            modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
             Text(
                 text = stringResource(R.string.agclio_dsh_current_goal),

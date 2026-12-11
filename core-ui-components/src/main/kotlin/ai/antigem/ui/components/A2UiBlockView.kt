@@ -1,7 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsButton
@@ -1033,7 +1033,7 @@ val LocalA2UiActionHandler = compositionLocalOf<((String) -> Unit)?> { null }
 @Composable
 internal fun A2UiAppCard(modifier: Modifier, content: @Composable () -> Unit) {
     DsCard(
-        modifier = modifier.padding(vertical = AntiGemDesign.spacing.sm),
+        modifier = modifier.padding(vertical = AgclioDesign.spacing.sm),
         cornerRadius = 20.dp,
         contentPadding = PaddingValues(0.dp),
         flat = true
@@ -1048,7 +1048,7 @@ fun A2UiBlockView(
 ) {
     if (!complete) {
         A2UiAppCard(modifier) {
-            Box(Modifier.padding(AntiGemDesign.spacing.md)) {
+            Box(Modifier.padding(AgclioDesign.spacing.md)) {
                 DsLoadingRow(label = stringResource(R.string.a2ui_loading))
             }
         }
@@ -1060,14 +1060,14 @@ fun A2UiBlockView(
     if (document == null) {
         Column(
             modifier = modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
             parseResult.error?.let { err ->
                 Text(
                     text = stringResource(R.string.a2ui_native_fallback, err),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs)
+                    modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs)
                 )
             }
             CodeBlock(code = json, language = "a2ui")
@@ -1307,7 +1307,7 @@ private fun A2UiNodeView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                    .clip(RoundedCornerShape(AgclioDesign.radii.md))
                     .clickable {
                         checked = !checked
                         formValues[key] = checked
@@ -1317,7 +1317,7 @@ private fun A2UiNodeView(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(
-                    modifier = Modifier.weight(1f).padding(end = AntiGemDesign.spacing.md),
+                    modifier = Modifier.weight(1f).padding(end = AgclioDesign.spacing.md),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
@@ -1351,7 +1351,7 @@ private fun A2UiNodeView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                     .clickable {
                         checked = !checked
                         formValues[key] = checked
@@ -1443,9 +1443,9 @@ private fun A2UiNodeView(
                     node.options.forEach { opt ->
                         val isSelected = opt.value in selected
                         Surface(
-                            shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+                            shape = RoundedCornerShape(AgclioDesign.radii.pill),
                             color = if (isSelected) dsHighContrastFill() else Color.Transparent,
-                            border = if (isSelected) null else BorderStroke(AntiGemDesign.borders.hairline, scheme.outlineVariant),
+                            border = if (isSelected) null else BorderStroke(AgclioDesign.borders.hairline, scheme.outlineVariant),
                             modifier = Modifier.clickable {
                                 selected = if (node.multiSelect) {
                                     if (isSelected) selected - opt.value else selected + opt.value
@@ -1469,12 +1469,12 @@ private fun A2UiNodeView(
         }
         is A2UiNode.TabsBlock -> {
             var activeIdx by remember(node.id) { mutableIntStateOf(0) }
-            Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                 // Modern segmented pill tab bar
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                        .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                         .background(scheme.surfaceVariant.copy(alpha = 0.55f))
                         .padding(3.dp)
                 ) {
@@ -1486,7 +1486,7 @@ private fun A2UiNodeView(
                             val active = idx == activeIdx
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                                     .background(if (active) dsHighContrastFill() else Color.Transparent)
                                     .clickable { activeIdx = idx }
                                     .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -1522,7 +1522,7 @@ private fun A2UiMetricsRow(items: List<MetricItem>) {
     val scheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val gap = AntiGemDesign.spacing.lg
+        val gap = AgclioDesign.spacing.lg
         val columns = a2UiMetricColumns(items.size, maxWidth.value, density.fontScale, gap.value)
         val rows = remember(items, columns) { items.chunked(columns) }
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -1613,7 +1613,7 @@ private fun A2UiProgressListView(items: List<ProgressItem>) {
                 labelDp to valDp
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
             items.forEachIndexed { idx, item ->
                 val ratio = (item.value / item.max).toFloat().coerceIn(0f, 1f)
                 val value = displayValues[idx]
@@ -1622,7 +1622,7 @@ private fun A2UiProgressListView(items: List<ProgressItem>) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                     ) {
                         Text(
                             text = item.label,
@@ -1641,14 +1641,14 @@ private fun A2UiProgressListView(items: List<ProgressItem>) {
                         )
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                         if (stack) {
                             Text(item.label, style = labelStyle)
                             Text(value, style = valueStyle)
                         } else {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                             ) {
                                 Text(item.label, Modifier.weight(1f), style = labelStyle)
                                 Text(value, Modifier.weight(1f), style = valueStyle, textAlign = TextAlign.End)
@@ -1673,7 +1673,7 @@ private fun A2UiStatusListView(items: List<StatusItem>) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = if (hasDetail) Alignment.Top else Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 Icon(
                     imageVector = toneIcon(item.status),
@@ -1700,7 +1700,7 @@ private fun A2UiStatusListView(items: List<StatusItem>) {
                         if (!item.badge.isNullOrBlank()) {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                                     .background(bg)
                                     .padding(horizontal = 10.dp, vertical = 3.dp)
                             ) {
@@ -1835,7 +1835,7 @@ private fun A2UiCartesianChartView(
                                     modifier = Modifier
                                         .width(3.dp)
                                         .height(30.dp)
-                                        .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                                        .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                                         .background(seriesColors[sIdx])
                                 )
                                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -1873,7 +1873,7 @@ private fun A2UiCartesianChartView(
         } else if (showLegend) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 chart.series.forEachIndexed { idx, s ->
@@ -2123,7 +2123,7 @@ private fun A2UiPieDonutChartView(chart: A2UiNode.BarChart) {
     val isDonut = chart.chartType == A2UiChartType.DONUT
     var selectedIdx by remember(chart) { mutableIntStateOf(-1) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         if (!chart.title.isNullOrBlank()) {
             Text(
                 text = chart.title,
@@ -2135,7 +2135,7 @@ private fun A2UiPieDonutChartView(chart: A2UiNode.BarChart) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
         ) {
             Box(
                 modifier = Modifier.size(132.dp),
@@ -2212,7 +2212,7 @@ private fun A2UiPieDonutChartView(chart: A2UiNode.BarChart) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                             .background(if (isSel) scheme.surfaceVariant.copy(alpha = 0.35f) else Color.Transparent)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -2279,11 +2279,11 @@ private fun A2UiCalloutView(callout: A2UiNode.Callout) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+            .clip(RoundedCornerShape(AgclioDesign.radii.md))
             .background(bg)
-            .padding(AntiGemDesign.spacing.md),
+            .padding(AgclioDesign.spacing.md),
         verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
         Icon(
             imageVector = toneIcon(callout.tone),
@@ -2315,7 +2315,7 @@ private fun A2UiCalloutView(callout: A2UiNode.Callout) {
 @Composable
 private fun A2UiKeyValueView(items: List<Pair<String, String>>) {
     val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         items.forEachIndexed { idx, (k, v) ->
             if (idx > 0) DsHairlineDivider()
             Row(
@@ -2329,7 +2329,7 @@ private fun A2UiKeyValueView(items: List<Pair<String, String>>) {
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.weight(0.4f)
                 )
-                Spacer(Modifier.width(AntiGemDesign.spacing.sm))
+                Spacer(Modifier.width(AgclioDesign.spacing.sm))
                 Text(
                     text = v,
                     style = MaterialTheme.typography.bodySmall,
@@ -2358,7 +2358,7 @@ private fun A2UiTableView(node: A2UiNode.Table) {
             literalCells = true
         )
         node.caption?.takeIf { it.isNotBlank() }?.let { caption ->
-            Spacer(Modifier.height(AntiGemDesign.spacing.xs))
+            Spacer(Modifier.height(AgclioDesign.spacing.xs))
             Text(
                 text = caption,
                 style = MaterialTheme.typography.labelSmall,

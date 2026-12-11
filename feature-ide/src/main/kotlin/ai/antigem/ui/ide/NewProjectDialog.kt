@@ -14,7 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsChoiceRow
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsTextField
@@ -65,7 +65,7 @@ fun NewProjectDialog(
 
         Text(
             stringResource(R.string.new_project_dialog_choose_template),
-            style = AntiGemDesign.typography.sectionTitle,
+            style = AgclioDesign.typography.sectionTitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 

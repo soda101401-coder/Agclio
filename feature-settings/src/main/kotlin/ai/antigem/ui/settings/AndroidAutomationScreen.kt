@@ -6,7 +6,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.adb.ShizukuAutomation
 import ai.antigem.data.automation.AndroidAutomation
@@ -89,7 +89,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
         DsSettingsGroup(3, containerColor = cardBg) { index ->
             when (index) {
                 0 -> DsSettingsRow(stringResource(R.string.android_automation_screen_accessibility_service),
-                    icon = DsRoundedIcons.Touch, trailing = { Text(title, color = tint, style = AntiGemDesign.typography.rowSubtitle) },
+                    icon = DsRoundedIcons.Touch, trailing = { Text(title, color = tint, style = AgclioDesign.typography.rowSubtitle) },
                     expanded = showAuthorization, onClick = { showAuthorization = !showAuthorization })
                 1 -> DsSettingsRow(stringResource(R.string.android_automation_screen_screenshots),
                     icon = DsRoundedIcons.Camera,
@@ -105,7 +105,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
         }
 
         ai.antigem.ui.designsystem.DsExpandableContent(expanded = showAuthorization) {
-            Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
         DsHintBanner(
             text = stringResource(R.string.agclio_ui_accessibility_risk),
             icon = DsRoundedIcons.Warning,
@@ -113,10 +113,10 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
         )
 
         DsGroupedCard(containerColor = cardBg) {
-            Column(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            Column(Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             if (!running) {
-                Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
                     AgentSettingAction(
                         title = stringResource(R.string.android_automation_screen_open_accessibility), icon = DsRoundedIcons.Settings,
                         onClick = { pendingEnableAction = { AndroidAutomation.openAccessibilitySettings(context) } }
@@ -248,13 +248,13 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
     if (showGuide) {
         FeatureGuideDialog(title = "Android 自动化使用指南", onDismiss = { showGuide = false }) {
             DsGroupedCard {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     DsSectionHeader("接入智能体（MCP）")
                     Hint("在「设置 → MCP 服务器（Antigravity）」或「Claude Code → MCP 服务器」中点击「Android」预设即可添加。未开启无障碍服务前，MCP 服务器会拒绝连接并提示缺失权限。")
                 }
             }
             DsGroupedCard {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     DsSectionHeader("可用工具")
                     val toolNames = remember {
                         AndroidAutomation.tools().let { t ->
@@ -265,7 +265,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                 }
             }
             DsGroupedCard {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     DsSectionHeader("权限与排查")
                     Hint("• Android 13+ 侧载安装的应用默认受限：前往系统「应用信息 → 右上角 ⋮ → 允许受限设置」后再开启无障碍服务。")
                     Hint("• 截图功能依赖 Android 11+ 无障碍截图能力，受 FLAG_SECURE 保护的页面无法截取。")

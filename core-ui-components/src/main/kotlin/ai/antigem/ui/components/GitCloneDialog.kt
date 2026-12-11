@@ -4,7 +4,7 @@ import androidx.compose.foundation.border
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsActionPair
@@ -170,12 +170,12 @@ fun GitCloneDialog(
             dismissOnClickOutside = !isRunning,
             usePlatformDefaultWidth = false
         ),
-        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
         Column(
                 modifier = Modifier
                     .then(if (started) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
-                    .padding(AntiGemDesign.spacing.lg)
+                    .padding(AgclioDesign.spacing.lg)
             ) {
                 // Header
                 Row(
@@ -186,7 +186,7 @@ fun GitCloneDialog(
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                     ) {
                         when {
                             !started -> Icon(DsRoundedIcons.Download, contentDescription = null,
@@ -212,7 +212,7 @@ fun GitCloneDialog(
                                     exitCode == 0 -> stringResource(R.string.git_clone_dialog_cloned_in_s_opening_project, ((durationMs / 1000.0)).toString())
                                     else -> stringResource(R.string.git_clone_dialog_clone_failed_exit, exitCode.toString())
                                 },
-                                style = AntiGemDesign.typography.rowSubtitle,
+                                style = AgclioDesign.typography.rowSubtitle,
                                 color = when {
                                     !started -> MaterialTheme.colorScheme.onSurfaceVariant
                                     isRunning -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -231,7 +231,7 @@ fun GitCloneDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
+                Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
 
                 if (!started) {
                     DsTextField(
@@ -257,7 +257,7 @@ fun GitCloneDialog(
                                 if (showRepoPicker && !github.reposLoaded) ai.antigem.data.github.GitHubManager.loadRepos()
                             },
                             kind = DsButtonKind.TEXT,
-                            minHeight = AntiGemDesign.sizes.touchTarget
+                            minHeight = AgclioDesign.sizes.touchTarget
                         )
                         if (showRepoPicker) {
                             GitHubRepoPicker(github) { url ->
@@ -266,7 +266,7 @@ fun GitCloneDialog(
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
+                    Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
                     DsTextField(
                         value = projectName,
                         onValueChange = { projectName = it },
@@ -279,7 +279,7 @@ fun GitCloneDialog(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
+                    Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
                     DsButton(
                         text = stringResource(R.string.git_clone_dialog_clone),
                         onClick = { startClone() },
@@ -293,15 +293,15 @@ fun GitCloneDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                             .background(ai.antigem.theme.AppColors.terminalBg)
-                            .border(AntiGemDesign.borders.hairline, AppColors.editorBorder, RoundedCornerShape(AntiGemDesign.radii.sm))
+                            .border(AgclioDesign.borders.hairline, AppColors.editorBorder, RoundedCornerShape(AgclioDesign.radii.sm))
                     ) {
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(AntiGemDesign.spacing.md)
+                                .padding(AgclioDesign.spacing.md)
                         ) {
                             items(logs) { line ->
                                 val cleanLine = line.replace(Regex("\u001B\\[[;\\d]*m"), "")
@@ -314,14 +314,14 @@ fun GitCloneDialog(
                                 }
                                 Text(
                                     text = cleanLine,
-                                    style = AntiGemDesign.typography.codeBlock,
+                                    style = AgclioDesign.typography.codeBlock,
                                     color = lineColor
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
+                    Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
 
                     if (isRunning) {
                         Row(
@@ -361,7 +361,7 @@ private fun GitHubRepoPicker(github: ai.antigem.data.github.GitHubManager.State,
     val matches = remember(github.repos, q) {
         github.repos.filter { q.isEmpty() || it.fullName.contains(q, true) || it.description?.contains(q, true) == true }.take(100)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         DsSearchField(
             value = query,
             onValueChange = { query = it },
@@ -373,16 +373,16 @@ private fun GitHubRepoPicker(github: ai.antigem.data.github.GitHubManager.State,
             github.reposLoading && github.repos.isEmpty() ->
                 DsLoadingRow(label = stringResource(R.string.git_clone_dialog_loading_your_repositories))
             github.reposError != null && github.repos.isEmpty() ->
-                Text(github.reposError.orEmpty(), style = AntiGemDesign.typography.rowSubtitle, color = AppColors.danger)
-            matches.isEmpty() -> Text(if (q.isEmpty()) stringResource(R.string.git_clone_dialog_no_repositories) else stringResource(R.string.git_clone_dialog_no_repository_matches, q.toString()), style = AntiGemDesign.typography.rowSubtitle)
+                Text(github.reposError.orEmpty(), style = AgclioDesign.typography.rowSubtitle, color = AppColors.danger)
+            matches.isEmpty() -> Text(if (q.isEmpty()) stringResource(R.string.git_clone_dialog_no_repositories) else stringResource(R.string.git_clone_dialog_no_repository_matches, q.toString()), style = AgclioDesign.typography.rowSubtitle)
         }
         if (matches.isNotEmpty()) {
             DsInsetBlock(
-                radius = AntiGemDesign.radii.sm,
+                radius = AgclioDesign.radii.sm,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 220.dp)
-                    .border(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(AntiGemDesign.radii.sm))
+                    .border(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(AgclioDesign.radii.sm))
             ) {
                 LazyColumn {
                     items(matches, key = { it.fullName }) { repo ->

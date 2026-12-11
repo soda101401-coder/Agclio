@@ -1,7 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.*
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
@@ -182,7 +182,7 @@ internal fun ExecutionRecordDetails(
         mutableStateOf(if (hasPlan) ExecutionDetailTab.PLAN else ExecutionDetailTab.STEPS)
     }
     val tab = selected.takeIf { it in available } ?: available.first()
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
         if (available.size > 1) {
             val planLabel = stringResource(R.string.agclio_execution_plan)
             val stepsLabel = stringResource(R.string.agclio_execution_steps)
@@ -209,7 +209,7 @@ internal fun ExecutionRecordDetails(
                 onSelect = { selected = it },
                 style = DsSlidingSelectorStyle.HighContrast,
                 size = DsSlidingSelectorSize.Compact,
-                modifier = Modifier.padding(bottom = AntiGemDesign.spacing.xxs)
+                modifier = Modifier.padding(bottom = AgclioDesign.spacing.xxs)
             )
         }
         Box(if (bounded) Modifier.weight(1f, fill = false) else Modifier) {
@@ -231,7 +231,7 @@ internal fun ExecutionRecordDetails(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else if (bounded && visible.size > 8) {
                     key(tab) {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                             items(visible, key = { it.key }, contentType = { it.contentType }) { record ->
                                 renderRecord(record, tab)
                             }
@@ -241,13 +241,13 @@ internal fun ExecutionRecordDetails(
                     key(tab) {
                         Column(
                             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                         ) {
                             visible.forEach { record -> key(record.key) { renderRecord(record, tab) } }
                         }
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                         visible.forEach { record -> key(tab, record.key) { renderRecord(record, tab) } }
                     }
                 }

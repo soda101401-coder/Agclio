@@ -1,6 +1,6 @@
 package ai.antigem.ui.designsystem
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.DesignSystemShowcase
 import ai.antigem.theme.GeminiTheme
@@ -33,8 +33,8 @@ private fun InteractionPreview() {
     GeminiTheme(darkTheme = isDark) {
         Surface(color = MaterialTheme.colorScheme.background) {
             Column(
-                modifier = Modifier.padding(AntiGemDesign.spacing.md),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+                modifier = Modifier.padding(AgclioDesign.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
                 DesignSystemShowcase()
                 var selection by rememberSaveable { mutableStateOf("chat") }

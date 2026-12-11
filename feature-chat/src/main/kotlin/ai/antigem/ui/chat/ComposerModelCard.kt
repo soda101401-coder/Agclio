@@ -83,7 +83,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalDensity
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -187,7 +187,7 @@ internal fun ComposerModelCardPopover(
             DsFloatingPopover(
                 modifier = Modifier.width(composerWidth),
                 contentPadding = PaddingValues(0.dp),
-                cornerRadius = AntiGemDesign.radii.composer,
+                cornerRadius = AgclioDesign.radii.composer,
                 backdrop = true
             ) {
                 Column(
@@ -261,7 +261,7 @@ internal fun ComposerModelCardPopover(
                     // Anchored bottom model row closest to the composer model pill.
                     Row(
                         Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                            .clip(RoundedCornerShape(AgclioDesign.radii.md))
                             .clickable(enabled = exit == null, role = Role.Button) {
                                 exit = PopoverExit.OPEN_PICKER
                             }
@@ -308,7 +308,7 @@ internal fun ComposerModelCardPopover(
                         )
                         extraActions.forEach { (actionLabel, onAction) ->
                             Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.md))
                                     .clickable(enabled = exit == null, role = Role.Button) {
                                         exit = PopoverExit.DISMISS
                                         onAction()
@@ -652,7 +652,7 @@ private fun ComposerBalanceRow(
     onOpenAccountLink: (String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val reducedMotion = AntiGemDesign.reducedMotion
+    val reducedMotion = AgclioDesign.reducedMotion
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val label = stringResource(R.string.composer_panel_balance)
@@ -678,7 +678,7 @@ private fun ComposerBalanceRow(
     val balanceTone = (0..10).asSequence().map { lerp(rawTone, colors.onSurface, it / 10f) }
         .firstOrNull { ThemeTokens.contrast(it, surface) >= 4.5f && ThemeTokens.contrast(it, walletFill) >= 4.5f }
         ?: colors.onSurface
-    val gap = AntiGemDesign.spacing.sm
+    val gap = AgclioDesign.spacing.sm
     val iconSize = 44.dp
     fun textWidth(text: String, style: androidx.compose.ui.text.TextStyle): Dp = with(density) {
         measurer.measure(AnnotatedString(text), style = style, maxLines = 1, softWrap = false).size.width.toDp()
@@ -690,7 +690,7 @@ private fun ComposerBalanceRow(
     val summary: @Composable (Modifier) -> Unit = { modifier ->
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(iconSize).clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                Modifier.size(iconSize).clip(RoundedCornerShape(AgclioDesign.radii.md))
                     .background(walletFill),
                 contentAlignment = Alignment.Center
             ) {

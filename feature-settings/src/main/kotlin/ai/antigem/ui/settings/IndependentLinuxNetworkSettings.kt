@@ -2,7 +2,7 @@ package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.*
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow

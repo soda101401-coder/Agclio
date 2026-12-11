@@ -8,7 +8,7 @@
 
 ### 1. 全局动效令牌
 
-时间、缓动、弹簧及循环参数只查 `AppMotion`；页面从主题读取 `AntiGemDesign.reducedMotion`，不复制数字。跟手、回弹及循环沿用所属公共组件的契约。
+时间、缓动、弹簧及循环参数只查 `AppMotion`；页面从主题读取 `AgclioDesign.reducedMotion`，不复制数字。跟手、回弹及循环沿用所属公共组件的契约。
 
 ### 2. 基础交互动效（14 类）
 

@@ -10,7 +10,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.adb.AdbConnectManager.Pairing
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
@@ -170,7 +170,7 @@ fun AdbConnectScreen(cardBg: Color) {
         } else ai.antigem.ui.designsystem.DsSettingsGroup(state.devices.size, containerColor = cardBg) { index ->
             val device = state.devices[index]
             DsSettingsRow(title = device.serial, icon = DsRoundedIcons.Device, trailing = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     DsStatusPill(device.state, if (device.state == "device") DsStatusTone.SUCCESS else DsStatusTone.WARNING)
                     DsIconButton(icon = DsRoundedIcons.Disconnected, label = stringResource(R.string.agy_cloud_ui_disconnect),
                         onClick = { AdbConnectManager.disconnect(device.serial) })
@@ -275,7 +275,7 @@ fun AdbConnectScreen(cardBg: Color) {
             }
             PairingStatus(state.pairing)
             val pairingActive = state.pairing !is Pairing.Idle && state.pairing !is Pairing.Paired
-            Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 if (pairingActive) {
                     DsButton(
                         text = stringResource(R.string.chat_input_bar_stop),
@@ -341,9 +341,9 @@ internal fun StepCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     DsGroupedCard(containerColor = cardBg) {
-        Column(Modifier.fillMaxWidth().padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+        Column(Modifier.fillMaxWidth().padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                Text(title, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 badge?.let { DsStatusPill(label = it, dotColor = badgeColor) }
             }
             content()
@@ -354,10 +354,10 @@ internal fun StepCard(
 @Composable
 private fun PairingSteps() {
     var expanded by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
         DsDisclosureHeader(title = "配对步骤", expanded = expanded, onToggle = { expanded = !expanded }, compact = true)
         DsExpandableContent(expanded = expanded) {
-            Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                 listOf(
                     "点「开始配对」。会出现一条通知，并打开无线调试。",
                     "点「使用配对码配对设备」。",
@@ -497,9 +497,9 @@ internal fun CheckRow(label: String, on: Boolean) {
             if (on) DsRoundedIcons.Success else DsRoundedIcons.CircleMinus, null,
             tint = if (on) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f), modifier = Modifier.size(18.dp)
         )
-        Spacer(Modifier.width(AntiGemDesign.spacing.sm))
-        Text(label, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-        Text(if (on) "已开启" else stringResource(R.string.adb_connect_screen_off), style = AntiGemDesign.typography.rowSubtitle, color = if (on) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(AgclioDesign.spacing.sm))
+        Text(label, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+        Text(if (on) "已开启" else stringResource(R.string.adb_connect_screen_off), style = AgclioDesign.typography.rowSubtitle, color = if (on) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -510,11 +510,11 @@ internal fun Pill(text: String, color: Color) {
 
 @Composable
 internal fun Hint(text: String) =
-    Text(text, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 internal fun Mono(text: String) = SettingsInsetBlock(Modifier.fillMaxWidth()) {
-    Text(text, style = AntiGemDesign.typography.codeInline, modifier = Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.sm))
+    Text(text, style = AgclioDesign.typography.codeInline, modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.sm))
 }
 
 @Composable
@@ -544,7 +544,7 @@ internal fun FeatureGuideRow(
 internal fun FeatureGuideSection(title: String, vararg paragraphs: String) {
     DsGroupedCard {
         Column(Modifier.padding(SettingsDesign.PageGutter),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(title)
             paragraphs.forEach { Hint(it) }
         }
@@ -595,7 +595,7 @@ internal fun FeatureGuideDialog(
                     .fillMaxSize()
                     .bouncyVerticalScroll(scrollState).navigationBarsPadding()
                     .padding(SettingsDesign.PageGutter),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
                 content = content
             )
         }

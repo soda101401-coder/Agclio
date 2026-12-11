@@ -25,7 +25,7 @@ import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.files.PhoneSource
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsCheckbox
@@ -118,7 +118,7 @@ fun WorkspaceFolderBrowserDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(AntiGemDesign.spacing.lg)
+                .padding(AgclioDesign.spacing.lg)
         ) {
             // Header: Back/Up + Path + New Folder
             Row(
@@ -141,7 +141,7 @@ fun WorkspaceFolderBrowserDialog(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = AntiGemDesign.spacing.xs)
+                        .padding(horizontal = AgclioDesign.spacing.xs)
                 ) {
                     Text(
                         text = stringResource(R.string.workspace_folder_browser_dialog_browse_folders),
@@ -150,7 +150,7 @@ fun WorkspaceFolderBrowserDialog(
                     )
                     Text(
                         text = currentPath,
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -171,10 +171,10 @@ fun WorkspaceFolderBrowserDialog(
             }
 
             if (isLocalMode) {
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
+                Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     DsPresetChip(
@@ -204,14 +204,14 @@ fun WorkspaceFolderBrowserDialog(
                         if (useExternalStorage) R.string.workspace_storage_external_hint
                         else R.string.workspace_storage_internal_hint
                     ),
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.sm))
+            DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
 
             // Body: Directory listing
             Box(
@@ -232,16 +232,16 @@ fun WorkspaceFolderBrowserDialog(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(AntiGemDesign.spacing.lg),
+                                .padding(AgclioDesign.spacing.lg),
                             contentAlignment = Alignment.Center
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
                                     text = errorMessage.orEmpty(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = AntiGemDesign.typography.rowSubtitle
+                                    style = AgclioDesign.typography.rowSubtitle
                                 )
-                                Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                                Spacer(Modifier.height(AgclioDesign.spacing.sm))
                                 DsButton(
                                     text = stringResource(R.string.chat_screen_retry),
                                     onClick = ::retryListing
@@ -263,7 +263,7 @@ fun WorkspaceFolderBrowserDialog(
                     else -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
                         ) {
                             items(directories, key = { it.path }) { dir ->
                                 DsCompactRow(
@@ -273,10 +273,10 @@ fun WorkspaceFolderBrowserDialog(
                                         DsIcon(
                                             kind = DsIconKind.Folder,
                                             tint = DsRoundedIcons.foreground(),
-                                            size = AntiGemDesign.iconSizes.lg
+                                            size = AgclioDesign.iconSizes.lg
                                         )
                                     },
-                                    modifier = Modifier.clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                                    modifier = Modifier.clip(RoundedCornerShape(AgclioDesign.radii.sm))
                                 )
                             }
                         }
@@ -284,7 +284,7 @@ fun WorkspaceFolderBrowserDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
 
             // Bottom Actions
             DsActionPair(
@@ -348,7 +348,7 @@ fun WorkspaceFolderBrowserDialog(
             },
             onDismiss = { showNewFolderDialog = false }
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 DsTextField(
                     value = newFolderName,
                     onValueChange = { newFolderName = it },
@@ -360,7 +360,7 @@ fun WorkspaceFolderBrowserDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                         .clickable { createAgentsMd = !createAgentsMd }
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,

@@ -1751,7 +1751,7 @@ private fun ChatCheckpointAndActionDialogsHost(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                             .clickable {
                                 onSetRestoreSheetFor(action.message to cp)
                                 onClearPendingMessageAction()
@@ -2455,7 +2455,7 @@ fun ChatScreen(
                 var topCapsuleDragPx by remember { mutableFloatStateOf(0f) }
                 val smoothTopCapsuleDragPx by animateFloatAsState(
                     targetValue = if (isGestureSwipeNav) topCapsuleDragPx else 0f,
-                    animationSpec = if (topCapsuleDragPx != 0f || AntiGemDesign.reducedMotion) {
+                    animationSpec = if (topCapsuleDragPx != 0f || AgclioDesign.reducedMotion) {
                         androidx.compose.animation.core.snap()
                     } else {
                         AppMotion.Springs.snappy()
@@ -2464,12 +2464,12 @@ fun ChatScreen(
                 )
                 val topAmbientGlowColor by animateColorAsState(
                     targetValue = agentAmbientGlowColor(topBarActiveAgent),
-                    animationSpec = if (AntiGemDesign.reducedMotion) androidx.compose.animation.core.snap() else tween(AppMotion.Durations.SLOW),
+                    animationSpec = if (AgclioDesign.reducedMotion) androidx.compose.animation.core.snap() else tween(AppMotion.Durations.SLOW),
                     label = "chat_top_ambient_glow"
                 )
                 val topAmbientGlowGain by animateFloatAsState(
                     targetValue = agentAmbientGlowGain(topBarActiveAgent),
-                    animationSpec = if (AntiGemDesign.reducedMotion) androidx.compose.animation.core.snap() else tween(AppMotion.Durations.SLOW),
+                    animationSpec = if (AgclioDesign.reducedMotion) androidx.compose.animation.core.snap() else tween(AppMotion.Durations.SLOW),
                     label = "chat_top_ambient_glow_gain"
                 )
                 val ambientGlow = if (isGestureSwipeNav) {

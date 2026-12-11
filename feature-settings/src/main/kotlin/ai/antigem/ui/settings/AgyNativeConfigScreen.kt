@@ -8,7 +8,7 @@ import ai.antigem.data.agent.agy.AgyNativeConfigTarget
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -156,7 +156,7 @@ internal fun AgyNativeConfigScreen(
                     val fields = remember(state) { runCatching {
                         ai.antigem.data.agent.agy.nativeAgyPermissionFields(state.text)
                     }.getOrDefault(emptyList()) }
-                    if (fields.isEmpty()) Text("无法读取结构化权限字段，请在下方高级配置中查看。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (fields.isEmpty()) Text("无法读取结构化权限字段，请在下方高级配置中查看。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     else AgyNativePermissionsPanel(
                         fields = fields,
                         enabled = !busy && draft == state.text,
@@ -190,7 +190,7 @@ internal fun AgyNativeConfigScreen(
                                     style = MaterialTheme.typography.bodySmall)
                                 else if (kind.named && kind.markdown && !state.exists) Text("按官方规则格式添加 YAML frontmatter 和 trigger。",
                                     style = MaterialTheme.typography.bodySmall)
-                                else if (!kind.markdown) Text("注：配置可能包含密钥，请勿共享。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                else if (!kind.markdown) Text("注：配置可能包含密钥，请勿共享。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 DsTextField(value = draft, onValueChange = { draft = it; saved = false },
                                     enabled = !busy, singleLine = false, minLines = 8, maxLines = 22,
                                     placeholder = if (kind.markdown) "Markdown" else "{}")

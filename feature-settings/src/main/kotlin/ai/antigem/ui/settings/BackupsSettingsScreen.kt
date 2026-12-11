@@ -91,7 +91,7 @@ import org.json.JSONObject
 import org.json.JSONArray
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 
  
@@ -170,8 +170,8 @@ internal fun BackupsSettingsScreen(
     Column(
         modifier = Modifier.fillMaxSize()
             .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
-            .padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = AntiGemDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
+            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
     ) {
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(
@@ -180,7 +180,7 @@ internal fun BackupsSettingsScreen(
                 trailing = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                     ) {
                         Box(Modifier.size(8.dp).background(
                             if (isAnyServerRunning) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -189,7 +189,7 @@ internal fun BackupsSettingsScreen(
                         Text(
                             stringResource(if (isAnyServerRunning) R.string.agclio_ui_backup_server_running
                                 else R.string.agclio_ui_backup_server_stopped),
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -649,13 +649,13 @@ private fun ProjectsBackupRestorePage(
                 )
                 Column(
                     modifier = Modifier.fillMaxSize()
-                        .padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = AntiGemDesign.spacing.md)
+                        .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.md)
                 ) {
                 Text(
                     text = stringResource(R.string.agclio_ui_backup_projects_summary),
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = AntiGemDesign.spacing.md)
+                    modifier = Modifier.padding(bottom = AgclioDesign.spacing.md)
                 )
                 val backupTabs = listOf(
                     DsSegmentOption(0, stringResource(R.string.settings_backup_section)),
@@ -673,14 +673,14 @@ private fun ProjectsBackupRestorePage(
                 ) { option, _, contentColor ->
                     Text(
                         text = option.label,
-                        style = AntiGemDesign.typography.rowTitle,
+                        style = AgclioDesign.typography.rowTitle,
                         color = contentColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.lg))
+                Spacer(modifier = Modifier.height(AgclioDesign.spacing.lg))
 
                 if (selectedTab == 0) {
                     // ==========================================
@@ -695,7 +695,7 @@ private fun ProjectsBackupRestorePage(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = stringResource(R.string.agclio_ui_backup_packaging),
-                                style = AntiGemDesign.typography.rowTitle,
+                                style = AgclioDesign.typography.rowTitle,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             DsSlidingSelector(
@@ -754,7 +754,7 @@ private fun ProjectsBackupRestorePage(
                                 } else {
                                     Text(
                                         text = stringResource(R.string.settings_dialog_no_open_projects_or_workspaces_detected_in),
-                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        style = AgclioDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -764,7 +764,7 @@ private fun ProjectsBackupRestorePage(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
                             ) {
                                 items(flattenedTree, key = { projectKeys.getValue(it.first.path) }) { (proj, level, _) ->
                                     val key = projectKeys.getValue(proj.path)
@@ -781,8 +781,8 @@ private fun ProjectsBackupRestorePage(
                                             .clip(ai.antigem.ui.designsystem.dsGroupedRowShape(
                                                 index = flattenedTree.indexOfFirst { it.first.path == proj.path },
                                                 count = flattenedTree.size,
-                                                outside = AntiGemDesign.radii.cardGroup,
-                                                inside = AntiGemDesign.spacing.xs
+                                                outside = AgclioDesign.radii.cardGroup,
+                                                inside = AgclioDesign.spacing.xs
                                             ))
                                             .background(ai.antigem.ui.designsystem.dsGroupedCardColor())
                                     ) {
@@ -918,7 +918,7 @@ private fun ProjectsBackupRestorePage(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = stringResource(R.string.agclio_ui_backup_conflict),
-                                style = AntiGemDesign.typography.rowTitle,
+                                style = AgclioDesign.typography.rowTitle,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             DsSlidingSelector(
@@ -1113,8 +1113,8 @@ private fun ExecutionStatusDialog(
         modifier = Modifier.fillMaxWidth()
     ) {
             Column(
-                modifier = Modifier.padding(AntiGemDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+                modifier = Modifier.padding(AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center)

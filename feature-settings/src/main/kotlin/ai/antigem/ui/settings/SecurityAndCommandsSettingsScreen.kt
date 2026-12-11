@@ -184,12 +184,12 @@ internal fun DataProtectionSubScreen(
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         DsGroupedCard(containerColor = cardBg) {
-            Column(Modifier.fillMaxWidth().padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+            Column(Modifier.fillMaxWidth().padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                 DsSettingsRow(
                     title = adminTitle,
                     icon = DsRoundedIcons.Security,
                     subtitle = stringResource(R.string.agclio_protection_admin_required),
-                    trailing = { Text(adminStatus, style = AntiGemDesign.typography.rowSubtitle,
+                    trailing = { Text(adminStatus, style = AgclioDesign.typography.rowSubtitle,
                         color = if (isAdminActive) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant) }
                 )
                 DsButton(
@@ -236,7 +236,7 @@ internal fun DataProtectionSubScreen(
         DsGroupedCard(containerColor = cardBg) {
             DsDisclosureHeader(title = guideTitle, expanded = showGuide, onToggle = { showGuide = !showGuide })
             DsExpandableContent(expanded = showGuide) {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     DsSectionHeader(adminTitle)
                     Hint(stringResource(R.string.settings_dialog_why_enable_this_agclio_hosts_a_full))
                     DsSectionHeader(stringResource(R.string.settings_dialog_app_info_clear_data_shield))
@@ -300,8 +300,8 @@ private fun CommandsSubScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
         ) {
             if (isGlobalSettingsLoading) {
                 Box(
@@ -331,13 +331,13 @@ private fun CommandsSubScreen(
                         )
                         Text(
                             text = stringResource(R.string.settings_dialog_unable_to_load_permissions_from_agy_hub),
-                            style = AntiGemDesign.typography.rowTitle,
+                            style = AgclioDesign.typography.rowTitle,
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                         Text(
                             text = globalSettingsError ?: "请先启动并连接 Antigravity Hub",
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
@@ -414,23 +414,23 @@ private fun CommandsSubScreen(
             .fillMaxSize()
             .bouncyVerticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xl)
+            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xl)
     ) {
         // 1. Execution & Review
-        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(title = "执行与审阅")
 
             SettingsGroupCard(color = cardBg) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(AntiGemDesign.spacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+                        .padding(AgclioDesign.spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
                 ) {
                     Text(
                         text = stringResource(R.string.settings_dialog_artifact_review_policy),
-                        style = AntiGemDesign.typography.rowTitle,
+                        style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     AgentModeSetting(
@@ -455,15 +455,15 @@ private fun CommandsSubScreen(
 
                     DsHairlineDivider()
 
-                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                         Text(
                             text = stringResource(R.string.settings_dialog_default_approval_scope),
-                            style = AntiGemDesign.typography.rowTitle,
+                            style = AgclioDesign.typography.rowTitle,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = "在工具审批弹窗中点击“批准”时的默认记住范围。",
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -488,13 +488,13 @@ private fun CommandsSubScreen(
         }
 
         // 2. Security Presets (single grouped card)
-        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(title = stringResource(R.string.settings_dialog_security_presets))
             SettingsGroupCard(color = cardBg) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     visiblePresets.forEachIndexed { index, presetKey ->
                         if (index > 0) {
-                            DsHairlineDivider(Modifier.padding(horizontal = AntiGemDesign.spacing.lg))
+                            DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
                         }
                         val (title, desc) = when (presetKey) {
                             "DEFAULT" -> stringResource(R.string.review_ui_mode_default_title) to stringResource(R.string.review_ui_mode_default_description)
@@ -534,16 +534,16 @@ private fun CommandsSubScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(
-                                            start = AntiGemDesign.spacing.lg,
-                                            end = AntiGemDesign.spacing.lg,
-                                            bottom = AntiGemDesign.spacing.lg
+                                            start = AgclioDesign.spacing.lg,
+                                            end = AgclioDesign.spacing.lg,
+                                            bottom = AgclioDesign.spacing.lg
                                         ),
-                                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                                 ) {
                                     DsHairlineDivider()
                                     Text(
                                         text = stringResource(R.string.settings_dialog_terminal_command_execution),
-                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        style = AgclioDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     ai.antigem.ui.designsystem.DsSlidingSelector(
@@ -566,7 +566,7 @@ private fun CommandsSubScreen(
 
                                     Text(
                                         text = stringResource(R.string.settings_dialog_files_outside_workspace),
-                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        style = AgclioDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     val selectedFilePolicy = when {
@@ -600,7 +600,7 @@ private fun CommandsSubScreen(
         }
 
         // 3. Sandbox & Advanced (collapsed by default to keep main page clean)
-        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(title = "沙盒与高级规则")
             globalSettingsError?.takeIf { it.isNotBlank() }?.let { err ->
                 DsHintBanner(text = err, tone = DsStatusTone.DANGER)
@@ -625,7 +625,7 @@ private fun CommandsSubScreen(
                         }
                     )
 
-                    DsHairlineDivider(Modifier.padding(horizontal = AntiGemDesign.spacing.lg))
+                    DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
 
                     DsSettingsRow(
                         title = "自定义权限规则",
@@ -633,7 +633,7 @@ private fun CommandsSubScreen(
                         onClick = { showRulesPage = true }
                     )
 
-                    DsHairlineDivider(Modifier.padding(horizontal = AntiGemDesign.spacing.lg))
+                    DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
 
                     val projectSummary = when {
                         isProjectsLoading && projectsList.isEmpty() -> "加载中"
@@ -691,7 +691,7 @@ private fun CommandsSubScreen(
                 if (filteredRules.isEmpty()) {
                     Text(
                         text = if (allRules.isEmpty()) "暂无自定义规则，将使用全局安全预设。" else "当前筛选条件下没有规则。",
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
@@ -714,7 +714,7 @@ private fun CommandsSubScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = rule.pattern,
-                                        style = AntiGemDesign.typography.codeInline,
+                                        style = AgclioDesign.typography.codeInline,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -751,7 +751,7 @@ private fun CommandsSubScreen(
                 } else if (projectsList.isEmpty()) {
                     Text(
                         text = "尚未注册任何工作区项目。",
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
@@ -765,13 +765,13 @@ private fun CommandsSubScreen(
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         text = project.name.ifBlank { project.id },
-                                        style = AntiGemDesign.typography.rowTitle,
+                                        style = AgclioDesign.typography.rowTitle,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = project.id,
-                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        style = AgclioDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -816,7 +816,7 @@ private fun CommandsSubScreen(
                                     }
                                 }
                             }
-                            Text("成果审阅", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("成果审阅", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             AgentModeSetting(
                                 options = listOf(
                                     "ARTIFACT_REVIEW_MODE_UNSPECIFIED",
@@ -933,7 +933,7 @@ private fun AddPermissionRuleDialog(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Step 1: Select Action
-            Text(stringResource(R.string.settings_dialog_1_operation_type), style = AntiGemDesign.typography.rowTitle)
+            Text(stringResource(R.string.settings_dialog_1_operation_type), style = AgclioDesign.typography.rowTitle)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
                     options = actionOptions.map { (key, label, _) -> ai.antigem.ui.designsystem.DsSegmentOption(key, label) },
@@ -946,12 +946,12 @@ private fun AddPermissionRuleDialog(
                     }
                 )
                 actionOptions.firstOrNull { it.first == selectedAction }?.third?.takeIf { it.isNotBlank() }?.let { desc ->
-                    Text(desc, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(desc, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
             // Step 2: Target Pattern
-            Text(stringResource(R.string.settings_dialog_2_target_pattern), style = AntiGemDesign.typography.rowTitle)
+            Text(stringResource(R.string.settings_dialog_2_target_pattern), style = AgclioDesign.typography.rowTitle)
             DsTextField(
                 value = patternText,
                 onValueChange = { patternText = it },
@@ -983,7 +983,7 @@ private fun AddPermissionRuleDialog(
             }
 
             // Step 3: Decision
-            Text(stringResource(R.string.settings_dialog_3_policy_decision), style = AntiGemDesign.typography.rowTitle)
+            Text(stringResource(R.string.settings_dialog_3_policy_decision), style = AgclioDesign.typography.rowTitle)
             PermissionDecisionChoices(
                 selected = selectedDecision,
                 onSelect = { selectedDecision = it }
@@ -994,7 +994,7 @@ private fun AddPermissionRuleDialog(
                 SettingsInsetBlock(Modifier.fillMaxWidth()) {
                     Text(
                         text = stringResource(R.string.settings_dialog_rule, selectedAction.toString(), (patternText.trim()).toString(), selectedDecision.toString()),
-                        style = AntiGemDesign.typography.codeInline,
+                        style = AgclioDesign.typography.codeInline,
                         modifier = Modifier.padding(8.dp)
                     )
                 }
@@ -1016,7 +1016,7 @@ private fun PermissionDecisionChoices(
     )
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
     ) {
         decisions.forEach { (key, label) ->
             DsPresetChip(

@@ -1,6 +1,6 @@
 package ai.antigem.ui.components
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsActionPair
@@ -56,16 +56,16 @@ fun RawPayloadDialog(
 
     DsModalDialog(
         onDismissRequest = onDismiss,
-        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth(0.98f)
             .fillMaxHeight(0.86f)
-            .padding(AntiGemDesign.spacing.sm)
+            .padding(AgclioDesign.spacing.sm)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(AntiGemDesign.spacing.lg)
+                .padding(AgclioDesign.spacing.lg)
         ) {
             // Header
             Row(
@@ -83,7 +83,7 @@ fun RawPayloadDialog(
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(DsRoundedIcons.popoverSize)
                     )
-                    Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
+                    Spacer(modifier = Modifier.width(AgclioDesign.spacing.sm))
                     Text(
                         text = stringResource(R.string.raw_payload_dialog_raw_request_payload),
                         style = MaterialTheme.typography.titleMedium,
@@ -100,20 +100,20 @@ fun RawPayloadDialog(
                 )
             }
 
-            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
             Text(
                 text = stringResource(R.string.raw_payload_dialog_formatted_json_payload),
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
 
             // JSON Content Box
             Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                shape = RoundedCornerShape(AgclioDesign.radii.md),
                 color = AppColors.codeBg,
-                border = BorderStroke(AntiGemDesign.borders.hairline, AppColors.codeText.copy(alpha = AntiGemDesign.alpha.hairlineBorder)),
+                border = BorderStroke(AgclioDesign.borders.hairline, AppColors.codeText.copy(alpha = AgclioDesign.alpha.hairlineBorder)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -121,12 +121,12 @@ fun RawPayloadDialog(
                 val boxModifier = if (wrapLines) {
                     Modifier
                         .fillMaxSize()
-                        .padding(AntiGemDesign.spacing.md)
+                        .padding(AgclioDesign.spacing.md)
                         .verticalScroll(verticalScroll)
                 } else {
                     Modifier
                         .fillMaxSize()
-                        .padding(AntiGemDesign.spacing.md)
+                        .padding(AgclioDesign.spacing.md)
                         .verticalScroll(verticalScroll)
                         .horizontalScroll(horizontalScroll)
                 }
@@ -134,14 +134,14 @@ fun RawPayloadDialog(
                 Box(modifier = boxModifier) {
                     Text(
                         text = prettyJson,
-                        style = AntiGemDesign.typography.codeBlock,
+                        style = AgclioDesign.typography.codeBlock,
                         color = AppColors.codeText,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
 
             DsActionPair(
                 secondaryLabel = stringResource(R.string.accounts_ui_close),

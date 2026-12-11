@@ -208,9 +208,9 @@ private fun CascadePluginCard(
                     fallbackSeed = plugin.id.ifBlank { plugin.title }
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(displayTitle, style = AntiGemDesign.typography.rowTitle)
+                    Text(displayTitle, style = AgclioDesign.typography.rowTitle)
                     if (plugin.id.isNotBlank() && plugin.id != displayTitle) {
-                        Text(plugin.id, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(plugin.id, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -234,15 +234,15 @@ private fun CascadePluginCard(
     if (hasCommandOrRemote || plugin.readme.isNotBlank()) {
         SettingsGroupCard {
             if (hasCommandOrRemote) {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     if (localPlugin != null && localPlugin.commands.isNotEmpty()) {
                         val cmd = localPlugin.commands.values.firstOrNull()?.template
-                        Text("Stdio", style = AntiGemDesign.typography.rowTitle)
+                        Text("Stdio", style = AgclioDesign.typography.rowTitle)
                         Text(listOfNotNull(cmd?.command, cmd?.args?.joinToString(" ")).joinToString(" "),
                             style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                     }
                     if (remoteTemplate != null) {
-                        Text(stringResource(R.string.agclio_mcp_catalog_remote), style = AntiGemDesign.typography.rowTitle)
+                        Text(stringResource(R.string.agclio_mcp_catalog_remote), style = AgclioDesign.typography.rowTitle)
                         Text(remoteTemplate.serverUrl.toString(), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                     }
                 }

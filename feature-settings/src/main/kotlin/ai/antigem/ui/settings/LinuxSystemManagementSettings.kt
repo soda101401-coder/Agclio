@@ -13,7 +13,7 @@ import ai.antigem.data.local.*
 import ai.antigem.data.files.ExplorerNav
 import ai.antigem.navigation.AppRoute
 import ai.antigem.navigation.LocalAppNavigator
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsIconButton
@@ -176,15 +176,15 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         SystemSection.OVERVIEW -> {
             overview?.let { info ->
                 Text("系统镜像：" + (info.image ?: "未知") + "\n来源：" + (info.source ?: "未知"),
-                    style = AntiGemDesign.typography.rowSubtitle)
+                    style = AgclioDesign.typography.rowSubtitle)
                 Text("运行引擎：" + (info.executor ?: "未知") + " · " + (info.mode ?: "未知") +
-                    "\n" + info.executorDetail, style = AntiGemDesign.typography.rowSubtitle)
-                Text("引擎版本：" + (info.executorVersion ?: "未知"), style = AntiGemDesign.typography.rowSubtitle)
+                    "\n" + info.executorDetail, style = AgclioDesign.typography.rowSubtitle)
+                Text("引擎版本：" + (info.executorVersion ?: "未知"), style = AgclioDesign.typography.rowSubtitle)
                 if (info.artifacts.isNotEmpty()) LogBox(info.artifacts)
                 Text(stringResource(R.string.linux_system_host_info, info.hostKernel ?: "未知",
-                    info.hostPageSize?.toString() ?: "未知", info.hostAbi ?: "未知"), style = AntiGemDesign.typography.rowSubtitle)
+                    info.hostPageSize?.toString() ?: "未知", info.hostAbi ?: "未知"), style = AgclioDesign.typography.rowSubtitle)
                 Text(stringResource(R.string.linux_system_host_sdk, info.hostApi?.toString() ?: "未知",
-                    info.targetSdk?.toString() ?: "未知"), style = AntiGemDesign.typography.rowSubtitle)
+                    info.targetSdk?.toString() ?: "未知"), style = AgclioDesign.typography.rowSubtitle)
                 LogBox(info.guest.output.ifBlank { "退出码：" + info.guest.exitCode }.lines())
             }
         }
@@ -205,11 +205,11 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 action(actionLabel(a), !busy && !activePackage && requested == null && (!needsTerm || term.isNotBlank())) {
                     plan(a, if (needsTerm) term.trim() else "")
                 }
-            } else Text(stringResource(R.string.linux_system_package_terminal_only), style = AntiGemDesign.typography.rowSubtitle)
+            } else Text(stringResource(R.string.linux_system_package_terminal_only), style = AgclioDesign.typography.rowSubtitle)
             if (!apt) action(stringResource(R.string.linux_independent_open)) {
                 LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, policy); onOpenTerminal()
             }
-            requested?.let { Text(stringResource(R.string.runtime_host_pending, it), style = AntiGemDesign.typography.rowSubtitle) }
+            requested?.let { Text(stringResource(R.string.runtime_host_pending, it), style = AgclioDesign.typography.rowSubtitle) }
             val jobs = packageJobs.sortedByDescending { it.startedAt }.take(8)
             if (jobs.isNotEmpty()) {
                 DsSectionHeader(stringResource(R.string.linux_settings_package_history))
@@ -226,11 +226,11 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                         )
                         DsExpandableContent(expanded = isExpanded) {
                             Column(
-                                Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
-                                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                                Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                             ) {
                                 Text(linuxPhaseLabel(task.phase.name) +
-                                    (task.exitCode?.let { " · 退出码 " + it } ?: ""), style = AntiGemDesign.typography.rowSubtitle)
+                                    (task.exitCode?.let { " · 退出码 " + it } ?: ""), style = AgclioDesign.typography.rowSubtitle)
                                 task.detail?.let { Hint(it) }
                                 if (task.outputTail.isNotBlank()) LogBox(task.outputTail.lines())
                             }
@@ -244,18 +244,18 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             action(stringResource(R.string.linux_system_guest_ps)) { perform { ports = null; currentQuery = null; result = LinuxSystemManagement.processes(context, distro, policy) } }
             action(stringResource(R.string.linux_system_ports)) { perform { result = null; currentQuery = null; ports = LinuxSystemManagement.ports(context, distro, policy) } }
             ports?.let { report ->
-                Text(DateFormat.getDateTimeInstance().format(Date(report.observedAt)), style = AntiGemDesign.typography.rowSubtitle)
+                Text(DateFormat.getDateTimeInstance().format(Date(report.observedAt)), style = AgclioDesign.typography.rowSubtitle)
                 if (!report.complete) DsHintBanner(text = "端口信息不完整或暂不可用", tone = DsStatusTone.WARNING)
-                if (report.sockets.isEmpty()) Text("未检测到可见端口（受环境权限限制）", style = AntiGemDesign.typography.rowSubtitle)
+                if (report.sockets.isEmpty()) Text("未检测到可见端口（受环境权限限制）", style = AgclioDesign.typography.rowSubtitle)
                 report.sockets.take(150).forEach { socket ->
                     Text(socket.protocol.uppercase() + " · " + (socket.family ?: "未知") + " · " + socket.address + ":" + socket.port,
-                        style = AntiGemDesign.typography.rowTitle)
-                    Text(linuxBindingLabel(socket.binding.name) + " · " + (socket.ownerObservation ?: "归属未知"), style = AntiGemDesign.typography.rowSubtitle)
+                        style = AgclioDesign.typography.rowTitle)
+                    Text(linuxBindingLabel(socket.binding.name) + " · " + (socket.ownerObservation ?: "归属未知"), style = AgclioDesign.typography.rowSubtitle)
                 }
-                if (report.sockets.size > 150) Text("仅显示前 150 条（共 ${report.sockets.size} 条）", style = AntiGemDesign.typography.rowSubtitle)
-                if (report.diagnostics.isNotBlank()) Text(report.diagnostics, style = AntiGemDesign.typography.rowSubtitle)
+                if (report.sockets.size > 150) Text("仅显示前 150 条（共 ${report.sockets.size} 条）", style = AgclioDesign.typography.rowSubtitle)
+                if (report.diagnostics.isNotBlank()) Text(report.diagnostics, style = AgclioDesign.typography.rowSubtitle)
             }
-            Text(stringResource(R.string.runtime_local_executions_title), style = AntiGemDesign.typography.rowTitle)
+            Text(stringResource(R.string.runtime_local_executions_title), style = AgclioDesign.typography.rowTitle)
             local.take(24).forEach { entry ->
                 val parts = listOfNotNull(
                     linuxRoleLabel(entry.owner.role.name),
@@ -263,7 +263,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                     linuxPhaseLabel(entry.phase.name),
                     entry.exitCode?.let { "退出码 $it" }
                 )
-                Text(parts.joinToString(" · "), style = AntiGemDesign.typography.rowSubtitle)
+                Text(parts.joinToString(" · "), style = AgclioDesign.typography.rowSubtitle)
             }
             snapshot?.sessions.orEmpty().filter { it.environment == distro.container }.take(24).forEach { entry ->
                 val kindLabel = when (entry.kind.name.uppercase()) {
@@ -273,11 +273,11 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 }
                 val phaseText = if (!connected && entry.phase.active) "状态未知" else linuxPhaseLabel(entry.phase.name)
                 Text("$kindLabel · $phaseText · ${DateFormat.getDateTimeInstance().format(Date(entry.startedAt))}",
-                    style = AntiGemDesign.typography.rowSubtitle)
+                    style = AgclioDesign.typography.rowSubtitle)
             }
             tabs.filter { tab -> tab.runtime?.let { RuntimeEnvironments.independentDistro(it) } == distro && !tab.serviceOwned }.forEach { tab ->
                 val exited by tab.isExited.collectAsState()
-                Text("终端会话 · " + if (exited) "已退出" else "运行中", style = AntiGemDesign.typography.rowSubtitle)
+                Text("终端会话 · " + if (exited) "已退出" else "运行中", style = AgclioDesign.typography.rowSubtitle)
             }
         }
         SystemSection.STORAGE -> {
@@ -287,15 +287,15 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                     plan(LinuxSystemManagement.Action.CLEAN_CACHE)
                 }
             storage?.let { report ->
-                Text(stringResource(R.string.linux_system_storage_boundary), style = AntiGemDesign.typography.rowSubtitle)
+                Text(stringResource(R.string.linux_system_storage_boundary), style = AgclioDesign.typography.rowSubtitle)
                 report.usage.forEach { (category, usage) ->
-                    Text(storageLabel(category), style = AntiGemDesign.typography.rowTitle)
+                    Text(storageLabel(category), style = AgclioDesign.typography.rowTitle)
                     Text(stringResource(R.string.linux_system_storage_usage,
                         Formatter.formatFileSize(context, usage.logicalBytes), Formatter.formatFileSize(context, usage.allocatedBytes)),
-                        style = AntiGemDesign.typography.rowSubtitle)
+                        style = AgclioDesign.typography.rowSubtitle)
                 }
-                Text(stringResource(R.string.linux_system_available, Formatter.formatFileSize(context, report.availableBytes)), style = AntiGemDesign.typography.rowSubtitle)
-                Text(DateFormat.getDateTimeInstance().format(Date(report.scannedAt)), style = AntiGemDesign.typography.rowSubtitle)
+                Text(stringResource(R.string.linux_system_available, Formatter.formatFileSize(context, report.availableBytes)), style = AgclioDesign.typography.rowSubtitle)
+                Text(DateFormat.getDateTimeInstance().format(Date(report.scannedAt)), style = AgclioDesign.typography.rowSubtitle)
                 if (!report.complete) DsHintBanner(text = report.warnings.joinToString("\n"), tone = DsStatusTone.WARNING)
             }
         }
@@ -373,11 +373,11 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         }
     }
     result?.let { observed ->
-        Text("exit=" + observed.exitCode, style = AntiGemDesign.typography.rowSubtitle)
+        Text("exit=" + observed.exitCode, style = AgclioDesign.typography.rowSubtitle)
         if (currentQuery == LinuxSystemManagement.Query.INSTALLED && LinuxSystemManagement.family(distro) == LinuxSystemManagement.PackageFamily.APT && observed.exitCode == 0) {
             val entries = LinuxSystemManagement.parseInstalled(observed.output)
             val visible = entries.filter { term.isBlank() || it.name.contains(term, ignoreCase = true) }
-            Text(stringResource(R.string.linux_system_list_count, visible.size, entries.size), style = AntiGemDesign.typography.rowSubtitle)
+            Text(stringResource(R.string.linux_system_list_count, visible.size, entries.size), style = AgclioDesign.typography.rowSubtitle)
             val shown = visible.take(150)
             if (shown.isNotEmpty()) DsSettingsGroup(shown.size, containerColor = cardBg) { i ->
                 val pkg = shown[i]
@@ -385,7 +385,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                     (pkg.installedKiB?.let { " · " + it + " KiB" } ?: "") + if (pkg.protected) " · protected" else "",
                     icon = DsRoundedIcons.Terminal, showChevron = false, onClick = { term = pkg.name })
             }
-            if (visible.size > shown.size) Text(stringResource(R.string.linux_system_filter_more), style = AntiGemDesign.typography.rowSubtitle)
+            if (visible.size > shown.size) Text(stringResource(R.string.linux_system_filter_more), style = AgclioDesign.typography.rowSubtitle)
         } else LogBox(observed.output.take(24000).ifBlank {
             if (observed.exitCode == 0) "无输出记录" else "暂不可用"
         }.lines())
@@ -403,7 +403,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 submitting = true
                 perform { requested = LinuxSystemManagement.startPackage(context, distro, policy, request) }
             }, content = {
-                request.preview?.let { Text(it.output.take(24000), style = AntiGemDesign.typography.rowSubtitle) }
+                request.preview?.let { Text(it.output.take(24000), style = AgclioDesign.typography.rowSubtitle) }
             })
     }
 }

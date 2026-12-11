@@ -5,7 +5,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.SolidColor
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -409,7 +409,7 @@ fun DsIcon(
     kind: DsIconKind,
     contentDescription: String? = null,
     modifier: Modifier = Modifier,
-    size: Dp = AntiGemDesign.iconSizes.md,
+    size: Dp = AgclioDesign.iconSizes.md,
     tint: Color = MaterialTheme.colorScheme.onSurface
 ) {
     Icon(kind.vector, contentDescription, modifier.size(size), tint)

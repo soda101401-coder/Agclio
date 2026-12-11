@@ -2,7 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsButton
@@ -66,7 +66,7 @@ fun SharedChatViewerModal(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
+                                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -79,18 +79,18 @@ fun SharedChatViewerModal(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
-                                    Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
+                                    Spacer(modifier = Modifier.width(AgclioDesign.spacing.xs))
                                     DsStatusPill(label = stringResource(R.string.shared_chat_viewer_modal_read_only), tone = DsStatusTone.NEUTRAL)
                                 }
 
                                 Text(
                                     text = stringResource(R.string.shared_chat_viewer_modal_messages_agclio_shared_trajectory, data.messages.size.toString()),
-                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    style = AgclioDesign.typography.rowSubtitle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 
-                            Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
+                            Spacer(modifier = Modifier.width(AgclioDesign.spacing.sm))
 
                             DsIconButton(
                                 icon = DsIconKind.Close.vector,
@@ -120,7 +120,7 @@ fun SharedChatViewerModal(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = AntiGemDesign.spacing.md)
+                    contentPadding = PaddingValues(vertical = AgclioDesign.spacing.md)
                 ) {
                     items(data.messages, key = { it.id }) { msg ->
                         MessageBubble(
@@ -144,19 +144,19 @@ fun SharedChatLoadingDialog(
             dismissOnBackPress = true,
             dismissOnClickOutside = false
         ),
-        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
         Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(AntiGemDesign.spacing.lg),
+                    .padding(AgclioDesign.spacing.lg),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 DsLoadingRow(
                     label = stringResource(R.string.shared_chat_viewer_modal_opening_shared_chat)
                 )
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
+                Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
 
                 DsButton(
                     text = stringResource(R.string.shared_chat_viewer_modal_don_t_open),

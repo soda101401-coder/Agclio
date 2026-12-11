@@ -583,15 +583,15 @@ internal fun ChatComposerArea(
                                                     modifier = Modifier
                                                         .widthIn(min = 280.dp, max = 356.dp)
                                                         .heightIn(max = 420.dp),
-                                                    contentPadding = PaddingValues(AntiGemDesign.spacing.sm),
-                                                    cornerRadius = AntiGemDesign.radii.popover,
+                                                    contentPadding = PaddingValues(AgclioDesign.spacing.sm),
+                                                    cornerRadius = AgclioDesign.radii.popover,
                                                     backdrop = true
                                                 ) {
                                                     Column(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
                                                             .verticalScroll(rememberScrollState()),
-                                                        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                                                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                                                     ) {
                                                         ai.antigem.ui.components.PlanProgressCard(
                                                             block = latestPlan,
@@ -622,7 +622,7 @@ internal fun ChatComposerArea(
                             val dotPressed by workspaceDotInteraction.collectIsPressedAsState()
                             val namePressed by workspaceNameInteraction.collectIsPressedAsState()
                             val capsulePressed = dotPressed || namePressed
-                            val reducedMotion = AntiGemDesign.reducedMotion
+                            val reducedMotion = AgclioDesign.reducedMotion
                             val capsuleOverlayAlpha by animateFloatAsState(
                                 targetValue = if (capsulePressed) AppMotion.Press.CAPSULE_HIGHLIGHT_ALPHA else 0f,
                                 animationSpec = AppMotion.standardTween(
@@ -634,7 +634,7 @@ internal fun ChatComposerArea(
                             Box {
                                 val wsBase = if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
                                     else MaterialTheme.colorScheme.surfaceVariant
-                                val wsShape = RoundedCornerShape(AntiGemDesign.radii.pill)
+                                val wsShape = RoundedCornerShape(AgclioDesign.radii.pill)
                                 val wsGlass = dsMaterialHasBackdrop()
                                 Surface(
                                     modifier = Modifier
@@ -643,7 +643,7 @@ internal fun ChatComposerArea(
                                         .then(if (wsGlass) Modifier.dsMaterialBackdrop(wsShape, wsBase) else Modifier),
                                     shape = wsShape,
                                     color = if (wsGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(wsBase),
-                                    border = BorderStroke(AntiGemDesign.borders.hairline,
+                                    border = BorderStroke(AgclioDesign.borders.hairline,
                                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                                 ) {
                                     Row(
@@ -704,7 +704,7 @@ internal fun ChatComposerArea(
                                             ai.antigem.ui.designsystem.DsFloatingPopover(
                                                 modifier = Modifier.width(panelWidth).heightIn(max = panelHeight),
                                                 contentPadding = PaddingValues(0.dp),
-                                                cornerRadius = AntiGemDesign.radii.composer,
+                                                cornerRadius = AgclioDesign.radii.composer,
                                                 backdrop = true
                                             ) {
                                                 if (showLocalRuntime) {
@@ -1255,9 +1255,9 @@ private fun ExecutionPlanAgentStatus(
         null, AgentRunPhase.IDLE -> ExecutionState.UNKNOWN
         else -> ExecutionState.RUNNING
     }
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.agclio_execution_plan_agent_status), style = AntiGemDesign.typography.sectionTitle,
+            Text(stringResource(R.string.agclio_execution_plan_agent_status), style = AgclioDesign.typography.sectionTitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             snapshot?.takeIf { it.activeSubagentCountKnown == true && it.activeSubagentCount > 0 }?.activeSubagentCount?.let {
                 Text(pluralStringResource(R.plurals.agclio_execution_plan_active_agents, it, it), style = MaterialTheme.typography.labelSmall,
@@ -1317,7 +1317,7 @@ private fun ExecutionPlanCapsule(
         else ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
     val pulseAlpha = ai.antigem.theme.AppMotion.statusPulseAlpha(active = active)
     val interactionSource = remember { MutableInteractionSource() }
-    val pillShape = RoundedCornerShape(AntiGemDesign.radii.pill)
+    val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
     val pillBase = if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh
         else MaterialTheme.colorScheme.surfaceVariant
     val pillGlass = dsMaterialHasBackdrop()
@@ -1325,7 +1325,7 @@ private fun ExecutionPlanCapsule(
         shape = pillShape,
         color = if (pillGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(pillBase),
         border = BorderStroke(
-            AntiGemDesign.borders.hairline,
+            AgclioDesign.borders.hairline,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
         ),
         modifier = modifier
@@ -1385,10 +1385,10 @@ private fun PlanModeStatusBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+            shape = RoundedCornerShape(AgclioDesign.radii.pill),
             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
             border = BorderStroke(
-                AntiGemDesign.borders.hairline,
+                AgclioDesign.borders.hairline,
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
             )
         ) {

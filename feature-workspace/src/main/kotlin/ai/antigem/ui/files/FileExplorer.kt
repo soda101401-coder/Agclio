@@ -69,7 +69,7 @@ import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.files.*
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.MarkdownDocViewerModal
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -972,7 +972,7 @@ fun FileExplorer(
                             )
                             Column(Modifier.weight(1f).padding(start = 2.dp)) {
                                 if (title != null) Text(title, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(folderName, style = AntiGemDesign.typography.pageTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(folderName, style = AgclioDesign.typography.pageTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (showFloatingBottomDock) {
                                 DsCircleIconButton(
@@ -1106,12 +1106,12 @@ fun FileExplorer(
         },
         bottomBar = {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
-                AnimatedVisibility(busy != null, enter = AppMotion.Transitions.expand(AntiGemDesign.reducedMotion), exit = AppMotion.Transitions.collapse(AntiGemDesign.reducedMotion)) {
+                AnimatedVisibility(busy != null, enter = AppMotion.Transitions.expand(AgclioDesign.reducedMotion), exit = AppMotion.Transitions.collapse(AgclioDesign.reducedMotion)) {
                     Box(
                         modifier = Modifier
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                            .clip(RoundedCornerShape(AgclioDesign.radii.md))
                             .background(MaterialTheme.colorScheme.inverseSurface)
                     ) {
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1192,7 +1192,7 @@ fun FileExplorer(
             }
         },
         floatingActionButton = {
-            AnimatedVisibility(!selecting && !searching && loaded && !showFloatingBottomDock, enter = AppMotion.Transitions.selectionEnter(AntiGemDesign.reducedMotion), exit = AppMotion.Transitions.selectionExit(AntiGemDesign.reducedMotion)) {
+            AnimatedVisibility(!selecting && !searching && loaded && !showFloatingBottomDock, enter = AppMotion.Transitions.selectionEnter(AgclioDesign.reducedMotion), exit = AppMotion.Transitions.selectionExit(AgclioDesign.reducedMotion)) {
                 DsCircleIconButton(
                     icon = DsRoundedIcons.Add,
                     contentDescription = stringResource(R.string.workspace_folder_browser_dialog_create),
@@ -1238,7 +1238,7 @@ fun FileExplorer(
                     DsLoadingRow(label = stringResource(R.string.file_explorer_searching_all_subfolders_of, folderName.toString()))
                 }
                 searching && deep && deepSearchError != null -> Box(
-                    Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md)
+                    Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md)
                 ) {
                     DsHintBanner(text = deepSearchError.orEmpty(), tone = DsStatusTone.DANGER)
                 }
@@ -1924,7 +1924,7 @@ private fun SearchBar(
                 modifier = Modifier.weight(1f).padding(end = 8.dp).focusRequester(focus)
             )
         }
-        Row(Modifier.padding(start = AntiGemDesign.spacing.screenHorizontal, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(start = AgclioDesign.spacing.screenHorizontal, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DsPresetChip(label = stringResource(R.string.file_explorer_this_folder), selected = !deep, onClick = { onDeep(false) })
             DsPresetChip(label = stringResource(R.string.file_explorer_all_subfolders), selected = deep, onClick = { onDeep(true) })
         }
@@ -1934,11 +1934,11 @@ private fun SearchBar(
 @Composable
 private fun ClipboardBar(count: Int, firstName: String, move: Boolean, enabled: Boolean, fromLabel: String? = null, onPaste: () -> Unit, onCancel: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
+        shape = RoundedCornerShape(AgclioDesign.radii.cardGroup),
         color = dsGroupedCardColor(),
-        border = androidx.compose.foundation.BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        border = androidx.compose.foundation.BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         shadowElevation = 4.dp,
-        modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = 6.dp).fillMaxWidth()
+        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 6.dp).fillMaxWidth()
     ) {
         Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (move) DsRoundedIcons.Cut else DsRoundedIcons.Copy, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
@@ -1959,7 +1959,7 @@ private fun ClipboardBar(count: Int, firstName: String, move: Boolean, enabled: 
                 kind = DsButtonKind.TEXT,
                 size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT
             )
-            Spacer(Modifier.width(AntiGemDesign.spacing.xs))
+            Spacer(Modifier.width(AgclioDesign.spacing.xs))
             DsButton(
                 text = stringResource(R.string.paste_text),
                 leadingIcon = DsRoundedIcons.Paste,
@@ -1984,7 +1984,7 @@ private fun ConfirmFolderBar(
     Box(Modifier.fillMaxWidth().background(dsGroupedCardColor())) {
         Column {
             DsHairlineDivider()
-            Row(Modifier.padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 ExplorerFolderIcon(24.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
@@ -2017,7 +2017,7 @@ private fun SaveBar(name: String, folderName: String, onName: (String) -> Unit, 
     Box(Modifier.fillMaxWidth().background(dsGroupedCardColor())) {
         Column {
             DsHairlineDivider()
-            Column(Modifier.padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = 10.dp)) {
+            Column(Modifier.padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 10.dp)) {
                 Text(stringResource(R.string.file_explorer_save_in, folderName.toString()), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2069,14 +2069,14 @@ private fun SideTabs(
         @Composable
         fun Tab(s: ExplorerSide, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
             val on = s == side
-            val tabShape = RoundedCornerShape(AntiGemDesign.radii.md)
+            val tabShape = RoundedCornerShape(AgclioDesign.radii.md)
             Box(
                 modifier = modifier
                     .height(38.dp)
                     .clip(tabShape)
                     .background(if (on) dsSoftSelectedFill() else dsGroupedCardColor())
                     .border(
-                        width = if (on) 1.dp else AntiGemDesign.borders.hairline,
+                        width = if (on) 1.dp else AgclioDesign.borders.hairline,
                         color = if (on) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                         shape = tabShape
                     )
@@ -2125,14 +2125,14 @@ private fun FolderTabs(
             items(tabs.size, key = { tabs[it].id }) { i ->
                 val t = tabs[i]
                 val on = i == active
-                val tabShape = RoundedCornerShape(AntiGemDesign.radii.md)
+                val tabShape = RoundedCornerShape(AgclioDesign.radii.md)
                 Box(
                     modifier = Modifier
                         .height(36.dp)
                         .clip(tabShape)
                         .background(if (on) dsSoftSelectedFill() else dsGroupedCardColor())
                         .border(
-                            width = if (on) 1.dp else AntiGemDesign.borders.hairline,
+                            width = if (on) 1.dp else AgclioDesign.borders.hairline,
                             color = if (on) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                             shape = tabShape
                         )

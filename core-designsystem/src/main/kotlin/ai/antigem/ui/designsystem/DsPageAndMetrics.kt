@@ -1,6 +1,6 @@
 package ai.antigem.ui.designsystem
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -40,9 +40,9 @@ fun DsPageFrame(
 @Composable
 fun DsMetricTile(label: String, value: String, modifier: Modifier = Modifier, detail: String? = null) {
     Surface(modifier = modifier, color = dsGroupedCanvasColor(),
-        shape = RoundedCornerShape(AntiGemDesign.radii.md)) {
-        Column(Modifier.padding(AntiGemDesign.spacing.md),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+        shape = RoundedCornerShape(AgclioDesign.radii.md)) {
+        Column(Modifier.padding(AgclioDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
@@ -60,7 +60,7 @@ fun DsMetricTile(label: String, value: String, modifier: Modifier = Modifier, de
             if (!detail.isNullOrBlank()) {
                 Text(
                     text = detail,
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -79,23 +79,23 @@ fun DsMetricBar(
     modifier: Modifier = Modifier,
     tone: DsStatusTone = DsStatusTone.NEUTRAL
 ) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
             Text(
                 text = label,
                 modifier = Modifier.weight(1f),
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = value,
-                style = AntiGemDesign.typography.rowSubtitle.copy(fontFeatureSettings = "tnum"),
+                style = AgclioDesign.typography.rowSubtitle.copy(fontFeatureSettings = "tnum"),
                 color = if (tone == DsStatusTone.NEUTRAL) MaterialTheme.colorScheme.onSurface else dsStatusContentColor(tone),
                 maxLines = 1,
                 softWrap = false,

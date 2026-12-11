@@ -1,6 +1,6 @@
 package ai.antigem.ui.designsystem
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToast
@@ -92,7 +92,7 @@ fun DsWindowNotificationOverlay(
 ) {
     val active = state.currentSnackbarData
     var keepPopup by remember { mutableStateOf(false) }
-    val reducedMotion = AntiGemDesign.reducedMotion
+    val reducedMotion = AgclioDesign.reducedMotion
     LaunchedEffect(active, reducedMotion) {
         if (active != null) keepPopup = true
         else {
@@ -125,7 +125,7 @@ fun DsNotificationSnackbarRenderer(
     modifier: Modifier = Modifier,
     backdrop: Boolean = false
 ) {
-    val reduced = AntiGemDesign.reducedMotion
+    val reduced = AgclioDesign.reducedMotion
     val active = state.currentSnackbarData
     var retained by remember { mutableStateOf<SnackbarData?>(null) }
     SideEffect { if (active != null) retained = active }

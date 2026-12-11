@@ -1,7 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.codex.CodexChatBackend
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -52,7 +52,7 @@ internal fun CodexBackgroundTerminalsSheet(
                         onClick = { operation { reload() } })
                 }
                 Text("仅显示当前 Codex 会话由官方核心管理的后台进程，不影响应用的独立终端。",
-                    style = AntiGemDesign.typography.rowSubtitle)
+                    style = AgclioDesign.typography.rowSubtitle)
                 notice?.let { DsHintBanner(text = it, tone = noticeTone) }
                 if (!busy && terminals?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Terminal, title = "没有运行中的后台终端", kind = DsEmptyStateKind.INLINE)
                 terminals.orEmpty().forEach { terminal ->
@@ -62,12 +62,12 @@ internal fun CodexBackgroundTerminalsSheet(
                         expanded = expanded, onToggle = { expanded = !expanded }, compact = true,
                         leading = { androidx.compose.material3.Icon(DsRoundedIcons.Terminal, null) }
                     ) {
-                        SelectionContainer { Text(terminal.command, style = AntiGemDesign.typography.rowTitle) }
-                        SelectionContainer { Text(terminal.cwd, style = AntiGemDesign.typography.rowSubtitle) }
+                        SelectionContainer { Text(terminal.command, style = AgclioDesign.typography.rowTitle) }
+                        SelectionContainer { Text(terminal.cwd, style = AgclioDesign.typography.rowSubtitle) }
                         Text(listOfNotNull("Codex ID: ${terminal.processId}",
                             terminal.osPid?.let { "PID: $it" }, terminal.cpuPercent?.let { "CPU: $it%" },
                             terminal.rssKb?.let { "RSS: $it KB" }).joinToString(" · "),
-                            style = AntiGemDesign.typography.rowSubtitle)
+                            style = AgclioDesign.typography.rowSubtitle)
                         DsButton(text = "终止此进程", kind = DsButtonKind.OUTLINE,
                             enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { selected = terminal })
                     }

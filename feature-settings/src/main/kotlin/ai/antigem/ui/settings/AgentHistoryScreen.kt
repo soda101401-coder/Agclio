@@ -6,7 +6,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -150,7 +150,7 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
             .sortedByDescending { it.first().updated }
     }
 
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal)) {
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AgclioDesign.spacing.screenHorizontal)) {
         DsHintBanner(
             text = "旧版对话历史自动同步已停用，以下仅展示已保留的历史记录，可供查看、编辑或后续迁移。",
             tone = DsStatusTone.NEUTRAL
@@ -200,7 +200,7 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
         }
         if (archiveBusy) DsLoadingRow(stringResource(R.string.bridge_ui_checking))
         archiveError?.let { HistoryErrorText(it) }
-        archiveNotice?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = muted) }
+        archiveNotice?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = muted) }
         Spacer(Modifier.height(14.dp))
         DsSearchField(
             value = filter,
@@ -216,7 +216,7 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
                 q.isEmpty() -> "${chats.size} 条已保存对话"
                 else -> "${shown.size} / ${chats.size} 条已保存对话"
             }
-            Text(count, style = AntiGemDesign.typography.rowSubtitle, color = muted, modifier = Modifier.weight(1f))
+            Text(count, style = AgclioDesign.typography.rowSubtitle, color = muted, modifier = Modifier.weight(1f))
         }
         if (loading) DsLoadingRow(stringResource(R.string.bridge_ui_checking))
 
@@ -230,7 +230,7 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
             )
         }
         if (chats.isNotEmpty() && shown.isEmpty()) {
-            Text(stringResource(R.string.agent_history_screen_no_saved_chat_matches, q.toString()), style = AntiGemDesign.typography.rowSubtitle, color = muted, modifier = Modifier.padding(vertical = 8.dp))
+            Text(stringResource(R.string.agent_history_screen_no_saved_chat_matches, q.toString()), style = AgclioDesign.typography.rowSubtitle, color = muted, modifier = Modifier.padding(vertical = 8.dp))
         }
 
         groups.forEach { group ->
@@ -343,7 +343,7 @@ private fun HistoryGroupHeader(title: String, subtitle: String?) {
 
 @Composable
 private fun HistoryErrorText(text: String) {
-    DsHintBanner(text = text, tone = DsStatusTone.DANGER, modifier = Modifier.padding(vertical = AntiGemDesign.spacing.sm))
+    DsHintBanner(text = text, tone = DsStatusTone.DANGER, modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
 }
 
 @Composable
@@ -450,17 +450,17 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
                 historyDay(info.started)?.let { "开始于 $it" },
                 historyDay(info.updated)?.let { "更新于 $it" }
             ).joinToString("  ·  ")
-            Text(meta, style = AntiGemDesign.typography.rowSubtitle, color = muted)
+            Text(meta, style = AgclioDesign.typography.rowSubtitle, color = muted)
             Spacer(Modifier.height(10.dp))
             when {
                 loading -> DsLoadingRow(label = "正在加载聊天…")
                 failed != null -> HistoryErrorText(failed)
                 tooLarge -> {
-                    Text(stringResource(R.string.agent_history_screen_too_large_to_edit_here), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                    Text(stringResource(R.string.agent_history_screen_too_large_to_edit_here), style = AgclioDesign.typography.rowSubtitle, color = muted)
                     Spacer(Modifier.height(6.dp))
                     SettingsGroupCard {
-                        Box(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.md)) {
-                            Text(original, style = AntiGemDesign.typography.codeBlock)
+                        Box(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(AgclioDesign.spacing.md)) {
+                            Text(original, style = AgclioDesign.typography.codeBlock)
                         }
                     }
                 }
@@ -497,7 +497,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
                 loading = exporting
             )
             if (exportComplete) {
-                Text(stringResource(R.string.agclio_history_export_complete), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                Text(stringResource(R.string.agclio_history_export_complete), style = AgclioDesign.typography.rowSubtitle, color = muted)
             }
             Spacer(Modifier.height(8.dp))
             DsButton(

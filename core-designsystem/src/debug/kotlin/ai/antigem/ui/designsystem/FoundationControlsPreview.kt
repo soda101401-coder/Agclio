@@ -1,6 +1,6 @@
 package ai.antigem.ui.designsystem
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.GeminiTheme
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
@@ -37,14 +37,14 @@ private fun FoundationControlsPreview() {
 
         Surface(color = dsGroupedCanvasColor()) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
-                Text("基础控件", style = AntiGemDesign.typography.pageTitle)
+                Text("基础控件", style = AgclioDesign.typography.pageTitle)
                 DsSectionHeader("输入与搜索")
                 DsSearchField(search, { search = it }, "搜索设置", "清空搜索")
                 DsGroupedCard {
-                    Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+                    Column(Modifier.padding(AgclioDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                         DsTextField(provider, { provider = it }, label = "Provider 名称", isError = provider.isBlank(),
                             supportingText = if (provider.isBlank()) "请输入名称" else null)
                         DsPasswordField(secret, { secret = it }, "API Key", "显示密钥", "隐藏密钥")
@@ -55,8 +55,8 @@ private fun FoundationControlsPreview() {
                     when (index) {
                         0 -> DsSettingsRow("任务完成通知", trailing = { DsSwitch(notice, { notice = it }) })
                         1 -> DsSettingsRow("振动反馈", trailing = { DsSwitch(vibration, { vibration = it }) })
-                        else -> Column(Modifier.padding(AntiGemDesign.spacing.lg)) {
-                            Text("聊天字号 · ${fontSize.toInt()}%", style = AntiGemDesign.typography.rowTitle)
+                        else -> Column(Modifier.padding(AgclioDesign.spacing.lg)) {
+                            Text("聊天字号 · ${fontSize.toInt()}%", style = AgclioDesign.typography.rowTitle)
                             DsSlider(fontSize, { fontSize = it }, valueRange = 75f..150f, steps = 14)
                         }
                     }
@@ -77,7 +77,7 @@ private fun FoundationControlsPreview() {
                 }
                 DsSectionHeader("操作按钮")
                 DsButton("保存配置", onClick = {}, kind = DsButtonKind.PRIMARY)
-                Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     DsButton("随机化", onClick = {}, kind = DsButtonKind.SECONDARY, modifier = Modifier.weight(1f))
                     DsButton("复制标题", onClick = {}, kind = DsButtonKind.OUTLINE, leadingIcon = DsRoundedIcons.Copy, modifier = Modifier.weight(1f))
                 }
@@ -100,10 +100,10 @@ private fun FoundationControlsPreview() {
                 "reader" -> DsContentSheet(
                     title = "记忆预览", closeLabel = "关闭", onDismiss = { dialog = null }
                 ) {
-                    Text("常驻 0 条 · 索引 1 条", style = AntiGemDesign.typography.rowSubtitle)
+                    Text("常驻 0 条 · 索引 1 条", style = AgclioDesign.typography.rowSubtitle)
                     DsGroupedCard(containerColor = dsGroupedCanvasColor()) {
-                        Text("global/preferences.md", Modifier.padding(AntiGemDesign.spacing.md),
-                            style = AntiGemDesign.typography.codeBlock)
+                        Text("global/preferences.md", Modifier.padding(AgclioDesign.spacing.md),
+                            style = AgclioDesign.typography.codeBlock)
                     }
                 }
                 "rename" -> DsConfirmDialog(

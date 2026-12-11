@@ -23,7 +23,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.ModelGroupPrefs
 import ai.antigem.domain.model.QuotaAgent
 import ai.antigem.domain.model.QuotaPillWindow
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
@@ -216,7 +216,7 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
                             if (notificationsEnabled) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                             CircleShape))
                         Text(stringResource(if (notificationsEnabled) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled),
-                            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 onClick = {
@@ -249,7 +249,7 @@ internal fun ExtensionsMenuScreen(
             .fillMaxSize()
             .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
             .padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         DsSlidingSelector(
             options = listOf(

@@ -146,7 +146,7 @@ fun CodeBlock(
 ) {
     val context = LocalContext.current
     val chatStyle = LocalChatVisualStyle.current.tokens()
-    val shape = RoundedCornerShape(AntiGemDesign.radii.md)
+    val shape = RoundedCornerShape(AgclioDesign.radii.md)
     val borderAlpha = chatStyle?.codeBorder ?: 0.10f
     var isCopied by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(0) } // 0 = Code, 1 = Preview
@@ -204,24 +204,24 @@ fun CodeBlock(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = AntiGemDesign.spacing.sm)
+            .padding(vertical = AgclioDesign.spacing.sm)
             .clip(shape)
             .background(AppColors.codeBg)
-            .then(if (borderAlpha > 0f) Modifier.border(AntiGemDesign.borders.hairline, AppColors.codeText.copy(alpha = borderAlpha), shape) else Modifier)
+            .then(if (borderAlpha > 0f) Modifier.border(AgclioDesign.borders.hairline, AppColors.codeText.copy(alpha = borderAlpha), shape) else Modifier)
     ) {
         // Header Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(AppColors.codeBg.copy(alpha = 0.95f))
-                .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs),
+                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Language Badge + Line count
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
             ) {
                 Text(
                     text = language.ifEmpty { "code" }.uppercase(),
@@ -243,7 +243,7 @@ fun CodeBlock(
                 }
             }
 
-            Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
+            Spacer(modifier = Modifier.width(AgclioDesign.spacing.xs))
 
             // Interactive Switcher: [Code | Preview] when previewable
             if (isPreviewable) {

@@ -2,7 +2,7 @@ package ai.antigem.ui.drawer
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.ArtifactSnapshot
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.ArtifactDownloadHelper
 import ai.antigem.ui.components.FullScreenImageDialog
 import ai.antigem.ui.components.LocalFileLinkHandler
@@ -66,8 +66,8 @@ fun ArtifactsDrawerContent(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = AntiGemDesign.spacing.screenHorizontal)
-            .padding(top = AntiGemDesign.spacing.screenHorizontal, bottom = AntiGemDesign.spacing.lg)
+            .padding(horizontal = AgclioDesign.spacing.screenHorizontal)
+            .padding(top = AgclioDesign.spacing.screenHorizontal, bottom = AgclioDesign.spacing.lg)
     ) {
         // V1 compact card header: pageTitle + numeric count pill + close circle button
         Row(
@@ -77,11 +77,11 @@ fun ArtifactsDrawerContent(
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 Text(
                     text = stringResource(R.string.artifacts_drawer_content_artifacts),
-                    style = AntiGemDesign.typography.pageTitle,
+                    style = AgclioDesign.typography.pageTitle,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 DsStatusPill(label = artifacts.size.toString(), numeric = true)
@@ -96,13 +96,13 @@ fun ArtifactsDrawerContent(
             )
         }
 
-        Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
+        Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
 
         if (artifacts.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = AntiGemDesign.spacing.xxl),
+                    .padding(vertical = AgclioDesign.spacing.xxl),
                 contentAlignment = Alignment.Center
             ) {
                 DsEmptyState(
@@ -116,7 +116,7 @@ fun ArtifactsDrawerContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
                 if (docArtifacts.isNotEmpty()) {
                     ArtifactGroupSection(
@@ -176,20 +176,20 @@ private fun ArtifactGroupSection(
         if (!header.isNullOrBlank()) {
             Text(
                 text = header,
-                style = AntiGemDesign.typography.sectionTitle,
+                style = AgclioDesign.typography.sectionTitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 6.dp, bottom = AntiGemDesign.spacing.sm)
+                modifier = Modifier.padding(start = 6.dp, bottom = AgclioDesign.spacing.sm)
             )
         }
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
+            shape = RoundedCornerShape(AgclioDesign.radii.cardGroup),
             color = dsGroupedCardColor(),
             border = BorderStroke(
-                AntiGemDesign.borders.hairline,
+                AgclioDesign.borders.hairline,
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
             ),
-            tonalElevation = AntiGemDesign.elevation.flat
+            tonalElevation = AgclioDesign.elevation.flat
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 items.forEachIndexed { index, artifact ->
@@ -286,7 +286,7 @@ private fun ArtifactObjectRow(
                         .clip(thumbShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .border(
-                            AntiGemDesign.borders.hairline,
+                            AgclioDesign.borders.hairline,
                             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                             thumbShape
                         ),
@@ -321,7 +321,7 @@ private fun ArtifactObjectRow(
                         .clip(iconShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .border(
-                            AntiGemDesign.borders.hairline,
+                            AgclioDesign.borders.hairline,
                             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                             iconShape
                         ),
@@ -336,7 +336,7 @@ private fun ArtifactObjectRow(
                 }
             }
 
-            Spacer(modifier = Modifier.width(AntiGemDesign.spacing.md))
+            Spacer(modifier = Modifier.width(AgclioDesign.spacing.md))
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -344,7 +344,7 @@ private fun ArtifactObjectRow(
             ) {
                 Text(
                     text = displayTitle,
-                    style = AntiGemDesign.typography.rowTitle,
+                    style = AgclioDesign.typography.rowTitle,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -372,7 +372,7 @@ private fun ArtifactObjectRow(
                         if (secondaryMeta != null) {
                             Text(
                                 text = secondaryMeta,
-                                style = AntiGemDesign.typography.rowSubtitle,
+                                style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -388,15 +388,15 @@ private fun ArtifactObjectRow(
                 onClick = onDownload,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 iconSize = 20.dp,
-                modifier = Modifier.size(AntiGemDesign.sizes.touchTarget)
+                modifier = Modifier.size(AgclioDesign.sizes.touchTarget)
             )
         }
 
         if (artifact.summary.isNotBlank()) {
-            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
             Text(
                 text = artifact.summary,
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,

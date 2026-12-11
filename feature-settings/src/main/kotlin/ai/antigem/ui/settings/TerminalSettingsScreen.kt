@@ -6,7 +6,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AppColors
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
@@ -118,7 +118,7 @@ internal fun TerminalSettingsScreen(
             .padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             SettingsSectionTitle("会话与连接")
             GroupedSettingsSurface(1) {
                 if (remoteMode) {
@@ -131,10 +131,10 @@ internal fun TerminalSettingsScreen(
                 } else {
                     Column(
                         Modifier.padding(SettingsDesign.PageGutter),
-                        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                     ) {
                         Text(stringResource(R.string.agclio_terminal_connection_mode),
-                            style = AntiGemDesign.typography.rowTitle)
+                            style = AgclioDesign.typography.rowTitle)
                         SettingsSegments(listOf(
                             false to stringResource(R.string.agclio_terminal_local),
                             true to "SSH"
@@ -191,13 +191,13 @@ internal fun TerminalSettingsScreen(
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             SettingsSectionTitle("外观与缓冲")
             SettingsContentCard {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.md))
+                        .clip(RoundedCornerShape(ai.antigem.theme.AgclioDesign.radii.md))
                         .background(ai.antigem.theme.AppColors.terminalBg)
                 ) {
                     val cursor = when (cursorStyleState) {
@@ -214,9 +214,9 @@ internal fun TerminalSettingsScreen(
                         lineHeight = (fontSizeState + 6).sp
                     )
                 }
-                Spacer(Modifier.height(AntiGemDesign.spacing.lg))
+                Spacer(Modifier.height(AgclioDesign.spacing.lg))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(R.string.settings_dialog_font_size), Modifier.weight(1f), style = AntiGemDesign.typography.rowTitle)
+                    Text(stringResource(R.string.settings_dialog_font_size), Modifier.weight(1f), style = AgclioDesign.typography.rowTitle)
                     Text("${fontSizeState} sp", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 DsSlider(
@@ -232,8 +232,8 @@ internal fun TerminalSettingsScreen(
                     valueRange = 10f..24f
                 )
                 DsHairlineDivider()
-                Spacer(Modifier.height(AntiGemDesign.spacing.md))
-                Text(stringResource(R.string.settings_dialog_cursor_style), style = AntiGemDesign.typography.rowTitle)
+                Spacer(Modifier.height(AgclioDesign.spacing.md))
+                Text(stringResource(R.string.settings_dialog_cursor_style), style = AgclioDesign.typography.rowTitle)
                 SettingsSegments(
                     listOf("BLOCK" to stringResource(R.string.settings_terminal_cursor_block), "UNDERLINE" to stringResource(R.string.settings_terminal_cursor_underline), "BAR" to stringResource(R.string.settings_terminal_cursor_bar)),
                     cursorStyleState
@@ -242,8 +242,8 @@ internal fun TerminalSettingsScreen(
                     saveTerminalPreferences(fontSizeState, style, bufferSizeState, themeState)
                 }
                 DsHairlineDivider()
-                Spacer(Modifier.height(AntiGemDesign.spacing.md))
-                Text(stringResource(R.string.settings_dialog_scrollback_buffer), style = AntiGemDesign.typography.rowTitle)
+                Spacer(Modifier.height(AgclioDesign.spacing.md))
+                Text(stringResource(R.string.settings_dialog_scrollback_buffer), style = AgclioDesign.typography.rowTitle)
                 SettingsSegments(
                     listOf(1000 to "1k", 5000 to "5k", 10000 to "10k", 20000 to "20k", 50000 to "50k", 100000 to "∞"),
                     bufferSizeState.coerceAtMost(100000)

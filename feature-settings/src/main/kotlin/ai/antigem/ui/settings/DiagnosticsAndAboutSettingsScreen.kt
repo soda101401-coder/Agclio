@@ -12,7 +12,7 @@ import ai.antigem.data.remote.BridgeInfo
 import ai.antigem.data.updater.AppUpdateInfo
 import ai.antigem.data.updater.AppUpdateManager
 import ai.antigem.data.updater.UpdateCheckWorker
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppIconImage
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.*
@@ -68,14 +68,14 @@ internal fun AboutSubScreen(
         Column(
             Modifier.fillMaxWidth().padding(vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
-            AppIconImage(contentDescription = null, modifier = Modifier.size(76.dp).clip(RoundedCornerShape(AntiGemDesign.radii.md)))
-            Text(stringResource(R.string.app_name), style = AntiGemDesign.typography.pageTitle)
+            AppIconImage(contentDescription = null, modifier = Modifier.size(76.dp).clip(RoundedCornerShape(AgclioDesign.radii.md)))
+            Text(stringResource(R.string.app_name), style = AgclioDesign.typography.pageTitle)
             Text(stringResource(R.string.settings_dialog_antigravity_mobile_hub_ai_pair_programmer),
-                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("v${AppBuildConfig.versionName} (${AppBuildConfig.versionCode})",
-                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DsSectionHeader(stringResource(R.string.settings_dialog_software_updates))
         DsSettingsGroup(2, containerColor = cardBg) { index ->
@@ -85,7 +85,7 @@ internal fun AboutSubScreen(
                     icon = DsRoundedIcons.Refresh, enabled = !checking,
                     trailing = {
                         if (checking) DsLoadingRow(stringResource(R.string.settings_dialog_checking_github))
-                        else updateStatus?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        else updateStatus?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     },
                     onClick = {
                         checking = true

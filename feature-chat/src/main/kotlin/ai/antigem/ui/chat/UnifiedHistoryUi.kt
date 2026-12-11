@@ -6,7 +6,7 @@ import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.history.UnifiedConversationStore
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.protocol.dsh.DshSessionRefCandidate
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -105,7 +105,7 @@ internal fun PendingThreadContextStrip(
                     MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
                 },
                 border = BorderStroke(
-                    width = AntiGemDesign.borders.hairline,
+                    width = AgclioDesign.borders.hairline,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 ),
             ) {
@@ -232,7 +232,7 @@ internal fun UnifiedThreadReferenceDialog(
                                 selected = false,
                                 kind = DsChoiceSurfaceKind.PICKER,
                                 onClick = { onSelectDshNativeMention(item.mention) },
-                                modifier = Modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
+                                modifier = Modifier.heightIn(min = AgclioDesign.sizes.touchTarget),
                             ) {
                                 Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                                     Text(
@@ -268,7 +268,7 @@ internal fun UnifiedThreadReferenceDialog(
                                 selected = false,
                                 kind = DsChoiceSurfaceKind.PICKER,
                                 onClick = { onAttachUnifiedThread(thread) },
-                                modifier = Modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
+                                modifier = Modifier.heightIn(min = AgclioDesign.sizes.touchTarget),
                             ) {
                                 Column(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -359,7 +359,7 @@ internal fun CrossEngineHandoffDialog(
                         kind = DsChoiceSurfaceKind.PICKER,
                         onClick = { onSelectTarget(agent, null) },
                         enabled = !busy,
-                        modifier = Modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
+                        modifier = Modifier.heightIn(min = AgclioDesign.sizes.touchTarget),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -392,7 +392,7 @@ internal fun CrossEngineHandoffDialog(
                             kind = DsChoiceSurfaceKind.PICKER,
                             onClick = { onSelectTarget(AgentKind.AGY, provider) },
                             enabled = !busy,
-                            modifier = Modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
+                            modifier = Modifier.heightIn(min = AgclioDesign.sizes.touchTarget),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -508,7 +508,7 @@ internal fun UnifiedHistoryBrowserDialog(
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                                         Text(
                                             if (isUser) stringResource(R.string.thread_history_you) else unifiedEngineDisplayName(msg.agent.ifBlank { activeSummary.primaryAgent }),
                                             fontSize = 11.sp,
@@ -558,7 +558,7 @@ internal fun UnifiedHistoryBrowserDialog(
                                 selected = false,
                                 kind = DsChoiceSurfaceKind.PICKER,
                                 onClick = { selectedSummary = thread },
-                                modifier = Modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
+                                modifier = Modifier.heightIn(min = AgclioDesign.sizes.touchTarget),
                             ) {
                                 Column(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -614,8 +614,8 @@ private fun ThreadContentDialog(
 ) {
     DsContentDialog(onDismiss = onDismiss) {
         Column(
-            modifier = Modifier.padding(AntiGemDesign.spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
+            modifier = Modifier.padding(AgclioDesign.spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
             Text(
                 title,

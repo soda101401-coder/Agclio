@@ -1,7 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.data.preferences.ChatVisualStyle
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.GeminiTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -28,7 +28,7 @@ fun ChatStylePreview(style: ChatVisualStyle) {
     GeminiTheme(darkTheme = false) {
         Surface {
             CompositionLocalProvider(LocalChatVisualStyle provides style) {
-                Column(Modifier.padding(AntiGemDesign.spacing.lg)) {
+                Column(Modifier.padding(AgclioDesign.spacing.lg)) {
                     MarkdownContent(
                         "## Build summary\nAll checks passed.\n\n" +
                             "> Review the generated files before merging.\n\n" +

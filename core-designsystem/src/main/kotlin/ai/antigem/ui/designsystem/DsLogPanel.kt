@@ -1,7 +1,7 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
@@ -38,7 +38,7 @@ fun DsLogPanel(
     containerColor: Color = dsGroupedCanvasColor(),
     fillAvailableHeight: Boolean = false,
     lineContent: @Composable (String) -> Unit = { line ->
-        Text(line, style = AntiGemDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface)
+        Text(line, style = AgclioDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface)
     }
 ) {
     val state = rememberLazyListState()
@@ -70,10 +70,10 @@ fun DsLogPanel(
             modifier = Modifier.fillMaxWidth()
                 .then(if (fillAvailableHeight) Modifier.weight(1f) else Modifier)
                 .heightIn(min = minHeight, max = maxHeight)
-                .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                .clip(RoundedCornerShape(AgclioDesign.radii.md))
                 .background(containerColor)
                 .nestedScroll(connection),
-            contentPadding = PaddingValues(AntiGemDesign.spacing.sm)
+            contentPadding = PaddingValues(AgclioDesign.spacing.sm)
         ) {
             items(lines) { line -> lineContent(line) }
         }
@@ -117,14 +117,14 @@ fun DsTextLogPanel(
     }
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Box(Modifier.fillMaxWidth().heightIn(max = maxHeight)
-            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+            .clip(RoundedCornerShape(AgclioDesign.radii.md))
             .background(dsGroupedCanvasColor())
             .nestedScroll(connection)
             .verticalScroll(state)
             .then(if (horizontal) Modifier.horizontalScroll(horizontalState) else Modifier)
-            .padding(AntiGemDesign.spacing.sm)) {
+            .padding(AgclioDesign.spacing.sm)) {
             SelectionContainer {
-                Text(text, style = AntiGemDesign.typography.codeBlock,
+                Text(text, style = AgclioDesign.typography.codeBlock,
                     color = MaterialTheme.colorScheme.onSurface, softWrap = !horizontal)
             }
         }

@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.TokenUsage
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsContentDialog
@@ -64,7 +64,7 @@ internal fun ReplyUsageLink(
     val tint = DsRoundedIcons.foreground().copy(alpha = 0.84f)
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
             .clickable(
                 role = Role.Button,
                 onClickLabel = stringResource(R.string.reply_usage_title),
@@ -76,8 +76,8 @@ internal fun ReplyUsageLink(
                     }
                 }
             )
-            .sizeIn(minWidth = AntiGemDesign.sizes.touchTarget, minHeight = AntiGemDesign.sizes.touchTarget)
-            .padding(horizontal = AntiGemDesign.spacing.xs),
+            .sizeIn(minWidth = AgclioDesign.sizes.touchTarget, minHeight = AgclioDesign.sizes.touchTarget)
+            .padding(horizontal = AgclioDesign.spacing.xs),
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -147,14 +147,14 @@ internal fun CleanStatRow(
     val rowModifier = Modifier
         .fillMaxWidth()
         .then(
-            if (onClick != null) Modifier.clip(RoundedCornerShape(AntiGemDesign.radii.xs)).clickable(onClick = onClick)
+            if (onClick != null) Modifier.clip(RoundedCornerShape(AgclioDesign.radii.xs)).clickable(onClick = onClick)
             else Modifier
         )
-        .padding(vertical = AntiGemDesign.spacing.sm)
+        .padding(vertical = AgclioDesign.spacing.sm)
     Row(
         modifier = rowModifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         Text(
             text = label,
@@ -205,14 +205,14 @@ internal fun TurnUsageDetailsBody(
     val context = LocalContext.current
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         if (nativeCounters != null) {
             val inputVal = nativeCounters["inputTokens"]?.let { formatMetricTileCount(it.toLong()) } ?: "—"
             val outputVal = nativeCounters["outputTokens"]?.let { formatMetricTileCount(it.toLong()) } ?: "—"
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 DsMetricTile(
                     label = stringResource(R.string.reply_usage_input),
@@ -228,7 +228,7 @@ internal fun TurnUsageDetailsBody(
                 )
             }
             DsGroupedCard {
-                Column(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs)) {
+                Column(Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
                     listOf(
                         "cachedReadTokens" to stringResource(R.string.reply_usage_cache_read),
                         "cachedWriteTokens" to stringResource(R.string.reply_usage_cache_write),
@@ -254,7 +254,7 @@ internal fun TurnUsageDetailsBody(
         } else if (usage != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 DsMetricTile(
                     label = stringResource(R.string.reply_usage_input),
@@ -275,7 +275,7 @@ internal fun TurnUsageDetailsBody(
                 val fraction = if (denom > 0L) (usage.cachedTokens.toDouble() / denom.toDouble()).toFloat().coerceIn(0f, 1f) else null
                 val pctLabel = fraction?.let { "${(it * 100f).toInt()}%" } ?: grouped(usage.cachedTokens)
                 DsGroupedCard {
-                    Column(Modifier.padding(AntiGemDesign.spacing.md)) {
+                    Column(Modifier.padding(AgclioDesign.spacing.md)) {
                         DsMetricBar(
                             label = stringResource(R.string.reply_usage_cache_share),
                             value = pctLabel,
@@ -298,7 +298,7 @@ internal fun TurnUsageDetailsBody(
 
             if (hasTimingGroup || hasCacheGroup || hasMetaGroup) {
                 DsGroupedCard {
-                    Column(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs)) {
+                    Column(Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
                         usage.model?.takeIf { it.isNotBlank() }?.let { model ->
                             CleanStatRow(
                                 label = stringResource(R.string.token_usage_details_sheet_model),
@@ -324,7 +324,7 @@ internal fun TurnUsageDetailsBody(
                         }
 
                         if (hasTimingGroup && hasCacheGroup) {
-                            DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs))
+                            DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.xs))
                         }
                         if (usage.reasoningTokens > 0) {
                             CleanStatRow(label = stringResource(R.string.reply_usage_reasoning), value = "${grouped(usage.reasoningTokens)} tokens")
@@ -337,7 +337,7 @@ internal fun TurnUsageDetailsBody(
                         }
 
                         if ((hasTimingGroup || hasCacheGroup) && hasMetaGroup) {
-                            DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs))
+                            DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.xs))
                         }
                         if (stepCount > 0) {
                             CleanStatRow(label = stringResource(R.string.reply_usage_steps), value = stepCount.toString())
@@ -355,7 +355,7 @@ internal fun TurnUsageDetailsBody(
             }
         } else if (responseDurationMs != null && responseDurationMs > 0L) {
             DsGroupedCard {
-                Column(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs)) {
+                Column(Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
                     CleanStatRow(stringResource(R.string.reply_usage_elapsed), formatTelemetryDuration(responseDurationMs))
                 }
             }
@@ -396,13 +396,13 @@ fun TokenUsageDetailsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(AntiGemDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+                .padding(AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 Text(
                     text = stringResource(R.string.reply_usage_title),

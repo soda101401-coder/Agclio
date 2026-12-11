@@ -34,7 +34,7 @@ import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSettingsGroup
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.data.agent.paseo.PaseoAuthMode
 import ai.antigem.data.agent.paseo.PaseoChatBackend
@@ -119,7 +119,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                     modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter)
                 )
                 Text("GitHub Releases · @getpaseo/cli", modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter, vertical = 4.dp),
-                    style = AntiGemDesign.typography.rowSubtitle)
+                    style = AgclioDesign.typography.rowSubtitle)
                 val result = choices
                 if (result == null) DsLoadingRow(stringResource(R.string.shared_tools_loading), modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
                 if (result?.isFailure == true) {
@@ -136,7 +136,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         Column {
                             Text(release)
                             if (release in installed) Text(stringResource(R.string.shared_tools_online_installed),
-                                style = AntiGemDesign.typography.rowSubtitle)
+                                style = AgclioDesign.typography.rowSubtitle)
                         }
                     }, selected = localService.version == release,
                         enabled = localService.prerequisitesReady && !localService.installing && localService.version != release,
@@ -236,7 +236,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
         if (!saved.enabled) {
             Text(
                 text = stringResource(R.string.agclio_paseo_ui_disabled),
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
@@ -319,7 +319,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 if (saved.startupPolicy == PaseoStartupPolicy.MANAGED)
                     stringResource(R.string.agclio_paseo_startup_managed)
                 else stringResource(R.string.agclio_paseo_startup_demand),
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -388,26 +388,26 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             )
             DsExpandableContent(expanded = diagnosticsExpanded) {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                    Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                 ) {
                     if (diagnostic == null) {
-                        Text(stringResource(R.string.agclio_paseo_no_diagnostics), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.agclio_paseo_no_diagnostics), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         val snapshot = diagnostic
                         Text(stringResource(R.string.agclio_paseo_diag_address,
                             stringResource(if (snapshot?.mode == PaseoConnectionMode.AUTO) R.string.agclio_paseo_auto else R.string.agclio_paseo_manual),
-                            snapshot?.endpoint.orEmpty()), style = AntiGemDesign.typography.rowSubtitle)
+                            snapshot?.endpoint.orEmpty()), style = AgclioDesign.typography.rowSubtitle)
                         Text(stringResource(R.string.agclio_paseo_diag_connection,
                             stringResource(if (snapshot?.daemonOnline == true) R.string.agclio_paseo_online else R.string.agclio_paseo_offline),
                             stringResource(if (snapshot?.handshakeSuccessful == true) R.string.agclio_paseo_success else R.string.agclio_paseo_not_success),
                             stringResource(if (snapshot?.authenticationSuccessful == true) R.string.agclio_paseo_success else R.string.agclio_paseo_unconfirmed)),
-                            style = AntiGemDesign.typography.rowSubtitle)
+                            style = AgclioDesign.typography.rowSubtitle)
                         Text(stringResource(R.string.agclio_paseo_diag_counts, snapshot?.workspaceCount ?: 0,
-                            snapshot?.agentCount ?: 0, snapshot?.providerCount ?: 0), style = AntiGemDesign.typography.rowSubtitle)
+                            snapshot?.agentCount ?: 0, snapshot?.providerCount ?: 0), style = AgclioDesign.typography.rowSubtitle)
                         snapshot?.serverVersion?.let { ver ->
                             Text(stringResource(R.string.agclio_paseo_diag_version, ver, snapshot.protocolVersion?.toString() ?: "?"),
-                                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         snapshot?.error?.let {
                             DsHintBanner(text = stringResource(R.string.agclio_paseo_diag_error, it), icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER)
@@ -453,7 +453,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                     DsEmptyState(icon = DsRoundedIcons.Hub, title = stringResource(R.string.agclio_paseo_no_hosts))
                 } else {
                     var hostMenuId by remember { mutableStateOf<String?>(null) }
-                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         hosts.forEach { host ->
                             val isSelected = selection.hostId == host.registrationId
                             SettingsContentCard {
@@ -465,7 +465,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = host.label ?: host.targetDescription,
-                                            style = AntiGemDesign.typography.rowTitle,
+                                            style = AgclioDesign.typography.rowTitle,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -474,7 +474,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                                                 host.targetDescription.takeIf { it != host.label },
                                                 host.status
                                             ).joinToString(" · "),
-                                            style = AntiGemDesign.typography.rowSubtitle,
+                                            style = AgclioDesign.typography.rowSubtitle,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -530,7 +530,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                                     }
                                 }
                                 host.error?.let {
-                                    DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(top = AntiGemDesign.spacing.sm))
+                                    DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(top = AgclioDesign.spacing.sm))
                                 }
                             }
                         }
@@ -603,7 +603,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                             model.ifBlank { profile?.model.orEmpty() }.takeIf(String::isNotBlank),
                             cwd, selection, diagnostic?.endpoint)
                     } else {
-                        Text(text = stringResource(R.string.agent_control_provider_options_hint), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+                        Text(text = stringResource(R.string.agent_control_provider_options_hint), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
                     }
                 }
             }
@@ -705,7 +705,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     if (showGuide) {
         FeatureGuideDialog(title = stringResource(R.string.agclio_paseo_guide), onDismiss = { showGuide = false }) {
             DsGroupedCard {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     DsSectionHeader(stringResource(R.string.agclio_paseo_guide_connection))
                     Hint(stringResource(R.string.agclio_paseo_guide_auto))
                     Hint(stringResource(R.string.agclio_paseo_guide_manual))
@@ -713,14 +713,14 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 }
             }
             DsGroupedCard {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     DsSectionHeader(stringResource(R.string.agclio_paseo_guide_startup))
                     Hint(stringResource(R.string.agclio_paseo_guide_demand))
                     Hint(stringResource(R.string.agclio_paseo_guide_managed))
                 }
             }
             DsGroupedCard {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     DsSectionHeader(stringResource(R.string.agclio_paseo_guide_tools))
                     Hint(stringResource(R.string.agclio_paseo_guide_tools_desc))
                 }
@@ -815,7 +815,7 @@ private fun PaseoNativeProviderOptions(
         DsHintBanner(text = it.message ?: stringResource(R.string.agent_control_provider_options_failed), tone = DsStatusTone.WARNING)
     }
     if (response != null && response.isEmpty()) {
-        Text(stringResource(R.string.agent_control_provider_options_empty), style = AntiGemDesign.typography.rowSubtitle)
+        Text(stringResource(R.string.agent_control_provider_options_empty), style = AgclioDesign.typography.rowSubtitle)
     }
     if (!response.isNullOrEmpty()) {
         val nativeById = response.associateBy { it.key }

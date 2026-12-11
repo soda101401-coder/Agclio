@@ -36,7 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.daemon.*
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
@@ -256,9 +256,9 @@ private fun GitSourceControlContent(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                .clip(RoundedCornerShape(AgclioDesign.radii.md))
                 .background(dsSoftSelectedFill())
-                .border(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(AntiGemDesign.radii.md))
+                .border(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(AgclioDesign.radii.md))
         ) {
             Row(
                 modifier = Modifier
@@ -270,9 +270,9 @@ private fun GitSourceControlContent(
                     Box {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                                .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                                 .background(dsGroupedCardColor())
-                                .border(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(AntiGemDesign.radii.sm))
+                                .border(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(AgclioDesign.radii.sm))
                                 .clickable { showBranchMenu = true }
                         ) {
                             Row(
@@ -873,12 +873,12 @@ private fun GitSourceControlContent(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                                .clip(RoundedCornerShape(AgclioDesign.radii.md))
                                 .background(dsGroupedCardColor())
                                 .border(
-                                    AntiGemDesign.borders.hairline,
+                                    AgclioDesign.borders.hairline,
                                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                    RoundedCornerShape(AntiGemDesign.radii.md)
+                                    RoundedCornerShape(AgclioDesign.radii.md)
                                 )
                                 .clickable { pullRebaseMenuOpen = true }
                         ) {
@@ -988,7 +988,7 @@ private fun GitSourceControlContent(
                     Text(if (running) remoteTitle else executionError?.first.orEmpty(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                 }
                 DsInsetBlock(
-                    radius = AntiGemDesign.radii.sm,
+                    radius = AgclioDesign.radii.sm,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 260.dp)
@@ -1245,7 +1245,7 @@ private fun GitSourceControlContent(
             onDismiss = { showCommitDialog = false }
         ) {
             DsInsetBlock(
-                radius = AntiGemDesign.radii.sm,
+                radius = AgclioDesign.radii.sm,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -1434,7 +1434,7 @@ private fun CommitLogRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp)
-            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
             .background(if (isExpanded) dsSoftSelectedFill() else Color.Transparent)
             .clickable { onToggle() }
     ) {

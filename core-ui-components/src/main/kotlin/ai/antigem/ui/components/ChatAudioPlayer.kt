@@ -2,7 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.theme.AppMotion
 
@@ -256,7 +256,7 @@ fun ChatAudioPlayer(
                             strokeWidth = 2.dp
                         )
                     } else {
-                        val reducedMotion = AntiGemDesign.reducedMotion
+                        val reducedMotion = AgclioDesign.reducedMotion
                         AnimatedContent(
                             targetState = isPlaying,
                             transitionSpec = { AppMotion.Transitions.selectionEnter(reducedMotion) togetherWith AppMotion.Transitions.selectionExit(reducedMotion) },

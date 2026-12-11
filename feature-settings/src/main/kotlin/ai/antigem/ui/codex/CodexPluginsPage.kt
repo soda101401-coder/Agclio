@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.settings.AgentCatalogText
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
@@ -396,7 +396,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
         if (d == null) {
             Column(Modifier.padding(SettingsDesign.PageGutter)) {
                 if (error != null) {
-                    Text(error, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
+                    Text(error, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.height(8.dp))
                     if (tab == 1 && !onlineRequested) {
                         DsButton(
@@ -433,9 +433,9 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (error != null) item(key = "error") {
-                Text(error, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
+                Text(error, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
             }
-            d.loadErrors.forEachIndexed { i, e -> item(key = "le$i") { Text(e, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) } }
+            d.loadErrors.forEachIndexed { i, e -> item(key = "le$i") { Text(e, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) } }
             when (tab) {
                 0 -> {
                     if (installed.isEmpty()) item(key = "none") { Hint(stringResource(R.string.codex_plugins_page_no_plugins_installed_find_some_in_discover)) }
@@ -500,7 +500,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                     }
                     item(key = "add") {
                         ClaudeCard {
-                            Text(stringResource(R.string.claude_settings_screen_add_a_marketplace), style = AntiGemDesign.typography.rowTitle)
+                            Text(stringResource(R.string.claude_settings_screen_add_a_marketplace), style = AgclioDesign.typography.rowTitle)
                             Hint(stringResource(R.string.codex_plugins_page_github_owner_repo_owner_repo_branch_or))
                             lastFailed?.let { failed ->
                                 ai.antigem.ui.settings.SetupWithAiLink(AppColors.primary) { aiSetup = failed }
@@ -568,7 +568,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(Modifier.weight(1f)) {
-                                            Text(AgentCatalogText.name(m.title), style = AntiGemDesign.typography.rowTitle)
+                                            Text(AgentCatalogText.name(m.title), style = AgclioDesign.typography.rowTitle)
                                             Hint("${m.plugins.size} 个插件" + (if (builtIn) " · Codex 内置" else "") + (if (m.title != m.name) " · ${m.name}" else ""))
                                         }
                                         Icon(if (open) DsRoundedIcons.Up else DsRoundedIcons.Down, if (open) stringResource(R.string.claude_settings_screen_hide_plugins) else stringResource(R.string.claude_settings_screen_show_plugins))
@@ -649,7 +649,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
 
 @Composable
 private fun Hint(text: String) {
-    Text(text, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -740,7 +740,7 @@ private fun PluginCard(p: CxPlugin, op: String?, action: @Composable () -> Unit)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PluginIcon(p)
             Column(Modifier.weight(1f)) {
-                Text(AgentCatalogText.name(p.title), style = AntiGemDesign.typography.rowTitle)
+                Text(AgentCatalogText.name(p.title), style = AgclioDesign.typography.rowTitle)
                 Hint(listOfNotNull(
                     p.version?.let { "v$it" },
                     p.category?.let(::localizedPluginCategory),
@@ -764,7 +764,7 @@ private fun PluginCard(p: CxPlugin, op: String?, action: @Composable () -> Unit)
             if (op != null) Progress(op)
             else if (p.installed) DsStatusPill(label = stringResource(R.string.claude_settings_screen_installed), tone = DsStatusTone.SUCCESS)
         }
-        if (p.description.isNotBlank()) Text(AgentCatalogText.description(p.description), style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
+        if (p.description.isNotBlank()) Text(AgentCatalogText.description(p.description), style = AgclioDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (op == null) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { action() }
     }

@@ -13,7 +13,7 @@ import ai.antigem.protocol.dsh.DshPluginRegistries
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
@@ -168,10 +168,10 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Agclio 共享记忆 MCP", style = AntiGemDesign.typography.rowTitle)
+                        Text("Agclio 共享记忆 MCP", style = AgclioDesign.typography.rowTitle)
                         Text(
                             "接入本地共享记忆库（~/.agclio/memory），与其他智能体互通偏好与项目约定。",
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -234,7 +234,7 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                             ) {
                                 Text(
                                     name,
-                                    style = AntiGemDesign.typography.rowTitle,
+                                    style = AgclioDesign.typography.rowTitle,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -249,7 +249,7 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                             }
                             Text(
                                 endpoint,
-                                style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                                style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -287,7 +287,7 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                         Spacer(Modifier.height(6.dp))
                         Text(
                             err,
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = AppColors.danger
                         )
                     }
@@ -303,7 +303,7 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                         }
                         Text(
                             text,
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = if (p.ok) AppColors.success else AppColors.danger
                         )
                     }
@@ -567,7 +567,7 @@ private fun DshAddMcpDialog(
                     )
                 }
                 validationError?.let {
-                    Text(it, style = AntiGemDesign.typography.rowSubtitle, color = AppColors.danger)
+                    Text(it, style = AgclioDesign.typography.rowSubtitle, color = AppColors.danger)
                 }
     }
 }
@@ -1026,14 +1026,14 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         entry.moduleName?.takeIf { it.isNotBlank() } ?: entry.entryId,
-                                        style = AntiGemDesign.typography.rowTitle,
+                                        style = AgclioDesign.typography.rowTitle,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     entry.rowId?.takeIf { it.isNotBlank() && it != entry.entryId }?.let { row ->
                                         Text(
                                             row,
-                                            style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                                            style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -1042,14 +1042,14 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                                     entry.phase?.takeIf { it.isNotBlank() }?.let { phase ->
                                         Text(
                                             phase,
-                                            style = AntiGemDesign.typography.rowSubtitle,
+                                            style = AgclioDesign.typography.rowSubtitle,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     entry.diagnostic?.takeIf { it.isNotBlank() }?.let { diagnostic ->
                                         Text(
                                             diagnostic,
-                                            style = AntiGemDesign.typography.rowSubtitle,
+                                            style = AgclioDesign.typography.rowSubtitle,
                                             color = AppColors.danger
                                         )
                                     }
@@ -1130,7 +1130,7 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                                 ) {
                                     Text(
                                         plugin.displayTitle,
-                                        style = AntiGemDesign.typography.rowTitle,
+                                        style = AgclioDesign.typography.rowTitle,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1147,13 +1147,13 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                                 }
                                 Text(
                                     plugin.name,
-                                    style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                                    style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 plugin.description?.takeIf { it.isNotBlank() }?.let { desc ->
-                                    Text(desc, style = AntiGemDesign.typography.rowSubtitle)
+                                    Text(desc, style = AgclioDesign.typography.rowSubtitle)
                                 }
                             }
                             if (!isInstalled) {
@@ -1305,7 +1305,7 @@ private fun DshBundleCard(
                 ) {
                     Text(
                         bundle.displayTitle,
-                        style = AntiGemDesign.typography.rowTitle,
+                        style = AgclioDesign.typography.rowTitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1318,13 +1318,13 @@ private fun DshBundleCard(
                 }
                 Text(
                     bundle.name,
-                    style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                    style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 bundle.description?.takeIf { it.isNotBlank() }?.let { desc ->
-                    Text(desc, style = AntiGemDesign.typography.rowSubtitle)
+                    Text(desc, style = AgclioDesign.typography.rowSubtitle)
                 }
                 bundle.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
                     val readableErr = when (err) {
@@ -1332,7 +1332,7 @@ private fun DshBundleCard(
                         "missing-dependency" -> "缺少运行依赖"
                         else -> err
                     }
-                    Text(readableErr, style = AntiGemDesign.typography.rowSubtitle, color = AppColors.danger)
+                    Text(readableErr, style = AgclioDesign.typography.rowSubtitle, color = AppColors.danger)
                 }
             }
             DsSwitch(
@@ -1363,27 +1363,27 @@ private fun DshBundleCard(
                 if (account.statusText.isNotBlank()) {
                     Text(
                         account.statusText,
-                        style = AntiGemDesign.typography.rowSubtitle
+                        style = AgclioDesign.typography.rowSubtitle
                     )
                 }
                 account.detail?.takeIf { it.isNotBlank() }?.let { detail ->
                     Text(
                         detail,
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 account.noticeText?.takeIf { it.isNotBlank() }?.let { notice ->
                     Text(
                         notice,
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = AppColors.success
                     )
                 }
                 account.failureText?.takeIf { it.isNotBlank() }?.let { failure ->
                     Text(
                         failure,
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = AppColors.danger
                     )
                 }
@@ -1425,7 +1425,7 @@ private fun DshBundleCard(
             ) {
                 Text(
                     "可更新到 v$latestVersion",
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.weight(1f))
@@ -1516,7 +1516,7 @@ private fun DshInstallPluginDialog(
             label = "npm 包名或 Git 地址",
             placeholder = "例如 @scope/dsh-plugin 或 github:user/repo"
         )
-        Text("安装源", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("安装源", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         DsSlidingSelector(
             options = listOf(
                 DsSegmentOption(0, "国内镜像"),
@@ -1555,10 +1555,10 @@ internal fun DshSkillsPage(backend: DshChatBackend) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("DSH 运行时已加载技能", style = AntiGemDesign.typography.rowTitle)
+                        Text("DSH 运行时已加载技能", style = AgclioDesign.typography.rowTitle)
                         Text(
                             "包含内置技能、已启用插件技能与本地目录技能，在聊天框输入 / 可直接调用",
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -1581,13 +1581,13 @@ internal fun DshSkillsPage(backend: DshChatBackend) {
                         ) {
                             Text(
                                 "/${skill.name}",
-                                style = AntiGemDesign.typography.rowTitle.copy(fontFamily = FontFamily.Monospace)
+                                style = AgclioDesign.typography.rowTitle.copy(fontFamily = FontFamily.Monospace)
                             )
                             val desc = skill.description.ifBlank { skill.whenToUse.orEmpty() }
                             if (desc.isNotBlank()) {
                                 Text(
                                     desc,
-                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    style = AgclioDesign.typography.rowSubtitle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -1618,7 +1618,7 @@ internal fun DshNotConnectedCard(
                 isStarting -> "正在启动本地 DSH 引擎"
                 else -> "DSH 引擎尚未连接"
             },
-            style = AntiGemDesign.typography.rowTitle
+            style = AgclioDesign.typography.rowTitle
         )
         Spacer(Modifier.height(4.dp))
         Text(
@@ -1628,7 +1628,7 @@ internal fun DshNotConnectedCard(
                 !runtimeStatus.error.isNullOrBlank() -> "$subtitle\n最近错误：${runtimeStatus.error}"
                 else -> subtitle
             },
-            style = AntiGemDesign.typography.rowSubtitle,
+            style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(10.dp))

@@ -1,6 +1,6 @@
 package ai.antigem.ui.components
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.ui.designsystem.*
 import android.content.res.Configuration
@@ -27,8 +27,8 @@ private fun AgentRequestPreview() {
         val options = listOf("原生导航", "自定义导航", "其他方案")
         var other by remember { mutableStateOf("") }
         DsPageFrame(header = { DsTopBar("Codex", DsIconKind.Back.vector, "返回", {}) }) {
-            Column(Modifier.fillMaxSize().padding(AntiGemDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+            Column(Modifier.fillMaxSize().padding(AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                 DsAnchoredChoiceRow("演示场景",
                     listOf(DsSegmentOption(false, "权限审批"), DsSegmentOption(true, "Agent 提问")),
                     question, { question = it; decision = null })
@@ -45,9 +45,9 @@ private fun AgentRequestPreview() {
                             DsButton("始终允许此类操作（示例）", { decision = "已选择长期授权（演示）" },
                                 Modifier.fillMaxWidth(), DsButtonKind.TEXT)
                         }) {
-                        Surface(color = dsGroupedCanvasColor(), shape = androidx.compose.foundation.shape.RoundedCornerShape(AntiGemDesign.radii.md)) {
-                            Text("./gradlew assembleDebug", Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md),
-                                style = AntiGemDesign.typography.codeBlock)
+                        Surface(color = dsGroupedCanvasColor(), shape = androidx.compose.foundation.shape.RoundedCornerShape(AgclioDesign.radii.md)) {
+                            Text("./gradlew assembleDebug", Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md),
+                                style = AgclioDesign.typography.codeBlock)
                         }
                         DsDisclosureHeader("操作详情", expanded, { expanded = !expanded }, compact = true)
                         DsExpandableContent(expanded) { Text("~/projects/Agclio") }
@@ -67,7 +67,7 @@ private fun AgentRequestPreview() {
                     }
                 }
                 DsGroupedCard {
-                    Text("继续交代任务…", Modifier.padding(AntiGemDesign.spacing.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("继续交代任务…", Modifier.padding(AgclioDesign.spacing.lg), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

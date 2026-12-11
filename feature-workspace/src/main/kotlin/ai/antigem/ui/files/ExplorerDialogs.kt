@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.files.*
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -120,14 +120,14 @@ private fun PlaceRow(icon: ImageVector, name: String, path: String, active: Bool
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+            .clip(RoundedCornerShape(AgclioDesign.radii.md))
             .background(if (active) dsSoftSelectedFill() else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, null, tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.settingsSize))
-        Spacer(Modifier.width(AntiGemDesign.spacing.md))
+        Spacer(Modifier.width(AgclioDesign.spacing.md))
         Column(Modifier.weight(1f)) {
             Text(name, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (total > 0) {
@@ -307,7 +307,7 @@ internal fun OpenWithSheet(
         skipPartiallyExpanded = true
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = AntiGemDesign.spacing.lg).padding(bottom = AntiGemDesign.spacing.xl)) {
+            .padding(horizontal = AgclioDesign.spacing.lg).padding(bottom = AgclioDesign.spacing.xl)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 EntryIcon(entry, 44.dp, thumbnails = true)
                 Spacer(Modifier.width(12.dp))
@@ -333,13 +333,13 @@ internal fun OpenWithSheet(
             }
             if (canRemember) {
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm))
-                        .padding(vertical = AntiGemDesign.spacing.xs),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                        .padding(vertical = AgclioDesign.spacing.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     DsCheckbox(checked = remember, onCheckedChange = { remember = it })
                     Text(stringResource(R.string.explorer_dialogs_always_open_files_this_way, ext.toString()),
-                        style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f).clickable { remember = !remember })
+                        style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f).clickable { remember = !remember })
                 }
             }
         }
@@ -365,7 +365,7 @@ internal fun DeleteConfirmDialog(entries: List<ExplorerEntry>, onConfirm: () -> 
         confirmEnabled = !needsAck || ack
     ) {
         if (entries.size > 1) {
-            DsInsetBlock(radius = AntiGemDesign.radii.md, modifier = Modifier.fillMaxWidth()) {
+            DsInsetBlock(radius = AgclioDesign.radii.md, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     entries.take(4).forEach { e ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -702,13 +702,13 @@ internal fun ViewOptionsContent(
     onForgetChoices: () -> Unit,
     rememberedCount: Int
 ) {
-    Column(Modifier.widthIn(min = 220.dp), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+    Column(Modifier.widthIn(min = 220.dp), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
         Text(stringResource(R.string.explorer_dialogs_sort_view),
-            style = AntiGemDesign.typography.rowTitle,
-            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm))
+            style = AgclioDesign.typography.rowTitle,
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm))
         Text(stringResource(R.string.explorer_dialogs_sort_by),
-            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.md))
+            style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md))
         SortBy.entries.forEach { sort ->
             DsActionItem(
                 text = { Text(stringResource(when (sort) {
@@ -728,10 +728,10 @@ internal fun ViewOptionsContent(
             )
         }
         DsHairlineDivider()
-        Column(Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.md),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             Text(stringResource(R.string.agclio_explorer_sort_direction),
-                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             DsSlidingSelector(
                 options = listOf(
                     DsSegmentOption(false, stringResource(R.string.explorer_dialogs_ascending)),
@@ -740,7 +740,7 @@ internal fun ViewOptionsContent(
                 modifier = Modifier.fillMaxWidth(), equalWidth = true, style = DsSlidingSelectorStyle.HighContrast
             )
             Text(stringResource(R.string.explorer_dialogs_layout),
-                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             DsSlidingSelector(
                 options = listOf(
                     DsSegmentOption(false, stringResource(R.string.explorer_dialogs_list)),

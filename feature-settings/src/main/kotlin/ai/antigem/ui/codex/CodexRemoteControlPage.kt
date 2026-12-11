@@ -1,7 +1,7 @@
 package ai.antigem.ui.codex
 
 import ai.antigem.data.agent.codex.CodexChatBackend
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.rememberSettingsOperation
@@ -79,9 +79,9 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         SettingsContentCard {
-            Text("官方远程控制", style = AntiGemDesign.typography.rowTitle)
+            Text("官方远程控制", style = AgclioDesign.typography.rowTitle)
             Text("允许通过 OpenAI 官方服务访问当前连接的 Codex 主机。与 Paseo 和云端任务相互独立。",
-                style = AntiGemDesign.typography.rowSubtitle)
+                style = AgclioDesign.typography.rowSubtitle)
             status?.let {
                 Text(when (it.status) {
                     "disabled" -> "已关闭"
@@ -89,8 +89,8 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
                     "connected" -> "已连接"
                     "errored" -> "连接错误"
                     else -> it.status
-                }, style = AntiGemDesign.typography.rowTitle)
-                if (it.serverName.isNotBlank()) Text(it.serverName, style = AntiGemDesign.typography.rowSubtitle)
+                }, style = AgclioDesign.typography.rowTitle)
+                if (it.serverName.isNotBlank()) Text(it.serverName, style = AgclioDesign.typography.rowSubtitle)
                 if (it.status in setOf("disabled", "connecting", "connected", "errored")) {
                     val enable = it.status == "disabled"
                     DsButton(text = if (enable) "启用" else "关闭远程控制", kind = DsButtonKind.SECONDARY,
@@ -101,13 +101,13 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
         }
         if (status?.status == "connected" && !status?.environmentId.isNullOrBlank()) {
             SettingsContentCard {
-                Text("配对新设备", style = AntiGemDesign.typography.rowTitle)
+                Text("配对新设备", style = AgclioDesign.typography.rowTitle)
                 Text("仅在受信任设备上输入配对码。配对码不会保存到应用配置。",
-                    style = AntiGemDesign.typography.rowSubtitle)
+                    style = AgclioDesign.typography.rowSubtitle)
                 pairing?.let { active ->
                     if (active.expiresAt > now) {
                         SelectionContainer { Text(active.manualCode, style = MaterialTheme.typography.titleLarge) }
-                        Text("剩余 ${(active.expiresAt - now).coerceAtLeast(0)} 秒", style = AntiGemDesign.typography.rowSubtitle)
+                        Text("剩余 ${(active.expiresAt - now).coerceAtLeast(0)} 秒", style = AgclioDesign.typography.rowSubtitle)
                         DsButton(text = "检查配对结果", kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), enabled = !busy,
                             onClick = { operation {
                                 backend.nativeRemotePairingClaimed(active).onSuccess { claimed ->
@@ -135,16 +135,16 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
                     } })
             }
             SettingsContentCard {
-                Text("授权设备", style = AntiGemDesign.typography.rowTitle)
+                Text("授权设备", style = AgclioDesign.typography.rowTitle)
                 if (busy && devices == null) DsLoadingRow(label = "正在读取设备…")
                 if (!busy && devices?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Device, title = "暂无授权设备", kind = DsEmptyStateKind.INLINE)
                 if (!busy && devices == null) DsHintBanner(text = "设备列表未加载")
                 devices.orEmpty().forEach { device ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(device.name, style = AntiGemDesign.typography.rowTitle)
+                            Text(device.name, style = AgclioDesign.typography.rowTitle)
                             Text(listOfNotNull(device.device, device.platform).joinToString(" · "),
-                                style = AntiGemDesign.typography.rowSubtitle)
+                                style = AgclioDesign.typography.rowSubtitle)
                         }
                         DsButton(text = "撤销", kind = DsButtonKind.SECONDARY, enabled = !busy,
                             onClick = { revokeConfirmation = device })

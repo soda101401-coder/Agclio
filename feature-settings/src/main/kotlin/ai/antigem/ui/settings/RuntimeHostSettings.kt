@@ -2,7 +2,7 @@ package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.*
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.toVisualStatus
 import ai.antigem.ui.designsystem.DsConnectionNotice
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -119,7 +119,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             else R.string.runtime_host_background)
         val wakeText = stringResource(if (status.wakeHeld) R.string.runtime_host_wake_on else R.string.runtime_host_wake_off)
         Text(stringResource(R.string.runtime_host_status, status.servicePid, status.activeCount,
-            foregroundText, wakeText), style = AntiGemDesign.typography.rowSubtitle)
+            foregroundText, wakeText), style = AgclioDesign.typography.rowSubtitle)
     }
     val connectionBusy = initialConnecting || busy
     if (connectionBusy && !connected) {
@@ -134,7 +134,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         )
     }
     if (connected) error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
-    requested?.let { Text(stringResource(R.string.runtime_host_pending, it), style = AntiGemDesign.typography.rowSubtitle) }
+    requested?.let { Text(stringResource(R.string.runtime_host_pending, it), style = AgclioDesign.typography.rowSubtitle) }
 
     val targets = buildList {
         if (AndroidHostRuntime.available() && AndroidHostRuntime.rustAvailable(context))
@@ -198,7 +198,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     val recentLocal = localExecutions.filterNot { it in activeLocal }.take(8)
     val visibleLocal = activeLocal + recentLocal
     if (visibleLocal.isEmpty()) Text(stringResource(R.string.runtime_local_executions_empty),
-        style = AntiGemDesign.typography.rowSubtitle)
+        style = AgclioDesign.typography.rowSubtitle)
     if (visibleLocal.isNotEmpty()) DsSettingsGroup(visibleLocal.size, containerColor = cardBg) { index ->
         val item = visibleLocal[index]
         val phase = stringResource(when (item.phase) {
@@ -241,9 +241,9 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     DsSectionHeader(stringResource(R.string.runtime_native_inventory_title))
     val nativeRows = nativeInventory?.entries
     if (hostGeneration == null) Text(stringResource(R.string.runtime_native_host_unavailable),
-        style = AntiGemDesign.typography.rowSubtitle)
+        style = AgclioDesign.typography.rowSubtitle)
     else if (nativeRows == null) Text(stringResource(R.string.runtime_host_unknown),
-        style = AntiGemDesign.typography.rowSubtitle)
+        style = AgclioDesign.typography.rowSubtitle)
     else if (nativeRows.isNotEmpty()) DsSettingsGroup(nativeRows.size, containerColor = cardBg) { index ->
         val row = nativeRows[index]
         val name = when (row.agent) {
@@ -304,7 +304,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                     DsSettingsRow(title = session.executor, subtitle = stringResource(session.phase.runtimeHostStatusRes(connected)),
                         icon = DsRoundedIcons.Terminal)
                 }
-                session.executionId?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+                session.executionId?.let { Text(it, style = AgclioDesign.typography.rowSubtitle) }
                 session.detail?.let { Hint(it) }
                 if (session.outputTail.isNotEmpty()) {
                     DsDisclosureHeader(

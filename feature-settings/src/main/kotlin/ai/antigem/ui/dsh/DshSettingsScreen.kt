@@ -17,7 +17,7 @@ import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.protocol.dsh.DshAccountBalance
 import ai.antigem.protocol.dsh.DshAccountWallet
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.cloud.OnAppResume
@@ -296,7 +296,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
                         SelectionContainer {
                             Text(
                                 text = tailLogs.joinToString("\n"),
-                                style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                                style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 8,
                                 overflow = TextOverflow.Ellipsis
@@ -318,7 +318,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
                         SelectionContainer {
                             Text(
                                 text = url,
-                                style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                                style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -443,7 +443,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
                 ) {
                     Text(
                         text = notice.title.ifBlank { "DeepSeek 官方通知" },
-                        style = AntiGemDesign.typography.rowTitle,
+                        style = AgclioDesign.typography.rowTitle,
                         modifier = Modifier.weight(1f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -458,7 +458,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = notice.body,
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -551,7 +551,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     stringResource(R.string.agent_secondary_dsh_key_connect),
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -646,7 +646,7 @@ private fun DshServerPage(backend: DshChatBackend) {
                     Text(
                         runtimeStatus.recentLogs.lastOrNull()
                             ?: stringResource(R.string.component_transfer_waiting_packages),
-                        style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                        style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -712,7 +712,7 @@ private fun DshServerPage(backend: DshChatBackend) {
         if (metaLines.isNotEmpty()) {
             AgentSettingsDetails(stringResource(R.string.agclio_agent_cli_details), DsRoundedIcons.Terminal) {
                 SelectionContainer {
-                    Text(metaLines.joinToString("\n"), style = AntiGemDesign.typography.codeInline)
+                    Text(metaLines.joinToString("\n"), style = AgclioDesign.typography.codeInline)
                 }
             }
         }
@@ -846,12 +846,12 @@ private fun DshServerPage(backend: DshChatBackend) {
         // 4. Recent Logs
         if (runtimeStatus.recentLogs.isNotEmpty()) {
             SettingsContentCard {
-                Text("最近引擎日志", style = AntiGemDesign.typography.rowTitle)
+                Text("最近引擎日志", style = AgclioDesign.typography.rowTitle)
                 Spacer(Modifier.height(8.dp))
                 SelectionContainer {
                     Text(
                         runtimeStatus.recentLogs.takeLast(24).joinToString("\n"),
-                        style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                        style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

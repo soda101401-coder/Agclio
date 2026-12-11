@@ -21,7 +21,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.local.LinuxEnvironmentBackups
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LinuxTerminalRuntime
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -109,7 +109,7 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
 
     DsHintBanner(text = stringResource(R.string.linux_backup_warning), tone = DsStatusTone.WARNING)
 
-    if (visible.isEmpty()) Text(stringResource(R.string.linux_backup_empty), style = AntiGemDesign.typography.rowSubtitle)
+    if (visible.isEmpty()) Text(stringResource(R.string.linux_backup_empty), style = AgclioDesign.typography.rowSubtitle)
     else DsSettingsGroup(visible.size, containerColor = cardBg) { index ->
         val item = visible[index]
         DsSettingsRow(
@@ -122,8 +122,8 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
     selected?.let { item ->
         Text(stringResource(R.string.linux_backup_details,
             item.distro.title, item.entries.toString(), Formatter.formatFileSize(context, item.bytes),
-            item.image, item.sha256, item.source), style = AntiGemDesign.typography.rowSubtitle)
-        Text(stringResource(R.string.linux_backup_unknown), style = AntiGemDesign.typography.rowSubtitle)
+            item.image, item.sha256, item.source), style = AgclioDesign.typography.rowSubtitle)
+        Text(stringResource(R.string.linux_backup_unknown), style = AgclioDesign.typography.rowSubtitle)
     }
     val actions = mutableListOf<Pair<String, () -> Unit>>()
     if (busy) {
@@ -171,10 +171,10 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
         progress.total?.takeIf { it > 0 }?.let { totalBytes ->
             DsProgressRing(progress = (progress.bytes.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f), showPercent = true)
         }
-        Text(stringResource(R.string.linux_backup_working, phase, bytes + total), style = AntiGemDesign.typography.rowSubtitle)
+        Text(stringResource(R.string.linux_backup_working, phase, bytes + total), style = AgclioDesign.typography.rowSubtitle)
     }
     error?.let { DsHintBanner(text = stringResource(R.string.linux_backup_failed, it), tone = DsStatusTone.WARNING) }
-    outcome?.let { Text(stringResource(it), style = AntiGemDesign.typography.rowSubtitle) }
+    outcome?.let { Text(stringResource(it), style = AgclioDesign.typography.rowSubtitle) }
 
     confirmation?.let { request ->
         val title = stringResource(when (request.operation) {

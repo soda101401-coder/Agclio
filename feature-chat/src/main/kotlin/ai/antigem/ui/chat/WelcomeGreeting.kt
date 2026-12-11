@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.AppIconImage
 import androidx.compose.animation.core.animateFloatAsState
@@ -114,12 +114,12 @@ internal fun ChatWelcome() {
     val index = welcomeCopyIndex(now.toLocalDate(), copy.size / 2)
     val rotation by animateFloatAsState(
         targetValue = if (moment.easterEgg) 15f else 0f,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.EMPHASIZED, AntiGemDesign.reducedMotion),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.EMPHASIZED, AgclioDesign.reducedMotion),
         label = "welcome_mark"
     )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         AppIconImage(
             contentDescription = stringResource(R.string.app_name),
@@ -141,7 +141,7 @@ internal fun ChatWelcome() {
         )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
             Text(
                 text = copy[index],
@@ -167,7 +167,7 @@ internal fun PaseoChatWelcome(seed: String) {
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         AppIconImage(
             contentDescription = stringResource(R.string.app_name),
@@ -176,7 +176,7 @@ internal fun PaseoChatWelcome(seed: String) {
         )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
             Text(
                 text = copy[index],

@@ -8,7 +8,7 @@ import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeHostClient
 import ai.antigem.data.local.RuntimeHostKind
 import ai.antigem.data.local.RuntimeHostPhase
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.terminalServiceVisualStatus
 import ai.antigem.ui.components.terminalSessionTone
 import ai.antigem.ui.components.toVisualStatus
@@ -263,7 +263,7 @@ private fun WorkspaceRuntimeRow(
         Modifier.fillMaxWidth().heightIn(min = 36.dp)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
         Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             maxLines = 2, overflow = TextOverflow.Ellipsis)

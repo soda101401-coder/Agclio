@@ -1,6 +1,6 @@
 package ai.antigem.ui.designsystem
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.bouncyVerticalScroll
 import androidx.compose.foundation.ScrollState
@@ -48,9 +48,9 @@ fun SettingsRowList(
     cardBg: Color,
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
-    horizontalPadding: Dp = AntiGemDesign.spacing.lg,
-    verticalPadding: Dp = AntiGemDesign.spacing.lg,
-    groupSpacing: Dp = AntiGemDesign.spacing.xxl,
+    horizontalPadding: Dp = AgclioDesign.spacing.lg,
+    verticalPadding: Dp = AgclioDesign.spacing.lg,
+    groupSpacing: Dp = AgclioDesign.spacing.xxl,
     edgeToEdgeBottom: Boolean = true,
     groupLabels: List<String?> = emptyList(),
     collapsibleLabel: String? = null,
@@ -81,7 +81,7 @@ fun SettingsRowList(
                     DsExpandableContent(expanded = expanded) {
                         Column {
                             collapsibleItems.forEach { item ->
-                                DsHairlineDivider(Modifier.padding(horizontal = AntiGemDesign.spacing.lg))
+                                DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
                                 SettingsRow(item)
                             }
                         }
@@ -95,7 +95,7 @@ fun SettingsRowList(
 @Composable
 fun SettingsRowGroup(items: List<SettingsRowItem>, cardBg: Color, label: String? = null) {
     if (items.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         if (!label.isNullOrBlank()) DsSectionHeader(label)
         DsSettingsGroup(count = items.size, containerColor = cardBg) { index ->
             SettingsRow(items[index])
@@ -133,7 +133,7 @@ private fun SettingsRow(item: SettingsRowItem) {
                     }
                     Text(
                         text = item.value,
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

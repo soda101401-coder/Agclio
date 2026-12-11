@@ -4,7 +4,7 @@ import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.rememberSettingsOperation
@@ -67,20 +67,20 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
     SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("已保存的始终允许规则", style = AntiGemDesign.typography.rowTitle)
+                Text("已保存的始终允许规则", style = AgclioDesign.typography.rowTitle)
                 Text(
                     permissions?.let { "${it.size} 条项目规则" } ?: "OpenCode 原生项目授权",
-                    style = AntiGemDesign.typography.rowSubtitle
+                    style = AgclioDesign.typography.rowSubtitle
                 )
             }
         }
         Text(
             directory?.let { "当前工作区 · $it" } ?: "当前默认工作区",
-            style = AntiGemDesign.typography.rowSubtitle
+            style = AgclioDesign.typography.rowSubtitle
         )
         Text(
             "规则由审批时选择“始终允许”后写入 OpenCode 当前项目。这里可以编辑或撤销已有规则；上方权限模式仍独立控制新会话的默认审批策略。",
-            style = AntiGemDesign.typography.rowSubtitle
+            style = AgclioDesign.typography.rowSubtitle
         )
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (loading && permissions == null) DsLoadingRow(label = "正在读取项目权限规则…")
@@ -101,10 +101,10 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                         "deny" -> "拒绝"
                         else -> rule.action
                     }
-                    Text(actionLabel, style = AntiGemDesign.typography.rowTitle)
+                    Text(actionLabel, style = AgclioDesign.typography.rowTitle)
                     Text(
                         rule.resource.ifBlank { "全部资源" },
-                        style = AntiGemDesign.typography.rowSubtitle
+                        style = AgclioDesign.typography.rowSubtitle
                     )
                 }
                 DsButton(

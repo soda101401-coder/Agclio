@@ -6,7 +6,7 @@ import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigTarget
 import ai.antigem.data.context.GlobalContext
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -159,7 +159,7 @@ fun ProjectContextSheet(
             ) {
                 Text(
                     text = if (pathCopied) copiedLabel else cleanWorkspace,
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

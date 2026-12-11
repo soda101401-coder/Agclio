@@ -86,16 +86,16 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
     DsModalDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.85f),
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            shape = RoundedCornerShape(AgclioDesign.radii.sheet),
             color = dsGroupedCardColor(),
-            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant)
+            border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant)
         ) {
-            Column(Modifier.fillMaxSize().padding(AntiGemDesign.spacing.md)) {
+            Column(Modifier.fillMaxSize().padding(AgclioDesign.spacing.md)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val tone = status.toDsStatusTone()
                     Column(Modifier.weight(1f)) {
                         Text(if (remote) stringResource(R.string.local_server_output_dialog_server_logs_ssh)
-                            else if (local) "本地运行服务" else "外部服务", style = AntiGemDesign.typography.rowTitle)
+                            else if (local) "本地运行服务" else "外部服务", style = AgclioDesign.typography.rowTitle)
                         DsStatusPill(label = if (!local && !remote) "外部连接" else if (status is LocalServerStatus.Error) "错误" else statusText,
                             tone = if (!local && !remote) DsStatusTone.NEUTRAL else tone, lifecycleDot = true)
                     }
@@ -105,28 +105,28 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                             val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
                                 as? android.content.ClipboardManager
                             clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Service diagnostics", content))
-                        }, modifier = Modifier.size(AntiGemDesign.sizes.touchTarget))
+                        }, modifier = Modifier.size(AgclioDesign.sizes.touchTarget))
                     if ((local || remote) && (status is LocalServerStatus.Running || status is LocalServerStatus.Starting)) {
                         DsIconButton(icon = DsRoundedIcons.Stop,
                             label = stringResource(R.string.local_server_output_dialog_stop_server),
                             onClick = { if (remote && AuthPreferences.currentRemoteMode) LocalServerManager.stopServer()
                                 else if (local && !AuthPreferences.isRemoteEndpoint()) confirmStop = true },
-                            modifier = Modifier.size(AntiGemDesign.sizes.touchTarget), tint = AppColors.danger)
+                            modifier = Modifier.size(AgclioDesign.sizes.touchTarget), tint = AppColors.danger)
                     } else if (local || remote) {
                         DsIconButton(icon = DsRoundedIcons.Play,
                             label = stringResource(R.string.local_server_output_dialog_start_server),
                             onClick = { if (remote && AuthPreferences.currentRemoteMode) LocalServerManager.restartServer(context)
                                 else if (local && !AuthPreferences.isRemoteEndpoint()) LocalServerManager.startRustHost(context) },
                             enabled = status !is LocalServerStatus.Stopping,
-                            modifier = Modifier.size(AntiGemDesign.sizes.touchTarget))
+                            modifier = Modifier.size(AgclioDesign.sizes.touchTarget))
                     }
                     DsIconButton(icon = DsRoundedIcons.Close,
                         label = stringResource(R.string.accounts_ui_close), onClick = onDismiss,
-                        modifier = Modifier.size(AntiGemDesign.sizes.touchTarget))
+                        modifier = Modifier.size(AgclioDesign.sizes.touchTarget))
                 }
                 Spacer(Modifier.height(10.dp))
                 if (remote) {
-                    Surface(Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                    Surface(Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(AgclioDesign.radii.md),
                         color = AppColors.terminalBg, border = BorderStroke(1.dp, AppColors.editorBorder)) {
                         Column(Modifier.fillMaxSize().padding(10.dp).verticalScroll(rememberScrollState())) {
                             SelectionContainer {
@@ -139,7 +139,7 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                     DsHintBanner(text = content)
                 } else {
                     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         DsSectionHeader("Rust Bridge", subtitle = connection.generation?.let { "宿主代次：$it" } ?: "宿主身份未确认")
                         if (status is LocalServerStatus.Error) DsHintBanner(text = statusText, tone = DsStatusTone.DANGER)
                         if (hub.selected) {

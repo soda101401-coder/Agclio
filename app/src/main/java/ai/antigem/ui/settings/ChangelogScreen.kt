@@ -48,7 +48,7 @@ import ai.antigem.data.changelog.ChangeKind
 import ai.antigem.data.changelog.ChangeLine
 import ai.antigem.data.changelog.Changelog
 import ai.antigem.data.changelog.ChangelogVersion
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsGroupedCard
@@ -125,10 +125,10 @@ fun ChangelogScreen(cardBg: Color, cardBorder: BorderStroke) {
 private fun HeroCard(releases: Int, changes: Int, since: String?, latest: ChangelogVersion?) {
     val upToDate = latest == null || latest.versionCode <= BuildConfig.VERSION_CODE
     DsCard {
-        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(AntiGemDesign.sizes.touchTarget).clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                    Modifier.size(AgclioDesign.sizes.touchTarget).clip(RoundedCornerShape(AgclioDesign.radii.md))
                         .background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center
                 ) {
@@ -136,10 +136,10 @@ private fun HeroCard(releases: Int, changes: Int, since: String?, latest: Change
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.changelog_screen_what_s_new), style = AntiGemDesign.typography.pageTitle)
+                    Text(stringResource(R.string.changelog_screen_what_s_new), style = AgclioDesign.typography.pageTitle)
                     Text(
                         if (upToDate) stringResource(R.string.changelog_screen_you_re_on_v_the_latest, BuildConfig.VERSION_NAME.toString()) else stringResource(R.string.changelog_screen_you_re_on_v, BuildConfig.VERSION_NAME.toString()),
-                        style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -208,7 +208,7 @@ private fun TimelineDot(version: ChangelogVersion, modifier: Modifier) {
     val primary = MaterialTheme.colorScheme.primary
     val surface = MaterialTheme.colorScheme.surface
     Box(modifier.size(16.dp), contentAlignment = Alignment.Center) {
-        if (version.isLatest && !AntiGemDesign.reducedMotion) {
+        if (version.isLatest && !AgclioDesign.reducedMotion) {
             val pulse = rememberInfiniteTransition(label = "latestPulse")
             val scale by pulse.animateFloat(1f, 2.1f, infiniteRepeatable(tween(AppMotion.Durations.RELEASE_MARKER_CYCLE, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "scale")
             val alpha by pulse.animateFloat(0.45f, 0f, infiniteRepeatable(tween(AppMotion.Durations.RELEASE_MARKER_CYCLE, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "alpha")
@@ -244,9 +244,9 @@ private fun VersionCard(
     val chevron by AppMotion.disclosureRotation(expanded)
 
     DsGroupedCard(modifier = modifier, containerColor = cardBg) {
-        Column(Modifier.clickable(onClick = onToggle).padding(AntiGemDesign.spacing.md)) {
+        Column(Modifier.clickable(onClick = onToggle).padding(AgclioDesign.spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("v${version.versionName}", style = AntiGemDesign.typography.rowTitle)
+                Text("v${version.versionName}", style = AgclioDesign.typography.rowTitle)
                 Spacer(Modifier.width(8.dp))
                 if (version.isLatest) VersionBadge("最新", primary)
                 if (version.isInstalled) {
@@ -256,7 +256,7 @@ private fun VersionCard(
                 Spacer(Modifier.weight(1f))
                 Icon(
                     DsRoundedIcons.Right, if (expanded) stringResource(R.string.agent_tool_call_card_collapse) else stringResource(R.string.agent_tool_call_card_expand),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(AntiGemDesign.iconSizes.md).rotate(chevron)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(AgclioDesign.iconSizes.md).rotate(chevron)
                 )
             }
             Spacer(Modifier.height(3.dp))
@@ -304,13 +304,13 @@ private fun KindSummary(version: ChangelogVersion) {
 private fun ChangeRow(text: String, kind: ChangeKind) {
     Row(verticalAlignment = Alignment.Top) {
         Box(
-            Modifier.size(24.dp).clip(RoundedCornerShape(AntiGemDesign.radii.xs)).background(kind.color().copy(alpha = 0.13f)),
+            Modifier.size(24.dp).clip(RoundedCornerShape(AgclioDesign.radii.xs)).background(kind.color().copy(alpha = 0.13f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(kind.icon(), kind.label, tint = kind.color(), modifier = Modifier.size(14.dp))
         }
         Spacer(Modifier.width(10.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(top = AntiGemDesign.spacing.xxs))
+        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(top = AgclioDesign.spacing.xxs))
     }
 }
 
@@ -332,7 +332,7 @@ private fun OriginMarker(firstDate: String?, railColor: Color) {
         }
         Column(Modifier.padding(top = 8.dp)) {
             Text(stringResource(R.string.changelog_screen_where_it_all_began), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            if (firstDate != null) Text(firstDate, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (firstDate != null) Text(firstDate, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -344,10 +344,10 @@ internal fun WhatsNewCard(cardBg: Color, cardBorder: BorderStroke, onClick: () -
     val current = remember { versions.firstOrNull { it.isInstalled } ?: versions.firstOrNull() } ?: return
     val primary = MaterialTheme.colorScheme.primary
     DsGroupedCard(containerColor = cardBg) {
-        Column(Modifier.clickable(onClick = onClick).padding(AntiGemDesign.spacing.cardPadding), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.listItemGap)) {
+        Column(Modifier.clickable(onClick = onClick).padding(AgclioDesign.spacing.cardPadding), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.listItemGap)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(AntiGemDesign.sizes.composerActionButton).clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                    Modifier.size(AgclioDesign.sizes.composerActionButton).clip(RoundedCornerShape(AgclioDesign.radii.sm))
                         .background(primary),
                     contentAlignment = Alignment.Center
                 ) {
@@ -355,8 +355,8 @@ internal fun WhatsNewCard(cardBg: Color, cardBorder: BorderStroke, onClick: () -
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.changelog_screen_what_s_new_in_v, current.versionName.toString()), style = AntiGemDesign.typography.rowTitle)
-                    current.dateLabel?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Text(stringResource(R.string.changelog_screen_what_s_new_in_v, current.versionName.toString()), style = AgclioDesign.typography.rowTitle)
+                    current.dateLabel?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 Icon(DsRoundedIcons.Right, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }

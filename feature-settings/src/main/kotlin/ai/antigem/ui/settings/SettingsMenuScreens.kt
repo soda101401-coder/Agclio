@@ -102,7 +102,7 @@ import org.json.JSONArray
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.IdeApiClient
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 
 /** Settings root: summaries describe the actual selected runtime and app preferences. */
@@ -190,7 +190,7 @@ internal fun AgyCliSettingsRoute(
     }
     Column(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         if (!acpMode) ai.antigem.ui.agents.AgyCliCard()
         if (acpMode) {
@@ -322,7 +322,7 @@ private fun MainSettingsMenu(
                     DsIconKind.About.vector, c.accentAlt, resources.getString(SettingsSection.ABOUT.titleRes),
                     "v${ai.antigem.data.preferences.AppBuildConfig.versionName}",
                     leading = { ai.antigem.ui.components.AppIconImage(contentDescription = null,
-                        modifier = Modifier.size(24.dp).clip(RoundedCornerShape(AntiGemDesign.radii.xs))) }
+                        modifier = Modifier.size(24.dp).clip(RoundedCornerShape(AgclioDesign.radii.xs))) }
                 ) { onNavigate(SettingsSection.ABOUT) }
             )
         )

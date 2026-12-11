@@ -4,7 +4,7 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsSwitch
@@ -275,10 +275,10 @@ fun TerminalLauncherOnboardingDialog(
                         // Option 1: Agclio Terminal (Branded)
                         val isAgclioTerminalSelected = selectedStyle == TerminalLauncherManager.STYLE_AGCLIO_TERMINAL
                         Surface(
-                            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                            shape = RoundedCornerShape(AgclioDesign.radii.md),
                             color = if (isAgclioTerminalSelected) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
                             border = BorderStroke(
-                                AntiGemDesign.borders.hairline,
+                                AgclioDesign.borders.hairline,
                                 if (isAgclioTerminalSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                             ),
                             modifier = Modifier
@@ -331,10 +331,10 @@ fun TerminalLauncherOnboardingDialog(
                         // Option 2: Terminal (Classic)
                         val isClassicTerminalSelected = selectedStyle == TerminalLauncherManager.STYLE_CLASSIC_TERMINAL
                         Surface(
-                            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                            shape = RoundedCornerShape(AgclioDesign.radii.md),
                             color = if (isClassicTerminalSelected) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
                             border = BorderStroke(
-                                AntiGemDesign.borders.hairline,
+                                AgclioDesign.borders.hairline,
                                 if (isClassicTerminalSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                             ),
                             modifier = Modifier

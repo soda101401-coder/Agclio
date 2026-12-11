@@ -9,7 +9,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.data.remote.AgyAccounts
 import ai.antigem.data.remote.AgyHubClient
@@ -167,7 +167,7 @@ fun AgyAccountsCard(
                 st == null -> DsLoadingRow(stringResource(R.string.upgrade_201_loading))
                 !st.supported -> Text(
                     stringResource(R.string.upgrade_201_keychain_accounts_unavailable),
-                    style = AntiGemDesign.typography.rowSubtitle, color = subtle
+                    style = AgclioDesign.typography.rowSubtitle, color = subtle
                 )
                 else -> {
                     // signed in with a login that has no saved copy
@@ -175,8 +175,8 @@ fun AgyAccountsCard(
                         Spacer(Modifier.height(10.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(st.current.email.ifBlank { stringResource(R.string.upgrade_201_signed_in_account) }, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(stringResource(R.string.upgrade_201_signed_in_not_saved), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(st.current.email.ifBlank { stringResource(R.string.upgrade_201_signed_in_account) }, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(R.string.upgrade_201_signed_in_not_saved), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             DsButton(
                                 text = stringResource(R.string.upgrade_201_save),
@@ -197,14 +197,14 @@ fun AgyAccountsCard(
                                 modifier = Modifier.size(30.dp).background(dsSoftSelectedFill(), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(acc.name.trim().take(1).uppercase().ifBlank { "?" }, style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
+                                Text(acc.name.trim().take(1).uppercase().ifBlank { "?" }, style = AgclioDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
                             }
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(acc.name, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(acc.name, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     if (acc.active) stringResource(R.string.upgrade_201_signed_in_now) else stringResource(R.string.upgrade_201_last_used, formatAccountTime(acc.usedAt.takeIf { it > 0 } ?: acc.savedAt)),
-                                    style = AntiGemDesign.typography.rowSubtitle, color = subtle
+                                    style = AgclioDesign.typography.rowSubtitle, color = subtle
                                 )
                             }
                             if (acc.active) {

@@ -46,16 +46,16 @@ fun AgentCapabilitySettings(
                         if (choices.size in 2..4) {
                             Column(
                                 modifier = Modifier.padding(
-                                    horizontal = ai.antigem.theme.AntiGemDesign.spacing.lg,
-                                    vertical = ai.antigem.theme.AntiGemDesign.spacing.md
+                                    horizontal = ai.antigem.theme.AgclioDesign.spacing.lg,
+                                    vertical = ai.antigem.theme.AgclioDesign.spacing.md
                                 ),
                                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(
-                                    ai.antigem.theme.AntiGemDesign.spacing.sm
+                                    ai.antigem.theme.AgclioDesign.spacing.sm
                                 )
                             ) {
                                 Text(
                                     text = control.label,
-                                    style = ai.antigem.theme.AntiGemDesign.typography.rowTitle,
+                                    style = ai.antigem.theme.AgclioDesign.typography.rowTitle,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
@@ -78,9 +78,9 @@ fun AgentCapabilitySettings(
                         ).distinct().joinToString("\n")
                         if (detail.isNotBlank()) Text(detail,
                             modifier = Modifier.padding(
-                                start = ai.antigem.theme.AntiGemDesign.spacing.lg,
-                                end = ai.antigem.theme.AntiGemDesign.spacing.lg,
-                                bottom = ai.antigem.theme.AntiGemDesign.spacing.sm
+                                start = ai.antigem.theme.AgclioDesign.spacing.lg,
+                                end = ai.antigem.theme.AgclioDesign.spacing.lg,
+                                bottom = ai.antigem.theme.AgclioDesign.spacing.sm
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)

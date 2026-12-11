@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -89,7 +89,7 @@ private fun PanelTitle(text: String) {
 
 @Composable
 private fun PanelHint(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
+    Text(text, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
 }
 
 /** What the plugin formats a repository holds mean for [agent], when it has no skills to add. */
@@ -193,7 +193,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     DsExpandableContent(expanded = showAdd && (!showInstalled || addExpanded)) {
     ClaudeCard {
         PanelHint("输入仓库地址，选择包含 SKILL.md 的技能。")
-        Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+        Spacer(Modifier.height(AgclioDesign.spacing.sm))
         Row(verticalAlignment = Alignment.CenterVertically) {
             DsTextField(
                 value = source,
@@ -205,7 +205,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 modifier = Modifier.weight(1f),
                 enabled = !installing
             )
-            Spacer(Modifier.width(AntiGemDesign.spacing.sm))
+            Spacer(Modifier.width(AgclioDesign.spacing.sm))
             DsButton(
                 text = stringResource(R.string.agent_skills_panel_find),
                 onClick = { find() },
@@ -221,16 +221,16 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
         }
 
         found?.let { res ->
-            Spacer(Modifier.height(AntiGemDesign.spacing.md))
+            Spacer(Modifier.height(AgclioDesign.spacing.md))
             if (res.skills.isEmpty()) {
                 Text("在 ${res.repo}" + (if (res.subpath.isNotBlank()) "/${res.subpath}" else "") + " 中未找到技能（没有包含 SKILL.md 的文件夹）。",
-                    style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurface)
-                pluginHint(agent, res.pluginKinds)?.let { PanelHint(it, Modifier.padding(top = AntiGemDesign.spacing.xs)) }
+                    style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurface)
+                pluginHint(agent, res.pluginKinds)?.let { PanelHint(it, Modifier.padding(top = AgclioDesign.spacing.xs)) }
                 if (agent != null) SetupWithAiLink(accent) { aiSetup = source.trim() to "它没有技能（没有 SKILL.md 所在文件夹）" }
             } else {
                 val count = picked.values.count { it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.agent_skills_panel_skill_in, res.skills.size.toString(), (if (res.skills.size == 1) "" else "s").toString(), res.repo.toString()), style = AntiGemDesign.typography.sectionTitle, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.agent_skills_panel_skill_in, res.skills.size.toString(), (if (res.skills.size == 1) "" else "s").toString(), res.repo.toString()), style = AgclioDesign.typography.sectionTitle, modifier = Modifier.weight(1f))
                     if (res.skills.size > 1) DsButton(
                         text = if (count < res.skills.size) stringResource(R.string.claude_providers_page_select_all) else stringResource(R.string.open_code_settings_screen_select_none),
                         onClick = {
@@ -243,27 +243,27 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                     )
                 }
                 res.skills.forEach { s ->
-                    DsHairlineDivider(Modifier.padding(vertical = AntiGemDesign.spacing.xs))
+                    DsHairlineDivider(Modifier.padding(vertical = AgclioDesign.spacing.xs))
                     Row(verticalAlignment = Alignment.Top) {
                         DsCheckbox(
                             checked = picked[s.path] == true,
                             onCheckedChange = { picked[s.path] = it },
                             enabled = !installing
                         )
-                        Column(Modifier.weight(1f).padding(top = AntiGemDesign.spacing.md)) {
-                            Text(AgentCatalogText.name(s.name), style = AntiGemDesign.typography.rowTitle)
-                            if (s.description.isNotBlank()) Text(AgentCatalogText.description(s.description), style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        Column(Modifier.weight(1f).padding(top = AgclioDesign.spacing.md)) {
+                            Text(AgentCatalogText.name(s.name), style = AgclioDesign.typography.rowTitle)
+                            if (s.description.isNotBlank()) Text(AgentCatalogText.description(s.description), style = AgclioDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(s.path.ifBlank { "（整个仓库）" } + if (s.id != s.path.substringAfterLast('/')) "  →  ${s.id}" else "",
-                                style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             when {
-                                s.sameSource -> Text(stringResource(R.string.agent_skills_panel_already_added_adding_it_again_updates_it), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                s.exists -> Text(stringResource(R.string.agent_skills_panel_a_different_skill_named_is_installed_and, s.id.toString()), style = AntiGemDesign.typography.rowSubtitle, color = dsStatusContentColor(DsStatusTone.WARNING))
+                                s.sameSource -> Text(stringResource(R.string.agent_skills_panel_already_added_adding_it_again_updates_it), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                s.exists -> Text(stringResource(R.string.agent_skills_panel_a_different_skill_named_is_installed_and, s.id.toString()), style = AgclioDesign.typography.rowSubtitle, color = dsStatusContentColor(DsStatusTone.WARNING))
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 DsActionPair(
                         secondaryLabel = stringResource(R.string.accounts_ui_cancel),
                         onSecondary = { found = null },
@@ -332,16 +332,16 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 query = skillQuery,
                 onQueryChange = { skillQuery = it },
                 hint = stringResource(R.string.settings_search_installed_skills),
-                modifier = Modifier.padding(top = AntiGemDesign.spacing.sm)
+                modifier = Modifier.padding(top = AgclioDesign.spacing.sm)
             )
             if (visibleSkills.isEmpty()) {
-                PanelHint(stringResource(R.string.settings_search_no_skills), Modifier.padding(top = AntiGemDesign.spacing.sm))
+                PanelHint(stringResource(R.string.settings_search_no_skills), Modifier.padding(top = AgclioDesign.spacing.sm))
             }
         }
         visibleSkills.forEachIndexed { index, s ->
             if (index > 0) DsHairlineDivider()
             val op = busy[s.id]
-            Column(Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.sm)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -350,14 +350,14 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = AgentCatalogText.name(s.name),
-                            style = AntiGemDesign.typography.rowTitle,
+                            style = AgclioDesign.typography.rowTitle,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = s.source?.repo ?: if (s.kind == "plugin") "插件" else "本地",
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -416,7 +416,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 if (s.description.isNotBlank()) {
                     Text(
                         text = AgentCatalogText.description(s.description),
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -426,7 +426,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                 if (agent == null) {
                     @OptIn(ExperimentalLayoutApi::class)
                     FlowRow(
-                        modifier = Modifier.fillMaxWidth().padding(top = AntiGemDesign.spacing.xs),
+                        modifier = Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.xs),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -550,7 +550,7 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
     ) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             PanelHint("Antigravity 或 Claude Code 插件（或 Claude Code 市场，会安装其中全部插件）：owner/repo 或 github.com 链接。由 agy 自带的安装器添加，等同于 `agy plugin install`。")
-            Spacer(Modifier.height(AntiGemDesign.spacing.md))
+            Spacer(Modifier.height(AgclioDesign.spacing.md))
             DsTextField(
                 value = source,
                 onValueChange = { source = it },
@@ -563,11 +563,11 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
             )
             if (installing) DsLoadingRow(label = stringResource(R.string.agclio_skills_installing))
             output?.let {
-                Spacer(Modifier.height(AntiGemDesign.spacing.md))
+                Spacer(Modifier.height(AgclioDesign.spacing.md))
                 DsGroupedCard {
-                    Text(it, style = AntiGemDesign.typography.codeBlock,
+                    Text(it, style = AgclioDesign.typography.codeBlock,
                         color = if (failed) dsStatusContentColor(DsStatusTone.DANGER) else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(AntiGemDesign.spacing.sm).fillMaxWidth())
+                        modifier = Modifier.padding(AgclioDesign.spacing.sm).fillMaxWidth())
                 }
             }
         }

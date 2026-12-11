@@ -5,7 +5,7 @@ import ai.antigem.theme.chatContentColors
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import androidx.compose.ui.res.stringResource
@@ -44,20 +44,20 @@ fun ChoiceQuestionnaireCard(
             modifier = modifier.fillMaxWidth(), compact = true,
             summary = stringResource(R.string.choice_questionnaire_card_count, count),
             headerContentColor = chatContentColors().interaction,
-            leading = { Icon(DsRoundedIcons.Success, null, tint = chatContentColors().success, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) }
+            leading = { Icon(DsRoundedIcons.Success, null, tint = chatContentColors().success, modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)) }
         ) {
             pairs.forEachIndexed { index, item ->
                 if (index > 0) DsHairlineDivider()
-                Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
                     androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(item.question, style = AntiGemDesign.typography.sectionTitle,
+                        Text(item.question, style = AgclioDesign.typography.sectionTitle,
                             color = MaterialTheme.colorScheme.onSurface)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs), verticalAlignment = Alignment.Top) {
-                        Text(stringResource(R.string.choice_questionnaire_card_a), style = AntiGemDesign.typography.rowSubtitle,
+                    Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs), verticalAlignment = Alignment.Top) {
+                        Text(stringResource(R.string.choice_questionnaire_card_a), style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         androidx.compose.foundation.text.selection.SelectionContainer(modifier = Modifier.weight(1f)) {
-                            Text(item.answer, style = AntiGemDesign.typography.rowSubtitle,
+                            Text(item.answer, style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -68,9 +68,9 @@ fun ChoiceQuestionnaireCard(
     }
     if (questionnaire == null || questionnaire.questions.isEmpty()) {
         AgentExecutionSurface(active = state.isActive, modifier = modifier.fillMaxWidth()) {
-            Column(Modifier.padding(AntiGemDesign.spacing.sm), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-                Text(stringResource(R.string.choice_questionnaire_card_questionnaire), style = AntiGemDesign.typography.sectionTitle)
-                Text(toolCall.command, style = AntiGemDesign.typography.rowSubtitle,
+            Column(Modifier.padding(AgclioDesign.spacing.sm), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                Text(stringResource(R.string.choice_questionnaire_card_questionnaire), style = AgclioDesign.typography.sectionTitle)
+                Text(toolCall.command, style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -220,20 +220,20 @@ private fun QuestionPanelStatusRow(toolCall: ToolCall, questionnaire: ChoiceQues
         else -> stringResource(R.string.choice_questionnaire_card_closed)
     }
     AgentExecutionSurface(active = waiting, modifier = modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = AntiGemDesign.sizes.agentExecutionCompactRow).padding(horizontal = AntiGemDesign.spacing.sm),
+        Row(Modifier.fillMaxWidth().heightIn(min = AgclioDesign.sizes.agentExecutionCompactRow).padding(horizontal = AgclioDesign.spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             Icon(when {
                 state == ExecutionState.RUNNING -> DsRoundedIcons.Success
                 state.isTerminal -> executionStateIcon(state) ?: DsRoundedIcons.Help
                 else -> DsRoundedIcons.Help
             }, null,
                 tint = statusColor,
-                modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
-            Text(title, style = AntiGemDesign.typography.rowSubtitle, color = statusColor,
+                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
+            Text(title, style = AgclioDesign.typography.rowSubtitle, color = statusColor,
                 modifier = Modifier.weight(1f))
             Text(stringResource(R.string.choice_questionnaire_card_count, questionnaire.questions.size),
-                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

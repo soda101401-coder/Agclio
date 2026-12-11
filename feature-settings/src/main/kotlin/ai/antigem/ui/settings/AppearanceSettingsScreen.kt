@@ -173,8 +173,8 @@ private fun AppearanceSubScreen(
     fun toggle(id: String) { opened = if (opened == id) null else id }
     Column(
         modifier = Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
-            .padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = AntiGemDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
+            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
     ) {
         val themeOptions = listOf(
             "SYSTEM" to stringResource(R.string.review_ui_theme_system),
@@ -188,7 +188,7 @@ private fun AppearanceSubScreen(
         }
         DsSectionHeader(stringResource(R.string.settings_section_themes_title))
         ai.antigem.ui.designsystem.DsGroupedCard {
-            Box(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md)) {
+            Box(Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md)) {
                 SettingsSegments(themeOptions, normalizedThemeMode, onSetThemeMode)
             }
         }
@@ -226,14 +226,14 @@ private fun AppearanceSubScreen(
                         } else {
                             "轻量均匀磨砂模糊，兼容性与帧率更稳。"
                         },
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.agclio_material_blur),
-                            style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                            style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                         Text(stringResource(R.string.agclio_material_strength, blur),
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     DsSlider(
@@ -244,8 +244,8 @@ private fun AppearanceSubScreen(
                     )
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.agclio_material_transparency),
-                            style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                        Text("${manager.cardTransparency}%", style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                        Text("${manager.cardTransparency}%", style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     DsSlider(
@@ -256,7 +256,7 @@ private fun AppearanceSubScreen(
                     )
                     Text(
                         text = "胶囊选择器样式",
-                        style = AntiGemDesign.typography.rowTitle
+                        style = AgclioDesign.typography.rowTitle
                     )
                     val capsuleStyleOptions = remember {
                         listOf(
@@ -279,7 +279,7 @@ private fun AppearanceSubScreen(
                         } else {
                             "极细描边外槽配柔和中性灰填充，无阴影更轻盈。"
                         },
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -307,10 +307,10 @@ private fun AppearanceSubScreen(
                     }
                     val effectivePosition = if (!capsuleAvailable && contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE)
                         ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_BOTTOM else contextPosition
-                    Text(stringResource(R.string.agclio_context_position), style = AntiGemDesign.typography.rowTitle)
+                    Text(stringResource(R.string.agclio_context_position), style = AgclioDesign.typography.rowTitle)
                     SettingsSegments(positions, effectivePosition, { ai.antigem.data.preferences.ChatNavStylePrefs.setContextPosition(navCtx, it) })
                     if (capsuleAvailable) {
-                        Text(stringResource(R.string.agclio_workspace_layout), style = AntiGemDesign.typography.rowTitle)
+                        Text(stringResource(R.string.agclio_workspace_layout), style = AgclioDesign.typography.rowTitle)
                         SettingsSegments(
                             listOf(
                                 ai.antigem.data.preferences.ComposerWorkspaceLayout.COMPACT to stringResource(R.string.agclio_workspace_layout_compact),
@@ -319,7 +319,7 @@ private fun AppearanceSubScreen(
                             workspaceLayout,
                             { ai.antigem.data.preferences.ChatNavStylePrefs.setWorkspaceLayout(navCtx, it) }
                         )
-                        Text(stringResource(R.string.agclio_capsule_long_press), style = AntiGemDesign.typography.rowTitle)
+                        Text(stringResource(R.string.agclio_capsule_long_press), style = AgclioDesign.typography.rowTitle)
                         SettingsSegments(
                             listOf(
                                 ai.antigem.data.preferences.CapsuleLongPressAction.CONTEXT to stringResource(R.string.agclio_capsule_action_context),
@@ -329,7 +329,7 @@ private fun AppearanceSubScreen(
                             { ai.antigem.data.preferences.ChatNavStylePrefs.setLongPressAction(navCtx, it) }
                         )
                         if (capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL && effectivePosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE) {
-                            Text(stringResource(R.string.agclio_capsule_double_tap_hint), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.agclio_capsule_double_tap_hint), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -345,7 +345,7 @@ private fun AppearanceSubScreen(
                     )
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         DsButton(
@@ -364,12 +364,12 @@ private fun AppearanceSubScreen(
                         )
                     }
                     DsExpandableContent(opened == "fontPreview") {
-                        Column(Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.sm),
-                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+                        Column(Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                Surface(shape = RoundedCornerShape(AntiGemDesign.radii.lg), color = dsSoftSelectedFill()) {
+                                Surface(shape = RoundedCornerShape(AgclioDesign.radii.lg), color = dsSoftSelectedFill()) {
                                     Text(stringResource(R.string.settings_dialog_how_does_agclio_connect_to_agy_hub),
-                                        modifier = Modifier.padding(AntiGemDesign.spacing.md), fontSize = (13 * chatFontScale).sp)
+                                        modifier = Modifier.padding(AgclioDesign.spacing.md), fontSize = (13 * chatFontScale).sp)
                                 }
                             }
                             Text(stringResource(R.string.settings_dialog_agclio_connects_via_grpc_web_to_stream),
@@ -477,12 +477,12 @@ private fun AppearanceInlineControl(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-            if (value != null) Text(value, style = AntiGemDesign.typography.rowSubtitle,
+            Text(title, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+            if (value != null) Text(value, style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         content()
@@ -513,28 +513,28 @@ private fun ComposerGlowSettingsSection(config: ai.antigem.data.preferences.Comp
         }
         palette.id to DsSegmentOption(palette.id, label)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         Surface(
             modifier = Modifier.fillMaxWidth().composerActiveBorderGlow(
                 active = previewConfig.isEnabled, config = previewConfig,
-                cornerRadius = AntiGemDesign.radii.md, isDark = isDark
+                cornerRadius = AgclioDesign.radii.md, isDark = isDark
             ),
-            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+            shape = RoundedCornerShape(AgclioDesign.radii.md),
             color = MaterialTheme.colorScheme.background,
             border = if (previewConfig.isEnabled) null else BorderStroke(
-                AntiGemDesign.borders.hairline,
+                AgclioDesign.borders.hairline,
                 MaterialTheme.colorScheme.outlineVariant
             )
         ) {
-            Row(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md),
+            Row(Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (previewConfig.isEnabled) stringResource(R.string.agclio_ui_glow_preview)
                     else stringResource(R.string.agclio_ui_glow_preview_off),
-                    style = AntiGemDesign.typography.rowSubtitle, modifier = Modifier.weight(1f)
+                    style = AgclioDesign.typography.rowSubtitle, modifier = Modifier.weight(1f)
                 )
                 Text(options[previewConfig.presetId]?.label ?: stringResource(R.string.agclio_ui_custom),
-                    style = AntiGemDesign.typography.rowSubtitle)
+                    style = AgclioDesign.typography.rowSubtitle)
             }
         }
         val rows = listOf(

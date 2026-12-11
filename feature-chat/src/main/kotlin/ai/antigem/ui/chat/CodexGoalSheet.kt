@@ -1,7 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.codex.CodexChatBackend
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -80,8 +80,8 @@ internal fun CodexGoalCardContent(
         Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(AntiGemDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm + 2.dp)
+            .padding(AgclioDesign.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm + 2.dp)
     ) {
         if (busy) DsLoadingRow(label = "正在同步执行目标…")
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }

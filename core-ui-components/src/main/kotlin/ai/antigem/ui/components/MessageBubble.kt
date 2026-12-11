@@ -2,7 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.theme.chatContentColors
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -325,7 +325,7 @@ fun UserMessageBubble(
             }
         }
 
-        val userBubbleShape = if (supplement) RoundedCornerShape(AntiGemDesign.radii.md) else
+        val userBubbleShape = if (supplement) RoundedCornerShape(AgclioDesign.radii.md) else
             RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
         Box(
             modifier = Modifier
@@ -452,7 +452,7 @@ fun UserMessageBubble(
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                                     .clickable { revealSecrets = !revealSecrets }
                                     .padding(vertical = 2.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -476,7 +476,7 @@ fun UserMessageBubble(
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                                     .clickable {
                                         if (isTextExpanded) collapseRequests++
                                         isTextExpanded = !isTextExpanded
@@ -650,7 +650,7 @@ internal fun MessageContentActionBar(
     val quote = LocalAgentQuoteHandler.current
     var showSelectText by remember { mutableStateOf(false) }
     Row(if (fillWidth) modifier.fillMaxWidth() else modifier, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (fillWidth) AntiGemDesign.spacing.xs else 0.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(if (fillWidth) AgclioDesign.spacing.xs else 0.dp)) {
         if (text.isNotBlank()) {
             MessageActionIcon(DsIconKind.Copy.vector, stringResource(copyLabel)) {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -694,7 +694,7 @@ fun AssistantMessageFooter(
     }
     MessageContentActionBar(
         text = diagnosticText ?: responseText,
-        modifier = modifier.padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.xxs),
+        modifier = modifier.padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.xxs),
         showSelection = diagnosticText == null,
         quoteText = diagnosticText,
         copyLabel = if (diagnosticText == null) R.string.message_bubble_copy_message else R.string.markdown_content_copy_error_details,
@@ -785,7 +785,7 @@ fun ContextSummaryCheckpointBanner(
         leading = { Icon(DsRoundedIcons.Context, null, tint = agentThinkingForeground(), modifier = Modifier.size(16.dp)) }
     ) {
         SelectionContainer {
-            Text(summaryText, style = AntiGemDesign.typography.rowSubtitle)
+            Text(summaryText, style = AgclioDesign.typography.rowSubtitle)
         }
     }
 }
@@ -856,7 +856,7 @@ private fun UserMessageImageItem(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+            .clip(RoundedCornerShape(AgclioDesign.radii.md))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
             .clickable {
                 when {
@@ -966,11 +966,11 @@ private fun UserMessageDocumentItem(
     }
 
     Surface(
-        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+        shape = RoundedCornerShape(AgclioDesign.radii.md),
         color = MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+            .clip(RoundedCornerShape(AgclioDesign.radii.md))
             .clickable {
                 if (attachment.reference && attachment.path.isNotBlank()) {
                     // a file on the agent's machine (sent by path): opened like any file link (encoded, the handler decodes)

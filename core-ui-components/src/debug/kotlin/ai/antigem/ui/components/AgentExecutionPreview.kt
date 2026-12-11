@@ -1,6 +1,6 @@
 package ai.antigem.ui.components
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.ui.designsystem.*
 import android.content.res.Configuration
@@ -25,16 +25,16 @@ private fun AgentExecutionPreview() {
         var thinking by remember { mutableStateOf(false) }
         var tools by remember { mutableStateOf(true) }
         Surface(color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().padding(AntiGemDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
-                Text("Codex", style = AntiGemDesign.typography.pageTitle)
+            Column(Modifier.fillMaxSize().padding(AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                Text("Codex", style = AgclioDesign.typography.pageTitle)
                 DsAnchoredChoiceRow("执行阶段", stages.map { DsSegmentOption(it, it) }, stages[stage],
                     { stage = stages.indexOf(it).coerceAtLeast(0) })
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                     DsGroupedCard {
                         Text("检查公共组件，找出重复实现并统一处理。",
-                            modifier = Modifier.padding(AntiGemDesign.spacing.md))
+                            modifier = Modifier.padding(AgclioDesign.spacing.md))
                     }
                     AgentThinkingDisclosure(if (stage == 0) "正在思考" else "已思考 12 秒", thinking, { thinking = !thinking }, isStreaming = stage == 0) {
                         Text("先核对设计系统和业务调用关系。", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -68,7 +68,7 @@ private fun AgentExecutionPreview() {
                     })
                 }
                 DsGroupedCard {
-                    Text("继续交代任务…", modifier = Modifier.padding(AntiGemDesign.spacing.lg),
+                    Text("继续交代任务…", modifier = Modifier.padding(AgclioDesign.spacing.lg),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

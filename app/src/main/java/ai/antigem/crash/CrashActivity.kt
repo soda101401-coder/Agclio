@@ -3,7 +3,7 @@ package ai.antigem.crash
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.ui.designsystem.DsActionPair
@@ -267,7 +267,7 @@ private fun CrashScreen(
             )
             DsExpandableContent(expanded = showDetails) {
                 Surface(
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                    shape = RoundedCornerShape(AgclioDesign.radii.md),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                 ) {
@@ -292,7 +292,7 @@ private fun CrashScreen(
 /** A round little character that bobs, blinks, sweats and has stars circling its head. */
 @Composable
 private fun DizzyBlob(modifier: Modifier = Modifier) {
-    val reduced = AntiGemDesign.reducedMotion
+    val reduced = AgclioDesign.reducedMotion
     val t = if (reduced) null else rememberInfiniteTransition(label = "dizzyBlob")
     val bobAnim = t?.animateFloat(
         0f, 1f, infiniteRepeatable(tween(AppMotion.Durations.CRASH_BOB_HALF_CYCLE, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob"

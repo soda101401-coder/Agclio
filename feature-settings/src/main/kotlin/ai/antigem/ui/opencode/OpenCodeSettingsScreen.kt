@@ -12,7 +12,7 @@ import ai.antigem.ui.settings.AgentModeSetting
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import androidx.compose.material.icons.outlined.Download
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.ui.agents.agentStatusColor
 import ai.antigem.theme.AppColors
@@ -217,21 +217,21 @@ private fun OpenCodeRegisteredSkills(backend: OpenCodeChatBackend, inventoryRevi
     SettingsContentCard {
         DsSectionHeader("OpenCode 已注册技能", subtitle = directory ?: "服务默认工作区")
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        if (loading) Text("正在读取 OpenCode 技能目录…", style = AntiGemDesign.typography.rowSubtitle)
+        if (loading) Text("正在读取 OpenCode 技能目录…", style = AgclioDesign.typography.rowSubtitle)
         skills?.let { entries ->
-            if (entries.isEmpty()) Text("当前未返回已注册技能。", style = AntiGemDesign.typography.rowSubtitle)
+            if (entries.isEmpty()) Text("当前未返回已注册技能。", style = AgclioDesign.typography.rowSubtitle)
             else {
                 DsButton(text = if (expanded) "收起技能（${entries.size}）" else "查看技能（${entries.size}）",
                     kind = DsButtonKind.TEXT, onClick = { expanded = !expanded })
                 if (expanded) entries.forEachIndexed { index, (id, description) ->
                     if (index > 0) DsHairlineDivider()
-                    Text(id, style = AntiGemDesign.typography.rowTitle)
-                    if (description.isNotBlank()) Text(description, style = AntiGemDesign.typography.rowSubtitle)
+                    Text(id, style = AgclioDesign.typography.rowTitle)
+                    if (description.isNotBlank()) Text(description, style = AgclioDesign.typography.rowSubtitle)
                 }
             }
         }
         Text("此处显示 OpenCode 原生注册结果；实际加载仍由当前 Agent 的权限和策略决定。下方仅管理已导入的技能文件。",
-            style = AntiGemDesign.typography.rowSubtitle)
+            style = AgclioDesign.typography.rowSubtitle)
     }
 }
 
@@ -394,7 +394,7 @@ fun OpenCodeSettingsScreen(
         if (page == OpenCodeSettingsPage.PROVIDERS) SettingsContentCard {
             var menuCustomId by remember { mutableStateOf<String?>(null) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.open_code_settings_screen_manual), style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.open_code_settings_screen_manual), style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 DsButton(
                     text = stringResource(R.string.open_code_settings_screen_add_manually),
                     onClick = { editing = OpenCodeCustomProvider() },
@@ -413,14 +413,14 @@ fun OpenCodeSettingsScreen(
                         Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(p.name, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.name, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             "${if (p.kind == "anthropic") "Anthropic" else "OpenAI"} 兼容 · ${p.models.size} 个模型" +
                                 (p.api_key_hint?.let { " · 密钥 $it" } ?: if (p.has_api_key) " · 已设密钥" else ""),
-                            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
-                        Text(p.base_url, style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.base_url, style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Box {
                         DsIconButton(
@@ -581,8 +581,8 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
 
                 LazyColumn(
                     Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
-                    contentPadding = PaddingValues(bottom = AntiGemDesign.spacing.lg)
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                    contentPadding = PaddingValues(bottom = AgclioDesign.spacing.lg)
                 ) {
                     item(key = "fields") {
                         val detectedMark = remember(name, baseUrl) { BrandMarks.forProvider(name, baseUrl) }
@@ -595,7 +595,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                                     BrandLogo(spec = detectedMark, size = 20.dp, tone = BrandLogoTone.BrandColor)
                                     Text(
                                         text = name.ifBlank { "自定义服务商" },
-                                        style = AntiGemDesign.typography.rowTitle,
+                                        style = AgclioDesign.typography.rowTitle,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -655,7 +655,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                             ) {
                                 Text(
                                     text = if (models.isEmpty()) "模型" else "模型 · 已选 ${models.size}",
-                                    style = AntiGemDesign.typography.rowTitle,
+                                    style = AgclioDesign.typography.rowTitle,
                                     modifier = Modifier.weight(1f)
                                 )
                                 DsButton(
@@ -719,7 +719,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         if (shown.size != rows.size) "筛选结果 ${shown.size} / ${rows.size}" else "共 ${rows.size} 个模型",
-                                        style = AntiGemDesign.typography.rowSubtitle, color = dim, modifier = Modifier.weight(1f)
+                                        style = AgclioDesign.typography.rowSubtitle, color = dim, modifier = Modifier.weight(1f)
                                     )
                                     DsButton(
                                         text = if (allShownAdded) "取消全选" else "全选当前",
@@ -743,7 +743,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                         )
                     }
                     if (rows.isNotEmpty() && shown.isEmpty()) item(key = "none") {
-                        Text("没有匹配的模型", style = AntiGemDesign.typography.rowSubtitle, color = dim, modifier = Modifier.padding(vertical = 12.dp))
+                        Text("没有匹配的模型", style = AgclioDesign.typography.rowSubtitle, color = dim, modifier = Modifier.padding(vertical = 12.dp))
                     }
                 }
     }
@@ -759,7 +759,7 @@ private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomMo
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                 .clickable(onClick = onToggle),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -770,7 +770,7 @@ private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomMo
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val title = model.name?.takeIf { it.isNotBlank() && it != model.id }
-                Text(title ?: model.id, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title ?: model.id, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val facts = listOfNotNull(
                     model.id.takeIf { title != null },
                     cur.context_length?.takeIf { it > 0 }?.let { "${it / 1000}K" },
@@ -779,7 +779,7 @@ private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomMo
                     if (added == null) "无工具".takeIf { cur.no_tools } else null
                 )
                 if (facts.isNotEmpty()) {
-                    Text(facts.joinToString(" · "), style = AntiGemDesign.typography.rowSubtitle, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(facts.joinToString(" · "), style = AgclioDesign.typography.rowSubtitle, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -909,12 +909,12 @@ private fun OpenCodeDefaultShellPanel(
     }
 
     SettingsContentCard {
-        Text("默认 Shell", style = AntiGemDesign.typography.rowTitle)
-        Text("OpenCode 命令使用的 Shell · 由当前服务管理", style = AntiGemDesign.typography.rowSubtitle)
+        Text("默认 Shell", style = AgclioDesign.typography.rowTitle)
+        Text("OpenCode 命令使用的 Shell · 由当前服务管理", style = AgclioDesign.typography.rowSubtitle)
         if (busy && settings == null) DsLoadingRow(label = "正在读取默认 Shell…")
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         settings?.let { current ->
-            Text("当前：${current.selected ?: "自动"}", style = AntiGemDesign.typography.rowSubtitle)
+            Text("当前：${current.selected ?: "自动"}", style = AgclioDesign.typography.rowSubtitle)
             DsButton(text = "自动选择", kind = DsButtonKind.SECONDARY,
                 modifier = Modifier.fillMaxWidth(), enabled = !busy && current.selected != null,
                 onClick = { runSelection(null, true) })
@@ -927,7 +927,7 @@ private fun OpenCodeDefaultShellPanel(
         }
         if (settings == null && failure == null && !busy) {
             Text("读取当前服务实际支持的 Shell，不改变 Agclio 终端或其他 Agent 的配置。",
-                style = AntiGemDesign.typography.rowSubtitle)
+                style = AgclioDesign.typography.rowSubtitle)
         }
     }
 }
@@ -1004,10 +1004,10 @@ private fun OpenCodeNativeImportPanel(backend: OpenCodeChatBackend) {
     }
 
     SettingsContentCard {
-        Text("导入原生会话", style = AntiGemDesign.typography.rowTitle)
+        Text("导入原生会话", style = AgclioDesign.typography.rowTitle)
         Text(
             "从 OpenCode 导出的 JSON 归档文件导入历史会话，不覆盖已有同 ID 会话。",
-            style = AntiGemDesign.typography.rowSubtitle,
+            style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         AgentSettingAction(

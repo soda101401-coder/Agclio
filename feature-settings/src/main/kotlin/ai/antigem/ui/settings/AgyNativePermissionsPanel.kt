@@ -1,7 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.data.agent.agy.AgyNativeField
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -74,23 +74,23 @@ internal fun AgyNativePermissionsPanel(
     }
 
     // 1. Execution & Review (matches AGY Native CommandsSubScreen & Claude Defaults)
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         DsSectionHeader(title = "执行与审阅")
         DsGroupedCard {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(AntiGemDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+                    .padding(AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
                 // Agent execution mode
                 val rawMode = agentModeField.stringOrNull().orEmpty()
                 val modeEditable = agentModeField?.structuredEditable != false
                 val selectedMode = if (modeEditable && rawMode in setOf("", "auto", "accept-edits", "plan")) rawMode else ""
-                Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     Text(
                         text = "执行模式",
-                        style = AntiGemDesign.typography.rowTitle,
+                        style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     if (!modeEditable) {
@@ -117,7 +117,7 @@ internal fun AgyNativePermissionsPanel(
                                 "plan" -> "仅分析和制定计划，不直接修改文件或执行命令。"
                                 else -> "遵循 AGY CLI 默认执行模式。"
                             },
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -131,10 +131,10 @@ internal fun AgyNativePermissionsPanel(
                 val selectedToolPerm = rawToolPerm?.takeIf {
                     it in setOf("request-review", "proceed-in-sandbox", "strict", "always-proceed")
                 } ?: "request-review"
-                Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     Text(
                         text = "工具权限策略",
-                        style = AntiGemDesign.typography.rowTitle,
+                        style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     if (!toolPermEditable) {
@@ -162,7 +162,7 @@ internal fun AgyNativePermissionsPanel(
                                 else -> if (rawToolPerm == null) "执行工具前请求你的审批（CLI 默认）。"
                                     else "执行工具前请求你的审批。"
                             },
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -176,10 +176,10 @@ internal fun AgyNativePermissionsPanel(
                 val selectedArtifact = rawArtifact?.takeIf {
                     it in setOf("asks-for-review", "agent-decides", "always-proceed")
                 } ?: "asks-for-review"
-                Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     Text(
                         text = "Artifact 审阅",
-                        style = AntiGemDesign.typography.rowTitle,
+                        style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     if (!artifactEditable) {
@@ -205,7 +205,7 @@ internal fun AgyNativePermissionsPanel(
                                 else -> if (rawArtifact == null) "保存前暂停并请求你的审阅（CLI 默认）。"
                                     else "保存前暂停并请求你的审阅。"
                             },
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -216,7 +216,7 @@ internal fun AgyNativePermissionsPanel(
 
     // 2. Sandbox, Access & Custom Rules (matches AGY Native CommandsSubScreen section 3)
     val totalRules = denyField.stringList().size + askField.stringList().size + allowField.stringList().size
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         DsSectionHeader(title = "沙盒与高级规则")
         DsGroupedCard {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -247,7 +247,7 @@ internal fun AgyNativePermissionsPanel(
                     }
                 )
 
-                DsHairlineDivider(Modifier.padding(horizontal = AntiGemDesign.spacing.lg))
+                DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
 
                 val nonWorkspaceOn = nonWorkspaceField.boolOrFalse()
                 val nonWorkspaceEditable = nonWorkspaceField?.structuredEditable != false
@@ -268,7 +268,7 @@ internal fun AgyNativePermissionsPanel(
                     }
                 )
 
-                DsHairlineDivider(Modifier.padding(horizontal = AntiGemDesign.spacing.lg))
+                DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
 
                 val creditsOn = creditsField.boolOrFalse()
                 val creditsEditable = creditsField?.structuredEditable != false
@@ -290,7 +290,7 @@ internal fun AgyNativePermissionsPanel(
                     }
                 )
 
-                DsHairlineDivider(Modifier.padding(horizontal = AntiGemDesign.spacing.lg))
+                DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
 
                 DsSettingsRow(
                     title = "自定义权限规则",
@@ -349,7 +349,7 @@ private fun AgyNativeRulesSubPage(
     SettingsSubPage(title = "自定义权限规则", onBack = onBack) {
         Text(
             text = "优先级：拒绝 > 询问 > 允许。规则写入 AGY 原生 settings.json，实际裁决由 CLI 执行。",
-            style = AntiGemDesign.typography.rowSubtitle,
+            style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
@@ -364,7 +364,7 @@ private fun AgyNativeRulesSubPage(
 
         DsExpandableContent(expanded = addExpanded) {
             SettingsContentCard {
-                Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -446,7 +446,7 @@ private fun AgyNativeRulesSubPage(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
+                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         if (!editable) {
@@ -454,7 +454,7 @@ private fun AgyNativeRulesSubPage(
                         } else if (rules.isEmpty()) {
                             Text(
                                 text = "暂无规则",
-                                style = AntiGemDesign.typography.rowSubtitle,
+                                style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
@@ -465,7 +465,7 @@ private fun AgyNativeRulesSubPage(
                                 ) {
                                     Text(
                                         text = rule,
-                                        style = AntiGemDesign.typography.codeInline,
+                                        style = AgclioDesign.typography.codeInline,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.weight(1f),
                                         maxLines = 2,

@@ -50,7 +50,7 @@ import ai.antigem.domain.model.FileDiffEntry
 import ai.antigem.domain.model.OperationSummaryCount
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ToolSemanticCategory
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
@@ -109,7 +109,7 @@ private fun ExecutionStateGlyph(state: ExecutionState, animate: Boolean = true) 
         val icon = executionStateIcon(state) ?: DsRoundedIcons.Clock
         Icon(icon, contentDescription = executionStateLabel(state),
             tint = chatContentColors().executionResultColor(state, chatContentColors().activity, agentThinkingForeground()),
-            modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
+            modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
     }
 }
 
@@ -151,11 +151,11 @@ fun PlanProgressCard(
         headerContentColor = attention?.let { executionStateColor(it) } ?: agentThinkingForeground(active),
         leading = {
             if (active) AgentWorkingGlyph()
-            else Icon(DsRoundedIcons.List, null, tint = agentThinkingForeground(), modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
+            else Icon(DsRoundedIcons.List, null, tint = agentThinkingForeground(), modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
         }
     ) {
         if (block.title.isNotBlank() && shortDiagnosticTitle(block.title) == null) {
-            Text(block.title, style = AntiGemDesign.typography.rowSubtitle)
+            Text(block.title, style = AgclioDesign.typography.rowSubtitle)
         }
         if (total > 0) {
             DsProgress(progress = (done.toFloat() / total).coerceIn(0f, 1f),
@@ -177,10 +177,10 @@ fun PlanProgressCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             block.steps.forEach { step ->
-                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     ExecutionStateGlyph(step.executionState, animate = active)
                     Text(step.text, modifier = Modifier.weight(1f),
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = when (step.executionState) {
                             ExecutionState.SUCCESS -> MaterialTheme.colorScheme.onSurfaceVariant
                             ExecutionState.RUNNING -> chatContentColors().activity
@@ -191,7 +191,7 @@ fun PlanProgressCard(
         }
         if (block.markdownSummary.isNotBlank()) {
             SelectionContainer {
-                Text(block.markdownSummary, style = AntiGemDesign.typography.rowSubtitle,
+                Text(block.markdownSummary, style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -208,18 +208,18 @@ fun PlanAgentStatusRow(
     mainAgent: Boolean = false
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.xs),
+        Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
-        Box(Modifier.size(32.dp).clip(RoundedCornerShape(AntiGemDesign.radii.md))
+        Box(Modifier.size(32.dp).clip(RoundedCornerShape(AgclioDesign.radii.md))
             .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
             Icon(if (mainAgent) DsRoundedIcons.Agent else DsRoundedIcons.Branch,
                 contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
+                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = AntiGemDesign.typography.rowSubtitle, maxLines = 1,
+            Text(title, style = AgclioDesign.typography.rowSubtitle, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
             Text(detail.trim().ifBlank { statusLabel }, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -256,13 +256,13 @@ fun SubagentActivityCard(
         }
     ) {
         block.role.takeIf { it.isNotBlank() && shortDiagnosticTitle(it) == null }?.let {
-            Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         block.agentType.takeIf { it.isNotBlank() && it != title }?.let {
-            Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (block.taskPrompt.isNotBlank()) SelectionContainer {
-            Text(block.taskPrompt, style = AntiGemDesign.typography.rowSubtitle,
+            Text(block.taskPrompt, style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (block.resultSummary.isNotBlank()) SelectionContainer {
@@ -298,13 +298,13 @@ fun FileDiffCard(
     val diffStatSummary: (@Composable () -> Unit)? = if (totalAdded > 0 || totalRemoved > 0) {
         {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (totalAdded > 0) {
                     Text(
                         text = "+$totalAdded",
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = contentColors.editing,
                         maxLines = 1
                     )
@@ -312,7 +312,7 @@ fun FileDiffCard(
                 if (totalRemoved > 0) {
                     Text(
                         text = "-$totalRemoved",
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = contentColors.success,
                         maxLines = 1
                     )
@@ -328,10 +328,10 @@ fun FileDiffCard(
         expanded = expanded, onToggle = { expanded = !expanded },
         modifier = modifier, summaryContent = diffStatSummary, compact = true,
         headerContentColor = contentColors.editing,
-        leading = { Icon(DsRoundedIcons.Diff, null, tint = contentColors.editing, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) }
+        leading = { Icon(DsRoundedIcons.Diff, null, tint = contentColors.editing, modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)) }
     ) {
         if (showDiffPreview && block.summary.isNotBlank() && shortDiagnosticTitle(block.summary) == null) {
-            Text(block.summary, style = AntiGemDesign.typography.rowSubtitle)
+            Text(block.summary, style = AgclioDesign.typography.rowSubtitle)
         }
         block.entries.forEach { entry ->
             FileDiffEntrySection(entry = if (showDiffPreview) entry else entry.copy(diffPreview = ""),
@@ -343,7 +343,7 @@ fun FileDiffCard(
 @Composable
 private fun DiffStatBadge(text: String, color: Color) {
     Surface(
-        shape = RoundedCornerShape(AntiGemDesign.radii.xs),
+        shape = RoundedCornerShape(AgclioDesign.radii.xs),
         color = Color.Transparent
     ) {
         Text(
@@ -427,7 +427,7 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
         }
         if (entry.path.isNotBlank()) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (entry.diffPreview.isNotBlank() && links.onOpenAgentDiff != null) {
@@ -440,7 +440,7 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
         }
         if (entry.diffPreview.isNotBlank()) {
             Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+                shape = RoundedCornerShape(AgclioDesign.radii.sm),
                 color = AppColors.editorBg,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -529,7 +529,7 @@ fun ArtifactDeliveryCard(
                     )
                 }
             } else null,
-            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs)
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs)
         )
     }
 }
@@ -594,11 +594,11 @@ private fun ExecutionNoticeRow(
     state: ExecutionState = ExecutionState.UNKNOWN
 ) {
     val color = if (state == ExecutionState.SUCCESS) agentThinkingForeground() else executionStateColor(state)
-    Row(modifier = modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xxs),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    Row(modifier = modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xxs),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         if (state == ExecutionState.RUNNING) AgentWorkingGlyph()
-        else Icon(icon, null, tint = color, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
-        Text(label, style = AntiGemDesign.typography.rowSubtitle, color = color)
+        else Icon(icon, null, tint = color, modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
+        Text(label, style = AgclioDesign.typography.rowSubtitle, color = color)
     }
 }
 
@@ -609,16 +609,16 @@ fun BackgroundTaskStatusCard(count: Int, onOpen: (() -> Unit)?, modifier: Modifi
         Row(
             modifier = Modifier.fillMaxWidth()
                 .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
-                .heightIn(min = if (onOpen != null) AntiGemDesign.sizes.touchTarget else AntiGemDesign.sizes.agentExecutionCompactRow)
-                .padding(horizontal = AntiGemDesign.spacing.sm),
+                .heightIn(min = if (onOpen != null) AgclioDesign.sizes.touchTarget else AgclioDesign.sizes.agentExecutionCompactRow)
+                .padding(horizontal = AgclioDesign.spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
             AgentWorkingGlyph(runPhase = AgentRunPhase.DELEGATING)
-            Text("后台任务 · $count", style = AntiGemDesign.typography.rowSubtitle,
+            Text("后台任务 · $count", style = AgclioDesign.typography.rowSubtitle,
                 color = chatContentColors().collaboration, modifier = Modifier.weight(1f))
             if (onOpen != null) Icon(DsRoundedIcons.Right, null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
         }
     }
 }
@@ -641,7 +641,7 @@ internal fun ExecutionDiagnosticDetails(details: String, compactActions: Boolean
     }
     SelectionContainer {
         Text(
-            text = details, style = AntiGemDesign.typography.codeBlock,
+            text = details, style = AgclioDesign.typography.codeBlock,
             modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())
         )
     }
@@ -671,7 +671,7 @@ fun RawEventFallbackCard(
         title = title,
         expanded = expanded, onToggle = { expanded = !expanded },
         modifier = modifier, compact = true, inlineRow = true,
-        leading = { Icon(DsRoundedIcons.Code, null, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) }
+        leading = { Icon(DsRoundedIcons.Code, null, modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)) }
     ) {
         ExecutionDiagnosticDetails(block.diagnosticText(), compactActions = true)
     }
@@ -722,27 +722,27 @@ fun TurnExecutionSummaryCard(
         active = false,
         modifier = modifier.fillMaxWidth(),
         showSurface = true,
-        cornerRadius = AntiGemDesign.radii.lg
+        cornerRadius = AgclioDesign.radii.lg
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onToggle)
-                .heightIn(min = AntiGemDesign.sizes.agentExecutionRow)
-                .padding(horizontal = AntiGemDesign.spacing.md, vertical = 4.dp),
+                .heightIn(min = AgclioDesign.sizes.agentExecutionRow)
+                .padding(horizontal = AgclioDesign.spacing.md, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
             Icon(
                 imageVector = if (stepCount > 0) DsRoundedIcons.ExecutionTrace else DsRoundedIcons.Agent,
                 contentDescription = null,
                 tint = if (failureCount > 0) contentColors.error else scheme.onSurfaceVariant,
-                modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)
+                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
             )
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
             ) {
                 Text(
                     text = primaryTitle,
@@ -776,7 +776,7 @@ fun TurnExecutionSummaryCard(
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant,
                 modifier = Modifier
-                    .size(AntiGemDesign.iconSizes.md)
+                    .size(AgclioDesign.iconSizes.md)
                     .rotate(chevronRotation)
             )
         }
@@ -788,12 +788,12 @@ fun TurnExecutionSummaryCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        start = AntiGemDesign.spacing.sm,
-                        end = AntiGemDesign.spacing.sm,
-                        top = AntiGemDesign.spacing.sm,
-                        bottom = AntiGemDesign.spacing.sm
+                        start = AgclioDesign.spacing.sm,
+                        end = AgclioDesign.spacing.sm,
+                        top = AgclioDesign.spacing.sm,
+                        bottom = AgclioDesign.spacing.sm
                     ),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
             ) {
                 content?.invoke(this)
             }

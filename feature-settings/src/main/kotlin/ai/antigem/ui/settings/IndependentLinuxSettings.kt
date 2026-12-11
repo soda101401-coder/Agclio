@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 
 import ai.antigem.ui.designsystem.DsHintBanner
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LinuxEnvironmentBusyException
@@ -439,12 +439,12 @@ private fun IndependentLinuxDetail(
                 else emptyList()
             inspected?.let { info ->
                 Text(stringResource(R.string.linux_maintenance_image, info.installedImage ?: "—", info.catalogImage),
-                    style = AntiGemDesign.typography.rowSubtitle)
-                (ticketDiagnostics ?: info.tickets).forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+                    style = AgclioDesign.typography.rowSubtitle)
+                (ticketDiagnostics ?: info.tickets).forEach { Text(it, style = AgclioDesign.typography.rowSubtitle) }
             }
             if (targets.isNotEmpty()) {
                 Text(stringResource(R.string.linux_tool_probe_title),
-                    style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 DsSettingsGroup(targets.size, containerColor = cardBg) { index ->
                     val target = targets[index]
                     val (distro, policy) = target
@@ -476,9 +476,9 @@ private fun IndependentLinuxDetail(
                         LinuxExecPolicy.DEFAULT -> "Crest"
                     }
                     Text("${target.first.title} · $backend",
-                        style = AntiGemDesign.typography.rowSubtitle)
+                        style = AgclioDesign.typography.rowSubtitle)
                     Text(stringResource(if (report.complete) R.string.linux_tool_probe_complete else R.string.linux_tool_probe_incomplete),
-                        style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     report.checks.forEach { (name, result) ->
                         val label = stringResource(when (result) {
                             ToolProbeState.PASSED -> R.string.linux_tool_probe_passed
@@ -488,7 +488,7 @@ private fun IndependentLinuxDetail(
                             ToolProbeState.SKIPPED -> R.string.linux_tool_probe_skipped
                             ToolProbeState.UNKNOWN -> R.string.linux_tool_probe_unknown
                         })
-                        Text("$name · $label", style = AntiGemDesign.typography.rowSubtitle,
+                        Text("$name · $label", style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

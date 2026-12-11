@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
 import ai.antigem.data.files.*
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -293,7 +293,7 @@ private fun ShareOption(icon: ImageVector, title: String, subtitle: String, reco
         destructive = warn,
         showChevron = true,
         modifier = Modifier
-            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+            .clip(RoundedCornerShape(AgclioDesign.radii.md))
             .background(if (recommended) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent),
         onClick = onClick
     )

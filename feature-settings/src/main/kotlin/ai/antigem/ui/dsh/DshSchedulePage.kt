@@ -4,7 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshScheduleDelivery
 import ai.antigem.protocol.dsh.DshScheduleEntry
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -191,7 +191,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                             ) {
                                 Text(
                                     text = entry.title,
-                                    style = AntiGemDesign.typography.rowTitle,
+                                    style = AgclioDesign.typography.rowTitle,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
@@ -209,7 +209,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                                     targetDesc,
                                     entry.lastDeliveredAt?.takeIf { it.isNotBlank() }?.let { "上次执行：$it" }
                                 ).joinToString(" · "),
-                                style = AntiGemDesign.typography.rowSubtitle,
+                                style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -238,7 +238,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = entry.prompt,
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis
@@ -303,7 +303,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                                 if (rows.isEmpty()) {
                                     Text(
                                         text = "暂无投递记录",
-                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        style = AgclioDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 } else {
@@ -314,7 +314,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                                                     d.deliveredAt.takeIf { it.isNotBlank() } ?: d.scheduledAt.takeIf { it.isNotBlank() },
                                                     d.targetSessionId.takeIf { it.isNotBlank() }?.let { "会话 ${it.take(8)}" }
                                                 ).joinToString(" · "),
-                                                style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                                                style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -543,10 +543,10 @@ private fun CreateDshScheduleDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("投递到当前会话", style = AntiGemDesign.typography.rowTitle)
+                            Text("投递到当前会话", style = AgclioDesign.typography.rowTitle)
                             Text(
                                 text = currentSessionTitle?.takeIf { it.isNotBlank() } ?: currentSessionId.take(8),
-                                style = AntiGemDesign.typography.rowSubtitle,
+                                style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

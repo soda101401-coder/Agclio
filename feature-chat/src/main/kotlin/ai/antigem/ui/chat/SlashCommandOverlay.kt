@@ -24,7 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.remote.SlashCommandItem
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 @androidx.annotation.StringRes
 private fun groupTitle(type: String): Int = when (type) {
@@ -111,7 +111,7 @@ private fun SlashRow(item: SlashCommandItem, presentation: SlashCommandPresentat
                 tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(DsRoundedIcons.fileTreeSize))
         },
         trailing = tag?.let { label -> {
-            Text(label, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(label, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         } }
     )

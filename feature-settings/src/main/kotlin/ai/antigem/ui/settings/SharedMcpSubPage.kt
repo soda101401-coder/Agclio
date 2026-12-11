@@ -1,6 +1,6 @@
 package ai.antigem.ui.settings
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsIconButton
@@ -175,7 +175,7 @@ internal fun SharedMcpContent(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = def.name,
-                            style = AntiGemDesign.typography.rowTitle,
+                            style = AgclioDesign.typography.rowTitle,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -183,7 +183,7 @@ internal fun SharedMcpContent(
                         if (def.nativeName.isNotBlank() && def.nativeName != def.name) {
                             Text(
                                 text = def.nativeName,
-                                style = AntiGemDesign.typography.rowSubtitle,
+                                style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -256,7 +256,7 @@ internal fun SharedMcpContent(
                 }
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(top = AntiGemDesign.spacing.sm),
+                    modifier = Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.sm),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {

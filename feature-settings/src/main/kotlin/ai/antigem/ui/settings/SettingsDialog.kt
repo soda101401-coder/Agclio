@@ -13,7 +13,7 @@ import ai.antigem.data.agent.agy.AgySecuritySettingsManager
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
@@ -258,7 +258,7 @@ fun SettingsDialog(
     val cardBg = dsGroupedCardColor()
     val isDark = isAppInDarkTheme()
     val cardBorder = BorderStroke(
-        width = AntiGemDesign.borders.hairline,
+        width = AgclioDesign.borders.hairline,
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.22f)
     )
 

@@ -1,7 +1,7 @@
 package ai.antigem.ui.codex
 
 import ai.antigem.data.agent.codex.CodexChatBackend
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.rememberSettingsOperation
@@ -43,9 +43,9 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         SettingsContentCard {
-            Text("实验功能", style = AntiGemDesign.typography.rowTitle)
+            Text("实验功能", style = AgclioDesign.typography.rowTitle)
             Text("更改对新会话生效。",
-                style = AntiGemDesign.typography.rowSubtitle)
+                style = AgclioDesign.typography.rowSubtitle)
             notice?.let { DsHintBanner(text = it, tone = noticeTone) }
             if (!busy && features?.none { it.stage == "beta" } == true)
                 DsEmptyState(icon = DsRoundedIcons.Settings, title = "此版本未公开可配置的实验功能", kind = DsEmptyStateKind.INLINE)
@@ -62,12 +62,12 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(feature.title.ifBlank { feature.name }, style = AntiGemDesign.typography.rowTitle)
-                            if (feature.description.isNotBlank()) Text(feature.description, style = AntiGemDesign.typography.rowSubtitle)
+                            Text(feature.title.ifBlank { feature.name }, style = AgclioDesign.typography.rowTitle)
+                            if (feature.description.isNotBlank()) Text(feature.description, style = AgclioDesign.typography.rowSubtitle)
                             Text(
                                 "默认${if (feature.defaultEnabled) "开启" else "关闭"}" +
                                     if (required != null) " · 受策略锁定" else "",
-                                style = AntiGemDesign.typography.rowSubtitle
+                                style = AgclioDesign.typography.rowSubtitle
                             )
                         }
                         ai.antigem.ui.designsystem.DsSwitch(
@@ -90,16 +90,16 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                 Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     policy?.let { snapshot ->
                         snapshot.restrictions.forEach { (key, value) ->
-                            Text(key, style = AntiGemDesign.typography.rowTitle)
-                            Text(value, style = AntiGemDesign.typography.rowSubtitle)
+                            Text(key, style = AgclioDesign.typography.rowTitle)
+                            Text(value, style = AgclioDesign.typography.rowSubtitle)
                         }
                         snapshot.profiles?.forEach { profile ->
-                            Text(codexNativeProfileLabel(profile.id) + if (profile.allowed) " · 可用" else " · 受限制", style = AntiGemDesign.typography.rowTitle)
-                            Text(codexNativeProfileDescription(profile.id, profile.description), style = AntiGemDesign.typography.rowSubtitle)
+                            Text(codexNativeProfileLabel(profile.id) + if (profile.allowed) " · 可用" else " · 受限制", style = AgclioDesign.typography.rowTitle)
+                            Text(codexNativeProfileDescription(profile.id, profile.description), style = AgclioDesign.typography.rowSubtitle)
                         }
-                        snapshot.diagnostics.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+                        snapshot.diagnostics.forEach { Text(it, style = AgclioDesign.typography.rowSubtitle) }
                         if (snapshot.restrictions.isEmpty() && snapshot.profiles?.isEmpty() == true && snapshot.diagnostics.isEmpty())
-                            Text("未发现额外限制", style = AntiGemDesign.typography.rowSubtitle)
+                            Text("未发现额外限制", style = AgclioDesign.typography.rowSubtitle)
                     }
                 }
             }

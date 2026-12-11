@@ -5,7 +5,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.settings.AutoOpenAgentSignIn
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -98,7 +98,7 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
             if (l == null) {
                 Text(
                     stringResource(R.string.claude_login_dialog_choose_how_you_pay_for_claude_you),
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 DsButton(
@@ -124,7 +124,7 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
                 } else {
                     Text(
                         stringResource(R.string.claude_login_dialog_after_approving_claude_shows_a_code_paste),
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     DsTextField(

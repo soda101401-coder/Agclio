@@ -2,7 +2,7 @@ package ai.antigem.ui.settings
 
 import androidx.compose.ui.Alignment
 import ai.antigem.data.agent.codex.CodexChatBackend
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -112,21 +112,21 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
         }
         selected?.let { field ->
             SettingsContentCard {
-                Text(instructionTitles[field.key] ?: field.key, style = AntiGemDesign.typography.rowTitle)
-                Text(field.key, style = AntiGemDesign.typography.rowSubtitle)
-                Text("有效值", style = AntiGemDesign.typography.rowTitle)
+                Text(instructionTitles[field.key] ?: field.key, style = AgclioDesign.typography.rowTitle)
+                Text(field.key, style = AgclioDesign.typography.rowSubtitle)
+                Text("有效值", style = AgclioDesign.typography.rowTitle)
                 SelectionContainer {
-                    Text(field.effective ?: "CLI 未返回具体值", style = AntiGemDesign.typography.rowSubtitle)
+                    Text(field.effective ?: "CLI 未返回具体值", style = AgclioDesign.typography.rowSubtitle)
                 }
                 Text("用户配置" + if (field.userValue == null) " · 未显式设置" else "",
-                    style = AntiGemDesign.typography.rowTitle)
+                    style = AgclioDesign.typography.rowTitle)
                 if (field.flag) {
                     if (field.reported) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DsButton(text = "开启", kind = if (draft == "true") DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
                             enabled = !busy, onClick = { draft = "true" })
                         DsButton(text = "关闭", kind = if (draft == "false") DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
                             enabled = !busy, onClick = { draft = "false" })
-                    } else Text("此版本未声明原生状态，暂不提供开关。", style = AntiGemDesign.typography.rowSubtitle)
+                    } else Text("此版本未声明原生状态，暂不提供开关。", style = AgclioDesign.typography.rowSubtitle)
                 } else {
                     if (field.key.endsWith("_file")) DsHintBanner(text = "填写当前 CLI 环境中的原生文件路径。基础提示词覆盖可能改变模型行为；默认建议保留原生指令。")
                     DsTextField(value = draft, onValueChange = { draft = it }, enabled = !busy,

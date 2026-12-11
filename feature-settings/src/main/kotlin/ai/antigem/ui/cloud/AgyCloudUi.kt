@@ -14,7 +14,7 @@ import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.theme.AppColors
 
@@ -141,13 +141,13 @@ fun AgyCloudSettingsCard(modifier: Modifier = Modifier) {
         }
     }
     dialogTab?.let { CloudProjectsDialog(initialTab = it, onStartChatIn = null, onDismiss = { dialogTab = null }) }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)) {
         DsSettingsGroup(1) {
             DsSettingsRow(title = stringResource(R.string.agy_cloud_ui_cloud_agents),
                 icon = DsRoundedIcons.Cloud, trailing = { DsSwitch(enabled, { AgyCloud.setEnabled(it) }) })
         }
         Text(stringResource(R.string.agclio_agent_cloud_scope),
-            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (enabled) {
             DsSettingsGroup(2) { index ->
                 if (index == 0) {
@@ -259,7 +259,7 @@ fun CloudProjectsDialog(
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.agy_cloud_ui_cloud_agents), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text(stringResource(R.string.agy_cloud_ui_antigravity_remote_agents_google_ai_pro_ultra), style = AntiGemDesign.typography.rowSubtitle, color = subtle())
+                        Text(stringResource(R.string.agy_cloud_ui_antigravity_remote_agents_google_ai_pro_ultra), style = AgclioDesign.typography.rowSubtitle, color = subtle())
                     }
                     DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss)
                 }
@@ -383,7 +383,7 @@ private fun ProjectCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(p.name, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.name, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box {
                     DsIconButton(icon = DsRoundedIcons.More, label = stringResource(R.string.text_selection_more), iconSize = 18.dp, onClick = { menu = true })
                     DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
@@ -393,12 +393,12 @@ private fun ProjectCard(
                 }
             }
             Spacer(Modifier.height(4.dp))
-            if (p.repos.isEmpty()) Text(stringResource(R.string.agy_cloud_ui_no_repos_the_agent_starts_in_an), style = AntiGemDesign.typography.rowSubtitle, color = subtle())
+            if (p.repos.isEmpty()) Text(stringResource(R.string.agy_cloud_ui_no_repos_the_agent_starts_in_an), style = AgclioDesign.typography.rowSubtitle, color = subtle())
             p.repos.forEach { r ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 1.dp)) {
                     if (r.is_private) Icon(DsRoundedIcons.Lock, stringResource(R.string.agy_cloud_ui_private), tint = subtle(), modifier = Modifier.size(12.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(r.display_name.ifBlank { r.resource_id }, style = AntiGemDesign.typography.codeInline)
+                    Text(r.display_name.ifBlank { r.resource_id }, style = AgclioDesign.typography.codeInline)
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -478,14 +478,14 @@ private fun CloudProjectEditor(
                 DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.agy_cloud_ui_project_name), modifier = Modifier.fillMaxWidth(), placeholder = "例如 my-project", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                 Spacer(Modifier.height(12.dp))
             }
-            Text("已选择 "+picked.size+" 项资源 · 可跨资源来源选择", style = AntiGemDesign.typography.rowTitle)
+            Text("已选择 "+picked.size+" 项资源 · 可跨资源来源选择", style = AgclioDesign.typography.rowTitle)
             if (picked.isNotEmpty()) {
                 LazyColumn(Modifier.heightIn(max = 132.dp)) {
                     items(picked.values.toList(), key = { AgyCloud.resourceKey(it).let { k -> k.type+":"+k.id } }) { r ->
                         val k = AgyCloud.resourceKey(r)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             DsCheckbox(checked = true, onCheckedChange = { if (!saving) picked = picked - k })
-                            Text(r.display_name.ifBlank { r.resource_id }+" · "+r.type, modifier = Modifier.weight(1f), style = AntiGemDesign.typography.rowSubtitle)
+                            Text(r.display_name.ifBlank { r.resource_id }+" · "+r.type, modifier = Modifier.weight(1f), style = AgclioDesign.typography.rowSubtitle)
                         }
                     }
                 }
@@ -509,20 +509,20 @@ private fun CloudProjectEditor(
             DsTextField(value = search, onValueChange = { search = it }, label = "搜索当前资源", singleLine = true, placeholder = "输入关键词筛选")
             val shown = available.orEmpty().filter { search.isBlank() ||
                 it.display_name.contains(search, true) || it.resource_id.contains(search, true) }
-            if (available != null && shown.isEmpty()) Text("未返回匹配资源。", style = AntiGemDesign.typography.rowSubtitle)
+            if (available != null && shown.isEmpty()) Text("未返回匹配资源。", style = AgclioDesign.typography.rowSubtitle)
             LazyColumn(Modifier.heightIn(max = 230.dp)) {
                 items(shown, key = { AgyCloud.resourceKey(it).let { k -> k.type+":"+k.id } }) { r ->
                     val k = AgyCloud.resourceKey(r)
                     val checked = k in picked
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable(enabled = !saving) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm)).clickable(enabled = !saving) {
                         picked = if (checked) picked - k else picked + (k to r)
                     }, verticalAlignment = Alignment.CenterVertically) {
                         DsCheckbox(checked = checked, onCheckedChange = { on ->
                             if (!saving) picked = if (on) picked + (k to r) else picked - k
                         })
                         Column(Modifier.weight(1f)) {
-                            Text(r.display_name.ifBlank { r.resource_id }, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(r.type + if (r.is_private) " · 私有" else "", style = AntiGemDesign.typography.rowSubtitle, color = subtle())
+                            Text(r.display_name.ifBlank { r.resource_id }, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(r.type + if (r.is_private) " · 私有" else "", style = AgclioDesign.typography.rowSubtitle, color = subtle())
                         }
                     }
                 }
@@ -557,7 +557,7 @@ private fun ConnectionsTab(modifier: Modifier) {
     Column(modifier) {
         Text(
             stringResource(R.string.agy_cloud_ui_connect_opens_antigravity_s_page_for_it),
-            style = AntiGemDesign.typography.rowSubtitle, color = subtle()
+            style = AgclioDesign.typography.rowSubtitle, color = subtle()
         )
         if (error != null) DsHintBanner(text = error!!, tone = DsStatusTone.DANGER)
         if (plugins == null && error == null) DsLoadingRow(label = "正在读取连接…")
@@ -565,18 +565,18 @@ private fun ConnectionsTab(modifier: Modifier) {
             items(plugins.orEmpty(), key = { it.id }) { p ->
                 DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(p.name, style = AntiGemDesign.typography.rowTitle)
-                        if (p.description.isNotBlank()) Text(p.description, style = AntiGemDesign.typography.rowSubtitle, color = subtle())
-                        if (p.connections.isEmpty()) Text("未返回可确认的账户连接", style = AntiGemDesign.typography.rowSubtitle, color = subtle())
+                        Text(p.name, style = AgclioDesign.typography.rowTitle)
+                        if (p.description.isNotBlank()) Text(p.description, style = AgclioDesign.typography.rowSubtitle, color = subtle())
+                        if (p.connections.isEmpty()) Text("未返回可确认的账户连接", style = AgclioDesign.typography.rowSubtitle, color = subtle())
                         p.connections.forEach { connection ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(connection.account.ifBlank { "账户未提供" }, style = AntiGemDesign.typography.rowTitle)
+                                    Text(connection.account.ifBlank { "账户未提供" }, style = AgclioDesign.typography.rowTitle)
                                     Text(when {
                                         connection.connected -> "已连接"
                                         connection.expired -> "授权已过期"
                                         else -> "原生状态："+connection.state
-                                    }, style = AntiGemDesign.typography.rowSubtitle,
+                                    }, style = AgclioDesign.typography.rowSubtitle,
                                         color = if (connection.connected) ai.antigem.theme.AppColors.success else subtle())
                                 }
                                 if (connection.canDisconnect) DsButton(
@@ -641,7 +641,7 @@ fun CloudChatStrip(projectName: String?, onProject: () -> Unit, onPreview: () ->
         ) {
             Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(5.dp))
-            Text(projectName ?: stringResource(R.string.agy_cloud_ui_cloud), style = AntiGemDesign.typography.rowSubtitle, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(projectName ?: stringResource(R.string.agy_cloud_ui_cloud), style = AgclioDesign.typography.rowSubtitle, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         StripChip(DsRoundedIcons.Eye, "预览", onPreview)
         StripChip(DsRoundedIcons.Terminal, "运行", onRunCommand)
@@ -693,7 +693,7 @@ fun CloudRunCommandDialog(onRun: (String) -> Unit, onDismiss: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text(stringResource(R.string.agy_cloud_ui_the_agent_runs_it_and_the_output), style = AntiGemDesign.typography.rowSubtitle, color = subtle())
+            Text(stringResource(R.string.agy_cloud_ui_the_agent_runs_it_and_the_output), style = AgclioDesign.typography.rowSubtitle, color = subtle())
         }
     }
 }

@@ -11,7 +11,7 @@ import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsPageFrame
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -144,13 +144,13 @@ fun FileDetailsDialog(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
             Icon(
                 imageVector = fileKindIcon(kind, details.name),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(AntiGemDesign.iconSizes.lg),
+                modifier = Modifier.size(AgclioDesign.iconSizes.lg),
             )
             Text(
                 text = if (details.extension.isNotBlank()) {
@@ -164,10 +164,10 @@ fun FileDetailsDialog(
         DsCard(flat = true) {
             Text(
                 text = stringResource(R.string.file_link_handler_full_path),
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(details.fullPath, style = AntiGemDesign.typography.codeInline)
+            Text(details.fullPath, style = AgclioDesign.typography.codeInline)
         }
 
         if (loaded == null) {
@@ -241,9 +241,9 @@ fun MarkdownDocViewerModal(
                 SelectionContainer(Modifier.fillMaxSize()) {
                     Column(
                         Modifier.fillMaxSize().verticalScroll(sourceScroll)
-                            .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.md)
+                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md)
                     ) {
-                        Text(content, style = AntiGemDesign.typography.codeBlock)
+                        Text(content, style = AgclioDesign.typography.codeBlock)
                     }
                 }
             } else {
@@ -251,9 +251,9 @@ fun MarkdownDocViewerModal(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.md
+                        horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md
                     ),
-                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                 ) {
                     itemsIndexed(blocks) { _, block ->
                         SelectionContainer {
@@ -268,13 +268,13 @@ fun MarkdownDocViewerModal(
 
 @Composable
 private fun FileLinkMetadataRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         Text(
             label,
             modifier = Modifier.weight(1f),
-            style = AntiGemDesign.typography.rowSubtitle,
+            style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text(value, modifier = Modifier.weight(1f), style = AntiGemDesign.typography.rowSubtitle)
+        Text(value, modifier = Modifier.weight(1f), style = AgclioDesign.typography.rowSubtitle)
     }
 }

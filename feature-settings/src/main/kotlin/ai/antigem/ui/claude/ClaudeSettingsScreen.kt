@@ -30,7 +30,7 @@ import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.settings.SettingsInsetBlock
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Logout
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.ui.agents.agentStatusColor
 import ai.antigem.ui.designsystem.SettingsRowItem
@@ -262,7 +262,7 @@ private fun SectionTitle(text: String) {
 
 @Composable
 private fun Hint(text: String) {
-    Text(text, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 private fun activeProjectPath(): String? =
@@ -282,7 +282,7 @@ private fun HooksPage(deps: ClaudeSettingsDeps) {
     LaunchedEffect(deps.config) { deps.config.loadSettings() }
 
     AgentCliPath(path, title = "配置文件路径")
-    error?.let { Text(it, color = QuotaRed, style = AntiGemDesign.typography.rowSubtitle) }
+    error?.let { Text(it, color = QuotaRed, style = AgclioDesign.typography.rowSubtitle) }
     if (settings != null && error == null) {
         val events = (hooks as? JsonObject)?.keys.orEmpty()
         SettingsContentCard {
@@ -297,7 +297,7 @@ private fun HooksPage(deps: ClaudeSettingsDeps) {
                 modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
                 isError = parseError != null
             )
-            parseError?.let { Text(it, color = QuotaRed, style = AntiGemDesign.typography.rowSubtitle) }
+            parseError?.let { Text(it, color = QuotaRed, style = AgclioDesign.typography.rowSubtitle) }
             DsButton(
                 text = stringResource(R.string.claude_settings_screen_validate_save),
                 kind = DsButtonKind.PRIMARY,
@@ -399,7 +399,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(auth.email ?: stringResource(R.string.claude_settings_screen_signed_in), style = AntiGemDesign.typography.rowTitle)
+                    Text(auth.email ?: stringResource(R.string.claude_settings_screen_signed_in), style = AgclioDesign.typography.rowTitle)
                     Hint(listOfNotNull(auth.subscriptionType?.let { "套餐：${it.replaceFirstChar { c -> c.uppercase() }}" },
                         auth.authMethod?.let { "通过 $it" }).joinToString(" · "))
                 }
@@ -608,7 +608,7 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
             if (rules.isEmpty()) Hint(stringResource(R.string.claude_settings_screen_no_rules))
             rules.forEach { rule ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(rule, style = AntiGemDesign.typography.codeInline, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(rule, style = AgclioDesign.typography.codeInline, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     DsIconButton(
                         icon = DsRoundedIcons.Delete,
                         label = stringResource(R.string.browser_screen_remove),
@@ -682,7 +682,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
     // servers being added show up right away with their progress
     ops.filterKeys { name -> servers.none { it.name == name } }.forEach { (name, op) ->
         SettingsContentCard {
-            Text(name, style = AntiGemDesign.typography.rowTitle)
+            Text(name, style = AgclioDesign.typography.rowTitle)
             DsLoadingRow(label = if (op == "正在连接…" || op.startsWith("Connecting"))
                 stringResource(R.string.claude_settings_screen_added_checking_that_it_starts_and_listing) else op)
         }
@@ -750,10 +750,10 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
                 } }
             )
             if (target.isNotBlank() || !srv.error.isNullOrBlank() || srv.tools.isNotEmpty()) {
-            Column(Modifier.padding(start = SettingsDesign.PageGutter, end = SettingsDesign.PageGutter, bottom = AntiGemDesign.spacing.sm)) {
+            Column(Modifier.padding(start = SettingsDesign.PageGutter, end = SettingsDesign.PageGutter, bottom = AgclioDesign.spacing.sm)) {
             if (target.isNotBlank()) {
                 SettingsInsetBlock(Modifier.fillMaxWidth()) {
-                    Text(if (transport == "stdio") "> $target" else stringResource(R.string.claude_settings_screen_url, target.toString()), style = AntiGemDesign.typography.codeInline,
+                    Text(if (transport == "stdio") "> $target" else stringResource(R.string.claude_settings_screen_url, target.toString()), style = AgclioDesign.typography.codeInline,
                         maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                 }
@@ -764,11 +764,11 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                         .background(QuotaRed.copy(alpha = 0.08f))
                         .clickable { expandedErrors = if (open) expandedErrors - srv.name else expandedErrors + srv.name }
                 ) {
-                    Text(err, style = AntiGemDesign.typography.rowSubtitle, color = QuotaRed, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                    Text(err, style = AgclioDesign.typography.rowSubtitle, color = QuotaRed, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                 }
             }
@@ -784,8 +784,8 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
                 DsExpandableContent(expanded = open) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         srv.tools.forEach { tool ->
-                            SettingsInsetBlock(radius = AntiGemDesign.radii.xs) {
-                                Text(tool.name, style = AntiGemDesign.typography.codeInline, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                            SettingsInsetBlock(radius = AgclioDesign.radii.xs) {
+                                Text(tool.name, style = AgclioDesign.typography.codeInline, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                             }
                         }
                     }
@@ -884,9 +884,9 @@ private fun AddMcpDialog(
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             DsTextField(value = name, onValueChange = { name = it.trim() }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth(), placeholder = "例如 filesystem 或 github", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-            Text(stringResource(R.string.claude_settings_screen_transport), style = AntiGemDesign.typography.rowTitle)
+            Text(stringResource(R.string.claude_settings_screen_transport), style = AgclioDesign.typography.rowTitle)
             ai.antigem.ui.settings.SettingsSegments(listOf("stdio" to "Stdio", "http" to "HTTP", "sse" to "SSE"), transport, { transport = it })
-            Text(stringResource(R.string.claude_settings_screen_available_in), style = AntiGemDesign.typography.rowTitle)
+            Text(stringResource(R.string.claude_settings_screen_available_in), style = AgclioDesign.typography.rowTitle)
             ai.antigem.ui.settings.SettingsSegments(
                 listOf("user" to "所有项目", "local" to "本项目（仅我）", "project" to "本项目（.mcp.json）")
                     .filter { it.first == "user" || cwd != null }, scope, { scope = it })
@@ -1074,7 +1074,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                             ) {
                                 AgyPluginLogo(displayName = displayName, logoUrl = logoUrl, fallbackSeed = p.key)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(displayName, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(displayName, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val sub = listOfNotNull(
                                         p.version?.let { "v$it" },
                                         p.scope?.let { scopeLabel(it) },
@@ -1082,7 +1082,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     ).joinToString(" · ")
                                     if (sub.isNotBlank()) Text(
                                         text = sub,
-                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        style = AgclioDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -1099,7 +1099,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                 Spacer(Modifier.height(8.dp))
                                 Text(
                                     text = AgentCatalogText.description(p.description),
-                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    style = AgclioDesign.typography.rowSubtitle,
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1156,14 +1156,14 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                             ) {
                                 AgyPluginLogo(displayName = displayName, logoUrl = logoUrl, fallbackSeed = p.key)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(displayName, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(displayName, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val sub = listOfNotNull(
                                         p.category?.let { AgentCatalogText.category(it) },
                                         marketLabel
                                     ).joinToString(" · ")
                                     if (sub.isNotBlank()) Text(
                                         text = sub,
-                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        style = AgclioDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -1183,7 +1183,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                 Spacer(Modifier.height(8.dp))
                                 Text(
                                     text = AgentCatalogText.description(p.description),
-                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    style = AgclioDesign.typography.rowSubtitle,
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1231,10 +1231,10 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(AgentCatalogText.name(m.name), style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(AgentCatalogText.name(m.name), style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(
                                                 text = listOfNotNull("${plugins.size} 个插件", listOfNotNull(m.repo, m.url, m.source).firstOrNull()).joinToString(" · "),
-                                                style = AntiGemDesign.typography.rowSubtitle,
+                                                style = AgclioDesign.typography.rowSubtitle,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -1291,11 +1291,11 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     ) {
                                         AgyPluginLogo(displayName = displayName, logoUrl = logoUrl, fallbackSeed = p.key)
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(displayName, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(displayName, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             p.category?.let {
                                                 Text(
                                                     text = AgentCatalogText.category(it),
-                                                    style = AntiGemDesign.typography.rowSubtitle,
+                                                    style = AgclioDesign.typography.rowSubtitle,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -1316,7 +1316,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                         Spacer(Modifier.height(8.dp))
                                         Text(
                                             text = AgentCatalogText.description(p.description),
-                                            style = AntiGemDesign.typography.rowSubtitle,
+                                            style = AgclioDesign.typography.rowSubtitle,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1424,11 +1424,11 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                     val open = openNote == f.name
                     DsHairlineDivider(Modifier.padding(vertical = 6.dp))
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.xs)).clickable { openNote = if (open) null else f.name },
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.xs)).clickable { openNote = if (open) null else f.name },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(f.name, style = AntiGemDesign.typography.codeInline)
+                            Text(f.name, style = AgclioDesign.typography.codeInline)
                             Hint(java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(f.modified)))
                         }
                         DsIconButton(
@@ -1440,7 +1440,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                     }
                     if (open) {
                         SettingsInsetBlock(Modifier.fillMaxWidth()) {
-                            Text(f.content, style = AntiGemDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(AntiGemDesign.spacing.sm))
+                            Text(f.content, style = AgclioDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(AgclioDesign.spacing.sm))
                         }
                         if (cwd != null && cwd.startsWith("/") && cwd != "/" && f.content.isNotBlank() &&
                             !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
@@ -1575,7 +1575,7 @@ private fun AdvancedPage(deps: ClaudeSettingsDeps) {
             else if (!clean) Hint(stringResource(R.string.claude_system_ripgrep_unsaved))
         }
     }
-    error?.let { Text(it, color = QuotaRed, style = AntiGemDesign.typography.rowSubtitle) }
+    error?.let { Text(it, color = QuotaRed, style = AgclioDesign.typography.rowSubtitle) }
     DsTextField(
         value = text,
         onValueChange = {
@@ -1588,7 +1588,7 @@ private fun AdvancedPage(deps: ClaudeSettingsDeps) {
         modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp),
         isError = parseError != null
     )
-    parseError?.let { Text(it, color = QuotaRed, style = AntiGemDesign.typography.rowSubtitle) }
+    parseError?.let { Text(it, color = QuotaRed, style = AgclioDesign.typography.rowSubtitle) }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DsButton(
             text = stringResource(R.string.browser_screen_reload),

@@ -2,7 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.theme.AppMotion
 
@@ -468,7 +468,7 @@ private fun VideoOverlay(
         }
 
         // ----- player controls -----
-        AnimatedVisibility(visible = ready && controlsVisible, enter = AppMotion.Transitions.selectionEnter(AntiGemDesign.reducedMotion), exit = AppMotion.Transitions.selectionExit(AntiGemDesign.reducedMotion), modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(visible = ready && controlsVisible, enter = AppMotion.Transitions.selectionEnter(AgclioDesign.reducedMotion), exit = AppMotion.Transitions.selectionExit(AgclioDesign.reducedMotion), modifier = Modifier.fillMaxSize()) {
             Box(
                 Modifier
                     .fillMaxSize()

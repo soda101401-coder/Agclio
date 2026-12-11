@@ -13,7 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.ChatToast
 import ai.antigem.ui.components.ChatToastType
@@ -79,14 +79,14 @@ fun DsNotificationCard(
     val icon = dsFeedbackIcon(tone)
     DsFloatingPopover(
         modifier = modifier.widthIn(max = 420.dp).width(IntrinsicSize.Max),
-        contentPadding = PaddingValues(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
+        contentPadding = PaddingValues(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
         backdrop = backdrop
     ) {
         Row(
             modifier = if (actionLabel == null && onDismiss != null)
                 Modifier.clickable(onClick = onDismiss) else Modifier,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
             Icon(icon, contentDescription = null, tint = dsStatusContentColor(tone),
                 modifier = Modifier.size(22.dp))
@@ -132,25 +132,25 @@ fun DsConnectionNotice(
     val muted = dsReadableForeground(fill, colors.onSurfaceVariant)
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = if (expanded) RoundedCornerShape(AntiGemDesign.radii.cardGroup) else CircleShape,
+        shape = if (expanded) RoundedCornerShape(AgclioDesign.radii.cardGroup) else CircleShape,
         color = fill,
         contentColor = foreground,
         border = androidx.compose.foundation.BorderStroke(
-            AntiGemDesign.borders.hairline, colors.outlineVariant.copy(alpha = 0.55f)
+            AgclioDesign.borders.hairline, colors.outlineVariant.copy(alpha = 0.55f)
         ),
-        tonalElevation = AntiGemDesign.elevation.flat
+        tonalElevation = AgclioDesign.elevation.flat
     ) {
         Row(
-            Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs),
+            Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
             Icon(DsRoundedIcons.Disconnected, null,
                 modifier = Modifier.size(if (expanded) DsRoundedIcons.settingsSize else DsRoundedIcons.popoverSize),
                 tint = muted)
             Column(
                 Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
             ) {
                 Text(title, style = MaterialTheme.typography.bodyMedium,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = foreground)
@@ -176,7 +176,7 @@ private fun dsProgressFraction(value: Float): Float = if (value.isFinite()) valu
 private fun dsAnimatedProgress(progress: Float): State<Float> =
     animateFloatAsState(
         dsProgressFraction(progress),
-        AppMotion.standardTween(reducedMotion = AntiGemDesign.reducedMotion),
+        AppMotion.standardTween(reducedMotion = AgclioDesign.reducedMotion),
         label = "ds_progress"
     )
 
@@ -194,7 +194,7 @@ fun DsProgress(
     val fill by dsAnimatedProgress(progress)
     val percent = (dsProgressFraction(progress) * 100).toInt()
     val trackColor = dsSoftSelectedFill()
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         if (label != null || showPercent) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -204,7 +204,7 @@ fun DsProgress(
                 if (label != null) {
                     Text(
                         text = label,
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
@@ -214,7 +214,7 @@ fun DsProgress(
                 if (showPercent) {
                     Text(
                         text = "$percent%",
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -284,7 +284,7 @@ fun DsActivityIndicator(
         if (delayMillis > 0) delay(delayMillis.toLong())
         ready = true
     }
-    val reduced = AntiGemDesign.reducedMotion
+    val reduced = AgclioDesign.reducedMotion
     val phase = AppMotion.repeatingPhase(ready, AppMotion.Durations.ACTIVITY_RING_CYCLE, "ds_activity_ring")
     Canvas(modifier.size(diameter).semantics {
         progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
@@ -338,12 +338,12 @@ fun DsIndeterminateTrack(
 @Composable
 fun DsLoadingRow(label: String, modifier: Modifier = Modifier) {
     Row(
-        modifier = modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
+        modifier = modifier.heightIn(min = AgclioDesign.sizes.touchTarget),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
         DsActivityIndicator()
-        Text(label, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -376,7 +376,7 @@ fun Modifier.dsSkeletonFill(brush: State<Brush>): Modifier = drawBehind {
 
 @Composable
 fun DsSkeletonLine(brush: State<Brush>, height: Dp, modifier: Modifier = Modifier) {
-    Box(modifier.height(height).clip(RoundedCornerShape(AntiGemDesign.radii.xs)).dsSkeletonFill(brush))
+    Box(modifier.height(height).clip(RoundedCornerShape(AgclioDesign.radii.xs)).dsSkeletonFill(brush))
 }
 
 /** Native nested-scroll refresh; host supplies real refreshing state and owns the request. */
@@ -398,7 +398,7 @@ fun DsExpandableContent(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val reduced = AntiGemDesign.reducedMotion
+    val reduced = AgclioDesign.reducedMotion
     AnimatedVisibility(
         visible = expanded,
         modifier = modifier,
@@ -422,40 +422,40 @@ fun DsDisclosureHeader(
     leading: (@Composable () -> Unit)? = null,
     compact: Boolean = false,
     contentColor: Color? = null,
-    minHeight: androidx.compose.ui.unit.Dp = AntiGemDesign.sizes.touchTarget
+    minHeight: androidx.compose.ui.unit.Dp = AgclioDesign.sizes.touchTarget
 ) {
     val colors = MaterialTheme.colorScheme
     val secondaryColor = contentColor ?: colors.onSurfaceVariant
     val rotation by AppMotion.disclosureRotation(expanded)
     Row(
-        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm))
             .clickable(onClick = onToggle)
             .heightIn(min = minHeight)
-            .padding(horizontal = AntiGemDesign.spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+            .padding(horizontal = AgclioDesign.spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
         leading?.invoke()
         Text(title, modifier = Modifier.weight(1f),
-            style = if (compact) AntiGemDesign.typography.rowSubtitle else AntiGemDesign.typography.rowTitle,
+            style = if (compact) AgclioDesign.typography.rowSubtitle else AgclioDesign.typography.rowTitle,
             color = contentColor ?: if (compact) colors.onSurfaceVariant else colors.onSurface,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (summaryContent != null) {
             summaryContent()
         } else if (!summary.isNullOrBlank()) {
-            Text(summary, style = AntiGemDesign.typography.rowSubtitle, color = secondaryColor,
+            Text(summary, style = AgclioDesign.typography.rowSubtitle, color = secondaryColor,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(DsRoundedIcons.Right, contentDescription = null,
-            tint = secondaryColor, modifier = Modifier.size(AntiGemDesign.iconSizes.md).rotate(rotation))
+            tint = secondaryColor, modifier = Modifier.size(AgclioDesign.iconSizes.md).rotate(rotation))
     }
 }
 
 /** Unknown duration: no percentage; reduced motion uses a static track and status label. */
 @Composable
 fun DsIndeterminateProgress(label: String, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-        Text(label, style = AntiGemDesign.typography.rowSubtitle)
-        DsIndeterminateTrack(Modifier.fillMaxWidth().height(AntiGemDesign.borders.strong))
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+        Text(label, style = AgclioDesign.typography.rowSubtitle)
+        DsIndeterminateTrack(Modifier.fillMaxWidth().height(AgclioDesign.borders.strong))
     }
 }

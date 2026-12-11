@@ -1,6 +1,6 @@
 package ai.antigem.ui.designsystem
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.theme.LocalReducedMotion
 import android.content.res.Configuration
@@ -44,8 +44,8 @@ private fun DsSlidingSelectorCatalogPreview() {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .padding(AntiGemDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
+                    .padding(AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
             ) {
                 // 1. Two options (equal width)
                 var twoSelected by rememberSaveable { mutableStateOf("5h") }

@@ -4,7 +4,7 @@ import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.services.AgyHubTerminals
 import ai.antigem.ui.designsystem.*
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -55,7 +55,7 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
                         onClick = { operation { reload() } })
                 }
                 Text("仅显示 Hub 明确归属于当前会话的终端，不管理 Android 独立终端及其他 Agent。",
-                    style = AntiGemDesign.typography.rowSubtitle)
+                    style = AgclioDesign.typography.rowSubtitle)
                 if (busy) DsLoadingRow(label = "等待原生终端确认…")
                 notice?.let { DsHintBanner(text = it, tone = noticeTone) }
                 if (!busy && snapshot?.terminals?.isEmpty() == true) {
@@ -73,8 +73,8 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
                             headerContentColor = if (!validIdentity) MaterialTheme.colorScheme.onSurfaceVariant else null,
                             leading = { androidx.compose.material3.Icon(DsRoundedIcons.Terminal, null) }
                         ) {
-                            SelectionContainer { Text(terminal.cwd, style = AntiGemDesign.typography.rowSubtitle) }
-                            Text(terminal.pid?.let { "PID: $it" } ?: "PID 未提供", style = AntiGemDesign.typography.rowSubtitle)
+                            SelectionContainer { Text(terminal.cwd, style = AgclioDesign.typography.rowSubtitle) }
+                            Text(terminal.pid?.let { "PID: $it" } ?: "PID 未提供", style = AgclioDesign.typography.rowSubtitle)
                             if (!validIdentity) DsHintBanner(text = "原生终端身份不完整，无法安全关闭。")
                             DsButton(text = "关闭终端", kind = DsButtonKind.DANGER,
                                 enabled = !busy && validIdentity, modifier = Modifier.fillMaxWidth(), onClick = { selected = terminal })

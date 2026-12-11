@@ -20,7 +20,7 @@ import ai.antigem.data.local.RuntimeLibc
 import ai.antigem.data.local.SharedTool
 import ai.antigem.data.local.SharedTools
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.cloud.OnAppResume
@@ -188,7 +188,7 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
         ) {
             Text(
                 text = "传输模式",
-                style = AntiGemDesign.typography.rowTitle,
+                style = AgclioDesign.typography.rowTitle,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
@@ -370,7 +370,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     text = "传输模式（ACP）",
-                    style = AntiGemDesign.typography.rowTitle,
+                    style = AgclioDesign.typography.rowTitle,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(12.dp))
@@ -432,7 +432,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = agent.label(),
-                                    style = AntiGemDesign.typography.rowTitle,
+                                    style = AgclioDesign.typography.rowTitle,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -440,7 +440,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                 if (builtInCmdLabel.isNotEmpty()) {
                                     Text(
                                         text = nativeSubtitle,
-                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        style = AgclioDesign.typography.rowSubtitle,
                                         color = if (detectedBuiltIn != null) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -495,12 +495,12 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = "ACP 智能体扩展",
-                        style = AntiGemDesign.typography.rowTitle,
+                        style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = "已安装 ${providers.size} 个 · 官方目录 ${catalog.size} 个",
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -556,7 +556,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     }
                     Text(
                         text = envSummary,
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -612,7 +612,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 if (runtimeReady && isMusl) {
                     Text(
                         text = "当前为 Alpine (musl) 环境，仅支持 glibc 的二进制智能体将自动标灰；切换到 Ubuntu / Debian 可解锁全部 45 个 ARM64 智能体。",
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -626,7 +626,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     // Section 1: Installed / Registered ACP Providers
     if (providers.isNotEmpty()) {
         DsSectionHeader("已安装与已添加 (${providers.size})")
-        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             providers.forEach { provider ->
                 val catalogEntry = provider.registryId?.let { catalogById[it] }
                 val running = sessions.values.count {
@@ -671,7 +671,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                     }
                                     Text(
                                         text = provider.name,
-                                        style = AntiGemDesign.typography.rowTitle,
+                                        style = AgclioDesign.typography.rowTitle,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -700,7 +700,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                 }.filter { it.isNotBlank() }.joinToString(" · ")
                                 Text(
                                     text = subtitle,
-                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    style = AgclioDesign.typography.rowSubtitle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -822,7 +822,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     }
     if (newCandidates.isNotEmpty()) {
         DsSectionHeader("本机已检测到 (${newCandidates.size})")
-        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             newCandidates.forEach { candidate ->
                 val catalogEntry = candidate.registryId?.let { catalogById[it] }
                 SettingsContentCard {
@@ -842,14 +842,14 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                         ) {
                             Text(
                                 text = candidate.name,
-                                style = AntiGemDesign.typography.rowTitle,
+                                style = AgclioDesign.typography.rowTitle,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = candidate.command.joinToString(" "),
-                                style = AntiGemDesign.typography.rowSubtitle,
+                                style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -913,7 +913,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -937,7 +937,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 SettingsContentCard {
                     Text(
                         text = "未找到匹配的 ACP 智能体",
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -1015,7 +1015,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                 ) {
                                     Text(
                                         text = entry.name,
-                                        style = AntiGemDesign.typography.rowTitle,
+                                        style = AgclioDesign.typography.rowTitle,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -1034,7 +1034,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                         }
                                         Text(
                                             text = metaLine,
-                                            style = AntiGemDesign.typography.rowSubtitle,
+                                            style = AgclioDesign.typography.rowSubtitle,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -1043,7 +1043,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                     if (entry.description.isNotBlank()) {
                                         Text(
                                             text = entry.description,
-                                            style = AntiGemDesign.typography.rowSubtitle,
+                                            style = AgclioDesign.typography.rowSubtitle,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -1428,7 +1428,7 @@ private fun AcpAccountDialog(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = "${provider.name} · 账号与登录",
-                        style = AntiGemDesign.typography.rowTitle,
+                        style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1438,7 +1438,7 @@ private fun AcpAccountDialog(
                     } ?: "ACP 认证管理"
                     Text(
                         text = verLine,
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -1503,7 +1503,7 @@ private fun AcpAccountDialog(
                         }
                         Text(
                             text = stateText,
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = when {
                                 isAuthed -> QuotaGreen
                                 isUnauthed -> MaterialTheme.colorScheme.error
@@ -1541,7 +1541,7 @@ private fun AcpAccountDialog(
                                 if (method.description.isNotBlank()) {
                                     Text(
                                         text = method.description,
-                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        style = AgclioDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -1557,7 +1557,7 @@ private fun AcpAccountDialog(
                                 if (method.description.isNotBlank()) {
                                     Text(
                                         text = method.description,
-                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        style = AgclioDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -1690,15 +1690,15 @@ fun AgyAcpPermissionControl() {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("ACP 跳过工具审批", style = AntiGemDesign.typography.rowTitle)
-                Text("关闭时遵循 CLI 原生权限策略 · 影响所有本地 AGY ACP 会话", style = AntiGemDesign.typography.rowSubtitle)
+                Text("ACP 跳过工具审批", style = AgclioDesign.typography.rowTitle)
+                Text("关闭时遵循 CLI 原生权限策略 · 影响所有本地 AGY ACP 会话", style = AgclioDesign.typography.rowSubtitle)
             }
             SettingsSwitch(fullAccess, onCheckedChange = {
                 if (!canChange) error = "请先完成或停止 AGY 任务。"
                 else if (it) confirmEnable = true else apply(false)
             })
         }
-        if (!canChange) Text("任务运行中：权限模式暂不可切换。", style = AntiGemDesign.typography.rowSubtitle)
+        if (!canChange) Text("任务运行中：权限模式暂不可切换。", style = AgclioDesign.typography.rowSubtitle)
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
     }
     if (confirmEnable) DsConfirmDialog(

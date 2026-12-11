@@ -1,6 +1,6 @@
 package ai.antigem.ui.components
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsPageFrame
 import androidx.compose.ui.res.stringResource
@@ -62,8 +62,8 @@ fun SelectTextSheet(content: String, onDismiss: () -> Unit) {
         ) {
             SelectionContainer(Modifier.fillMaxSize()) {
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(if (markdown) sourceScroll else formattedScroll).padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+                    Modifier.fillMaxSize().verticalScroll(if (markdown) sourceScroll else formattedScroll).padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
                 ) {
                     if (markdown) {
                         Text(content, fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp)

@@ -16,7 +16,7 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -124,7 +124,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
     val publishing = publishProject
     if (publishing != null) {
         if (loading || loadError != null) {
-            Column(Modifier.fillMaxSize().padding(AntiGemDesign.spacing.screenHorizontal)) {
+            Column(Modifier.fillMaxSize().padding(AgclioDesign.spacing.screenHorizontal)) {
                 DsSettingsGroup(1) { DsSettingsRow(title = "返回公共记忆", onClick = { publishProject = null }) }
                 if (loading) DsLoadingRow("正在读取完整记忆列表…")
                 else {
@@ -177,7 +177,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
     var previewError by remember { mutableStateOf<String?>(null) }
     val uiScope = rememberCoroutineScope()
 
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal)) {
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AgclioDesign.spacing.screenHorizontal)) {
         val permissionToggle = { showPermissions = !showPermissions }
         DsSettingsGroup(if (memEnabled) 3 else 1) { index ->
             when (index) {
@@ -219,7 +219,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
             }
         }
         DsExpandableContent(expanded = memEnabled && showPermissions) {
-            Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+            Spacer(Modifier.height(AgclioDesign.spacing.sm))
             val options = listOf(
                 DsSegmentOption(AgentMemory.Permission.READ_WRITE, stringResource(R.string.memory_manage_allow_read_write)),
                 DsSegmentOption(AgentMemory.Permission.READ_ONLY, stringResource(R.string.memory_manage_allow_read)),
@@ -240,7 +240,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                 )
             }
         }
-        Spacer(Modifier.height(AntiGemDesign.spacing.lg))
+        Spacer(Modifier.height(AgclioDesign.spacing.lg))
 
         val createMemory = { editing = MemoryBridgeClient.Memory() }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -253,7 +253,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
             )
         }
         if (loading || searching) DsLoadingRow(stringResource(R.string.bridge_ui_checking))
-        Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+        Spacer(Modifier.height(AgclioDesign.spacing.sm))
         DsSearchField(
             value = query,
             onValueChange = { query = it },
@@ -334,7 +334,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
             }
         }
 
-        Spacer(Modifier.height(AntiGemDesign.spacing.lg))
+        Spacer(Modifier.height(AgclioDesign.spacing.lg))
         val extractModeSummary = when (extractMode) {
             "opencode" -> stringResource(R.string.memory_manage_extract_opencode)
             "cloud" -> stringResource(
@@ -354,9 +354,9 @@ private fun AgentMemoryScopedScreen(storageScope: String,
             )
         }
         DsExpandableContent(expanded = showAdvanced) {
-            Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+            Spacer(Modifier.height(AgclioDesign.spacing.sm))
             DsGroupedCard {
-                Column(Modifier.padding(AntiGemDesign.spacing.cardPadding)) {
+                Column(Modifier.padding(AgclioDesign.spacing.cardPadding)) {
                     // --- Background Auto-Extraction (OpenCode / Cloud / Local) ---
                     DsAnchoredChoiceRow(
                         title = stringResource(R.string.memory_manage_extract_mode),
@@ -371,11 +371,11 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                     )
                     Text(
                         stringResource(R.string.memory_manage_extract_detail),
-                        modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.lg),
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg),
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = muted
                     )
-                    Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                    Spacer(Modifier.height(AgclioDesign.spacing.sm))
 
                     DsExpandableContent(expanded = extractMode == "off") {
                         Text(
@@ -383,7 +383,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                                 if (remoteEndpoint) R.string.agent_memory_screen_extract_off
                                 else R.string.agent_memory_screen_extract_off_local
                             ),
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp)
                         )
@@ -391,7 +391,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
 
                     DsExpandableContent(expanded = extractMode == "opencode") {
                         Column(Modifier.padding(top = 10.dp)) {
-                            Text("免填 API Key，直接复用内置 OpenCode CLI 免费模型", style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                            Text("免填 API Key，直接复用内置 OpenCode CLI 免费模型", style = AgclioDesign.typography.rowSubtitle, color = muted)
                             Spacer(Modifier.height(8.dp))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 AgentMemory.OPENCODE_FREE_MODELS.forEach { (id, label) ->
@@ -408,14 +408,14 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("限流时自动切换备选模型", style = AntiGemDesign.typography.rowTitle)
-                                    Text("首选繁忙或限流时自动尝试 Big Pickle 等备选免费模型", style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                                    Text("限流时自动切换备选模型", style = AgclioDesign.typography.rowTitle)
+                                    Text("首选繁忙或限流时自动尝试 Big Pickle 等备选免费模型", style = AgclioDesign.typography.rowSubtitle, color = muted)
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 DsSwitch(checked = opencodeFallback, onCheckedChange = { AgentMemory.setOpencodeFallback(it) })
                             }
                             Spacer(Modifier.height(10.dp))
-                            Text("提炼频率", style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                            Text("提炼频率", style = AgclioDesign.typography.rowSubtitle, color = muted)
                             Spacer(Modifier.height(6.dp))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 listOf(1 to "每轮", 3 to "每 3 轮", 5 to "每 5 轮").forEach { (n, label) ->
@@ -453,7 +453,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                                 Spacer(Modifier.height(8.dp))
                                 Text(
                                     text = lastExtractStatus,
-                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    style = AgclioDesign.typography.rowSubtitle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 4.dp)
                                 )
@@ -464,7 +464,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                     DsExpandableContent(expanded = extractMode == "local") {
                         Text(
                             text = "端侧 GPU 本地模型接口已预留（后续可按需接入 LiteRT-LM），当前自动回退至基础记忆模式。",
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp)
                         )
@@ -472,7 +472,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
 
                     DsExpandableContent(expanded = extractMode == "cloud") {
                         Column(Modifier.padding(top = 10.dp)) {
-                            Text("选择一个免费或低价预设，填好 API Key 即可使用", style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                            Text("选择一个免费或低价预设，填好 API Key 即可使用", style = AgclioDesign.typography.rowSubtitle, color = muted)
                             Spacer(Modifier.height(6.dp))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 listOf(
@@ -506,7 +506,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(Modifier.height(10.dp))
-                            Text("提炼频率", style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                            Text("提炼频率", style = AgclioDesign.typography.rowSubtitle, color = muted)
                             Spacer(Modifier.height(6.dp))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 listOf(1 to "每轮", 3 to "每 3 轮", 5 to "每 5 轮").forEach { (n, label) ->
@@ -586,7 +586,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                                 Spacer(Modifier.height(8.dp))
                                 Text(
                                     text = lastExtractStatus,
-                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    style = AgclioDesign.typography.rowSubtitle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 4.dp)
                                 )
@@ -596,7 +596,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
 
                     // --- Index Limit, MCP & Native Memory ---
                     Spacer(Modifier.height(16.dp))
-                    Text("新对话索引上限（按需记忆条数）", style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                    Text("新对话索引上限（按需记忆条数）", style = AgclioDesign.typography.rowSubtitle, color = muted)
                     Spacer(Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(5, 10, 20, 30).forEach { limit ->
@@ -709,7 +709,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
         ) {
             Text(
                 stringResource(R.string.agent_memory_screen_preview_scope),
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = muted
             )
             when {
@@ -717,7 +717,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                 error != null -> ErrorText(error)
                 ctx == null || ctx.text.isBlank() -> Text(
                     stringResource(R.string.agent_memory_screen_preview_empty),
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = muted
                 )
                 else -> {
@@ -726,14 +726,14 @@ private fun AgentMemoryScopedScreen(storageScope: String,
                     } else ""
                     Text(
                         stringResource(R.string.agent_memory_screen_preview_summary, ctx.always, ctx.listed, ctx.text.length, more),
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = muted
                     )
                     DsGroupedCard(containerColor = ai.antigem.ui.designsystem.dsGroupedCanvasColor()) {
                         Text(
                             ctx.text,
-                            modifier = Modifier.padding(AntiGemDesign.spacing.md),
-                            style = AntiGemDesign.typography.codeBlock
+                            modifier = Modifier.padding(AgclioDesign.spacing.md),
+                            style = AgclioDesign.typography.codeBlock
                         )
                     }
                 }
@@ -758,14 +758,14 @@ private fun AgentMemoryScopedScreen(storageScope: String,
 
 @Composable
 private fun GroupHeader(title: String, subtitle: String?) {
-    Spacer(Modifier.height(AntiGemDesign.spacing.md))
+    Spacer(Modifier.height(AgclioDesign.spacing.md))
     DsSectionHeader(title, subtitle = subtitle)
-    Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+    Spacer(Modifier.height(AgclioDesign.spacing.sm))
 }
 
 @Composable
 private fun ErrorText(text: String) {
-    DsHintBanner(text = text, tone = DsStatusTone.DANGER, modifier = Modifier.padding(vertical = AntiGemDesign.spacing.sm))
+    DsHintBanner(text = text, tone = DsStatusTone.DANGER, modifier = Modifier.padding(vertical = AgclioDesign.spacing.sm))
 }
 
 @Composable
@@ -786,16 +786,16 @@ private fun HistoryCard(h: MemoryBridgeClient.HistoryHit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Text(h.title.ifBlank { "无标题聊天" }, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(h.title.ifBlank { "无标题聊天" }, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val meta = listOfNotNull(
                 h.agent.takeIf { it.isNotBlank() }?.let { agentLabel(it) },
                 h.project.trimEnd('/').substringAfterLast('/').takeIf { it.isNotBlank() },
                 formatDay(h.updated)
             ).joinToString("  ·  ")
-            if (meta.isNotEmpty()) Text(meta, style = AntiGemDesign.typography.rowSubtitle, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (meta.isNotEmpty()) Text(meta, style = AgclioDesign.typography.rowSubtitle, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (h.snippet.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
-                Text(h.snippet.trim(), style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(h.snippet.trim(), style = AgclioDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -878,7 +878,7 @@ private fun MemoryEditor(
                     text = "${origin.label} 原生导入 · ${origin.kind} · " +
                         (if (origin.isEdited(memory.text)) "公共副本已编辑（不覆盖原生来源）" else "与导入片段一致") +
                         " · 版本 ${origin.revision.take(12)}",
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(10.dp))
@@ -1089,33 +1089,33 @@ private fun ProjectMemoryIndexPanel(
             error = failure.message ?: "无法读取现有索引。"
         } finally { busy = false }
     }
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal),
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AgclioDesign.spacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DsSettingsGroup(1) {
             DsSettingsRow(title = "返回公共记忆", enabled = !busy, onClick = onClose)
         }
-        Text(if (global) "全局知识" else project, style = AntiGemDesign.typography.rowSubtitle)
+        Text(if (global) "全局知识" else project, style = AgclioDesign.typography.rowSubtitle)
         var showDistGuide by remember(global, destination) { mutableStateOf(false) }
         DsDisclosureHeader(title = "原生索引路径说明", expanded = showDistGuide, onToggle = { showDistGuide = !showDistGuide }, compact = true)
         DsExpandableContent(expanded = showDistGuide) {
-            Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                 Text(
                     text = if (global) "将选中的全局记忆路径写入当前环境的 Agent 全局指令文件，正文按需读取。"
                     else "仅更新目标原生文件的 Agclio 管理区块：公共 AGENTS.md；AGY GEMINI.md；Claude .claude/rules/agclio-project-memory.md；OpenCode 原生 instructions。文件名可能随 Git 公开。",
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (!global && destination == ai.antigem.data.memory.ProjectMemoryTarget.CLAUDE) {
                     Text(
                         text = "Claude 专属规则不会替换 CLAUDE.md；旧版可在 CLAUDE.md 中使用 @AGENTS.md 引用。",
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (!global && destination == ai.antigem.data.memory.ProjectMemoryTarget.OPENCODE) {
                     Text(
                         text = "追加专属索引路径到官方 instructions，保留用户原有条目。",
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1145,7 +1145,7 @@ private fun ProjectMemoryIndexPanel(
             DsButton(text = "重试", kind = DsButtonKind.TEXT,
                 enabled = !busy, onClick = { loaded = false; preview = null; saved = null; revision++ })
         } else if (!busy) DsLoadingRow("正在核验各目标索引…")
-        if (loaded && missingRefs > 0) Text("注：有 $missingRefs 条已发布引用没有匹配现存记忆，再次发布将清除它们。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (loaded && missingRefs > 0) Text("注：有 $missingRefs 条已发布引用没有匹配现存记忆，再次发布将清除它们。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (entries.isNotEmpty()) {
             DsSettingsGroup(entries.size) { index ->
                 val memory = entries[index]
@@ -1180,18 +1180,18 @@ private fun ProjectMemoryIndexPanel(
             }
         })
         preview?.let { p ->
-            Text("目标：${p.target.path}", style = AntiGemDesign.typography.rowSubtitle)
-            Text("原管理区块", style = AntiGemDesign.typography.rowTitle)
+            Text("目标：${p.target.path}", style = AgclioDesign.typography.rowSubtitle)
+            Text("原管理区块", style = AgclioDesign.typography.rowTitle)
             androidx.compose.foundation.text.selection.SelectionContainer {
-                Text(p.beforeBlock ?: "无", style = AntiGemDesign.typography.codeBlock)
+                Text(p.beforeBlock ?: "无", style = AgclioDesign.typography.codeBlock)
             }
-            Text("新的管理区块", style = AntiGemDesign.typography.rowTitle)
+            Text("新的管理区块", style = AgclioDesign.typography.rowTitle)
             androidx.compose.foundation.text.selection.SelectionContainer {
-                Text(p.afterBlock ?: "移除全部已发布引用", style = AntiGemDesign.typography.codeBlock)
+                Text(p.afterBlock ?: "移除全部已发布引用", style = AgclioDesign.typography.codeBlock)
             }
             p.registration?.let {
-                Text("追加原生 instructions 注册：${it.path}", style = AntiGemDesign.typography.rowSubtitle)
-                Text(".opencode/agclio-project-memory.md", style = AntiGemDesign.typography.codeBlock)
+                Text("追加原生 instructions 注册：${it.path}", style = AgclioDesign.typography.rowSubtitle)
+                Text(".opencode/agclio-project-memory.md", style = AgclioDesign.typography.codeBlock)
             }
             DsButton(text = "确认发布", enabled = !busy && p.hasChanges, onClick = { confirm = true })
         }

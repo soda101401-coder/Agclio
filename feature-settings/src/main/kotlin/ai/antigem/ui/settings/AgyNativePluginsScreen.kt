@@ -4,7 +4,7 @@ import ai.antigem.data.agent.agy.AgyMarketplacePlugin
 import ai.antigem.data.agent.agy.AgyNativePluginManager
 import ai.antigem.data.agent.agy.AgyNativePluginSnapshot
 import ai.antigem.data.agent.agy.AgyPluginMarketplace
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -241,7 +241,7 @@ internal fun AgyNativePluginsScreen() {
                                     val localizedTitle = AgentCatalogText.name(item.displayName)
                                     Text(
                                         text = localizedTitle,
-                                        style = AntiGemDesign.typography.rowTitle,
+                                        style = AgclioDesign.typography.rowTitle,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -254,7 +254,7 @@ internal fun AgyNativePluginsScreen() {
                                     if (subtitle.isNotBlank()) {
                                         Text(
                                             text = subtitle,
-                                            style = AntiGemDesign.typography.rowSubtitle,
+                                            style = AgclioDesign.typography.rowSubtitle,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -361,11 +361,11 @@ internal fun AgyNativePluginsScreen() {
                                     fallbackSeed = plugin.name
                                 )
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(title, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(title, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val details = listOfNotNull(plugin.name.takeIf { it != title }, plugin.version, plugin.source).joinToString(" · ")
                                     if (details.isNotBlank()) Text(
                                         details,
-                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        style = AgclioDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis

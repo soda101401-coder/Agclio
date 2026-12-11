@@ -1,6 +1,6 @@
 package ai.antigem.ui.designsystem
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,7 +38,7 @@ fun DsBottomSheet(
     sheetMaxWidth: Dp = 640.dp,
     containerColor: Color = MaterialTheme.colorScheme.background,
     contentColor: Color = contentColorFor(containerColor),
-    shape: Shape = RoundedCornerShape(topStart = AntiGemDesign.radii.sheet, topEnd = AntiGemDesign.radii.sheet),
+    shape: Shape = RoundedCornerShape(topStart = AgclioDesign.radii.sheet, topEnd = AgclioDesign.radii.sheet),
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.windowInsets },
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -51,7 +51,7 @@ fun DsBottomSheet(
         containerColor = containerColor,
         contentColor = contentColor,
         contentWindowInsets = contentWindowInsets,
-        tonalElevation = AntiGemDesign.elevation.flat,
+        tonalElevation = AgclioDesign.elevation.flat,
         content = {
             // Material owns the sheet insets and drag/IME behaviour; adapt only the system handle contrast.
             ai.antigem.theme.ApplyDialogSystemBarContrast(containerColor)
@@ -79,9 +79,9 @@ fun DsSheetHeader(
     actions: (@Composable RowScope.() -> Unit)? = null
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.xxs),
+        modifier = modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         if (leading != null) {
             leading()
@@ -92,7 +92,7 @@ fun DsSheetHeader(
         ) {
             Text(
                 text = title,
-                style = AntiGemDesign.typography.pageTitle.copy(fontWeight = FontWeight.Bold),
+                style = AgclioDesign.typography.pageTitle.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -100,7 +100,7 @@ fun DsSheetHeader(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -110,7 +110,7 @@ fun DsSheetHeader(
         if (actions != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                 content = actions
             )
         }

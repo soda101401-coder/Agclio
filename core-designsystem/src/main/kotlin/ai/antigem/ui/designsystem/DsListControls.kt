@@ -1,7 +1,7 @@
 package ai.antigem.ui.designsystem
 
 import androidx.compose.ui.graphics.Shape
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -82,7 +82,7 @@ private fun DsListRowLayout(
     compact: Boolean,
     titleColor: Color? = null
 ) {
-    val design = AntiGemDesign.spacing
+    val design = AgclioDesign.spacing
     val colors = MaterialTheme.colorScheme
     val rowColor = dsAnimatedSelectionFill(selected).value
     val interaction = if (selectionMode) {
@@ -98,28 +98,28 @@ private fun DsListRowLayout(
     }
     Row(
         modifier = modifier.fillMaxWidth().background(rowColor).then(interaction)
-            .heightIn(min = if (compact) AntiGemDesign.sizes.touchTarget else AntiGemDesign.sizes.listRow)
+            .heightIn(min = if (compact) AgclioDesign.sizes.touchTarget else AgclioDesign.sizes.listRow)
             .padding(horizontal = if (compact) design.sm else design.lg, vertical = design.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (compact) design.sm else design.md)
     ) {
         if (leading != null) {
-            val iconSize = if (compact) AntiGemDesign.iconSizes.lg else AntiGemDesign.sizes.topBarCircleButton
+            val iconSize = if (compact) AgclioDesign.iconSizes.lg else AgclioDesign.sizes.topBarCircleButton
             Box(
                 Modifier.size(iconSize).then(
-                    if (compact) Modifier else Modifier.clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                    if (compact) Modifier else Modifier.clip(RoundedCornerShape(AgclioDesign.radii.md))
                         .background(dsGroupedCanvasColor())
                 ),
                 contentAlignment = Alignment.Center
             ) { leading() }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(design.xxs)) {
-            Text(title, style = if (compact) MaterialTheme.typography.bodyMedium else AntiGemDesign.typography.rowTitle,
-                color = (titleColor ?: colors.onSurface).copy(alpha = if (enabled) 1f else AntiGemDesign.alpha.disabled),
+            Text(title, style = if (compact) MaterialTheme.typography.bodyMedium else AgclioDesign.typography.rowTitle,
+                color = (titleColor ?: colors.onSurface).copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, style = AntiGemDesign.typography.rowSubtitle,
-                    color = colors.onSurfaceVariant.copy(alpha = if (enabled) 1f else AntiGemDesign.alpha.disabled),
+                Text(subtitle, style = AgclioDesign.typography.rowSubtitle,
+                    color = colors.onSurfaceVariant.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -138,7 +138,7 @@ fun LazyItemScope.dsObjectItemMotion(
     modifier: Modifier = Modifier,
     appearanceOnly: Boolean = false
 ): Modifier {
-    val reduced = AntiGemDesign.reducedMotion
+    val reduced = AgclioDesign.reducedMotion
     return modifier.animateItem(
         fadeInSpec = if (reduced) null else AppMotion.standardTween(AppMotion.Durations.FAST),
         placementSpec = if (reduced || appearanceOnly) null else AppMotion.Springs.snappy(),
@@ -161,7 +161,7 @@ fun DsSelectionToolbar(
     actions: List<DsSelectionAction>,
     modifier: Modifier = Modifier
 ) {
-    val reduced = AntiGemDesign.reducedMotion
+    val reduced = AgclioDesign.reducedMotion
     AnimatedVisibility(
         visible = visible, modifier = modifier,
         enter = AppMotion.Transitions.selectionBarEnter(reduced),
@@ -169,12 +169,12 @@ fun DsSelectionToolbar(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+            shape = RoundedCornerShape(AgclioDesign.radii.pill),
             color = dsGroupedCardColor(),
-            shadowElevation = AntiGemDesign.elevation.floating
+            shadowElevation = AgclioDesign.elevation.floating
         ) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs),
+                Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -183,9 +183,9 @@ fun DsSelectionToolbar(
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         DsIconButton(icon = action.icon.vector, label = action.label,
                             onClick = action.onClick, tint = color,
-                            iconSize = AntiGemDesign.iconSizes.lg, enabled = action.enabled)
+                            iconSize = AgclioDesign.iconSizes.lg, enabled = action.enabled)
                         Text(action.label, style = MaterialTheme.typography.labelSmall,
-                            color = color.copy(alpha = if (action.enabled) 1f else AntiGemDesign.alpha.disabled),
+                            color = color.copy(alpha = if (action.enabled) 1f else AgclioDesign.alpha.disabled),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -207,11 +207,11 @@ fun DsKeyValueRow(
             .fillMaxWidth()
             .padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         Text(
             text = label,
-            style = AntiGemDesign.typography.rowSubtitle,
+            style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
             maxLines = 1,
@@ -219,7 +219,7 @@ fun DsKeyValueRow(
         )
         Text(
             text = value,
-            style = AntiGemDesign.typography.rowSubtitle.copy(
+            style = AgclioDesign.typography.rowSubtitle.copy(
                 fontFamily = if (monospaceValue) FontFamily.Monospace else null
             ),
             color = MaterialTheme.colorScheme.onSurface,
@@ -248,7 +248,7 @@ fun DsKeyValueCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.xs)
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.xs)
         ) {
             rows.forEachIndexed { index, item ->
                 if (index > 0) DsHairlineDivider()
@@ -266,7 +266,7 @@ fun DsKeyValueCard(
 @Composable
 fun DsInsetBlock(
     modifier: Modifier = Modifier,
-    radius: Dp = AntiGemDesign.radii.sm,
+    radius: Dp = AgclioDesign.radii.sm,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
@@ -286,7 +286,7 @@ fun DsGroupedListRow(
     containerColor: Color = dsGroupedCardColor(),
     content: @Composable BoxScope.() -> Unit
 ) = DsGroupedListRow(
-    shape = dsGroupedRowShape(index, count, outside = AntiGemDesign.radii.cardGroup, inside = AntiGemDesign.spacing.xs),
+    shape = dsGroupedRowShape(index, count, outside = AgclioDesign.radii.cardGroup, inside = AgclioDesign.spacing.xs),
     modifier = modifier,
     containerColor = containerColor,
     content = content

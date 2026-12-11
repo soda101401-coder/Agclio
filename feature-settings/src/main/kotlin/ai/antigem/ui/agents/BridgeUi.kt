@@ -17,7 +17,7 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -191,13 +191,13 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                         it.deployed == true -> "已绑定当前环境"
                         else -> "已安装到组件库"
                     }
-                    Text(state, style = AntiGemDesign.typography.rowSubtitle, color = subtle)
+                    Text(state, style = AgclioDesign.typography.rowSubtitle, color = subtle)
                 }
-                cli?.path?.takeIf { it.isNotBlank() }?.let { Text(it, style = AntiGemDesign.typography.codeInline, color = subtle) }
+                cli?.path?.takeIf { it.isNotBlank() }?.let { Text(it, style = AgclioDesign.typography.codeInline, color = subtle) }
                 Text(
                     if (!remote && ai.antigem.data.preferences.AppBuildConfig.targetAbi == "x86_64") stringResource(R.string.upgrade_201_agy_x64_install_note)
                     else stringResource(R.string.main_ui_installed_with_google_s_official_installer_antigravity, if (remote) stringResource(R.string.main_ui_the_server) else stringResource(R.string.main_ui_this_device)),
-                    style = AntiGemDesign.typography.rowSubtitle, color = subtle
+                    style = AgclioDesign.typography.rowSubtitle, color = subtle
                 )
             }
         }
@@ -218,25 +218,25 @@ fun AgyAccountCard(
     val subtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
-            Text(stringResource(R.string.claude_settings_screen_account), style = AntiGemDesign.typography.rowTitle)
+            Text(stringResource(R.string.claude_settings_screen_account), style = AgclioDesign.typography.rowTitle)
             Spacer(Modifier.height(6.dp))
             when {
-                entry == null -> Text(stringResource(R.string.bridge_ui_checking), style = AntiGemDesign.typography.rowSubtitle, color = subtle)
-                cli?.installed == false -> Text(stringResource(R.string.upgrade_201_install_agy_then_sign_in), style = AntiGemDesign.typography.rowSubtitle, color = subtle)
+                entry == null -> Text(stringResource(R.string.bridge_ui_checking), style = AgclioDesign.typography.rowSubtitle, color = subtle)
+                cli?.installed == false -> Text(stringResource(R.string.upgrade_201_install_agy_then_sign_in), style = AgclioDesign.typography.rowSubtitle, color = subtle)
                 entry.isReady -> Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(auth.displayName.ifBlank { auth.email.ifBlank { stringResource(R.string.claude_settings_screen_signed_in) } }, style = AntiGemDesign.typography.rowTitle)
+                        Text(auth.displayName.ifBlank { auth.email.ifBlank { stringResource(R.string.claude_settings_screen_signed_in) } }, style = AgclioDesign.typography.rowTitle)
                         listOf(auth.email.takeIf { it != auth.displayName }.orEmpty(), auth.userTier.ifBlank { auth.planName })
                             .filter { it.isNotBlank() }.joinToString(" · ").takeIf { it.isNotBlank() }
-                            ?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = subtle) }
+                            ?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = subtle) }
                     }
                     }
                     AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), DsRoundedIcons.Logout,
                         destructive = true, onClick = onSignOut)
                 }
                 entry.isSignedOut -> {
-                    Text(stringResource(R.string.main_ui_sign_in_with_google_to_chat_with), style = AntiGemDesign.typography.rowSubtitle, color = subtle)
+                    Text(stringResource(R.string.main_ui_sign_in_with_google_to_chat_with), style = AgclioDesign.typography.rowSubtitle, color = subtle)
                     Spacer(Modifier.height(8.dp))
                     DsButton(
                         text = stringResource(R.string.upgrade_201_sign_in_google_button),
@@ -245,7 +245,7 @@ fun AgyAccountCard(
                     )
                 }
                 entry.pending && action != null -> {
-                    entry.detail?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = subtle) }
+                    entry.detail?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = subtle) }
                     Spacer(Modifier.height(8.dp))
                     var checking by remember(entry.label) { mutableStateOf(false) }
                     DsActionPair(
@@ -259,8 +259,8 @@ fun AgyAccountCard(
                 }
                 else -> {
                     DsStatusPill(label = entry.label, dotColor = entry.color)
-                    entry.detail?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = subtle, maxLines = 4) }
-                    Text(stringResource(R.string.upgrade_201_signin_when_antigravity_running), style = AntiGemDesign.typography.rowSubtitle, color = subtle, modifier = Modifier.padding(top = 4.dp))
+                    entry.detail?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = subtle, maxLines = 4) }
+                    Text(stringResource(R.string.upgrade_201_signin_when_antigravity_running), style = AgclioDesign.typography.rowSubtitle, color = subtle, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }

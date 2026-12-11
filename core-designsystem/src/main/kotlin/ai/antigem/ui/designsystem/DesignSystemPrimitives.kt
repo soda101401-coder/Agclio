@@ -63,7 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.LocalDarkWorkspaceUi
@@ -107,7 +107,7 @@ fun dsAnimatedSelectionFill(
     unselectedColor: Color = Color.Transparent
 ): androidx.compose.runtime.State<Color> = animateColorAsState(
     targetValue = if (selected) dsSoftSelectedFill() else unselectedColor,
-    animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+    animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
     label = "selection_fill"
 )
 
@@ -127,8 +127,8 @@ fun DsCard(
     modifier: Modifier = Modifier,
     containerColor: Color = dsGroupedCardColor(),
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-    cornerRadius: Dp = AntiGemDesign.radii.cardGroup,
-    contentPadding: PaddingValues = PaddingValues(AntiGemDesign.spacing.cardPadding),
+    cornerRadius: Dp = AgclioDesign.radii.cardGroup,
+    contentPadding: PaddingValues = PaddingValues(AgclioDesign.spacing.cardPadding),
     flat: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -137,13 +137,13 @@ fun DsCard(
         shape = RoundedCornerShape(cornerRadius),
         color = containerColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
-        border = BorderStroke(AntiGemDesign.borders.hairline, borderColor),
-        tonalElevation = AntiGemDesign.elevation.flat,
+        border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
+        tonalElevation = AgclioDesign.elevation.flat,
         shadowElevation = if (flat || isAppInDarkTheme() || containerColor.alpha < 1f) 0.dp else 1.dp
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             content = content
         )
     }
@@ -161,10 +161,10 @@ fun DsGroupedCard(
     val isDark = isAppInDarkTheme()
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
+        shape = RoundedCornerShape(AgclioDesign.radii.cardGroup),
         color = containerColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
-        border = if (isDark) BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)) else null,
+        border = if (isDark) BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)) else null,
         tonalElevation = 0.dp,
         shadowElevation = if (isDark || containerColor.alpha < 1f) 0.dp else 0.5.dp
     ) {
@@ -184,11 +184,11 @@ fun DsSettingsGroup(
     containerColor: Color = dsGroupedCardColor(),
     item: @Composable (Int) -> Unit
 ) {
-    val outer = AntiGemDesign.radii.cardGroup
-    val inner = AntiGemDesign.spacing.xs
+    val outer = AgclioDesign.radii.cardGroup
+    val inner = AgclioDesign.spacing.xs
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
     ) {
         repeat(count) { index ->
             Box(
@@ -210,17 +210,17 @@ fun DsSectionHeader(
     val labelColumn: @Composable (Modifier) -> Unit = { colMod ->
         Column(
             modifier = colMod,
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
         ) {
             Text(
                 text = title,
-                style = AntiGemDesign.typography.sectionTitle,
+                style = AgclioDesign.typography.sectionTitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                 )
             }
@@ -232,7 +232,7 @@ fun DsSectionHeader(
         Row(
             modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
             labelColumn(Modifier.weight(1f))
             trailing()
@@ -260,19 +260,19 @@ fun DsSettingsRow(
 ) {
     val contentColor = when {
         destructive -> AppColors.danger
-        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = AntiGemDesign.alpha.disabled)
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = AgclioDesign.alpha.disabled)
         else -> MaterialTheme.colorScheme.onSurface
     }
     val roundedIcon = icon != null && DsRoundedIcons.contains(icon)
     val iconTint = when {
         destructive -> AppColors.danger
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AntiGemDesign.alpha.disabled)
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled)
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = AntiGemDesign.sizes.settingsRowMinHeight)
+            .defaultMinSize(minHeight = AgclioDesign.sizes.settingsRowMinHeight)
             .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -292,7 +292,7 @@ fun DsSettingsRow(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
-                style = AntiGemDesign.typography.rowTitle,
+                style = AgclioDesign.typography.rowTitle,
                 color = contentColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -300,7 +300,7 @@ fun DsSettingsRow(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -311,7 +311,7 @@ fun DsSettingsRow(
             Spacer(Modifier.width(8.dp))
             Text(
                 text = trailingText,
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -355,7 +355,7 @@ fun DsCircleIconButton(
     contentDescription: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = AntiGemDesign.sizes.topBarCircleButton,
+    size: Dp = AgclioDesign.sizes.topBarCircleButton,
     iconSize: Dp = 20.dp,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
@@ -435,7 +435,7 @@ fun DsPrimaryPillButton(
     DsButton(
         text = text, onClick = onClick, modifier = modifier, enabled = enabled,
         leadingIcon = leadingIcon, containerColor = containerColor, contentColor = contentColor,
-        minHeight = AntiGemDesign.sizes.primaryPillHeight
+        minHeight = AgclioDesign.sizes.primaryPillHeight
     )
 }
 
@@ -447,7 +447,7 @@ fun DsTopBarCapsuleSurface(
     color: Color,
     border: BorderStroke,
     modifier: Modifier = Modifier,
-    shadowElevation: Dp = AntiGemDesign.elevation.flat,
+    shadowElevation: Dp = AgclioDesign.elevation.flat,
     backdropBase: Color? = null,
     content: @Composable () -> Unit = {},
 ) {
@@ -471,7 +471,7 @@ fun DsTopBarCapsuleSurface(
         shape = CircleShape,
         color = if (glass) Color.Transparent else color,
         border = border,
-        shadowElevation = AntiGemDesign.elevation.flat,
+        shadowElevation = AgclioDesign.elevation.flat,
         content = content,
     )
 }
@@ -534,7 +534,7 @@ private fun DsTopBarLayout(
     actions: @Composable RowScope.() -> Unit,
     titleLeading: (@Composable () -> Unit)? = null
 ) {
-    val reduced = AntiGemDesign.reducedMotion
+    val reduced = AgclioDesign.reducedMotion
     val background = animateColorAsState(
         targetValue = if (scrolled) dsGroupedCardColor() else dsGroupedCanvasColor(),
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
@@ -544,22 +544,22 @@ private fun DsTopBarLayout(
         modifier = modifier
             .background(background)
             .fillMaxWidth()
-            .defaultMinSize(minHeight = AntiGemDesign.sizes.listRow)
-            .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xxs),
+            .defaultMinSize(minHeight = AgclioDesign.sizes.listRow)
+            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xxs),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
             onClick = onNavigateBack,
-            modifier = Modifier.size(AntiGemDesign.sizes.touchTarget)
+            modifier = Modifier.size(AgclioDesign.sizes.touchTarget)
         ) {
             Icon(navigationIcon, contentDescription = navigationDescription,
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(AntiGemDesign.iconSizes.lg))
+                modifier = Modifier.size(AgclioDesign.iconSizes.lg))
         }
-        Spacer(Modifier.width(AntiGemDesign.spacing.xs))
+        Spacer(Modifier.width(AgclioDesign.spacing.xs))
         if (titleLeading != null) {
             titleLeading()
-            Spacer(Modifier.width(AntiGemDesign.spacing.sm))
+            Spacer(Modifier.width(AgclioDesign.spacing.sm))
         }
         AnimatedContent(
             targetState = title,
@@ -569,7 +569,7 @@ private fun DsTopBarLayout(
         ) { currentTitle ->
             Text(
                 text = currentTitle,
-                style = AntiGemDesign.typography.pageTitle,
+                style = AgclioDesign.typography.pageTitle,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -577,7 +577,7 @@ private fun DsTopBarLayout(
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
             content = actions
         )
     }
@@ -589,7 +589,7 @@ fun DsFloatingPopover(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(8.dp),
     containerColor: Color? = null,
-    cornerRadius: Dp = AntiGemDesign.radii.popover,
+    cornerRadius: Dp = AgclioDesign.radii.popover,
     shadowElevation: Dp? = null,
     backdrop: Boolean = false,
     animateSizeChanges: Boolean = false,
@@ -623,7 +623,7 @@ fun DsFloatingPopover(
         color = if (glass) Color.Transparent else materialColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
-            AntiGemDesign.borders.hairline,
+            AgclioDesign.borders.hairline,
             MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f)
         ),
         shadowElevation = 0.dp,
@@ -632,7 +632,7 @@ fun DsFloatingPopover(
         // Animate the measured content inside Surface so its shape, border and shadow resize together.
         val sizeModifier = if (animateSizeChanges) {
             Modifier.animateContentSize(
-                animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+                animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
                 alignment = Alignment.TopStart
             )
         } else Modifier
@@ -662,7 +662,7 @@ fun DsChoiceRow(
     val scheme = MaterialTheme.colorScheme
     val minimum = if (enabled) 4.5f else 3f
     val titleColor = dsReadableForeground(bg, if (enabled) scheme.onSurface
-        else scheme.onSurface.copy(alpha = AntiGemDesign.alpha.disabled), minimum)
+        else scheme.onSurface.copy(alpha = AgclioDesign.alpha.disabled), minimum)
     val subtitleColor = dsReadableForeground(bg, scheme.onSurfaceVariant, minimum)
     val iconColor = dsReadableForeground(bg, if (selected) scheme.onSurface else scheme.onSurfaceVariant, 3f)
 
@@ -672,13 +672,13 @@ fun DsChoiceRow(
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
-            .defaultMinSize(minHeight = AntiGemDesign.sizes.touchTarget)
-            .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs),
+            .defaultMinSize(minHeight = AgclioDesign.sizes.touchTarget)
+            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (leading != null) {
             Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) { leading() }
-            Spacer(Modifier.width(AntiGemDesign.spacing.md))
+            Spacer(Modifier.width(AgclioDesign.spacing.md))
         } else if (icon != null) {
             Icon(
                 imageVector = icon,
@@ -686,13 +686,13 @@ fun DsChoiceRow(
                 tint = iconColor,
                 modifier = Modifier.size(20.dp)
             )
-            Spacer(Modifier.width(AntiGemDesign.spacing.md))
+            Spacer(Modifier.width(AgclioDesign.spacing.md))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = title,
-                    style = AntiGemDesign.typography.rowTitle,
+                    style = AgclioDesign.typography.rowTitle,
                     fontWeight = titleFontWeight,
                     color = titleColor,
                     maxLines = 1,
@@ -701,7 +701,7 @@ fun DsChoiceRow(
                 if (!badge.isNullOrBlank()) {
                     val badgeFill = dsSoftSelectedFill()
                     Surface(
-                        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+                        shape = RoundedCornerShape(AgclioDesign.radii.pill),
                         color = badgeFill
                     ) {
                         Text(
@@ -716,7 +716,7 @@ fun DsChoiceRow(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = subtitleColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -724,7 +724,7 @@ fun DsChoiceRow(
             }
         }
         Spacer(Modifier.width(8.dp))
-        Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(AgclioDesign.iconSizes.md), contentAlignment = Alignment.Center) {
             DsAnimatedSelectionCheck(selected, enabled)
         }
     }
@@ -748,28 +748,28 @@ fun DsPresetChip(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interaction,
-        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+        shape = RoundedCornerShape(AgclioDesign.radii.pill),
         color = fill,
         contentColor = content,
         border = BorderStroke(
-            width = if (selected) AntiGemDesign.borders.thin else AntiGemDesign.borders.hairline,
+            width = if (selected) AgclioDesign.borders.thin else AgclioDesign.borders.hairline,
             color = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
         ),
         modifier = modifier.semantics { this.selected = selected }.pressScaleFeedback(interaction)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
             if (leadingIcon != null) {
                 Icon(leadingIcon, contentDescription = null, tint = iconTint,
-                    modifier = Modifier.size(AntiGemDesign.iconSizes.sm))
+                    modifier = Modifier.size(AgclioDesign.iconSizes.sm))
             }
             Text(
                 text = label,
-                style = AntiGemDesign.typography.sectionTitle.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+                style = AgclioDesign.typography.sectionTitle.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
                 color = content
             )
         }
@@ -826,11 +826,11 @@ fun DsStatusPill(
         else if (tone != DsStatusTone.NEUTRAL || icon != null) dsFeedbackIcon(tone, icon) else null
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+        shape = RoundedCornerShape(AgclioDesign.radii.pill),
         color = bgColor
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs),
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
@@ -878,7 +878,7 @@ fun DsHairlineDivider(
 ) {
     HorizontalDivider(
         modifier = modifier,
-        thickness = AntiGemDesign.borders.hairline,
+        thickness = AgclioDesign.borders.hairline,
         color = color
     )
 }
@@ -894,18 +894,18 @@ fun DsLabeledDivider(
 ) {
     Row(
         modifier = modifier.fillMaxWidth()
-            .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
+            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
         DsHairlineDivider(Modifier.weight(1f))
         Row(
             modifier = Modifier.widthIn(max = 260.dp)
-                .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                 .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-                .padding(horizontal = AntiGemDesign.spacing.xs, vertical = AntiGemDesign.spacing.xxs),
+                .padding(horizontal = AgclioDesign.spacing.xs, vertical = AgclioDesign.spacing.xxs),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
             if (icon != null) {
                 Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
@@ -1046,7 +1046,7 @@ fun DsHintBanner(
     val hasAction = actionLabel != null && onAction != null
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+        shape = RoundedCornerShape(AgclioDesign.radii.md),
         color = fill,
         contentColor = readableText
     ) {
@@ -1069,14 +1069,14 @@ fun DsHintBanner(
                 )
             }
             if (hasAction && stackAction) {
-                Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md), content = message)
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md), content = message)
                     DsButton(actionLabel!!, onAction!!, modifier = Modifier.align(Alignment.End), kind = DsButtonKind.SECONDARY)
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     message()
                     if (hasAction) {
                         DsButton(actionLabel!!, onAction!!, modifier = Modifier.widthIn(max = bannerMaxWidth * 0.44f),
@@ -1096,7 +1096,7 @@ fun DsIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    iconSize: Dp = AntiGemDesign.iconSizes.md,
+    iconSize: Dp = AgclioDesign.iconSizes.md,
     enabled: Boolean = true,
     loading: Boolean = false,
     loadingIndicatorSize: Dp = iconSize
@@ -1112,7 +1112,7 @@ fun DsIconButton(
         if (loading) {
             DsActivityIndicator(modifier = Modifier.size(loadingIndicatorSize), color = tint)
         } else {
-            Icon(icon, contentDescription = null, tint = if (canClick || loading) tint else tint.copy(alpha = minOf(tint.alpha, AntiGemDesign.alpha.disabled)), modifier = Modifier.size(iconSize))
+            Icon(icon, contentDescription = null, tint = if (canClick || loading) tint else tint.copy(alpha = minOf(tint.alpha, AgclioDesign.alpha.disabled)), modifier = Modifier.size(iconSize))
         }
     }
 }

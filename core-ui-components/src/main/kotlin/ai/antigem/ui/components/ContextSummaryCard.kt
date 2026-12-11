@@ -2,7 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsActionPair
@@ -53,7 +53,7 @@ fun ActiveContextSummaryCard(
         title = stringResource(R.string.context_summary_card_context_memory),
         summary = stringResource(R.string.context_summary_card_active_summary),
         expanded = isExpanded, onToggle = { isExpanded = !isExpanded }, compact = true, modifier = modifier,
-        leading = { Icon(DsRoundedIcons.Context, null, tint = agentThinkingForeground(), modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) }
+        leading = { Icon(DsRoundedIcons.Context, null, tint = agentThinkingForeground(), modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)) }
     ) {
         androidx.compose.foundation.text.selection.SelectionContainer {
             Text(summaryText, style = MaterialTheme.typography.bodyMedium)
@@ -90,15 +90,15 @@ fun LiveSummarizingCard(
     modifier: Modifier = Modifier
 ) {
     AgentExecutionSurface(active = true, modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        Column(modifier = Modifier.padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 AgentWorkingGlyph()
                 Text(stringResource(R.string.context_summary_card_summarizing_context_with, modelName),
-                    style = AntiGemDesign.typography.rowSubtitle, color = agentThinkingForeground(true))
+                    style = AgclioDesign.typography.rowSubtitle, color = agentThinkingForeground(true))
             }
 
             if (!pendingQueuedMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
+                Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
                 Text(
                     text = stringResource(R.string.context_summary_card_queued_will_send_immediately_after_summary, (pendingQueuedMessage.take(80)), (if (pendingQueuedMessage.length > 80) "..." else "")),
                     fontSize = 11.sp,
@@ -125,12 +125,12 @@ fun EditSummaryDialog(
         modifier = Modifier
             .fillMaxWidth(0.95f)
             .fillMaxHeight(0.75f)
-            .padding(AntiGemDesign.spacing.lg)
+            .padding(AgclioDesign.spacing.lg)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(AntiGemDesign.spacing.lg)
+                .padding(AgclioDesign.spacing.lg)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -139,7 +139,7 @@ fun EditSummaryDialog(
                     tint = DsRoundedIcons.foreground(),
                     modifier = Modifier.size(DsRoundedIcons.popoverSize)
                 )
-                Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
+                Spacer(modifier = Modifier.width(AgclioDesign.spacing.sm))
                 Text(
                     text = stringResource(R.string.context_summary_card_edit_context_memory),
                     style = MaterialTheme.typography.titleLarge,
@@ -147,14 +147,14 @@ fun EditSummaryDialog(
                 )
             }
 
-            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.sm))
             Text(
                 text = stringResource(R.string.context_summary_card_modify_or_add_custom_notes_to_this),
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
 
             DsTextField(
                 value = editedText,
@@ -167,7 +167,7 @@ fun EditSummaryDialog(
                     .weight(1f)
             )
 
-            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
 
             DsActionPair(
                 secondaryLabel = stringResource(R.string.accounts_ui_cancel),

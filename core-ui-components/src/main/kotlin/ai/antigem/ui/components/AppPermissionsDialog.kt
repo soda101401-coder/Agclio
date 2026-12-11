@@ -172,7 +172,7 @@ fun AppPermissionsDialog(
 
                 Text(
                     text = stringResource(R.string.app_permissions_dialog_welcome_to_agclio),
-                    style = AntiGemDesign.typography.pageTitle,
+                    style = AgclioDesign.typography.pageTitle,
                     color = textPrimary,
                     textAlign = TextAlign.Center
                 )
@@ -194,13 +194,13 @@ fun AppPermissionsDialog(
                 ) {
                     Text(
                         text = stringResource(R.string.app_permissions_dialog_permissions),
-                        style = AntiGemDesign.typography.sectionTitle,
+                        style = AgclioDesign.typography.sectionTitle,
                         color = textPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     Text(
                         text = stringResource(R.string.app_permissions_dialog_of_3_allowed, allowedCount.toString()),
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = textSecondary
                     )
                 }
@@ -253,7 +253,7 @@ fun AppPermissionsDialog(
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = stringResource(R.string.app_permissions_dialog_you_can_change_these_anytime_in_android),
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = textSecondary,
                     textAlign = TextAlign.Center
                 )
@@ -271,7 +271,7 @@ fun AppPermissionsDialog(
                     text = stringResource(R.string.app_permissions_dialog_continue),
                     onClick = onDismissOrCompleted,
                     modifier = Modifier.fillMaxWidth(),
-                    minHeight = AntiGemDesign.sizes.primaryPillHeight
+                    minHeight = AgclioDesign.sizes.primaryPillHeight
                 )
             }
         }
@@ -296,12 +296,12 @@ private fun PermissionRow(
     ) {
         Icon(imageVector = icon, contentDescription = null,
             tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.settingsSize))
-        Spacer(modifier = Modifier.width(AntiGemDesign.spacing.md))
+        Spacer(modifier = Modifier.width(AgclioDesign.spacing.md))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = title,
-                    style = AntiGemDesign.typography.rowTitle,
+                    style = AgclioDesign.typography.rowTitle,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 if (required && !isGranted) {
@@ -317,7 +317,7 @@ private fun PermissionRow(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -334,7 +334,7 @@ private fun PermissionRow(
                 text = stringResource(R.string.app_permissions_dialog_allow),
                 onClick = onAllow,
                 kind = DsButtonKind.SECONDARY,
-                minHeight = AntiGemDesign.sizes.touchTarget
+                minHeight = AgclioDesign.sizes.touchTarget
             )
         }
     }

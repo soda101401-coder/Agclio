@@ -1,6 +1,6 @@
 package ai.antigem.ui.claude
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -56,7 +56,7 @@ fun ClaudeStartupNotice(text: String, modifier: Modifier = Modifier) {
         DsLoadingRow(label = text)
         Text(
             stringResource(R.string.claude_status_views_the_first_message_of_a_chat_starts),
-            style = AntiGemDesign.typography.rowSubtitle,
+            style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

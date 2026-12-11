@@ -1,6 +1,6 @@
 package ai.antigem.ui.designsystem
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.ThemeTokens
 import androidx.compose.ui.graphics.compositeOver
 import ai.antigem.theme.pressScaleFeedback
@@ -56,8 +56,8 @@ private fun buttonLabelStyle(kind: DsButtonKind, compact: Boolean) = MaterialThe
 
 @Composable
 private fun buttonHorizontalPadding(compact: Boolean): Dp =
-    if (compact) AntiGemDesign.spacing.md
-    else AntiGemDesign.spacing.lg + AntiGemDesign.spacing.xxs
+    if (compact) AgclioDesign.spacing.md
+    else AgclioDesign.spacing.lg + AgclioDesign.spacing.xxs
 
 /** Shared action presentation. Loading suppresses repeat submissions but never owns the request. */
 @Composable
@@ -81,7 +81,7 @@ fun DsButton(
         DsButtonSize.STANDARD -> false
         null -> kind == DsButtonKind.TEXT
     }
-    val resolvedMinHeight = minHeight ?: if (compact) 36.dp else AntiGemDesign.sizes.touchTarget
+    val resolvedMinHeight = minHeight ?: if (compact) 36.dp else AgclioDesign.sizes.touchTarget
     val base = containerColor ?: when (kind) {
         DsButtonKind.PRIMARY -> dsHighContrastFill()
         DsButtonKind.SECONDARY, DsButtonKind.OUTLINE ->
@@ -96,9 +96,9 @@ fun DsButton(
         DsButtonKind.TEXT -> scheme.onSurfaceVariant
         else -> scheme.onSurface
     }
-    val paintedFill = if (enabled) base else dsDisabledActionFill(base, scheme.surface, AntiGemDesign.alpha.disabled)
+    val paintedFill = if (enabled) base else dsDisabledActionFill(base, scheme.surface, AgclioDesign.alpha.disabled)
     val tint = if (enabled) dsReadableForeground(paintedFill, preferredForeground)
-        else dsReadableForeground(paintedFill, scheme.onSurfaceVariant.copy(alpha = AntiGemDesign.alpha.disabled), minimum = 3f)
+        else dsReadableForeground(paintedFill, scheme.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled), minimum = 3f)
     val interaction = remember { MutableInteractionSource() }
     val padding = buttonHorizontalPadding(compact)
     Surface(
@@ -109,8 +109,8 @@ fun DsButton(
         contentColor = tint
     ) {
         Row(
-            Modifier.padding(horizontal = padding, vertical = if (compact) AntiGemDesign.spacing.xs else AntiGemDesign.spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs, Alignment.CenterHorizontally),
+            Modifier.padding(horizontal = padding, vertical = if (compact) AgclioDesign.spacing.xs else AgclioDesign.spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (loading) {
@@ -118,7 +118,7 @@ fun DsButton(
             } else if (leadingContent != null) {
                 leadingContent()
             } else if (leadingIcon != null) {
-                Icon(leadingIcon, null, Modifier.size(AntiGemDesign.iconSizes.sm), tint)
+                Icon(leadingIcon, null, Modifier.size(AgclioDesign.iconSizes.sm), tint)
             }
             Text(text, style = buttonLabelStyle(kind, compact),
                 color = tint, textAlign = TextAlign.Center)
@@ -144,7 +144,7 @@ fun DsActionGroup(
     size: DsButtonSize = DsButtonSize.STANDARD
 ) {
     if (actions.isEmpty()) return
-    val gap = AntiGemDesign.spacing.sm
+    val gap = AgclioDesign.spacing.sm
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val compact = size == DsButtonSize.COMPACT
@@ -152,7 +152,7 @@ fun DsActionGroup(
         val style = buttonLabelStyle(action.kind, compact)
         val padding = buttonHorizontalPadding(compact) * 2
         val iconAllowance = if (action.loading || action.leadingIcon != null)
-            AntiGemDesign.iconSizes.sm + AntiGemDesign.spacing.xs else 0.dp
+            AgclioDesign.iconSizes.sm + AgclioDesign.spacing.xs else 0.dp
         measurer.measure(action.label, style = style, maxLines = 1, softWrap = false).size.width +
             with(density) { (padding + iconAllowance).roundToPx() }
     }
@@ -190,10 +190,10 @@ fun dsJoinedActionPairMinWidth(first: DsAction, second: DsAction): Dp {
             measurer.measure(action.label, style = style, maxLines = 1, softWrap = false).size.width.toDp()
         }
         val iconWidth = if (action.loading || action.leadingIcon != null)
-            AntiGemDesign.iconSizes.sm + AntiGemDesign.spacing.xs else 0.dp
-        (textWidth + padding + iconWidth + 1.dp).coerceAtLeast(AntiGemDesign.sizes.touchTarget)
+            AgclioDesign.iconSizes.sm + AgclioDesign.spacing.xs else 0.dp
+        (textWidth + padding + iconWidth + 1.dp).coerceAtLeast(AgclioDesign.sizes.touchTarget)
     }
-    return minimum * 2 + AntiGemDesign.borders.hairline
+    return minimum * 2 + AgclioDesign.borders.hairline
 }
 
 @Composable
@@ -211,7 +211,7 @@ fun DsJoinedActionPair(first: DsAction, second: DsAction, modifier: Modifier = M
             ) {
                 actions.forEachIndexed { index, action ->
                     if (index != 0) Box(
-                        Modifier.width(AntiGemDesign.borders.hairline).height(18.dp)
+                        Modifier.width(AgclioDesign.borders.hairline).height(18.dp)
                             .background(foreground.copy(alpha = 0.18f))
                     )
                     DsButton(

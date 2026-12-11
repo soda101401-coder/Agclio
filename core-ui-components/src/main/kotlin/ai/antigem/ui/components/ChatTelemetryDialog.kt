@@ -25,7 +25,7 @@ import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.TokenUsage
 import ai.antigem.domain.model.TurnUsageStats
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsDisclosureHeader
@@ -151,14 +151,14 @@ fun ChatTelemetryContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(AntiGemDesign.spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+            .padding(AgclioDesign.spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         // Dialog Header (no redundant high-contrast close button; dismiss via scrim/back)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -172,7 +172,7 @@ fun ChatTelemetryContent(
                     ?: stringResource(R.string.chat_telemetry_current_chat)
                 Text(
                     text = subtitle,
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -274,8 +274,8 @@ private fun ContextWindowSummaryCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {
             if (fraction != null && usedVal != null && maxVal != null) {
                 val barTone = when {
@@ -290,7 +290,7 @@ private fun ContextWindowSummaryCard(
                     value = compactBarValue,
                     fraction = fraction,
                     tone = barTone,
-                    modifier = Modifier.padding(top = AntiGemDesign.spacing.xs, bottom = AntiGemDesign.spacing.xs)
+                    modifier = Modifier.padding(top = AgclioDesign.spacing.xs, bottom = AgclioDesign.spacing.xs)
                 )
             } else if (contextState.isCompacting) {
                 DsLoadingRow(label = "正在压缩上下文…")
@@ -315,7 +315,7 @@ private fun ContextWindowSummaryCard(
                 CleanStatRow("压缩次数", "${contextState.compactionCount} 次$delta")
             }
             if (contextState.tokenGroups.isNotEmpty()) {
-                DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs))
+                DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.xs))
                 contextState.tokenGroups.forEach { group ->
                     CleanStatRow(group.name, "${numberFormat.format(group.tokens)} tokens")
                 }
@@ -358,12 +358,12 @@ private fun SessionCumulativeBody(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
     ) {
         if (reportedUsage != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 DsMetricTile(
                     label = "累计输入",
@@ -379,7 +379,7 @@ private fun SessionCumulativeBody(
                 )
             }
             DsGroupedCard {
-                Column(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs)) {
+                Column(Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
                     CleanStatRow(
                         "缓存读取",
                         reportedUsage.cacheReadTokens?.let { "${numberFormat.format(it)} tokens" } ?: "未知"
@@ -392,13 +392,13 @@ private fun SessionCumulativeBody(
                     text = "暂无会话累计用量",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(AntiGemDesign.spacing.md)
+                    modifier = Modifier.padding(AgclioDesign.spacing.md)
                 )
             }
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 DsMetricTile(
                     label = "累计输入",
@@ -417,8 +417,8 @@ private fun SessionCumulativeBody(
             if (totalCachedTokens > 0L) {
                 DsGroupedCard {
                     Column(
-                        modifier = Modifier.padding(AntiGemDesign.spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                        modifier = Modifier.padding(AgclioDesign.spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                     ) {
                         DsMetricBar(
                             label = "累计缓存命中率",
@@ -432,7 +432,7 @@ private fun SessionCumulativeBody(
             }
 
             DsGroupedCard {
-                Column(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs)) {
+                Column(Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
                     CleanStatRow("总计", "${numberFormat.format(totalCombinedTokens)} tokens")
                     if (totalReasoningTokens > 0L) {
                         CleanStatRow("累计推理", "${numberFormat.format(totalReasoningTokens)} tokens")
@@ -452,7 +452,7 @@ private fun SessionCumulativeBody(
                     sessionQuotaDelta?.let { delta ->
                         CleanStatRow("累计额度消耗", delta)
                     }
-                    DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs))
+                    DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.xs))
                     CleanStatRow("当前模型", conversation?.modelId?.takeIf { it.isNotBlank() }?.let(::shortModelName) ?: "默认")
                     CleanStatRow("用户轮次 / 助手回复", "$userMessagesCount / $assistantMessagesCount")
                     CleanStatRow("工具调用", "$toolsExecutedCount 次")
@@ -463,7 +463,7 @@ private fun SessionCumulativeBody(
             if (totalRecords > 0) {
                 var recordsExpanded by remember(conversation?.id, totalRecords) { mutableStateOf(false) }
                 DsGroupedCard {
-                    Column(Modifier.padding(horizontal = AntiGemDesign.spacing.xs, vertical = AntiGemDesign.spacing.xs)) {
+                    Column(Modifier.padding(horizontal = AgclioDesign.spacing.xs, vertical = AgclioDesign.spacing.xs)) {
                         DsDisclosureHeader(
                             title = "模型与压缩记录",
                             summary = "$totalRecords 条",
@@ -475,10 +475,10 @@ private fun SessionCumulativeBody(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs)
+                                    .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs)
                             ) {
                                 if (modelRecords.isNotEmpty()) {
-                                    DsHairlineDivider(modifier = Modifier.padding(bottom = AntiGemDesign.spacing.xs))
+                                    DsHairlineDivider(modifier = Modifier.padding(bottom = AgclioDesign.spacing.xs))
                                     modelRecords.forEach { rec ->
                                         val costPart = rec.costUsd?.takeIf { it > 0.0 }?.let { " · " + formatTelemetryCost(it, totalCostCurrency) }.orEmpty()
                                         CleanStatRow(
@@ -488,7 +488,7 @@ private fun SessionCumulativeBody(
                                     }
                                 }
                                 if (compactionRecords.isNotEmpty()) {
-                                    DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs))
+                                    DsHairlineDivider(modifier = Modifier.padding(vertical = AgclioDesign.spacing.xs))
                                     compactionRecords.forEach { rec ->
                                         val before = rec.beforeTokens
                                         val after = rec.afterTokens
@@ -515,9 +515,9 @@ private fun SessionCumulativeBody(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs),
+                        .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
                 ) {
                     Text(
                         text = stringResource(R.string.chat_telemetry_dialog_chat_system_prompt),

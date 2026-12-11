@@ -24,7 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.ui.graphics.Color
 import ai.antigem.domain.model.ThinkingLevel
@@ -73,7 +73,7 @@ fun ThinkingSelectorBottomSheet(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.thinking_selector_bottom_sheet_thinking_reasoning_level),
-                    style = AntiGemDesign.typography.pageTitle,
+                    style = AgclioDesign.typography.pageTitle,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }

@@ -5,7 +5,7 @@ import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.daemon.IdeDaemonManager
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.*
@@ -90,7 +90,7 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
                 PluginMonogramBadge(name = pluginTitle, seed = pluginTitle)
                 Column(Modifier.weight(1f)) {
                     Text(pluginTitle,
-                        style = AntiGemDesign.typography.rowTitle)
+                        style = AgclioDesign.typography.rowTitle)
                     val source = when (plugin.sourceType) {
                         "package" -> "包插件"
                         "builtin" -> "内置"
@@ -105,7 +105,7 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
                         plugin.state == "active" -> "已加载"
                         else -> plugin.state
                     }
-                    Text(listOfNotNull(source, plugin.version).joinToString(" · "), style = AntiGemDesign.typography.rowSubtitle)
+                    Text(listOfNotNull(source, plugin.version).joinToString(" · "), style = AgclioDesign.typography.rowSubtitle)
                     DsStatusPill(label = status, tone = when {
                         plugin.state == "failed" -> DsStatusTone.DANGER
                         plugin.outdated -> DsStatusTone.WARNING
@@ -113,7 +113,7 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
                         else -> DsStatusTone.NEUTRAL
                     })
                     if (plugin.features.isNotEmpty()) Text(plugin.features.joinToString(" · "),
-                        style = AntiGemDesign.typography.rowSubtitle)
+                        style = AgclioDesign.typography.rowSubtitle)
                     plugin.failure?.let {
                         DsHintBanner(text = it, tone = DsStatusTone.DANGER)
                     }
@@ -133,7 +133,7 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
             )
         }
         Text("此处显示 OpenCode 自身加载的插件。共享 Skills 仍在下方管理。桌面 GUI 插件不会在 Android 执行。",
-            style = AntiGemDesign.typography.rowSubtitle)
+            style = AgclioDesign.typography.rowSubtitle)
     }
     if (canInstall && showAddPlugin) {
         val trimmed = pluginSpec.trim()

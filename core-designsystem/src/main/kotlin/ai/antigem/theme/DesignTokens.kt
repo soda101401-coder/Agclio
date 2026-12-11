@@ -168,7 +168,7 @@ val LocalAppTypographyTokens = staticCompositionLocalOf { AppTypographyTokens() 
 val LocalAppComponentSizes = staticCompositionLocalOf { AppComponentSizes() }
 
 /** 统一设计令牌访问入口（Composable 内可直接读取当前主题的间距、圆角、边框、透明度、层级、动效等）。 */
-object AntiGemDesign {
+object AgclioDesign {
     val spacing: AppSpacing
         @Composable @ReadOnlyComposable get() = LocalAppSpacing.current
     val radii: AppRadii
@@ -188,3 +188,6 @@ object AntiGemDesign {
     val reducedMotion: Boolean
         @Composable @ReadOnlyComposable get() = LocalReducedMotion.current
 }
+
+@Deprecated("Use AgclioDesign", ReplaceWith("AgclioDesign"))
+typealias AntiGemDesign = AgclioDesign

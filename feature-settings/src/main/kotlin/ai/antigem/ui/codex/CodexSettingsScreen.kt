@@ -16,7 +16,7 @@ import ai.antigem.ui.settings.AgentCatalogText
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Logout
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.ui.agents.agentStatusColor
 import ai.antigem.theme.AppColors
@@ -284,13 +284,13 @@ fun CodexSettingsScreen(
                     Spacer(Modifier.height(10.dp))
                     val loginCode = l.code
                     if (loginCode != null) {
-                        Text(stringResource(R.string.codex_settings_screen_open_the_link_sign_in_with_your), style = AntiGemDesign.typography.rowSubtitle)
+                        Text(stringResource(R.string.codex_settings_screen_open_the_link_sign_in_with_your), style = AgclioDesign.typography.rowSubtitle)
                         SelectionContainer {
                             Text(loginCode, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(vertical = 8.dp))
                         }
                     } else {
-                        Text(stringResource(R.string.codex_settings_screen_finish_signing_in_in_your_browser_codex), style = AntiGemDesign.typography.rowSubtitle)
+                        Text(stringResource(R.string.codex_settings_screen_finish_signing_in_in_your_browser_codex), style = AgclioDesign.typography.rowSubtitle)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         DsButton(
@@ -306,14 +306,14 @@ fun CodexSettingsScreen(
                             size = ai.antigem.ui.designsystem.DsButtonSize.STANDARD
                         )
                     }
-                    Text(l.url, style = AntiGemDesign.typography.codeInline, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    Text(l.url, style = AgclioDesign.typography.codeInline, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 state == CodexState.SIGNED_OUT -> {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         stringResource(R.string.codex_settings_screen_sign_in_with_the_chatgpt_account_whose),
-                        style = AntiGemDesign.typography.rowSubtitle
+                        style = AgclioDesign.typography.rowSubtitle
                     )
                     Spacer(Modifier.height(10.dp))
                     val useDeviceCode = remote || (headless != alternateLogin)
@@ -329,7 +329,7 @@ fun CodexSettingsScreen(
                     Text(
                         if (useDeviceCode) stringResource(R.string.codex_settings_screen_use_a_code)
                         else stringResource(R.string.codex_settings_screen_sign_in_with_chatgpt),
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp)
                     )
@@ -377,10 +377,10 @@ fun CodexSettingsScreen(
             SettingsContentCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.codex_settings_screen_usage_limits), style = AntiGemDesign.typography.rowTitle)
+                        Text(stringResource(R.string.codex_settings_screen_usage_limits), style = AgclioDesign.typography.rowTitle)
                         (limits?.plan ?: account?.plan)?.let {
                             Text(stringResource(R.string.codex_settings_screen_plan_every_codex_model_counts_toward_the, (it.replaceFirstChar { c -> c.uppercase() }).toString()),
-                                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -389,9 +389,9 @@ fun CodexSettingsScreen(
                 when {
                     lim == null -> Text(
                         if (state == CodexState.READY) stringResource(R.string.codex_settings_screen_no_usage_information_yet) else stringResource(R.string.codex_settings_screen_sign_in_to_codex_to_see_your),
-                        style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    lim.primary == null && lim.secondary == null -> Text(stringResource(R.string.codex_settings_screen_no_limits_reported_for_this_account), style = AntiGemDesign.typography.rowSubtitle)
+                    lim.primary == null && lim.secondary == null -> Text(stringResource(R.string.codex_settings_screen_no_limits_reported_for_this_account), style = AgclioDesign.typography.rowSubtitle)
                     else -> {
                         lim.primary?.let { LimitRow(it) }
                         lim.secondary?.let { Spacer(Modifier.height(10.dp)); LimitRow(it) }
@@ -458,7 +458,7 @@ fun CodexSettingsScreen(
                     Text(
                         if (status?.termux_package == true) stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_this_phone)
                         else stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_the_server),
-                        style = AntiGemDesign.typography.rowSubtitle
+                        style = AgclioDesign.typography.rowSubtitle
                     )
                 }
                 Spacer(Modifier.height(10.dp))
@@ -569,7 +569,7 @@ private fun LimitRow(w: CodexLimitWindow) {
         fraction = used.takeIf { it.isFinite() },
         tone = tone
     )
-    resets?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp)) }
+    resets?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp)) }
 }
 
 @Composable
@@ -602,19 +602,19 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
     }
     LaunchedEffect(backend, inventoryRevision) { reload() }
     SettingsContentCard {
-        Text("Codex 原生技能", style = AntiGemDesign.typography.rowTitle)
-        error?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) }
+        Text("Codex 原生技能", style = AgclioDesign.typography.rowTitle)
+        error?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) }
         if (!busy && error == null && skills.isEmpty()) {
-            Text("当前工作区没有发现技能", style = AntiGemDesign.typography.rowSubtitle)
+            Text("当前工作区没有发现技能", style = AgclioDesign.typography.rowSubtitle)
         }
         skills.forEach { skill ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(AgentCatalogText.name(skill.name), style = AntiGemDesign.typography.rowTitle)
+                    Text(AgentCatalogText.name(skill.name), style = AgclioDesign.typography.rowTitle)
                     Text(listOfNotNull(skill.scope?.let(AgentCatalogText::name), skill.path).joinToString(" · "),
-                        style = AntiGemDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        style = AgclioDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (skill.description.isNotBlank()) Text(AgentCatalogText.description(skill.description),
-                        style = AntiGemDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        style = AgclioDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(8.dp))
                 val enabled = skill.enabled
@@ -691,7 +691,7 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Codex 原生记忆", style = AntiGemDesign.typography.rowTitle)
+                        Text("Codex 原生记忆", style = AgclioDesign.typography.rowTitle)
                         Text(
                             settings?.let { st ->
                                 when (st.featureEnabled) {
@@ -700,7 +700,7 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                                     null -> "遵循 CLI 默认配置"
                                 }
                             } ?: if (loading) "正在读取…" else "未获取到配置",
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -716,10 +716,10 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("使用已有记忆", style = AntiGemDesign.typography.rowTitle)
+                            Text("使用已有记忆", style = AgclioDesign.typography.rowTitle)
                             Text(
                                 when (state.useMemories) { true -> "开启"; false -> "关闭"; null -> "原生默认" },
-                                style = AntiGemDesign.typography.rowSubtitle,
+                                style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -735,10 +735,10 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("新会话生成记忆", style = AntiGemDesign.typography.rowTitle)
+                            Text("新会话生成记忆", style = AgclioDesign.typography.rowTitle)
                             Text(
                                 when (state.generateMemories) { true -> "开启"; false -> "关闭"; null -> "原生默认" },
-                                style = AntiGemDesign.typography.rowSubtitle,
+                                style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -758,7 +758,7 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                 status?.let { st ->
                     Text(
                         "已归纳 ${st.consolidatedThreads} 个会话 · ${if (st.ready) "就绪" else "未就绪"}",
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -785,7 +785,7 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                     else -> {
                         Text(
                             summaryError ?: statusError ?: "暂无已生成的记忆内容",
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }

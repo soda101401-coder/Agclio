@@ -14,7 +14,7 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -202,10 +202,10 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
     ClaudeCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.open_code_providers_page_your_providers), style = AntiGemDesign.typography.rowTitle)
+                Text(stringResource(R.string.open_code_providers_page_your_providers), style = AgclioDesign.typography.rowTitle)
                 Text(
                     "当前可用 ${models.size} 个模型",
-                    style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -224,14 +224,14 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
             )
         }
         if (connected.isEmpty() && error == null && !loading) {
-            Text(stringResource(R.string.open_code_providers_page_nothing_connected_yet_opencode_s_free_models), style = AntiGemDesign.typography.rowSubtitle,
+            Text(stringResource(R.string.open_code_providers_page_nothing_connected_yet_opencode_s_free_models), style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         }
         connected.forEach { integ ->
             DsHairlineDivider(Modifier.padding(vertical = 8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ProviderMarkIcon(integ.id, integ.name, size = 22.dp)
-                Text(integ.name, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                Text(integ.name, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 DsButton(
                     text = stringResource(R.string.open_code_providers_page_add_account),
                     kind = DsButtonKind.TEXT,
@@ -248,13 +248,13 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(conn.label, style = AntiGemDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(conn.label, style = AgclioDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             listOfNotNull(
                                 when (cred?.type ?: conn.method) { "key" -> "API 密钥"; "oauth" -> "已登录"; else -> cred?.type ?: conn.method },
                                 if (active && integ.connections.size > 1) "使用中" else null
                             ).joinToString(" · "),
-                            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     if (canManage) {
@@ -311,7 +311,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
     ModelsCard(backend)
 
     ClaudeCard {
-        Text(stringResource(R.string.agy_cloud_ui_connect), style = AntiGemDesign.typography.rowTitle)
+        Text(stringResource(R.string.agy_cloud_ui_connect), style = AgclioDesign.typography.rowTitle)
         val tiles = QUICK.filter { byId.containsKey(it.first) }
         tiles.forEach { (id, title, hint) ->
             val integ = byId.getValue(id)
@@ -319,7 +319,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                     .clickable { signingIn = integ }
                     .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -329,13 +329,13 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = title,
-                        style = AntiGemDesign.typography.rowTitle,
+                        style = AgclioDesign.typography.rowTitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = hint,
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -396,22 +396,22 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
 
     ClaudeCard {
-        Text(stringResource(R.string.open_code_providers_page_models), style = AntiGemDesign.typography.rowTitle)
+        Text(stringResource(R.string.open_code_providers_page_models), style = AgclioDesign.typography.rowTitle)
         groups.forEach { (providerId, models) ->
             val providerOn = providerId !in hiddenProviders
             val onCount = models.count { it.id !in hiddenModels }
             DsHairlineDivider(Modifier.padding(vertical = 6.dp))
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable { editingProviderId = providerId }.padding(vertical = 6.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm)).clickable { editingProviderId = providerId }.padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 ProviderMarkIcon(providerId, models.first().baseName, size = 20.dp)
                 Column(Modifier.weight(1f)) {
-                    Text(models.first().baseName, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(models.first().baseName, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         if (providerOn) stringResource(R.string.open_code_providers_page_of_models_on, onCount.toString(), models.size.toString()) else stringResource(R.string.open_code_providers_page_off_models, models.size.toString()),
-                        style = AntiGemDesign.typography.rowSubtitle, color = dim
+                        style = AgclioDesign.typography.rowSubtitle, color = dim
                     )
                 }
                 DsSwitch(checked = providerOn, onCheckedChange = { backend.setProviderEnabled(providerId, it) })
@@ -431,7 +431,7 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
         ) {
             Column(Modifier.fillMaxWidth().padding(18.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(models.first().baseName, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                    Text(models.first().baseName, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                     DsSwitch(checked = providerOn, onCheckedChange = { backend.setProviderEnabled(providerId, it) })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -461,10 +461,10 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    m.displayName, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    m.displayName, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (providerOn) 1f else 0.45f)
                                 )
-                                Text(m.id.substringAfter('/'), style = AntiGemDesign.typography.rowSubtitle, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(m.id.substringAfter('/'), style = AgclioDesign.typography.rowSubtitle, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             DsSwitch(
                                 checked = m.id !in hiddenModels,
@@ -489,7 +489,7 @@ private fun AllProvidersSheet(list: List<OpenCodeAuth.Integration>, onDismiss: (
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Text(stringResource(R.string.open_code_providers_page_connect_a_provider), style = AntiGemDesign.typography.rowTitle)
+            Text(stringResource(R.string.open_code_providers_page_connect_a_provider), style = AgclioDesign.typography.rowTitle)
             Spacer(Modifier.height(10.dp))
             DsSearchField(
                 value = query,
@@ -503,18 +503,18 @@ private fun AllProvidersSheet(list: List<OpenCodeAuth.Integration>, onDismiss: (
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
                 items(shown, key = { it.id }) { integ ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable { onPick(integ) }.padding(horizontal = 8.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm)).clickable { onPick(integ) }.padding(horizontal = 8.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         ProviderMarkIcon(integ.id, integ.name, size = 22.dp)
                         Column(Modifier.weight(1f)) {
-                            Text(integ.name, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(integ.name, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 integ.signInMethods.joinToString(" · ") { m ->
                                     when { m.isKey -> "密钥"; m.isExternal -> "服务器登录"; else -> "登录" }
                                 }.let { s -> s.split(" · ").distinct().joinToString(" · ") },
-                                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (integ.connected) DsStatusPill(label = stringResource(R.string.open_code_providers_page_connected), tone = DsStatusTone.SUCCESS)
@@ -607,8 +607,8 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(integ.name, style = AntiGemDesign.typography.rowTitle)
-                    Text(if (integ.connected) stringResource(R.string.open_code_providers_page_add_another_account) else stringResource(R.string.open_code_providers_page_connect_your_account), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(integ.name, style = AgclioDesign.typography.rowTitle)
+                    Text(if (integ.connected) stringResource(R.string.open_code_providers_page_add_another_account) else stringResource(R.string.open_code_providers_page_connect_your_account), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -617,7 +617,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
             when {
                 // ---- pick a method
                 m == null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (methods.isEmpty()) Text(stringResource(R.string.open_code_providers_page_this_provider_has_no_way_to_sign), style = AntiGemDesign.typography.rowSubtitle)
+                    if (methods.isEmpty()) Text(stringResource(R.string.open_code_providers_page_this_provider_has_no_way_to_sign), style = AgclioDesign.typography.rowSubtitle)
                     methods.forEach { opt ->
                         DsGroupedCard {
                             DsSettingsRow(title = OpenCodeAuth.methodTitle(opt),
@@ -631,12 +631,12 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                 attempt != null -> {
                     val a = attempt!!
                     val code = a.userCode
-                    Text(OpenCodeAuth.methodTitle(m), style = AntiGemDesign.typography.rowTitle)
+                    Text(OpenCodeAuth.methodTitle(m), style = AgclioDesign.typography.rowTitle)
                     Spacer(Modifier.height(10.dp))
                     if (code != null) {
-                        Text(stringResource(R.string.open_code_providers_page_enter_this_code_on_the_sign_in), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.open_code_providers_page_enter_this_code_on_the_sign_in), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(6.dp))
-                        SettingsInsetBlock(modifier = Modifier.fillMaxWidth(), radius = AntiGemDesign.radii.md) {
+                        SettingsInsetBlock(modifier = Modifier.fillMaxWidth(), radius = AgclioDesign.radii.md) {
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(code, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp,
                                     modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
@@ -653,7 +653,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                         }
                         Spacer(Modifier.height(10.dp))
                     } else if (a.instructions.isNotBlank()) {
-                        Text(a.instructions, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(a.instructions, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(10.dp))
                     }
                     DsButton(
@@ -693,11 +693,11 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                         Spacer(Modifier.height(12.dp))
                         DsGroupedCard {
                             Column(Modifier.padding(12.dp)) {
-                                Text(stringResource(R.string.open_code_providers_page_after_you_sign_in), style = AntiGemDesign.typography.rowTitle)
+                                Text(stringResource(R.string.open_code_providers_page_after_you_sign_in), style = AgclioDesign.typography.rowTitle)
                                 Text(
                                     "浏览器最后会停在一个无法加载的页面（地址以 http://127.0.0.1 或 http://localhost 开头）。" +
                                         "使用服务器模式时这是正常的：请从地址栏复制完整地址并粘贴到这里。",
-                                    style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 DsTextField(
@@ -741,10 +741,10 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(methodIcon(m), null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(OpenCodeAuth.methodTitle(m), style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                        Text(OpenCodeAuth.methodTitle(m), style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                         if (methods.size > 1) DsButton(text = stringResource(R.string.open_code_providers_page_other_ways), kind = DsButtonKind.TEXT, onClick = { method = null; failed = null })
                     }
-                    Text(methodHint(m, remote), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(methodHint(m, remote), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(10.dp))
                     AuthForm(m.form, answers)
                     if (m.isKey) {
@@ -760,7 +760,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                         Text(
                             if (integ.connections.any { it.method == "key" }) stringResource(R.string.open_code_providers_page_saved_by_opencode_on_the_server_it, integ.name.toString())
                             else stringResource(R.string.open_code_providers_page_saved_by_opencode_on_the_server),
-                            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     failed?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
@@ -795,7 +795,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                             }
                         }
                     )
-                    if (missing != null) Text(stringResource(R.string.open_code_providers_page_fill_in, missing.toString()), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                    if (missing != null) Text(stringResource(R.string.open_code_providers_page_fill_in, missing.toString()), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
@@ -809,8 +809,8 @@ private fun AuthForm(form: List<OpenCodeAuth.Field>, answers: MutableMap<String,
     val visible = OpenCodeAuth.visibleFields(form, answers)
     visible.forEach { f ->
         val value = answers[f.key] ?: f.default.orEmpty()
-        Text(f.title + if (f.required) "" else "（可选）", style = AntiGemDesign.typography.rowTitle)
-        f.description?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Text(f.title + if (f.required) "" else "（可选）", style = AgclioDesign.typography.rowTitle)
+        f.description?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Spacer(Modifier.height(4.dp))
         if (f.options.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -4,7 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
 import ai.antigem.data.agent.opencode.OpenCodePtyInfo
 import ai.antigem.data.agent.opencode.OpenCodePtyManager
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.ui.components.LocalTerminalContent
@@ -73,12 +73,12 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
     SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.open_code_pty_title),
-                style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
             DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
                 enabled = !loading && (directory.isBlank() || directory.trim().startsWith("/")),
                 loading = loading, onClick = { operation { load() } })
         }
-        Text(stringResource(R.string.open_code_pty_boundary), style = AntiGemDesign.typography.rowSubtitle)
+        Text(stringResource(R.string.open_code_pty_boundary), style = AgclioDesign.typography.rowSubtitle)
         Spacer(Modifier.height(8.dp))
         DsTextField(value = directory, onValueChange = {
             if (!loading) {
@@ -90,7 +90,7 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
         }, label = stringResource(R.string.open_code_pty_directory), singleLine = true,
             placeholder = "例如 /sdcard/Projects")
         manager?.let { current ->
-            Text(current.directory, style = AntiGemDesign.typography.rowSubtitle)
+            Text(current.directory, style = AgclioDesign.typography.rowSubtitle)
             DsButton(text = stringResource(R.string.open_code_pty_create), kind = DsButtonKind.SECONDARY,
                 modifier = Modifier.fillMaxWidth(), enabled = !loading && terminal == null,
                 onClick = { operation {
@@ -102,18 +102,18 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
         }
         if (error) DsHintBanner(text = failed, tone = DsStatusTone.WARNING)
         if (entries?.isEmpty() == true) Text(stringResource(R.string.open_code_pty_empty),
-            style = AntiGemDesign.typography.rowSubtitle)
+            style = AgclioDesign.typography.rowSubtitle)
         entries.orEmpty().forEach { item ->
             key(item.id) {
                 DsHairlineDivider(Modifier.padding(vertical = 8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(item.title, style = AntiGemDesign.typography.rowTitle)
-                        Text(item.cwd, style = AntiGemDesign.typography.rowSubtitle)
+                        Text(item.title, style = AgclioDesign.typography.rowTitle)
+                        Text(item.cwd, style = AgclioDesign.typography.rowSubtitle)
                         Text(listOfNotNull(
                             stringResource(if (item.running) R.string.runtime_host_running else R.string.runtime_local_execution_exited),
                             item.id, "PID " + item.pid, item.exitCode?.let { "exit=$it" }
-                        ).joinToString(" · "), style = AntiGemDesign.typography.rowSubtitle)
+                        ).joinToString(" · "), style = AgclioDesign.typography.rowSubtitle)
                     }
                     DsButton(text = stringResource(R.string.open_code_pty_rename), kind = DsButtonKind.SECONDARY,
                         enabled = !loading && manager != null, onClick = { title = item.title; renaming = item })
@@ -197,7 +197,7 @@ private fun OpenCodeAttachedTerminal(session: LocalPtySession, onDetach: () -> U
                 Column(Modifier.fillMaxWidth().background(AppColors.editorBg)
                     .statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, style = AntiGemDesign.typography.rowTitle,
+                        Text(title, style = AgclioDesign.typography.rowTitle,
                             color = AppColors.editorText, modifier = Modifier.weight(1f))
                         DsButton(text = stringResource(R.string.open_code_pty_detach),
                             kind = DsButtonKind.TEXT, onClick = onDetach)
@@ -206,7 +206,7 @@ private fun OpenCodeAttachedTerminal(session: LocalPtySession, onDetach: () -> U
                         if (exited) stringResource(R.string.runtime_local_execution_exited) else null,
                         status, exitCode?.let { "exit=$it" }
                     ).joinToString(" · ").ifBlank { stringResource(R.string.open_code_pty_attached) },
-                        style = AntiGemDesign.typography.rowSubtitle, color = AppColors.editorText)
+                        style = AgclioDesign.typography.rowSubtitle, color = AppColors.editorText)
                 }
                 DsHairlineDivider()
                 Box(Modifier.weight(1f).fillMaxWidth()) {

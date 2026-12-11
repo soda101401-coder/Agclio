@@ -47,7 +47,7 @@ import ai.antigem.data.files.ExplorerEntry
 import ai.antigem.data.files.FileExplorerApi
 import ai.antigem.data.files.FileKind
 import ai.antigem.data.files.FileKinds
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsEmptyState
@@ -223,8 +223,8 @@ internal fun EntryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = 2.dp)
-            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 2.dp)
+            .clip(RoundedCornerShape(AgclioDesign.radii.md))
             .background(bg)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .heightIn(min = 57.dp)
@@ -233,11 +233,11 @@ internal fun EntryRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         EntryIcon(entry, 34.dp, thumbnails)
-        Spacer(Modifier.width(AntiGemDesign.spacing.md))
+        Spacer(Modifier.width(AgclioDesign.spacing.md))
         Column(Modifier.weight(1f)) {
             Text(
                 entry.name,
-                style = AntiGemDesign.typography.rowTitle,
+                style = AgclioDesign.typography.rowTitle,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -246,7 +246,7 @@ internal fun EntryRow(
             Spacer(Modifier.height(2.dp))
             Text(
                 subtitleOverride ?: entrySubtitle(entry),
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -281,8 +281,8 @@ internal fun EntryTile(
     onLongClick: () -> Unit
 ) {
     val isDark = isAppInDarkTheme()
-    val tileShape = RoundedCornerShape(AntiGemDesign.radii.lg)
-    val tileBorderWidth = if (selected) 1.25.dp else AntiGemDesign.borders.hairline
+    val tileShape = RoundedCornerShape(AgclioDesign.radii.lg)
+    val tileBorderWidth = if (selected) 1.25.dp else AgclioDesign.borders.hairline
     val tileBorderColor = when {
         selected -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
         isDark -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
@@ -324,7 +324,7 @@ internal fun EntryTile(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            AnimatedVisibility(selecting, enter = AppMotion.Transitions.selectionEnter(AntiGemDesign.reducedMotion), exit = AppMotion.Transitions.selectionExit(AntiGemDesign.reducedMotion), modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+            AnimatedVisibility(selecting, enter = AppMotion.Transitions.selectionEnter(AgclioDesign.reducedMotion), exit = AppMotion.Transitions.selectionExit(AgclioDesign.reducedMotion), modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) {
                 SelectionMark(selected)
             }
         }
@@ -365,7 +365,7 @@ internal fun BreadcrumbBar(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = AntiGemDesign.spacing.screenHorizontal, end = AntiGemDesign.spacing.screenHorizontal, bottom = 8.dp),
+            .padding(start = AgclioDesign.spacing.screenHorizontal, end = AgclioDesign.spacing.screenHorizontal, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -392,7 +392,7 @@ internal fun BreadcrumbBar(
                             .clip(CircleShape)
                             .then(if (last) Modifier.background(dsSoftSelectedFill()) else Modifier)
                             .combinedClickableCompat(onClick = { onCrumb(c) }, onLongClick = onCopyPath)
-                            .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
+                            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         c.icon?.let {

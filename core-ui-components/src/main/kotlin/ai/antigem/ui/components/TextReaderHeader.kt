@@ -1,7 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -34,8 +34,8 @@ fun TextReaderHeader(
 ) {
     Column {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+            Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
             DsCircleIconButton(DsRoundedIcons.Back, stringResource(R.string.accounts_ui_close), onBack)
@@ -53,7 +53,7 @@ fun TextReaderHeader(
             }
         }
         Box(
-            Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
+            Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
             contentAlignment = Alignment.Center
         ) {
             DsSlidingSelector(

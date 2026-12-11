@@ -6,7 +6,7 @@ import ai.antigem.theme.ChatPaletteSettings
 
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsExpandableContent
 
 
@@ -276,7 +276,7 @@ fun MarkdownBlockView(
                 if (chatStyle?.headingUnderline == true && block.level <= 2) {
                     HorizontalDivider(
                         modifier = Modifier.padding(top = 4.dp),
-                        thickness = AntiGemDesign.borders.hairline,
+                        thickness = AgclioDesign.borders.hairline,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
                     )
                 }
@@ -373,14 +373,14 @@ fun MarkdownBlockView(
                 modifier = modifier
                     .fillMaxWidth()
                     .padding(vertical = 5.dp),
-                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+                shape = RoundedCornerShape(AgclioDesign.radii.sm),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = chatStyle?.quoteFill ?: 0.4f)
             ) {
                 Row(modifier = Modifier.height(IntrinsicSize.Min)) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .width(chatStyle?.quoteBarWidth ?: AntiGemDesign.borders.strong)
+                            .width(chatStyle?.quoteBarWidth ?: AgclioDesign.borders.strong)
                             .background(
                                 if (chatStyle == ChatStyle.ENGINEERING) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
                                 else MaterialTheme.colorScheme.outline
@@ -468,15 +468,15 @@ fun MarkdownAlertView(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 5.dp),
-        shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+        shape = RoundedCornerShape(AgclioDesign.radii.sm),
         color = if (isDark) style.darkBg else style.lightBg,
-        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
     ) {
         Row(modifier = Modifier.height(IntrinsicSize.Min)) {
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .width(AntiGemDesign.borders.strong)
+                    .width(AgclioDesign.borders.strong)
                     .background(MaterialTheme.colorScheme.outlineVariant)
             )
             Column(
@@ -497,7 +497,7 @@ fun MarkdownAlertView(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = displayTitle,
-                        style = AntiGemDesign.typography.rowTitle,
+                        style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface,
                         letterSpacing = 0.3.sp
                     )
@@ -609,7 +609,7 @@ fun NativeMathView(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
-        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+        shape = RoundedCornerShape(AgclioDesign.radii.md),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
     ) {
@@ -740,7 +740,7 @@ fun MermaidDiagramView(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp),
-        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+        shape = RoundedCornerShape(AgclioDesign.radii.md),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
     ) {
@@ -1182,7 +1182,7 @@ fun MarkdownDetailsView(
             title = details.summary, expanded = isExpanded, onToggle = { isExpanded = !isExpanded }
         )
         DsExpandableContent(expanded = isExpanded) {
-            Column(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md)) {
+            Column(Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md)) {
                 key(isExpanded) {
                     SelectionContainer { MarkdownContent(content = details.body) }
                 }
@@ -1226,13 +1226,13 @@ fun AgentErrorCard(
     val stepSummary = sequenceOf(error.userMessage, error.shortError)
         .mapNotNull(::shortDiagnosticTitle).firstOrNull { it != title }
     if (!detailMode.showOutput && stepSummary == null && !canRecover) {
-        Row(modifier = modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.sm)
-            .heightIn(min = AntiGemDesign.sizes.agentExecutionCompactRow),
+        Row(modifier = modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.sm)
+            .heightIn(min = AgclioDesign.sizes.agentExecutionCompactRow),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             Icon(DsRoundedIcons.Warning, stringResource(R.string.markdown_content_error),
-                tint = chatContentColors().error, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
-            Text(title, style = AntiGemDesign.typography.rowSubtitle,
+                tint = chatContentColors().error, modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
+            Text(title, style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
@@ -1244,13 +1244,13 @@ fun AgentErrorCard(
         headerContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         leading = {
             Icon(DsRoundedIcons.Warning, stringResource(R.string.markdown_content_error),
-                tint = chatContentColors().error, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
+                tint = chatContentColors().error, modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
         }
     ) {
         if (detailMode.showOutput) {
             ExecutionDiagnosticDetails(details.ifBlank { title }, compactActions = detailMode == ToolCallDetailMode.LOGS)
         } else if (stepSummary != null) {
-            Text(stepSummary, style = AntiGemDesign.typography.rowSubtitle,
+            Text(stepSummary, style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (canRecover) {
@@ -1318,15 +1318,15 @@ fun MarkdownImageView(
 
         Surface(
             modifier = Modifier
-                .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                .clip(RoundedCornerShape(AgclioDesign.radii.md))
                 .border(
                     BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)),
-                    RoundedCornerShape(AntiGemDesign.radii.md)
+                    RoundedCornerShape(AgclioDesign.radii.md)
                 )
                 .clickable(enabled = resolvedUrl.isNotBlank()) {
                     showFullDialog = true
                 },
-            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+            shape = RoundedCornerShape(AgclioDesign.radii.md),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
         ) {
             Box(
@@ -1785,11 +1785,11 @@ fun MarkdownTableView(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
-            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
             .then(
                 if (tableBorderAlpha > 0f) Modifier.border(
-                    BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = tableBorderAlpha)),
-                    RoundedCornerShape(AntiGemDesign.radii.sm)
+                    BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = tableBorderAlpha)),
+                    RoundedCornerShape(AgclioDesign.radii.sm)
                 ) else Modifier
             )
     ) {
@@ -2297,7 +2297,7 @@ private fun fileTypeIconColor(targetPath: String, isDir: Boolean, isDark: Boolea
 
 /**
  * Renders a clickable local file/directory reference as a unified neutral full-capsule pill
- * (`AntiGemDesign.radii.pill` + `AntiGemDesign.borders.hairline`) with a file-type-colored
+ * (`AgclioDesign.radii.pill` + `AgclioDesign.borders.hairline`) with a file-type-colored
  * Phosphor Duotone icon, cleanly separating interactive file links from plain inline code.
  * Very long paths (> 36 chars) fall back to a wrapping neutral monospace span so they never clip.
  */
@@ -2340,7 +2340,7 @@ private fun appendFilePathPill(
                     modifier = Modifier
                         .clip(pillShape)
                         .background(bg)
-                        .border(AntiGemDesign.borders.hairline, borderColor, pillShape)
+                        .border(AgclioDesign.borders.hairline, borderColor, pillShape)
                         .clickable {
                             val handler = fileLinkHandler ?: ActiveFileLinkHandlerHolder.current
                             handler?.onOpenFile?.invoke(targetPath)

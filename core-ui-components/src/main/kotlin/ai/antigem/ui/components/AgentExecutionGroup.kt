@@ -8,7 +8,7 @@ import ai.antigem.theme.ChatContentColors
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ExecutionState
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
@@ -87,7 +87,7 @@ internal fun AgentExecutionSurface(
     active: Boolean,
     modifier: Modifier = Modifier,
     showSurface: Boolean = true,
-    cornerRadius: androidx.compose.ui.unit.Dp = AntiGemDesign.radii.md,
+    cornerRadius: androidx.compose.ui.unit.Dp = AgclioDesign.radii.md,
     accentBorderColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -142,21 +142,21 @@ fun AgentExecutionGroup(
             summaryContent = summaryContent,
             modifier = Modifier,
             leading = leading, compact = compact, contentColor = headerContentColor,
-            minHeight = if (compact) AntiGemDesign.sizes.agentExecutionCompactRow else AntiGemDesign.sizes.agentExecutionRow
+            minHeight = if (compact) AgclioDesign.sizes.agentExecutionCompactRow else AgclioDesign.sizes.agentExecutionRow
         )
         if (content != null) DsExpandableContent(expanded) {
             Column(
                 Modifier.fillMaxWidth().padding(
-                    start = AntiGemDesign.spacing.sm, end = AntiGemDesign.spacing.sm,
-                    bottom = AntiGemDesign.spacing.sm
+                    start = AgclioDesign.spacing.sm, end = AgclioDesign.spacing.sm,
+                    bottom = AgclioDesign.spacing.sm
                 ),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                 content = content
             )
         }
     }
     if (cardWhenExpanded) AgentExecutionSurface(active = active, modifier = modifier,
-        showSurface = true, cornerRadius = AntiGemDesign.radii.lg, content = body)
+        showSurface = true, cornerRadius = AgclioDesign.radii.lg, content = body)
     else if (inlineRow) Column(modifier = modifier, content = body)
     else AgentExecutionSurface(active = active, modifier = modifier, content = body)
 }

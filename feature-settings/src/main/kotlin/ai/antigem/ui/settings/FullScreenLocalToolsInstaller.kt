@@ -10,7 +10,7 @@ import ai.antigem.data.local.RuntimeEnvironmentHealth
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.LinuxDistroBrandLogo
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -178,7 +178,7 @@ fun FullScreenLocalToolsInstaller(
                         text = stringResource(R.string.agent_question_panel_skip),
                         kind = DsButtonKind.TEXT,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        minHeight = AntiGemDesign.sizes.touchTarget,
+                        minHeight = AgclioDesign.sizes.touchTarget,
                         onClick = onSkip
                     )
                 }
@@ -189,7 +189,7 @@ fun FullScreenLocalToolsInstaller(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
                 PrimaryButton(
                     text = stringResource(
@@ -227,24 +227,24 @@ fun FullScreenLocalToolsInstaller(
                 tint = DsRoundedIcons.foreground(),
                 modifier = Modifier.size(48.dp)
             )
-            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.lg))
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.lg))
             Text(
                 text = stringResource(R.string.full_screen_local_tools_installer_set_up_your_linux_environment),
-                style = AntiGemDesign.typography.pageTitle,
+                style = AgclioDesign.typography.pageTitle,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.full_screen_local_tools_installer_agclio_runs_its_terminal_ide_and_agents),
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 8.dp)
             )
-            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.lg))
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.lg))
 
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                 if (linuxAvailable) {
                     SourceOption(
                         icon = DsRoundedIcons.Runtime,
@@ -299,7 +299,7 @@ fun FullScreenLocalToolsInstaller(
                 }
             }
 
-            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.lg))
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.lg))
             FeatureGuideRow(
                 title = stringResource(R.string.linux_install_guide_title),
                 subtitle = stringResource(R.string.linux_install_guide_subtitle),
@@ -312,7 +312,7 @@ fun FullScreenLocalToolsInstaller(
                 compact = true
             )
             DsExpandableContent(expanded = showHardware) { InstallerHardwareInfo() }
-            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.lg))
+            Spacer(modifier = Modifier.height(AgclioDesign.spacing.lg))
         }
     }
 
@@ -363,16 +363,16 @@ internal fun SourceOption(
             )
             Column(
                 Modifier.fillMaxWidth().padding(
-                    start = AntiGemDesign.spacing.lg,
-                    end = AntiGemDesign.spacing.lg,
-                    bottom = AntiGemDesign.spacing.md
+                    start = AgclioDesign.spacing.lg,
+                    end = AgclioDesign.spacing.lg,
+                    bottom = AgclioDesign.spacing.md
                 ),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
             ) {
                 Hint(description)
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.md)) { extra() }
+        Column(Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.md)) { extra() }
     }
 }
 
@@ -381,13 +381,13 @@ internal fun InstallerDetailRow(label: String, value: String, valueColor: Color 
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text(
             label,
-            style = AntiGemDesign.typography.rowSubtitle,
+            style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f).padding(end = AntiGemDesign.spacing.sm)
+            modifier = Modifier.weight(1f).padding(end = AgclioDesign.spacing.sm)
         )
         Text(
             value,
-            style = AntiGemDesign.typography.codeInline,
+            style = AgclioDesign.typography.codeInline,
             color = valueColor,
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.End
@@ -399,7 +399,7 @@ internal fun InstallerDetailRow(label: String, value: String, valueColor: Color 
 internal fun InstallerHardwareInfo() {
     val hw = remember { LocalEnvironmentManager.getDeviceHardwareInfo() }
     DsGroupedCard {
-        Column(Modifier.padding(AntiGemDesign.spacing.md)) {
+        Column(Modifier.padding(AgclioDesign.spacing.md)) {
             DsSectionHeader(stringResource(R.string.local_tools_install_dialog_device_hardware_capabilities))
             InstallerDetailRow(stringResource(R.string.local_tools_install_dialog_arch), hw.arch)
             DsHairlineDivider()
@@ -447,7 +447,7 @@ private fun PrimaryButton(text: String, icon: ImageVector?, enabled: Boolean = t
         enabled = enabled,
         leadingIcon = icon,
         modifier = Modifier.fillMaxWidth(),
-        minHeight = AntiGemDesign.sizes.touchTarget
+        minHeight = AgclioDesign.sizes.touchTarget
     )
 }
 
@@ -458,6 +458,6 @@ private fun SecondaryButton(text: String, modifier: Modifier = Modifier.fillMaxW
         onClick = onClick,
         kind = DsButtonKind.SECONDARY,
         modifier = modifier,
-        minHeight = AntiGemDesign.sizes.touchTarget
+        minHeight = AgclioDesign.sizes.touchTarget
     )
 }

@@ -11,7 +11,7 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
 import kotlinx.coroutines.ensureActive
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -184,7 +184,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
             DsExpandableContent(expanded = expanded) {
                 Column {
                     DsHairlineDivider()
-                    Column(Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm)) {
                     if (busy || canUndo) {
                         DsButton(
                             text = stringResource(R.string.browser_screen_undo),
@@ -241,12 +241,12 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                         if (info.text.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
                             Surface(
-                                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+                                shape = RoundedCornerShape(AgclioDesign.radii.sm),
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 SelectionContainer {
-                                    Text(info.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(AntiGemDesign.spacing.md))
+                                    Text(info.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(AgclioDesign.spacing.md))
                                 }
                             }
                         }

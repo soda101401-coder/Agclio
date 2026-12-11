@@ -3,7 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.chatContentColors
 import androidx.compose.foundation.Canvas
@@ -43,10 +43,10 @@ internal fun AgentWorkingGlyph(
     runPhase: AgentRunPhase? = null
 ) {
     val color = workingForeground(active, runPhase)
-    val reducedMotion = AntiGemDesign.reducedMotion
+    val reducedMotion = AgclioDesign.reducedMotion
     val animate = active && !reducedMotion
     val progress = AppMotion.repeatingPhase(animate, 1900, "agent_breath_dot")
-    Canvas(modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) {
+    Canvas(modifier.size(AgclioDesign.sizes.agentExecutionIcon)) {
         val phase = progress?.value ?: 0f
         val baseRadius = size.minDimension * 0.22f
         if (animate) {
@@ -86,7 +86,7 @@ internal fun AgentWorkingGlyph(
 fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapshot? = null) {
     val active = snapshot?.isActive ?: true
     val needsAttention = snapshot?.phase?.needsAttention == true
-    val isAnimating = active && !needsAttention && !AntiGemDesign.reducedMotion
+    val isAnimating = active && !needsAttention && !AgclioDesign.reducedMotion
     // Keep tool details in the execution history, but distinguish automatic review from user approval.
     val label = when (snapshot?.phase) {
         null -> stringResource(R.string.agent_working_spinner_running)
@@ -119,11 +119,11 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
     }
     Row(
         modifier = modifier
-            .padding(horizontal = AntiGemDesign.spacing.lg)
+            .padding(horizontal = AgclioDesign.spacing.lg)
             .fillMaxWidth()
-            .heightIn(min = AntiGemDesign.sizes.agentExecutionCompactRow)
-            .padding(horizontal = AntiGemDesign.spacing.md),
-        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+            .heightIn(min = AgclioDesign.sizes.agentExecutionCompactRow)
+            .padding(horizontal = AgclioDesign.spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AgentWorkingGlyph(active = active && !needsAttention, runPhase = snapshot?.phase)

@@ -1068,17 +1068,17 @@ fun LocalTerminalContent(
                                     tint = if (!isSyncingTmux) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                     modifier = Modifier.size(DsRoundedIcons.popoverSize)
                                 )
-                                Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
+                                Spacer(modifier = Modifier.width(AgclioDesign.spacing.sm))
                                 Column {
                                     Text(
                                         text = stringResource(R.string.floating_terminal_inspector_new_session),
                                         color = if (!isSyncingTmux) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                        style = AntiGemDesign.typography.rowTitle
+                                        style = AgclioDesign.typography.rowTitle
                                     )
                                     Text(
                                         text = stringResource(R.string.local_terminal_dialog_long_press_to_force_bash_shell),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        style = AntiGemDesign.typography.rowSubtitle
+                                        style = AgclioDesign.typography.rowSubtitle
                                     )
                                 }
                             }
@@ -1086,7 +1086,7 @@ fun LocalTerminalContent(
                     }
                 }
 
-                if (isSyncingTmux && AntiGemDesign.reducedMotion) {
+                if (isSyncingTmux && AgclioDesign.reducedMotion) {
                     Icon(DsRoundedIcons.Refresh, contentDescription = stringResource(R.string.agent_sheet_ui_refresh),
                         tint = AppColors.terminalFg, modifier = Modifier.size(DsRoundedIcons.messageSize))
                 } else if (isSyncingTmux) {

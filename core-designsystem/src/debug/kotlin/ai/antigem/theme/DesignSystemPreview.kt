@@ -26,9 +26,9 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun DesignSystemShowcase() {
-    val spacing = AntiGemDesign.spacing
-    val radii = AntiGemDesign.radii
-    val borders = AntiGemDesign.borders
+    val spacing = AgclioDesign.spacing
+    val radii = AgclioDesign.radii
+    val borders = AgclioDesign.borders
     Surface(color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier
@@ -58,7 +58,7 @@ fun DesignSystemShowcase() {
             ) {
                 Text("Title Medium", style = MaterialTheme.typography.titleMedium)
                 Text("Body Large — 对话正文与长文阅读排版基准", style = MaterialTheme.typography.bodyLarge)
-                Text("val token = AntiGemDesign.radii.md", style = AntiGemDesign.typography.codeInline, color = AppColors.primary)
+                Text("val token = AgclioDesign.radii.md", style = AgclioDesign.typography.codeInline, color = AppColors.primary)
             }
         }
     }
@@ -70,7 +70,7 @@ private fun SwatchChip(label: String, color: Color) {
         Box(
             modifier = Modifier
                 .size(28.dp)
-                .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                 .background(color)
         )
         Text(label, style = MaterialTheme.typography.labelSmall)

@@ -3,7 +3,7 @@ package ai.antigem.ui.codex
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.codex.CodexPreferences
 import ai.antigem.domain.model.Conversation
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -63,10 +63,10 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
     val needsReview = selected != null && (reviewRequired || backend.nativePermissionNeedsReview())
     val actual = effective?.takeIf { it.threadId == active.id }
 
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("操作权限", style = AntiGemDesign.typography.rowTitle)
+                Text("操作权限", style = AgclioDesign.typography.rowTitle)
                 val statusSummary = when {
                     actual != null -> listOfNotNull(
                         actual.profileId?.let { "当前生效：${codexNativeProfileLabel(it)}" },
@@ -78,7 +78,7 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
                 }
                 Text(
                     statusSummary,
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

@@ -506,7 +506,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
                 ) { onDismissArtifactsDrawer() }
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = AntiGemDesign.spacing.xxl),
+                .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.xxl),
             contentAlignment = Alignment.Center
         ) {
             AnimatedVisibility(
@@ -524,14 +524,14 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+                    shape = RoundedCornerShape(AgclioDesign.radii.sheet),
                     color = ai.antigem.ui.designsystem.dsGroupedCanvasColor(),
                     border = BorderStroke(
-                        AntiGemDesign.borders.hairline,
+                        AgclioDesign.borders.hairline,
                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                     ),
-                    shadowElevation = AntiGemDesign.elevation.modal,
-                    tonalElevation = AntiGemDesign.elevation.flat
+                    shadowElevation = AgclioDesign.elevation.modal,
+                    tonalElevation = AgclioDesign.elevation.flat
                 ) {
                     ArtifactsDrawerContent(
                         artifacts = artifacts,
@@ -564,7 +564,7 @@ private fun TerminatedToolDialogHost(viewModel: ChatViewModel) {
             message = stringResource(R.string.chat_screen_you_stopped_the_running_command)
         ) {
             Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+                shape = RoundedCornerShape(AgclioDesign.radii.sm),
                 color = ai.antigem.theme.AppColors.terminalBg,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -774,7 +774,7 @@ private fun WorkingDirectoryEditor(
     if (!editing) {
         ai.antigem.ui.designsystem.DsActionItem(
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
                     Text(stringResource(R.string.agent_working_directory))
                     Text(
                         displayedPath,
@@ -796,7 +796,7 @@ private fun WorkingDirectoryEditor(
     } else {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
             Text(stringResource(R.string.agent_working_directory), style = MaterialTheme.typography.titleSmall)
             DsTextField(

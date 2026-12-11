@@ -1,6 +1,6 @@
 package ai.antigem.ui.designsystem
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.ui.components.ChatToast
 import ai.antigem.ui.components.ChatToastType
@@ -25,9 +25,9 @@ private fun FeedbackControlsPreview() {
         var failed by remember { mutableStateOf(true) }
         var progress by remember { mutableFloatStateOf(0.65f) }
         Surface(color = dsGroupedCanvasColor()) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)) {
-                Text("反馈与动效", style = AntiGemDesign.typography.pageTitle)
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)) {
+                Text("反馈与动效", style = AgclioDesign.typography.pageTitle)
                 DsToastNotice(ChatToast(message = "保存成功", type = ChatToastType.SUCCESS))
                 DsHintBanner("当前配置仅在本机生效。")
                 DsHintBanner("配置已保存。", tone = DsStatusTone.SUCCESS)
@@ -37,11 +37,11 @@ private fun FeedbackControlsPreview() {
                     actionLabel = "重试", onAction = { failed = false })
                 else DsToastNotice(ChatToast(message = "连接已恢复", type = ChatToastType.SUCCESS))
                 DsGroupedCard {
-                    Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    Column(Modifier.padding(AgclioDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         DsProgress(progress, label = "正在下载 · ${(progress * 100).toInt()}%")
                         DsSlider(progress, { progress = it })
                         DsLoadingRow("正在读取文件")
-                        Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
+                        Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             DsActivityIndicator(diameter = 14.dp)
                             DsActivityIndicator(diameter = 20.dp)
@@ -49,7 +49,7 @@ private fun FeedbackControlsPreview() {
                             DsActivityIndicator(diameter = 36.dp)
                         }
                         DsIndeterminateTrack()
-                        Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                             DsProgressRing(progress)
                             DsProgressRing(progress, diameter = 68.dp, strokeWidth = 5.dp, showPercent = true)
                         }
@@ -57,7 +57,7 @@ private fun FeedbackControlsPreview() {
                     }
                 }
                 DsGroupedCard {
-                    Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(AgclioDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             DsStatusPill("本地")
                             DsStatusPill("运行中", tone = DsStatusTone.SUCCESS, lifecycleDot = true)
@@ -71,8 +71,8 @@ private fun FeedbackControlsPreview() {
                     DsSettingsRow(title = "设置展开", expanded = expanded, onClick = { expanded = !expanded })
                     DsDisclosureHeader("加载占位", expanded, { expanded = !expanded })
                     DsExpandableContent(expanded) {
-                        Column(Modifier.padding(AntiGemDesign.spacing.lg),
-                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                        Column(Modifier.padding(AgclioDesign.spacing.lg),
+                            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                             val brush = dsSkeletonBrush()
                             DsSkeletonLine(brush, 14.dp, Modifier.fillMaxWidth())
                             DsSkeletonLine(brush, 14.dp, Modifier.fillMaxWidth(0.8f))

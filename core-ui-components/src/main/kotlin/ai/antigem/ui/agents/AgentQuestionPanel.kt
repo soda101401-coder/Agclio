@@ -50,7 +50,7 @@ import ai.antigem.domain.model.ChoiceQuestionnaire
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
 import ai.antigem.domain.model.ChatMessage
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentRequestFrame
 import ai.antigem.ui.components.formatSelectionsSummary
 import ai.antigem.ui.designsystem.DsButton
@@ -233,7 +233,7 @@ internal fun QuestionnaireRequestPanel(
                         kind = DsButtonKind.SECONDARY,
                         enabled = !submitted
                     )
-                    Spacer(Modifier.width(AntiGemDesign.spacing.xs))
+                    Spacer(Modifier.width(AgclioDesign.spacing.xs))
                 }
                 DsButton(
                     text = when {
@@ -285,7 +285,7 @@ internal fun QuestionnaireRequestPanel(
             }
         }
 
-        val reducedMotion = AntiGemDesign.reducedMotion
+        val reducedMotion = AgclioDesign.reducedMotion
         AnimatedContent(
             targetState = page,
             transitionSpec = {
@@ -295,17 +295,17 @@ internal fun QuestionnaireRequestPanel(
         ) { index ->
             val q = questions[index.coerceIn(0, questions.lastIndex)]
             Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
-                Text(q.prompt, style = AntiGemDesign.typography.sectionTitle,
+                Text(q.prompt, style = AgclioDesign.typography.sectionTitle,
                     color = MaterialTheme.colorScheme.onSurface)
                 q.description?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = AntiGemDesign.typography.rowSubtitle,
+                    Text(it, style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = AntiGemDesign.spacing.xxs))
+                        modifier = Modifier.padding(top = AgclioDesign.spacing.xxs))
                 }
                 if (q.isMultiSelect) Text(
                     stringResource(R.string.agent_question_panel_choose_any),
-                    style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                    style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     q.options.forEach { opt ->
                         val isOn = opt.id in selected[q.id].orEmpty()
@@ -372,7 +372,7 @@ fun QuestionOptionCard(label: String, description: String?, selected: Boolean, m
         enabled = enabled,
         kind = DsChoiceSurfaceKind.QUESTION
     ) {
-        Row(Modifier.heightIn(min = AntiGemDesign.sizes.touchTarget).padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.heightIn(min = AgclioDesign.sizes.touchTarget).padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs), verticalAlignment = Alignment.CenterVertically) {
             if (multi) {
                 DsCheckbox(checked = selected, onCheckedChange = null, enabled = enabled)
             } else {

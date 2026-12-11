@@ -142,7 +142,7 @@ internal fun ChatTopBar(
         val topControlBase = dsElevatedFloatingSurfaceColor()
         val topControlGlass = dsMaterialHasBackdrop()
         val topControlFill = if (topControlGlass) Color.Transparent else dsMaterialCardColor(topControlBase)
-        val topControlBorder = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f))
+        val topControlBorder = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f))
         val topControlShadow = if (isDark) 6.dp else 8.dp
         DsWorkspaceTopBar(
             expandedHeight = 60.dp,
@@ -288,7 +288,7 @@ internal fun ChatTopBar(
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE) {
                     // 方案二：顶部原地折叠胶囊导航 + 底部工作区
-                    val reducedMotion = AntiGemDesign.reducedMotion
+                    val reducedMotion = AgclioDesign.reducedMotion
                     val agentOptions = remember(orderedAgents) {
                         orderedAgents.map { agent ->
                             val label = when (agent) {
@@ -408,7 +408,7 @@ internal fun ChatTopBar(
                                         onSelectionSettled = { capsuleExpanded = false },
                                         equalWidth = false,
                                         shape = CircleShape,
-                                        indicatorCornerRadius = AntiGemDesign.radii.pill,
+                                        indicatorCornerRadius = AgclioDesign.radii.pill,
                                         style = DsSlidingSelectorStyle.HighContrast,
                                         containerColor = Color.Transparent,
                                         border = null,
@@ -502,7 +502,7 @@ internal fun ChatTopBar(
                     }
                 } else if (navStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE) {
                     // 方案三（C1）：纯净方向感知叠片胶囊 + 首次轻推引导 + 页面视差联动
-                    val reducedMotion = AntiGemDesign.reducedMotion
+                    val reducedMotion = AgclioDesign.reducedMotion
                     val haptic = LocalHapticFeedback.current
                     val density = LocalDensity.current
                     val canSwipe = orderedAgents.size > 1
@@ -587,7 +587,7 @@ internal fun ChatTopBar(
 
                     val peekFill = dsMaterialCardColor(topControlBase).copy(alpha = if (isDark) 0.52f else 0.62f)
                     val peekBorder = BorderStroke(
-                        AntiGemDesign.borders.hairline,
+                        AgclioDesign.borders.hairline,
                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.30f)
                     )
 
@@ -625,7 +625,7 @@ internal fun ChatTopBar(
                             }
                             DsTopBarCapsuleSurface(
                                 color = topControlFill,
-                                border = if (isDragging) BorderStroke(AntiGemDesign.borders.thin, capsuleSpecularBrush) else topControlBorder,
+                                border = if (isDragging) BorderStroke(AgclioDesign.borders.thin, capsuleSpecularBrush) else topControlBorder,
                                 shadowElevation = topControlShadow,
                                 backdropBase = topControlBase,
                                 modifier = Modifier

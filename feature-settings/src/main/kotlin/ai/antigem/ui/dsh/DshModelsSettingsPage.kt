@@ -7,7 +7,7 @@ import ai.antigem.protocol.dsh.DshDiscoveredModel
 import ai.antigem.protocol.dsh.DshProviderInfo
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -368,10 +368,10 @@ fun DshModelsSettingsPage(
 
         // Configured providers list
         DsCard {
-            Text("已配置的模型提供方", style = AntiGemDesign.typography.rowTitle)
+            Text("已配置的模型提供方", style = AgclioDesign.typography.rowTitle)
             Text(
                 "接入的厂商和自定义中转 API 会自动同步到聊天页顶部模型选择器，也可在“引擎与运行参数”里分配给子 Agent。",
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
@@ -401,16 +401,16 @@ fun DshModelsSettingsPage(
         // Dormant built-in providers quick overview
         if (dormantCatalogRows.isNotEmpty() && !showAddCard) {
             DsCard {
-                Text("可一键接入的内置厂商（${dormantCatalogRows.size}）", style = AntiGemDesign.typography.rowTitle)
+                Text("可一键接入的内置厂商（${dormantCatalogRows.size}）", style = AgclioDesign.typography.rowTitle)
                 Text(
                     "DSH 内置支持以下主流厂商目录，填入 API Key 即可直接使用，无需手写协议与端点。",
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 val preview = dormantCatalogRows.take(8).joinToString(" · ") { it.entry.displayName }
                 Text(
                     text = if (dormantCatalogRows.size > 8) "$preview 等" else preview,
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.primary
                 )
                 DsButton(
@@ -489,7 +489,7 @@ private fun ProviderSummaryRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = row.entry.displayName,
-                    style = AntiGemDesign.typography.rowTitle,
+                    style = AgclioDesign.typography.rowTitle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -499,7 +499,7 @@ private fun ProviderSummaryRow(
                         row.currentProtocol?.let { append(" · ").append(protocolDisplayName(it)) }
                         if (row.currentModels.isNotEmpty()) append(" · ${row.currentModels.size} 个自定义模型")
                     },
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -595,7 +595,7 @@ private fun AddProviderCard(
     var showCatalogPicker by remember { mutableStateOf(false) }
 
     DsCard {
-        Text("添加模型提供方", style = AntiGemDesign.typography.rowTitle)
+        Text("添加模型提供方", style = AgclioDesign.typography.rowTitle)
 
         if (dormantCatalogRows.isNotEmpty()) {
             DsSlidingSelector(
@@ -626,7 +626,7 @@ private fun AddProviderCard(
                     Text("选择厂商", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         "${selected.entry.displayName} (${selected.entry.provider})",
-                        style = AntiGemDesign.typography.rowTitle
+                        style = AgclioDesign.typography.rowTitle
                     )
                 }
                 DsButton(
@@ -766,10 +766,10 @@ private fun AddProviderCard(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(candidate.entry.displayName, style = AntiGemDesign.typography.rowTitle)
+                                        Text(candidate.entry.displayName, style = AgclioDesign.typography.rowTitle)
                                         Text(
                                             candidate.entry.provider,
-                                            style = AntiGemDesign.typography.rowSubtitle,
+                                            style = AgclioDesign.typography.rowSubtitle,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -797,7 +797,7 @@ private fun AddProviderCard(
             // Custom API route (`llm-pi-ai` -> `providers.<route>`)
             Text(
                 "接入中转站、Ollama / vLLM 或任意 OpenAI / Anthropic / Gemini 兼容端点。",
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
@@ -978,10 +978,10 @@ private fun EditProviderCard(
     var modelsDraft by remember(row.entry.provider) { mutableStateOf(row.currentModels) }
 
     DsCard {
-        Text("编辑：${row.entry.displayName}", style = AntiGemDesign.typography.rowTitle)
+        Text("编辑：${row.entry.displayName}", style = AgclioDesign.typography.rowTitle)
         Text(
             "路由 ${row.entry.provider} · 命名空间 ${row.entry.settingsNs}",
-            style = AntiGemDesign.typography.rowSubtitle,
+            style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 

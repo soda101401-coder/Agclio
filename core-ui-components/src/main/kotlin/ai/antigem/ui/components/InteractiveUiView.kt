@@ -1,7 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsButton
@@ -308,7 +308,7 @@ fun InteractiveUiView(
 ) {
     if (!complete) {
         A2UiAppCard(modifier) {
-            Box(Modifier.padding(AntiGemDesign.spacing.md)) {
+            Box(Modifier.padding(AgclioDesign.spacing.md)) {
                 DsLoadingRow(label = stringResource(R.string.a2ui_loading))
             }
         }
@@ -440,7 +440,7 @@ fun InteractiveUiView(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                                .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                                 .background(AppColors.successContainer)
                                 .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
@@ -467,7 +467,7 @@ fun InteractiveUiView(
                     // Compact segmented toggle: App vs Code (no noisy press ripple)
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                            .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                             .background(scheme.surfaceVariant.copy(alpha = 0.6f))
                             .padding(2.dp)
                     ) {
@@ -478,7 +478,7 @@ fun InteractiveUiView(
                             val active = selectedTab == idx
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.pill))
                                     .background(if (active) dsHighContrastFill() else Color.Transparent)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
@@ -530,7 +530,7 @@ fun InteractiveUiView(
                 )
             } else if (selectedTab == 0) {
                 if (fullHtml.isBlank()) {
-                    Box(Modifier.padding(AntiGemDesign.spacing.md)) {
+                    Box(Modifier.padding(AgclioDesign.spacing.md)) {
                         DsLoadingRow(label = stringResource(R.string.a2ui_loading))
                     }
                 } else {

@@ -15,7 +15,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import ai.antigem.domain.model.Conversation
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.*
 import androidx.compose.animation.core.animateFloatAsState
@@ -86,7 +86,7 @@ internal fun RecentConversationPopup(
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
-    val rowHeight = AntiGemDesign.sizes.touchTarget * maxOf(1f, density.fontScale / 1.4f)
+    val rowHeight = AgclioDesign.sizes.touchTarget * maxOf(1f, density.fontScale / 1.4f)
     val rowPx = with(density) { rowHeight.roundToPx().toFloat() }
     val latestRowPx by rememberUpdatedState(rowPx)
     val haptic = LocalHapticFeedback.current
@@ -175,11 +175,11 @@ internal fun RecentConversationPopup(
                 stringResource(R.string.agclio_gesture_recent),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm)
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm)
             )
             if (displayed.isEmpty()) {
                 Text(stringResource(R.string.agclio_gesture_no_recent),
-                    modifier = Modifier.padding(AntiGemDesign.spacing.md),
+                    modifier = Modifier.padding(AgclioDesign.spacing.md),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 val currentIndex = displayed.indexOfFirst { it.id == currentId }
@@ -207,7 +207,7 @@ internal fun RecentConversationPopup(
                                         trailingIcon = {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                                             ) {
                                                 if (conversation.isRunning || conversation.notFullyIdle) {
                                                     DsActivityIndicator(
@@ -216,7 +216,7 @@ internal fun RecentConversationPopup(
                                                         strokeWidth = 1.5.dp
                                                     )
                                                 }
-                                                Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+                                                Box(Modifier.size(AgclioDesign.iconSizes.md), contentAlignment = Alignment.Center) {
                                                     DsAnimatedSelectionCheck(conversation.id == currentId)
                                                 }
                                             }
@@ -342,7 +342,7 @@ internal fun MessageAnchorScrubber(
     val position = if (dragging) dragPosition.coerceIn(0f, displayedAnchors.lastIndex.toFloat()) else scrollPosition
     val selected = if (dragging) position.roundToInt().coerceIn(displayedAnchors.indices) else current
     val color = MaterialTheme.colorScheme.onSurface
-    val reduced = AntiGemDesign.reducedMotion
+    val reduced = AgclioDesign.reducedMotion
     val railActive = visible || dragging || panelOpen
     val tickAlpha by animateFloatAsState(
         if (railActive) 1f else 0f,
@@ -367,7 +367,7 @@ internal fun MessageAnchorScrubber(
         val railHeight = minOf(maxHeight * 0.66f, 460.dp)
             .coerceAtMost((maxHeight - 64.dp).coerceAtLeast(1.dp))
             .coerceAtLeast(1.dp)
-        val railWidth = AntiGemDesign.sizes.touchTarget
+        val railWidth = AgclioDesign.sizes.touchTarget
         val travel = (railHeight - 40.dp).coerceAtLeast(1.dp)
         val thumbY = 20.dp + travel * (position / displayedAnchors.lastIndex.coerceAtLeast(1))
         val panelWidth = (screenWidth * .88f).coerceAtMost(348.dp)
@@ -561,7 +561,7 @@ internal fun SwipeQuoteContent(text: String, onQuote: (String) -> Unit, content:
     val latestText by rememberUpdatedState(text)
     val latestQuote by rememberUpdatedState(onQuote)
     val haptic = LocalHapticFeedback.current
-    val reduced = AntiGemDesign.reducedMotion
+    val reduced = AgclioDesign.reducedMotion
     val label = stringResource(R.string.agclio_gesture_quote)
     var drag by remember { mutableFloatStateOf(0f) }
     var held by remember { mutableStateOf(false) }

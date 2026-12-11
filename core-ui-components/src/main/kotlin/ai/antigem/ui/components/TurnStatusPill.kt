@@ -55,7 +55,7 @@ import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
@@ -462,7 +462,7 @@ fun TurnStatusPill(
         }
     }
 
-    val shape = if (floatingBackdrop) CircleShape else RoundedCornerShape(AntiGemDesign.radii.sm)
+    val shape = if (floatingBackdrop) CircleShape else RoundedCornerShape(AgclioDesign.radii.sm)
     val base = dsGroupedCardColor()
     val glass = floatingBackdrop && sampleBackdrop && dsMaterialHasBackdrop()
     val surface = when {

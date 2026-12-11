@@ -8,7 +8,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -445,11 +445,11 @@ private fun InstalledPluginCard(
                 }
             )
             DsExpandableContent(expanded = expanded) {
-            Column(Modifier.padding(horizontal = SettingsDesign.PageGutter).padding(bottom = AntiGemDesign.spacing.md),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            Column(Modifier.padding(horizontal = SettingsDesign.PageGutter).padding(bottom = AgclioDesign.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             Text(
                 text = plugin.description,
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
@@ -468,7 +468,7 @@ private fun InstalledPluginCard(
                                 onClick = { onSkillClick(s.name) },
                                 label = { Text("/${s.name}", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
                                 leadingIcon = { Icon(DsRoundedIcons.Skills, contentDescription = null, modifier = Modifier.size(12.dp)) },
-                                shape = RoundedCornerShape(AntiGemDesign.radii.xs)
+                                shape = RoundedCornerShape(AgclioDesign.radii.xs)
                             )
                         }
                     }
@@ -565,9 +565,9 @@ private fun GoogleCatalogPluginCard(
                     )
                 }
             )
-            Column(Modifier.padding(horizontal = SettingsDesign.PageGutter).padding(bottom = AntiGemDesign.spacing.md),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                Text(p.description, style = AntiGemDesign.typography.rowSubtitle,
+            Column(Modifier.padding(horizontal = SettingsDesign.PageGutter).padding(bottom = AgclioDesign.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                Text(p.description, style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             // Available versions or tool bindings
@@ -607,7 +607,7 @@ fun SkillDetailMarkdownDialog(
             else Icon(DsRoundedIcons.Skills, contentDescription = null, modifier = Modifier.size(24.dp))
         }) {
         SettingsContentCard {
-            if (!skill.displayName.isNullOrBlank()) Text(skill.displayName.orEmpty(), style = AntiGemDesign.typography.rowTitle)
+            if (!skill.displayName.isNullOrBlank()) Text(skill.displayName.orEmpty(), style = AgclioDesign.typography.rowTitle)
             AgentCliPath(skill.path.ifBlank { skill.discoveredIn }, title = "技能路径")
         }
         if (skill.content.isNotBlank()) SettingsContentCard {

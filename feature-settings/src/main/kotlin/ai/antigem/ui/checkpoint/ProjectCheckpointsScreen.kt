@@ -60,7 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 
 /**
  * Settings → Project checkpoints: on / off / per project, how long checkpoints are kept, and every project's
@@ -148,7 +148,7 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(
-                            Modifier.clip(RoundedCornerShape(AntiGemDesign.radii.lg))
+                            Modifier.clip(RoundedCornerShape(AgclioDesign.radii.lg))
                                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                         ) {
                             Icon(DsRoundedIcons.History, null, Modifier.padding(14.dp).size(28.dp))
@@ -357,7 +357,7 @@ private fun ProjectCard(
     }
     Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(36.dp).clip(RoundedCornerShape(AntiGemDesign.radii.sm)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(36.dp).clip(RoundedCornerShape(AgclioDesign.radii.sm)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
                 Icon(DsRoundedIcons.Folder, null, tint = color, modifier = Modifier.size(19.dp))
             }
             Spacer(Modifier.width(12.dp))
@@ -480,7 +480,7 @@ private fun HistoryRow(cp: CheckpointSummary, onClick: () -> Unit) {
             Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(AntiGemDesign.radii.sm)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(AgclioDesign.radii.sm)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
                 Icon(if (cp.isPreRestore) DsRoundedIcons.Undo else DsRoundedIcons.History, null, tint = color, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.width(12.dp))

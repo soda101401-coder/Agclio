@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsPresetChip
@@ -165,47 +165,47 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
 
     DsContentDialog(onDismiss = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.9f)) {
-            Column(Modifier.padding(AntiGemDesign.spacing.lg)) {
+            Column(Modifier.padding(AgclioDesign.spacing.lg)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(DsRoundedIcons.Agent, null, tint = accent, modifier = Modifier.size(AntiGemDesign.iconSizes.md))
-                    Spacer(Modifier.width(AntiGemDesign.spacing.sm))
+                    Icon(DsRoundedIcons.Agent, null, tint = accent, modifier = Modifier.size(AgclioDesign.iconSizes.md))
+                    Spacer(Modifier.width(AgclioDesign.spacing.sm))
                     Text(stringResource(R.string.setup_with_ai_dialog_set_up_with_ai), style = MaterialTheme.typography.titleLarge)
                 }
-                Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 Text(
                     "Agclio 无法自行添加 ${source.trim()}" + (reason?.takeIf { it.isNotBlank() }?.let { "：$it。" } ?: "。") +
                         "AI 智能体可以阅读它的 README 并帮你完成配置。",
-                    style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Spacer(Modifier.height(AntiGemDesign.spacing.md))
-                Text(stringResource(R.string.setup_with_ai_dialog_install_it_for), style = AntiGemDesign.typography.sectionTitle)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Spacer(Modifier.height(AgclioDesign.spacing.md))
+                Text(stringResource(R.string.setup_with_ai_dialog_install_it_for), style = AgclioDesign.typography.sectionTitle)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     AgentKind.entries.forEach { a ->
                         DsPresetChip(selected = target == a, onClick = { target = a }, label = agentName(a))
                     }
                 }
-                Text(stringResource(R.string.setup_with_ai_dialog_what_to_install), style = AntiGemDesign.typography.sectionTitle, modifier = Modifier.padding(top = AntiGemDesign.spacing.sm))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Text(stringResource(R.string.setup_with_ai_dialog_what_to_install), style = AgclioDesign.typography.sectionTitle, modifier = Modifier.padding(top = AgclioDesign.spacing.sm))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                     RepoSetupKind.entries.forEach { k ->
                         DsPresetChip(selected = kind == k, onClick = { kind = k }, label = k.label)
                     }
                 }
 
-                Spacer(Modifier.height(AntiGemDesign.spacing.md))
+                Spacer(Modifier.height(AgclioDesign.spacing.md))
                 Text(
                     stringResource(R.string.setup_with_ai_dialog_copy_this_and_paste_it_into_the, (agentName(target)).toString()),
-                    style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 DsInsetBlock(
                     modifier = Modifier.fillMaxWidth().weight(1f),
-                    radius = AntiGemDesign.radii.md
+                    radius = AgclioDesign.radii.md
                 ) {
                     Box {
                         SelectionContainer {
                             Text(
-                                prompt, style = AntiGemDesign.typography.codeBlock,
+                                prompt, style = AgclioDesign.typography.codeBlock,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 44.dp)
                             )
@@ -214,7 +214,7 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(6.dp)
-                                .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                                .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                                 .background(dsGroupedCardColor())
                         ) {
                             DsIconButton(
@@ -225,14 +225,14 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                                     copied = true
                                 },
                                 tint = accent,
-                                iconSize = AntiGemDesign.iconSizes.sm,
-                                modifier = Modifier.size(AntiGemDesign.sizes.composerActionButton)
+                                iconSize = AgclioDesign.iconSizes.sm,
+                                modifier = Modifier.size(AgclioDesign.sizes.composerActionButton)
                             )
                         }
                     }
                 }
 
-                Spacer(Modifier.height(AntiGemDesign.spacing.md))
+                Spacer(Modifier.height(AgclioDesign.spacing.md))
                 DsActionPair(
                     secondaryLabel = stringResource(R.string.accounts_ui_close),
                     primaryLabel = if (copied) stringResource(R.string.code_block_copied) else stringResource(R.string.setup_with_ai_dialog_copy_prompt),
@@ -257,6 +257,6 @@ fun SetupWithAiLink(accent: Color, onClick: () -> Unit) {
         kind = DsButtonKind.TEXT,
         leadingIcon = DsRoundedIcons.Agent,
         contentColor = accent,
-        minHeight = AntiGemDesign.sizes.composerActionButton
+        minHeight = AgclioDesign.sizes.composerActionButton
     )
 }

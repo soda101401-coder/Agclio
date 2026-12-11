@@ -15,7 +15,7 @@ import androidx.compose.ui.window.DialogProperties
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.QuotaWindowUi
 import kotlinx.coroutines.launch
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.designsystem.dsAnimatedSelectionFill
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -88,16 +88,16 @@ fun ModelChoiceSheet(
         onDismissRequest = { dismiss() },
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = AntiGemDesign.spacing.lg)
+            .padding(horizontal = AgclioDesign.spacing.lg)
             .widthIn(max = 440.dp)
             .heightIn(max = maxCardHeight),
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        border = BorderStroke(AntiGemDesign.borders.hairline, colors.onSurface.copy(alpha = 0.08f))
+        border = BorderStroke(AgclioDesign.borders.hairline, colors.onSurface.copy(alpha = 0.08f))
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.md)
+                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.md)
         ) {
             val showBottomBar = showSearch || actions != null
             LazyColumn(
@@ -105,20 +105,20 @@ fun ModelChoiceSheet(
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .selectableGroup(),
-                contentPadding = PaddingValues(bottom = if (showBottomBar) AntiGemDesign.spacing.sm else AntiGemDesign.spacing.xs)
+                contentPadding = PaddingValues(bottom = if (showBottomBar) AgclioDesign.spacing.sm else AgclioDesign.spacing.xs)
             ) {
                 content(if (showSearch) query.trim() else "", noMatches, choose)
             }
             if (showBottomBar) {
                 DsHairlineDivider(
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = AntiGemDesign.spacing.xs),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = AgclioDesign.spacing.xs),
                     color = colors.onSurface.copy(alpha = 0.08f)
                 )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (showSearch) {
@@ -160,7 +160,7 @@ fun AdvertisedModelSheet(
         if (shown.isEmpty()) item("empty") {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 ModelChoiceMessage(if (query.isNotBlank()) noMatches else stringResource(R.string.main_ui_no_models_loaded))
                 if (query.isBlank() && onRefresh != null) {
@@ -200,16 +200,16 @@ fun ModelChoiceGroupLabel(
     footer: (@Composable () -> Unit)? = null
 ) {
     Column(
-        Modifier.fillMaxWidth().padding(top = if (first) 2.dp else AntiGemDesign.spacing.lg, bottom = AntiGemDesign.spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        Modifier.fillMaxWidth().padding(top = if (first) 2.dp else AgclioDesign.spacing.lg, bottom = AgclioDesign.spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
         if (windows.isNotEmpty() || footer != null) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                    .clip(RoundedCornerShape(AgclioDesign.radii.md))
                     .background(dsGroupedCanvasColor())
-                    .padding(horizontal = AntiGemDesign.spacing.md, vertical = 9.dp),
+                    .padding(horizontal = AgclioDesign.spacing.md, vertical = 9.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 windows.forEach { QuotaMeter(it) }
@@ -225,8 +225,8 @@ fun ModelChoiceGroupLabel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val color = MaterialTheme.colorScheme.onSurfaceVariant
-            Text(title, Modifier.weight(1f), color = color, style = AntiGemDesign.typography.sectionTitle)
-            Text(stringResource(R.string.main_ui_models, count), color = color, style = AntiGemDesign.typography.rowSubtitle)
+            Text(title, Modifier.weight(1f), color = color, style = AgclioDesign.typography.sectionTitle)
+            Text(stringResource(R.string.main_ui_models, count), color = color, style = AgclioDesign.typography.rowSubtitle)
         }
     }
 }
@@ -255,7 +255,7 @@ fun ModelChoiceRow(
             Modifier.fillMaxWidth()
                 .padding(vertical = 1.dp)
                 .pressScaleFeedback(interaction, pressedScale = ai.antigem.theme.AppMotion.Press.SURFACE_SCALE)
-                .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                .clip(RoundedCornerShape(AgclioDesign.radii.md))
                 .background(selectedFill)
                 .selectable(
                     selected = selected,
@@ -295,32 +295,32 @@ fun ModelChoiceRow(
                 )
             }
             when {
-                selected -> Icon(DsRoundedIcons.Check, null, Modifier.size(AntiGemDesign.iconSizes.md), tint = colors.onSurface)
+                selected -> Icon(DsRoundedIcons.Check, null, Modifier.size(AgclioDesign.iconSizes.md), tint = colors.onSurface)
                 expandable -> Icon(
                     if (expanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                     null,
-                    Modifier.size(AntiGemDesign.iconSizes.md),
+                    Modifier.size(AgclioDesign.iconSizes.md),
                     tint = colors.onSurfaceVariant
                 )
             }
         }
-        if (extra != null) Box(Modifier.padding(start = AntiGemDesign.spacing.cardPadding, end = AntiGemDesign.spacing.cardPadding, bottom = AntiGemDesign.spacing.md)) { extra() }
+        if (extra != null) Box(Modifier.padding(start = AgclioDesign.spacing.cardPadding, end = AgclioDesign.spacing.cardPadding, bottom = AgclioDesign.spacing.md)) { extra() }
     }
 }
 
 @Composable
 fun ModelChoiceAction(label: String, icon: ImageVector = DsRoundedIcons.Add, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(top = AntiGemDesign.spacing.md)
-            .clip(RoundedCornerShape(AntiGemDesign.radii.md)).background(dsGroupedCanvasColor())
-            .clickable(role = Role.Button, onClick = onClick).heightIn(min = AntiGemDesign.sizes.listRow)
-            .padding(horizontal = AntiGemDesign.spacing.md, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.md)
+            .clip(RoundedCornerShape(AgclioDesign.radii.md)).background(dsGroupedCanvasColor())
+            .clickable(role = Role.Button, onClick = onClick).heightIn(min = AgclioDesign.sizes.listRow)
+            .padding(horizontal = AgclioDesign.spacing.md, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, Modifier.size(AntiGemDesign.iconSizes.lg))
+        Icon(icon, null, Modifier.size(AgclioDesign.iconSizes.lg))
         Text(label, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 21.sp)
-        Icon(DsRoundedIcons.Right, null, Modifier.size(AntiGemDesign.iconSizes.md),
+        Icon(DsRoundedIcons.Right, null, Modifier.size(AgclioDesign.iconSizes.md),
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

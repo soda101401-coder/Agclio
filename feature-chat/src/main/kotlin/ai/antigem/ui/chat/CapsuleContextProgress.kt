@@ -1,7 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.domain.model.ContextWindowState
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.animateColorAsState
@@ -30,7 +30,7 @@ internal fun Modifier.capsuleContextProgress(state: ContextWindowState): Modifie
         fraction >= .75f || (current != null && threshold != null && current >= threshold * .85f) -> AppColors.warning
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f)
     }
-    val reduced = AntiGemDesign.reducedMotion
+    val reduced = AgclioDesign.reducedMotion
     val progress by animateFloatAsState(fraction, AppMotion.standardTween(AppMotion.Durations.NORMAL, reduced), label = "capsule_context_progress")
     val color by animateColorAsState(target, AppMotion.standardTween(AppMotion.Durations.FAST, reduced), label = "capsule_context_color")
     return drawWithCache {

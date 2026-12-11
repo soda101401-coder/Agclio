@@ -97,7 +97,7 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.Conversation
 import androidx.compose.material.icons.outlined.Code
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsCheckbox
@@ -504,7 +504,7 @@ fun ChatHistoryDrawer(
             destructive = true
         ) {
             Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+                shape = RoundedCornerShape(AgclioDesign.radii.sm),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -643,7 +643,7 @@ fun ChatHistoryDrawer(
                 modifier = Modifier.fillMaxSize().dsMaterialSource(isOpen).padding(horizontal = 16.dp)
             ) {
                 item("history-intro") {
-                    val reducedMotion = AntiGemDesign.reducedMotion
+                    val reducedMotion = AgclioDesign.reducedMotion
                     Column(Modifier.padding(top = 12.dp)) {
                         AnimatedContent(
                             targetState = searchActive && isOpen,
@@ -1003,7 +1003,7 @@ fun ChatHistoryDrawer(
                                 }
                                 val animatedOffsetPx by animateFloatAsState(
                                     targetValue = targetOffsetPx,
-                                    animationSpec = AppMotion.Springs.gentle(AntiGemDesign.reducedMotion),
+                                    animationSpec = AppMotion.Springs.gentle(AgclioDesign.reducedMotion),
                                     label = "ws_swipe_offset"
                                 )
                                 Box(
@@ -1250,7 +1250,7 @@ fun ChatHistoryDrawer(
                 modifier = Modifier.align(Alignment.BottomEnd)
                     .padding(end = 16.dp, bottom = 10.dp)
                     .pressScaleFeedback(newChatInteraction)
-                    .height(AntiGemDesign.sizes.topBarCircleButton)
+                    .height(AgclioDesign.sizes.topBarCircleButton)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 18.dp),
@@ -1337,7 +1337,7 @@ private fun DrawerShortcut(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
-        Text(label, style = AntiGemDesign.typography.rowTitle)
+        Text(label, style = AgclioDesign.typography.rowTitle)
     }
 }
 

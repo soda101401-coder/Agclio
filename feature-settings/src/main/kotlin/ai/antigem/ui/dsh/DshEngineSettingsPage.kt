@@ -5,7 +5,7 @@ import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshModelCatalog
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
@@ -468,7 +468,7 @@ private fun WebSearchSettingsCard(
         if (!available) {
             Text(
                 "当前引擎未加载 `web` 命名空间，暂时无法配置。",
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             return@DsCard
@@ -505,7 +505,7 @@ private fun WebSearchSettingsCard(
                 PROVIDER_LEGACY_SEARCH -> "使用 DeepSeek Messages 服务端内置搜索。"
                 else -> "当前使用第三方插件提供方：$searchProvider。"
             },
-            style = AntiGemDesign.typography.rowSubtitle,
+            style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
@@ -584,7 +584,7 @@ private fun WebSearchSettingsCard(
                 PROVIDER_API_FETCH -> "通过 DeepSeek Fetch API 抓取并提取网页内容。"
                 else -> "当前使用第三方插件提供方：$fetchProvider。"
             },
-            style = AntiGemDesign.typography.rowSubtitle,
+            style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
@@ -703,7 +703,7 @@ private fun BillingSelector(
                 "api-key" -> "使用配置的 DeepSeek API Key 计费。"
                 else -> "跟随当前会话的 DeepSeek 账号或 API Key；使用其他模型时优先 API Key，其次已登录账号。"
             },
-            style = AntiGemDesign.typography.rowSubtitle,
+            style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -811,7 +811,7 @@ private fun SubagentSettingsCard(
         if (!available) {
             Text(
                 "当前引擎未加载 `subagent` 相关命名空间，暂时无法配置。",
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             return@DsCard
@@ -860,17 +860,17 @@ private fun SubagentSettingsCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("子智能体默认模型（defaultModel）", style = AntiGemDesign.typography.rowTitle)
+                    Text("子智能体默认模型（defaultModel）", style = AgclioDesign.typography.rowTitle)
                     Text(
                         defaultLabel,
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = AppColors.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         "父智能体未指定模型时使用此项；点击可切换。",
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -891,14 +891,14 @@ private fun SubagentSettingsCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("允许 Agent 为子智能体选择模型", style = AntiGemDesign.typography.rowTitle)
+                    Text("允许 Agent 为子智能体选择模型", style = AgclioDesign.typography.rowTitle)
                     Text(
                         if (modelEnabled) {
                             "开启后，Agent 可从下方授权模型中为每个子智能体选择提供方、模型和推理强度。"
                         } else {
                             "关闭后，子智能体使用配置的默认模型或继承父 Agent 的模型。"
                         },
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -914,7 +914,7 @@ private fun SubagentSettingsCard(
                 if (allChoices.isEmpty()) {
                     Text(
                         "当前模型目录为空。请先登录 DeepSeek 账号或配置模型提供方后再刷新。",
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
@@ -943,13 +943,13 @@ private fun SubagentSettingsCard(
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         choice.modelName,
-                                        style = AntiGemDesign.typography.rowTitle,
+                                        style = AgclioDesign.typography.rowTitle,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         "${choice.providerName} · ${choice.route.model}",
-                                        style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                                        style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -965,7 +965,7 @@ private fun SubagentSettingsCard(
                 if (allowedRequiredError) {
                     Text(
                         "保存前请至少选择一个模型。",
-                        style = AntiGemDesign.typography.rowSubtitle,
+                        style = AgclioDesign.typography.rowSubtitle,
                         color = AppColors.danger
                     )
                 }
@@ -1078,10 +1078,10 @@ private fun SubagentSettingsCard(
                             }
                         )
                         Column(Modifier.weight(1f)) {
-                            Text("与父 Agent 相同", style = AntiGemDesign.typography.rowTitle)
+                            Text("与父 Agent 相同", style = AgclioDesign.typography.rowTitle)
                             Text(
                                 "不覆盖默认模型，直接继承父会话",
-                                style = AntiGemDesign.typography.rowSubtitle,
+                                style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -1109,13 +1109,13 @@ private fun SubagentSettingsCard(
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     choice.modelName,
-                                    style = AntiGemDesign.typography.rowTitle,
+                                    style = AgclioDesign.typography.rowTitle,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     "${choice.providerName} · ${choice.route.model}",
-                                    style = AntiGemDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                                    style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -1184,7 +1184,7 @@ private fun ShellSettingsCard(
         if (!available) {
             Text(
                 "当前引擎未加载 `bash-sandbox` 或 `pwsh-sandbox` 命名空间，暂时无法配置。",
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             return@DsCard
@@ -1278,7 +1278,7 @@ private fun AgentLoopSettingsCard(
         if (!available) {
             Text(
                 "当前引擎未加载 `agent-loop` 命名空间，暂时无法配置。",
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             return@DsCard
@@ -1344,10 +1344,10 @@ private fun DataPrivacySettingsCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("使用官方模型 API 时上传会话日志", style = AntiGemDesign.typography.rowTitle)
+                Text("使用官方模型 API 时上传会话日志", style = AgclioDesign.typography.rowTitle)
                 Text(
                     "帮助改进 DeepSeek 模型与产品。",
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1389,7 +1389,7 @@ private fun SectionHeader(
             ) {
                 Text(
                     title,
-                    style = AntiGemDesign.typography.rowTitle,
+                    style = AgclioDesign.typography.rowTitle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1399,7 +1399,7 @@ private fun SectionHeader(
             }
             Text(
                 subtitle,
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

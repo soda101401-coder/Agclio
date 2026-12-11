@@ -6,7 +6,7 @@ import ai.antigem.protocol.dsh.DshTrajectoryRecord
 import ai.antigem.protocol.dsh.DshTrajectorySnapshot
 import ai.antigem.protocol.dsh.DshTurnLedgerRow
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.agents.AgentSheetHeader
 import ai.antigem.ui.designsystem.DsBottomSheet
@@ -90,9 +90,9 @@ internal fun DshTrajectoryDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = AntiGemDesign.spacing.lg)
-                .padding(bottom = AntiGemDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             AgentSheetHeader(
                 agent = AgentKind.DSH,

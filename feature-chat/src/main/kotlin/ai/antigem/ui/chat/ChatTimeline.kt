@@ -15,7 +15,7 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.*
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppIconImage
 import ai.antigem.ui.agents.AgentSetupPrompt
 import ai.antigem.ui.designsystem.DsEmptyState
@@ -243,7 +243,7 @@ internal fun ChatTimeline(
                                         showBackground = false
                                     )
                                 }
-                                Spacer(Modifier.height(AntiGemDesign.spacing.lg))
+                                Spacer(Modifier.height(AgclioDesign.spacing.lg))
 
                                 if (!isNetworkConnected) {
                                     ai.antigem.ui.components.NewChatOfflinePromptCard(
@@ -849,7 +849,7 @@ private fun BoxScope.TimelineMentionSuggestions(
     ) {
         ai.antigem.ui.designsystem.DsFloatingPopover(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(vertical = AntiGemDesign.spacing.xs)
+            contentPadding = PaddingValues(vertical = AgclioDesign.spacing.xs)
         ) {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
                 items(fileSuggestions, key = { file -> file.path }) { file ->
@@ -889,10 +889,10 @@ private fun AgyTimelineConnectionBanners(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 3.dp),
-            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+            shape = RoundedCornerShape(AgclioDesign.radii.md),
             color = dsSoftSelectedFill(),
             border = BorderStroke(
-                AntiGemDesign.borders.hairline,
+                AgclioDesign.borders.hairline,
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
             )
         ) {

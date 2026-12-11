@@ -95,12 +95,12 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
 
     ai.antigem.ui.designsystem.DsCard(
         modifier = Modifier.fillMaxWidth(0.94f).imePadding(),
-        cornerRadius = ai.antigem.theme.AntiGemDesign.radii.sheet
+        cornerRadius = ai.antigem.theme.AgclioDesign.radii.sheet
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(ai.antigem.theme.AntiGemDesign.spacing.md)) {
+        Column(verticalArrangement = Arrangement.spacedBy(ai.antigem.theme.AgclioDesign.spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(34.dp).clip(RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.sm)).background(AppColors.primary.copy(alpha = 0.15f)),
+                    Modifier.size(34.dp).clip(RoundedCornerShape(ai.antigem.theme.AgclioDesign.radii.sm)).background(AppColors.primary.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(DsRoundedIcons.Terminal, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
@@ -113,7 +113,7 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
             }
 
             Surface(
-                shape = RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.sm),
+                shape = RoundedCornerShape(ai.antigem.theme.AgclioDesign.radii.sm),
                 color = ai.antigem.theme.AppColors.terminalBg,
                 border = BorderStroke(1.dp, AppColors.primary.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()

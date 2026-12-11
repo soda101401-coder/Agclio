@@ -2,7 +2,7 @@ package ai.antigem.ui.designsystem
 
 import androidx.compose.animation.core.snap
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.CapsuleSelectorStyle
 import ai.antigem.theme.LocalReducedMotion
@@ -124,7 +124,7 @@ fun <T> DsSlidingSelector(
     enabled: Boolean = true,
     equalWidth: Boolean = false,
     shape: Shape = CircleShape,
-    indicatorCornerRadius: Dp = AntiGemDesign.radii.pill,
+    indicatorCornerRadius: Dp = AgclioDesign.radii.pill,
     containerColor: Color = when (style) {
         DsSlidingSelectorStyle.Surface,
         DsSlidingSelectorStyle.HighContrast -> when (ThemeManager.capsuleSelectorStyle) {
@@ -170,7 +170,7 @@ fun <T> DsSlidingSelector(
     border: BorderStroke? = null,
     size: DsSlidingSelectorSize = DsSlidingSelectorSize.Standard,
     contentPadding: PaddingValues = PaddingValues(size.inset),
-    itemSpacing: Dp = AntiGemDesign.spacing.xxs,
+    itemSpacing: Dp = AgclioDesign.spacing.xxs,
     itemContentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = size.verticalPadding),
     minItemHeight: Dp = size.indicatorMinHeight,
     textStyle: TextStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
@@ -286,7 +286,7 @@ fun <T> DsSlidingSelector(
     val endInset = contentPadding.calculateEndPadding(layoutDirection)
     val topInset = contentPadding.calculateTopPadding()
     val bottomInset = contentPadding.calculateBottomPadding()
-    val hairlineWidth = AntiGemDesign.borders.hairline
+    val hairlineWidth = AgclioDesign.borders.hairline
     // Selection is a control, not a glass card: always draw its indicator.
     Row(
         modifier = modifier
@@ -512,7 +512,7 @@ fun <T> DsSlidingSelector(
                 val preferred = if (isHighlighted) selectedContentColor else unselectedContentColor
                 val resolvedColor = dsReadableForeground(
                     itemFill,
-                    if (itemEnabled) preferred else preferred.copy(alpha = AntiGemDesign.alpha.disabled),
+                    if (itemEnabled) preferred else preferred.copy(alpha = AgclioDesign.alpha.disabled),
                     minimum = if (itemEnabled) 4.5f else 3f
                 )
 
@@ -582,7 +582,7 @@ fun <T> DsAdaptiveSlidingSelector(
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val spacing = AntiGemDesign.spacing
+    val spacing = AgclioDesign.spacing
     val equalPadding = spacing.sm
     val naturalPadding = spacing.md
     val longest = options.maxOfOrNull { option ->
@@ -645,8 +645,8 @@ fun <T> DsSegmentedSelector(
     equalWidth: Boolean = true,
     enabled: Boolean = true
 ) {
-    val spacing = AntiGemDesign.spacing
-    val radii = AntiGemDesign.radii
+    val spacing = AgclioDesign.spacing
+    val radii = AgclioDesign.radii
     val onAccent = if (accent.luminance() > 0.179f) Color.Black else Color.White
     val segmentOptions = remember(options) {
         options.map { (value, label) -> DsSegmentOption(value = value, label = label) }
@@ -660,7 +660,7 @@ fun <T> DsSegmentedSelector(
         equalWidth = equalWidth,
         shape = RoundedCornerShape(radii.md),
         indicatorCornerRadius = radii.sm,
-        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = AntiGemDesign.alpha.subtleBg),
+        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = AgclioDesign.alpha.subtleBg),
         indicatorColor = accent,
         indicatorBorderColor = Color.Transparent,
         selectedContentColor = onAccent,

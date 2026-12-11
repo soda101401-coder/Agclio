@@ -1,6 +1,6 @@
 package ai.antigem.ui.designsystem
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.GeminiTheme
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
@@ -23,14 +23,14 @@ private fun ApplicationControlsPreview() {
             DsTopBar("执行统计", DsIconKind.Back.vector, "返回", {})
         }, footer = {
             DsActionPair("取消", if (pending) "处理中" else "保存", { pending = false }, { pending = true },
-                modifier = Modifier.padding(AntiGemDesign.spacing.lg), primaryLoading = pending)
+                modifier = Modifier.padding(AgclioDesign.spacing.lg), primaryLoading = pending)
         }) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AgclioDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                 DsGroupedCard {
-                    Column(Modifier.padding(AntiGemDesign.spacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    Column(Modifier.padding(AgclioDesign.spacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                             DsMetricTile("总 Token", "32,684", Modifier.weight(1f))
                             DsMetricTile("执行时间", "48.2 秒", Modifier.weight(1f))
                         }

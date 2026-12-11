@@ -2,7 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
@@ -90,11 +90,11 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 720.dp).fillMaxHeight(0.88f)
     ) {
-        Column(Modifier.padding(AntiGemDesign.spacing.lg)) {
+        Column(Modifier.padding(AgclioDesign.spacing.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.full_prompt_dialog_full_prompt), style = MaterialTheme.typography.titleLarge)
-                    Text(stats, style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                    Text(stats, style = AgclioDesign.typography.rowSubtitle, color = muted)
                 }
                 DsIconButton(
                     icon = DsIconKind.Close.vector,
@@ -105,24 +105,24 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
             Text(
                 "发送给智能体的完整内容，包括聊天中隐藏的部分。" +
                     if (attachmentCount > 0) " 同时发送了 $attachmentCount 个附件（未显示）。" else "",
-                style = AntiGemDesign.typography.rowSubtitle, color = muted,
-                modifier = Modifier.padding(top = AntiGemDesign.spacing.xs)
+                style = AgclioDesign.typography.rowSubtitle, color = muted,
+                modifier = Modifier.padding(top = AgclioDesign.spacing.xs)
             )
-            Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+            Spacer(Modifier.height(AgclioDesign.spacing.sm))
             DsInsetBlock(
-                radius = AntiGemDesign.radii.md,
+                radius = AgclioDesign.radii.md,
                 modifier = Modifier.fillMaxWidth().weight(1f)
             ) {
                 SelectionContainer {
                     Text(
                         styled,
-                        style = AntiGemDesign.typography.codeBlock,
-                        modifier = Modifier.verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.md)
+                        style = AgclioDesign.typography.codeBlock,
+                        modifier = Modifier.verticalScroll(rememberScrollState()).padding(AgclioDesign.spacing.md)
                     )
                 }
             }
             DsActionPair(
-                modifier = Modifier.padding(top = AntiGemDesign.spacing.sm),
+                modifier = Modifier.padding(top = AgclioDesign.spacing.sm),
                 secondaryLabel = stringResource(R.string.accounts_ui_close),
                 primaryLabel = stringResource(R.string.full_prompt_dialog_copy_all),
                 onSecondary = onDismiss,

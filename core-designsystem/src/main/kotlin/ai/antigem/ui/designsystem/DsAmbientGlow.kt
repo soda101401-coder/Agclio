@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 
 /**
@@ -24,7 +24,7 @@ import ai.antigem.theme.AppMotion
  */
 @Composable
 fun rememberDsAmbientGlow(animate: Boolean, running: Boolean): DsAmbientGlow {
-    val reduced = AntiGemDesign.reducedMotion
+    val reduced = AgclioDesign.reducedMotion
     val phase = remember { Animatable(0.5f) }
     LaunchedEffect(animate, reduced) {
         if (reduced) {

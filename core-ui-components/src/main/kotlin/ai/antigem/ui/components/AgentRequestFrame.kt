@@ -1,6 +1,6 @@
 package ai.antigem.ui.components
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -29,16 +29,16 @@ fun AgentRequestFrame(
 ) {
     DsGroupedCard(modifier = modifier) {
         Column(
-            Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+            Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 if (icon != null) androidx.compose.material3.Icon(icon, null,
-                    tint = iconColor ?: dsStatusContentColor(tone), modifier = Modifier.size(AntiGemDesign.iconSizes.lg))
-                Text(title, Modifier.weight(1f), style = AntiGemDesign.typography.rowTitle,
+                    tint = iconColor ?: dsStatusContentColor(tone), modifier = Modifier.size(AgclioDesign.iconSizes.lg))
+                Text(title, Modifier.weight(1f), style = AgclioDesign.typography.rowTitle,
                     color = iconColor ?: MaterialTheme.colorScheme.onSurface)
-                if (counter != null) Text(counter, style = AntiGemDesign.typography.rowSubtitle,
+                if (counter != null) Text(counter, style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 headerTrailing?.invoke()
             }

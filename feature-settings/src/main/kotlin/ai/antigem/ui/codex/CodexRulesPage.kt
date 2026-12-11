@@ -1,7 +1,7 @@
 package ai.antigem.ui.codex
 
 import ai.antigem.data.agent.codex.CodexChatBackend
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.rememberSettingsOperation
@@ -42,14 +42,14 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         SettingsContentCard {
-            Text("执行规则", style = AntiGemDesign.typography.rowTitle)
+            Text("执行规则", style = AgclioDesign.typography.rowTitle)
             Text("查看本地 Codex 规则文件（只读）。",
-                style = AntiGemDesign.typography.rowSubtitle)
+                style = AgclioDesign.typography.rowSubtitle)
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             inventory?.let { snapshot ->
-                if (snapshot.truncated) Text("达到目录或规则文件查询上限，结果可能不完整。", style = AntiGemDesign.typography.rowSubtitle)
+                if (snapshot.truncated) Text("达到目录或规则文件查询上限，结果可能不完整。", style = AgclioDesign.typography.rowSubtitle)
                 if (!busy && snapshot.files.isEmpty()) DsEmptyState(icon = DsRoundedIcons.File, title = "未发现可查看的规则文件。", kind = DsEmptyStateKind.INLINE)
-                snapshot.diagnostics.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+                snapshot.diagnostics.forEach { Text(it, style = AgclioDesign.typography.rowSubtitle) }
             }
         }
         val ruleFiles = inventory?.files.orEmpty()
@@ -78,7 +78,7 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
         }
         selected?.let { file ->
             SettingsContentCard {
-                Text(file.path, style = AntiGemDesign.typography.rowTitle)
+                Text(file.path, style = AgclioDesign.typography.rowTitle)
                 content?.let { value -> SelectionContainer { Text(value) } }
                 DsTextField(value = arguments, onValueChange = { arguments = it; result = null },
                     label = "命令参数（每行一个参数）", placeholder = "git\nstatus",
@@ -98,8 +98,8 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
                         "forbidden" -> "规则匹配：禁止"
                         null -> "没有匹配规则"
                         else -> it.decision.orEmpty()
-                    }, style = AntiGemDesign.typography.rowTitle)
-                    SelectionContainer { Text(it.matches, style = AntiGemDesign.typography.rowSubtitle) }
+                    }, style = AgclioDesign.typography.rowTitle)
+                    SelectionContainer { Text(it.matches, style = AgclioDesign.typography.rowSubtitle) }
                 }
             }
         }

@@ -2,7 +2,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.domain.model.MessageRole
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -63,12 +63,12 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
             Text(inventory?.children?.firstOrNull { it.id == selected }?.title
                 ?: if (selected == null) "原生子 Agent" else "子 Agent 会话", style = MaterialTheme.typography.titleLarge)
             selected?.let {
-                SelectionContainer { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+                SelectionContainer { Text(it, style = AgclioDesign.typography.rowSubtitle) }
                 history?.let { observed ->
-                    Text(nativeChildStatusLabel(observed.status), style = AntiGemDesign.typography.rowSubtitle)
+                    Text(nativeChildStatusLabel(observed.status), style = AgclioDesign.typography.rowSubtitle)
                 }
             }
-            Text("只读官方会话记录 · 收到原生活动事件后刷新；不接管或重新启动子 Agent", style = AntiGemDesign.typography.rowSubtitle)
+            Text("只读官方会话记录 · 收到原生活动事件后刷新；不接管或重新启动子 Agent", style = AgclioDesign.typography.rowSubtitle)
             val topActions = buildList {
                 if (childId != null) add(DsAction("返回列表", { childId = null }, DsButtonKind.TEXT,
                     leadingIcon = DsRoundedIcons.Back))
@@ -96,12 +96,12 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
                     DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(if (message.role == MessageRole.USER) "任务" else "Codex",
-                                style = AntiGemDesign.typography.rowTitle)
+                                style = AgclioDesign.typography.rowTitle)
                             SelectionContainer {
                                 Text(message.content, style = MaterialTheme.typography.bodyMedium)
                             }
                             message.toolCalls.forEach { call ->
-                                Text(call.name + " · " + call.status, style = AntiGemDesign.typography.rowSubtitle)
+                                Text(call.name + " · " + call.status, style = AgclioDesign.typography.rowSubtitle)
                             }
                         }
                     }

@@ -224,46 +224,46 @@ fun AgentToolCallCard(
     } else actionPrefix
     val highlighted = isPendingApproval || isWaitingInput || isImageOutput
     val container = if (highlighted) modifier
-        .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
+        .clip(RoundedCornerShape(AgclioDesign.radii.cardGroup))
         .background(dsGroupedCardColor()) else modifier
     Column(container.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                     .clickable { ToolCallExpansionCache.setExpanded(toolCall, !isExpanded, scope = expansionScope) }
-                    .heightIn(min = if (highlighted) AntiGemDesign.sizes.touchTarget else AntiGemDesign.sizes.agentExecutionCompactRow)
-                    .padding(horizontal = AntiGemDesign.spacing.sm, vertical = if (attention) AntiGemDesign.spacing.xxs else 0.dp),
+                    .heightIn(min = if (highlighted) AgclioDesign.sizes.touchTarget else AgclioDesign.sizes.agentExecutionCompactRow)
+                    .padding(horizontal = AgclioDesign.spacing.sm, vertical = if (attention) AgclioDesign.spacing.xxs else 0.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val statusIcon = executionStateIcon(visualState)
-                Box(Modifier.size(AntiGemDesign.iconSizes.sm), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(AgclioDesign.iconSizes.sm), contentAlignment = Alignment.Center) {
                     if (isRunning) AgentWorkingGlyph(runPhase = runPhase)
                     else if (statusIcon != null) {
                         Icon(statusIcon, contentDescription = null, tint = statusColor)
                     }
                 }
 
-                Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
+                Spacer(modifier = Modifier.width(AgclioDesign.spacing.sm))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = semanticTitle,
                             modifier = Modifier.weight(1f, fill = false),
-                            style = if (attention) AntiGemDesign.typography.sectionTitle else AntiGemDesign.typography.rowSubtitle,
+                            style = if (attention) AgclioDesign.typography.sectionTitle else AgclioDesign.typography.rowSubtitle,
                             color = actionColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (mode.showOutput && isRunning && toolCall.output.isNotBlank() && !isImageOutput) {
-                            Spacer(Modifier.width(AntiGemDesign.spacing.xs))
+                            Spacer(Modifier.width(AgclioDesign.spacing.xs))
                             Text("实时输出", style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         val cardDurationMs = toolCall.durationMs
                         if (cardDurationMs != null && cardDurationMs > 0) {
-                            Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
+                            Spacer(modifier = Modifier.width(AgclioDesign.spacing.xs))
                             Text(
                                 text = formatDuration(cardDurationMs),
                                 fontSize = 11.sp,
@@ -272,7 +272,7 @@ fun AgentToolCallCard(
                             )
                         }
                         if (isTerminated) {
-                            Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
+                            Spacer(modifier = Modifier.width(AgclioDesign.spacing.xs))
                             Text(
                                 text = stringResource(R.string.agent_tool_call_card_stopped),
                                 style = MaterialTheme.typography.labelSmall,
@@ -309,7 +309,7 @@ fun AgentToolCallCard(
                         Text(
                             text = summary,
                             fontFamily = if (mode.showInput && !isSystemNotice && technicalCommand) FontFamily.Monospace else FontFamily.Default,
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = if (mode.showInput && !isSystemNotice && technicalCommand) contentColors.inlineCodeMuted else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -319,7 +319,7 @@ fun AgentToolCallCard(
 
                 // Pristine Circular Terminate (Stop) Button while Running
                 if (isRunning && onTerminate != null && isBash) {
-                    Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
+                    Spacer(modifier = Modifier.width(AgclioDesign.spacing.sm))
                     DsIconButton(
                         icon = DsRoundedIcons.Stop,
                         label = stringResource(R.string.agent_tool_call_card_stop_command),
@@ -329,13 +329,13 @@ fun AgentToolCallCard(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
+                Spacer(modifier = Modifier.width(AgclioDesign.spacing.xs))
                 Icon(
                     imageVector = DsRoundedIcons.Right,
                     contentDescription = if (isExpanded) stringResource(R.string.agent_tool_call_card_collapse) else stringResource(R.string.agent_tool_call_card_expand),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                     modifier = Modifier
-                        .size(AntiGemDesign.sizes.agentExecutionIcon)
+                        .size(AgclioDesign.sizes.agentExecutionIcon)
                         .rotate(rotation)
                 )
             }
@@ -368,22 +368,22 @@ fun AgentToolCallCard(
                     }
                 }
                 Surface(
-                    shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+                    shape = RoundedCornerShape(AgclioDesign.radii.sm),
                     color = dsGroupedCanvasColor(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = AntiGemDesign.spacing.md, top = AntiGemDesign.spacing.xs, bottom = AntiGemDesign.spacing.xs)
+                        .padding(start = AgclioDesign.spacing.md, top = AgclioDesign.spacing.xs, bottom = AgclioDesign.spacing.xs)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(AntiGemDesign.spacing.md),
+                            .padding(AgclioDesign.spacing.md),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                                .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                                 .background(dsGroupedCardColor())
                                 .clickable {
                                     if (displayUri.isNotBlank()) showFullScreenViewer = true
@@ -399,7 +399,7 @@ fun AgentToolCallCard(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.agent_tool_call_card_loading_image),
-                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        style = AgclioDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -418,7 +418,7 @@ fun AgentToolCallCard(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
+                        Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -427,7 +427,7 @@ fun AgentToolCallCard(
                         ) {
                             Text(
                                 text = stringResource(R.string.agent_tool_call_card_tap_image_to_enlarge_double_tap_zoom),
-                                style = AntiGemDesign.typography.rowSubtitle,
+                                style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
                             )
@@ -468,22 +468,22 @@ fun AgentToolCallCard(
         ai.antigem.ui.designsystem.DsExpandableContent(isExpanded) {
             Column {
                 ai.antigem.ui.designsystem.DsHairlineDivider(
-                    modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.md)
+                    modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md)
                 )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(AntiGemDesign.spacing.md)
+                        .padding(AgclioDesign.spacing.md)
                 ) {
                     // Technical failure metadata belongs to the expanded detail, not the compact status row.
                     if (isFailed && !isSystemNotice && toolCall.name.isNotBlank()) {
                         Text(
                             text = toolCall.name,
-                            style = AntiGemDesign.typography.rowSubtitle,
+                            style = AgclioDesign.typography.rowSubtitle,
                             color = neutralColor,
                             fontFamily = FontFamily.Monospace
                         )
-                        Spacer(Modifier.height(AntiGemDesign.spacing.xs))
+                        Spacer(Modifier.height(AgclioDesign.spacing.xs))
                     }
                     val exitCode = toolCall.exitCode
                     if (exitCode != null && !state.isActive && !isRejected && !isCanceled && !isTerminated) {
@@ -492,7 +492,7 @@ fun AgentToolCallCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = if (exitCode == 0) neutralColor else contentColors.error
                         )
-                        Spacer(Modifier.height(AntiGemDesign.spacing.xs))
+                        Spacer(Modifier.height(AgclioDesign.spacing.xs))
                     }
                     // Use existing expanded content labels and code headers for actions, never an extra footer.
                     val commandHasCodeBlock = '\n' in toolCall.command || toolCall.command.length > 120
@@ -516,7 +516,7 @@ fun AgentToolCallCard(
                         Text(
                             text = if (isViewFile || isEditFile || isListDir || isReader) rememberLinkedOutput(commandPrefix.substringBefore('\n')) else androidx.compose.ui.text.AnnotatedString(commandPrefix.substringBefore('\n')),
                             fontFamily = if (mode.showInput && (isBash || isMcp)) FontFamily.Monospace else FontFamily.Default,
-                            style = AntiGemDesign.typography.sectionTitle,
+                            style = AgclioDesign.typography.sectionTitle,
                             color = if (mode.showInput && technicalCommand) behaviorColor else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
@@ -533,7 +533,7 @@ fun AgentToolCallCard(
                         if (commandHasCodeBlock) {
                             CodeBlock(toolCall.command, language = toolCommandLanguage(toolCall.command, isBash), readOnly = true, plainText = !isBash)
                         }
-                        Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
+                        Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
                         val input = toolCall.inputRaw?.takeIf { it.isNotBlank() && it != toolCall.command }
                         if (input != null) {
                             var showInput by remember(toolCall.id) { mutableStateOf(false) }
@@ -560,9 +560,9 @@ fun AgentToolCallCard(
                     val showEmptyOutputNotice = state.isActive || isFailed || isPendingApproval || isWaitingInput || !mode.showInput
                     if (mode.showOutput && (toolCall.output.isNotEmpty() || showEmptyOutputNotice)) {
                         if (mode.showInput) {
-                            Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                            Spacer(Modifier.height(AgclioDesign.spacing.sm))
                             ai.antigem.ui.designsystem.DsHairlineDivider()
-                            Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                            Spacer(Modifier.height(AgclioDesign.spacing.sm))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(stringResource(R.string.agclio_execution_tool_output), style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
@@ -587,7 +587,7 @@ fun AgentToolCallCard(
                             }
                             Text(
                                 text = emptyMessage,
-                                style = AntiGemDesign.typography.codeBlock,
+                                style = AgclioDesign.typography.codeBlock,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
@@ -596,7 +596,7 @@ fun AgentToolCallCard(
                                 CodeBlock(toolCall.output, language = sourceLanguage ?: "log", readOnly = true, plainText = sourceLanguage == null, showInlineCopy = false)
                             } else {
                                 androidx.compose.foundation.text.selection.SelectionContainer {
-                                    Text(text = rememberLinkedOutput(toolCall.output), style = AntiGemDesign.typography.codeBlock,
+                                    Text(text = rememberLinkedOutput(toolCall.output), style = AgclioDesign.typography.codeBlock,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()))
                                 }

@@ -1,6 +1,6 @@
 package ai.antigem.ui.designsystem
 
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.GeminiTheme
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
@@ -49,11 +49,11 @@ private fun ListControlsPreview() {
                     }
                 }
                 if (searching && !selecting) DsSearchField(query, { query = it }, "搜索文件", "清空搜索",
-                    modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.lg))
+                    modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg))
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(), state = listState,
-                    contentPadding = PaddingValues(AntiGemDesign.spacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+                    contentPadding = PaddingValues(AgclioDesign.spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
                 ) {
                     item { DsSectionHeader("文件与文件夹", "${visibleFiles.size} 项") }
                     items(visibleFiles, key = { it }) { file ->
@@ -61,7 +61,7 @@ private fun ListControlsPreview() {
                             modifier = dsObjectItemMotion(),
                             color = dsGroupedCardColor(),
                             shape = dsGroupedRowShape(visibleFiles.indexOf(file), visibleFiles.size,
-                                AntiGemDesign.radii.cardGroup, AntiGemDesign.spacing.xs)
+                                AgclioDesign.radii.cardGroup, AgclioDesign.spacing.xs)
                         ) {
                             DsObjectRow(
                                 title = file, subtitle = if ('.' in file) "2.4 KB · 今天" else "8 个项目",
@@ -69,7 +69,7 @@ private fun ListControlsPreview() {
                                 onLongClick = { selecting = true; selected = setOf(file) },
                                 selectionMode = selecting, selected = file in selected,
                                 onSelectedChange = { value -> selected = if (value) selected + file else selected - file },
-                                leading = { DsIcon(if ('.' in file) DsIconKind.File else DsIconKind.Folder, size = AntiGemDesign.iconSizes.lg) },
+                                leading = { DsIcon(if ('.' in file) DsIconKind.File else DsIconKind.Folder, size = AgclioDesign.iconSizes.lg) },
                                 trailing = {
                                     Box {
                                         DsIconButton(DsIconKind.More.vector, "更多", onClick = { menu = file })
@@ -84,7 +84,7 @@ private fun ListControlsPreview() {
                         }
                     }
                     item {
-                        Spacer(Modifier.height(AntiGemDesign.spacing.lg))
+                        Spacer(Modifier.height(AgclioDesign.spacing.lg))
                         DsSectionHeader("紧凑列表")
                         DsGroupedCard {
                             DsCompactRow("src", onClick = {}, leading = { DsIcon(DsIconKind.Folder) })
@@ -98,7 +98,7 @@ private fun ListControlsPreview() {
                         DsSelectionAction(DsIconKind.Copy, "复制", { selecting = false; selected = emptySet() }, enabled = selected.isNotEmpty()),
                         DsSelectionAction(DsIconKind.Delete, "删除", { confirm = true }, destructive = true, enabled = selected.isNotEmpty())
                     ),
-                    modifier = Modifier.padding(AntiGemDesign.spacing.lg)
+                    modifier = Modifier.padding(AgclioDesign.spacing.lg)
                 )
             }
             if (confirm) DsConfirmDialog(

@@ -52,7 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
@@ -158,22 +158,22 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     LaunchedEffect(Unit) { backend.refreshProviders() }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
-    Text(stringResource(R.string.claude_providers_page_other_anthropic_compatible_apis), style = AntiGemDesign.typography.rowTitle)
+    Text(stringResource(R.string.claude_providers_page_other_anthropic_compatible_apis), style = AgclioDesign.typography.rowTitle)
     Text(
         "OpenRouter、Kimi、DeepSeek、Z.ai…… 它们的模型会出现在聊天的模型选择器里，排在 Claude 自家模型之后。" +
             "用它们的聊天会用自己的密钥、请求头和额度限制；你的 Claude 登录和其他聊天都不受影响。",
-        style = AntiGemDesign.typography.rowSubtitle, color = muted
+        style = AgclioDesign.typography.rowSubtitle, color = muted
     )
     // Claude Code speaks only Anthropic's API: other providers work better in OpenCode
     DsGroupedCard {
         Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.claude_providers_page_third_party_models_work_better_in_opencode), style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.claude_providers_page_third_party_models_work_better_in_opencode), style = AgclioDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "Claude Code 只支持 Anthropic 的 API，因此这里的提供商必须提供兼容 Anthropic 的端点，工具调用和" +
                     "思考过程可能在中途出错。OpenCode 则按各家自己的格式通信：200+ 内置提供商、任何 " +
                     "兼容 OpenAI 的 API（Ollama、LM Studio、NVIDIA NIM、Groq……）以及免费模型。可在“设置 → 智能体”中开启。" +
                     "Anthropic 及兼容 Anthropic 的 API 仍可继续在此页面配置。",
-                style = AntiGemDesign.typography.rowSubtitle, color = muted
+                style = AgclioDesign.typography.rowSubtitle, color = muted
             )
         }
     }
@@ -184,7 +184,7 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                 DsHintBanner(text = stringResource(R.string.claude_providers_page_settings_json_sends_every_chat_to, endpoint.toString()), tone = DsStatusTone.WARNING)
                 Text(
                     stringResource(R.string.claude_providers_page_then_even_chats_on_claude_s_models),
-                    style = AntiGemDesign.typography.rowSubtitle, color = muted
+                    style = AgclioDesign.typography.rowSubtitle, color = muted
                 )
                 DsButton(
                     text = if (importing) stringResource(R.string.claude_providers_page_moving) else stringResource(R.string.claude_providers_page_move_into_a_provider),
@@ -205,12 +205,12 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     if (conflicts.isNotEmpty() && providers.isNotEmpty()) {
         Text(
             stringResource(R.string.claude_providers_page_settings_json_sets_provider_chats_override_these, (conflicts.joinToString(", ")).toString()),
-            style = AntiGemDesign.typography.rowSubtitle, color = muted
+            style = AgclioDesign.typography.rowSubtitle, color = muted
         )
     }
 
     // quick start
-    Text(stringResource(R.string.claude_providers_page_add_a_provider), style = AntiGemDesign.typography.rowTitle)
+    Text(stringResource(R.string.claude_providers_page_add_a_provider), style = AgclioDesign.typography.rowTitle)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         PRESETS.filter { it.label != "OpenRouter" || providers.none { p -> p.openrouter } }.forEach { preset ->
             val providerMark = remember(preset.label) {
@@ -242,8 +242,8 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     if (providers.isEmpty()) {
         ClaudeCard {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.claude_providers_page_no_custom_providers_yet), style = AntiGemDesign.typography.rowTitle)
-                Text(stringResource(R.string.claude_providers_page_pick_a_preset_or_add_your_own), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                Text(stringResource(R.string.claude_providers_page_no_custom_providers_yet), style = AgclioDesign.typography.rowTitle)
+                Text(stringResource(R.string.claude_providers_page_pick_a_preset_or_add_your_own), style = AgclioDesign.typography.rowSubtitle, color = muted)
             }
         }
     }
@@ -332,8 +332,8 @@ private fun ProviderCard(
     ClaudeCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(p.name, style = AntiGemDesign.typography.rowTitle)
-                Text(p.base_url, style = AntiGemDesign.typography.codeInline, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.name, style = AgclioDesign.typography.rowTitle)
+                Text(p.base_url, style = AgclioDesign.typography.codeInline, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.chat_screen_edit), onClick = onEdit)
             DsIconButton(icon = DsRoundedIcons.Delete, label = stringResource(R.string.browser_screen_remove), tint = QuotaRed.copy(alpha = 0.8f), onClick = onDelete)
@@ -348,16 +348,16 @@ private fun ProviderCard(
             if (p.disable_betas) Badge(stringResource(R.string.claude_providers_page_no_betas))
         }
         Spacer(Modifier.size(8.dp))
-        Text(stringResource(R.string.claude_providers_page_models, p.models.size.toString()), style = AntiGemDesign.typography.rowTitle)
+        Text(stringResource(R.string.claude_providers_page_models, p.models.size.toString()), style = AgclioDesign.typography.rowTitle)
         if (p.models.isEmpty()) {
-            Text(stringResource(R.string.claude_providers_page_none_yet_open_edit_to_add_model), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+            Text(stringResource(R.string.claude_providers_page_none_yet_open_edit_to_add_model), style = AgclioDesign.typography.rowSubtitle, color = muted)
         }
         (if (expanded) p.models else p.models.take(5)).forEach { m ->
             Column(Modifier.padding(vertical = 3.dp)) {
-                Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AntiGemDesign.typography.rowSubtitle)
+                Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AgclioDesign.typography.rowSubtitle)
                 Text(
                     listOfNotNull(m.id.takeIf { !m.name.isNullOrBlank() }, m.contextLabel(p) ?: "上下文未知", m.thinkingLabel(p)).joinToString(" · "),
-                    style = AntiGemDesign.typography.codeInline, color = muted
+                    style = AgclioDesign.typography.codeInline, color = muted
                 )
             }
         }
@@ -394,14 +394,14 @@ private fun TestResultView(r: ClaudeProviderTestResult) {
             Spacer(Modifier.width(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (r.ok) {
-                    Text(stringResource(R.string.claude_providers_page_connected_ms, r.latency_ms.toString()), style = AntiGemDesign.typography.rowTitle)
-                    Text(stringResource(R.string.claude_providers_page_answered, r.model.toString(), (if (r.reply.isNotBlank()) ": \"${r.reply.take(60)}\"" else "").toString()), style = AntiGemDesign.typography.rowSubtitle)
+                    Text(stringResource(R.string.claude_providers_page_connected_ms, r.latency_ms.toString()), style = AgclioDesign.typography.rowTitle)
+                    Text(stringResource(R.string.claude_providers_page_answered, r.model.toString(), (if (r.reply.isNotBlank()) ": \"${r.reply.take(60)}\"" else "").toString()), style = AgclioDesign.typography.rowSubtitle)
                 } else {
-                    Text(stringResource(R.string.claude_providers_page_connection_failed), style = AntiGemDesign.typography.rowTitle)
-                    Text(r.error, style = AntiGemDesign.typography.rowSubtitle)
-                    if (r.hint.isNotBlank()) Text(r.hint, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.claude_providers_page_connection_failed), style = AgclioDesign.typography.rowTitle)
+                    Text(r.error, style = AgclioDesign.typography.rowSubtitle)
+                    if (r.hint.isNotBlank()) Text(r.hint, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (r.url.isNotBlank()) Text(r.url, style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (r.url.isNotBlank()) Text(r.url, style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -585,7 +585,7 @@ private fun ProviderEditor(
             }
         }
     ) {
-                    note?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = muted) }
+                    note?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = muted) }
                     error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
 
                     // ---- connection
@@ -608,7 +608,7 @@ private fun ProviderEditor(
                             supportingText = if (isNew) "sk-…" else stringResource(R.string.claude_providers_page_unchanged, (initial.api_key_hint ?: "saved").toString()),
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Text(stringResource(R.string.claude_providers_page_how_the_key_is_sent), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                        Text(stringResource(R.string.claude_providers_page_how_the_key_is_sent), style = AgclioDesign.typography.rowSubtitle, color = muted)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("bearer" to "Bearer 令牌", "x-api-key" to "x-api-key 请求头").forEach { (mode, label) ->
                                 DsPresetChip(selected = authMode == mode, onClick = { authMode = mode }, label = label)
@@ -617,7 +617,7 @@ private fun ProviderEditor(
                         Text(
                             if (authMode == "bearer") stringResource(R.string.claude_providers_page_authorization_bearer_key_anthropic_auth_token_used)
                             else stringResource(R.string.claude_providers_page_x_api_key_key_anthropic_api_key),
-                            style = AntiGemDesign.typography.rowSubtitle, color = muted
+                            style = AgclioDesign.typography.rowSubtitle, color = muted
                         )
                         DsButton(
                             text = stringResource(R.string.claude_providers_page_test_connection),
@@ -629,7 +629,7 @@ private fun ProviderEditor(
                         )
                         Text(
                             stringResource(R.string.claude_providers_page_sends_one_short_message_to_with_these, (models.firstOrNull()?.id ?: "下面输入的模型 ID").toString()),
-                            style = AntiGemDesign.typography.rowSubtitle, color = muted
+                            style = AgclioDesign.typography.rowSubtitle, color = muted
                         )
                         testResult?.let { TestResultView(it) }
                     }
@@ -648,7 +648,7 @@ private fun ProviderEditor(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 DsSwitch(checked = freeOnly, onCheckedChange = { freeOnly = it })
                                 Spacer(Modifier.width(10.dp))
-                                Text(stringResource(R.string.claude_providers_page_only_free_models_that_can_call_tools), style = AntiGemDesign.typography.rowSubtitle)
+                                Text(stringResource(R.string.claude_providers_page_only_free_models_that_can_call_tools), style = AgclioDesign.typography.rowSubtitle)
                             }
                         }
                         val canFetch = openRouter || modelsUrl.isNotBlank()
@@ -683,13 +683,13 @@ private fun ProviderEditor(
                         fetchNote?.let { msg ->
                             DsHintBanner(text = stringResource(R.string.claude_providers_page_no_models_to_add) + "\n" + msg, tone = DsStatusTone.WARNING)
                         }
-                        if (!canFetch) Text(stringResource(R.string.claude_providers_page_set_a_models_url_to_fetch_the), style = AntiGemDesign.typography.rowSubtitle, color = muted)
-                        if (isNew && key.isBlank() && canFetch) Text(stringResource(R.string.claude_providers_page_enter_the_api_key_first), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                        if (!canFetch) Text(stringResource(R.string.claude_providers_page_set_a_models_url_to_fetch_the), style = AgclioDesign.typography.rowSubtitle, color = muted)
+                        if (isNew && key.isBlank() && canFetch) Text(stringResource(R.string.claude_providers_page_enter_the_api_key_first), style = AgclioDesign.typography.rowSubtitle, color = muted)
 
                         models.forEach { m ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f).clickable { editingModel = m }.padding(vertical = 4.dp)) {
-                                    Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AntiGemDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AgclioDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
                                         listOfNotNull(
                                             m.id.takeIf { !m.name.isNullOrBlank() },
@@ -697,7 +697,7 @@ private fun ProviderEditor(
                                             m.thinkingLabel(draft),
                                             "支持推理".takeIf { m.can_think }
                                         ).joinToString(" · "),
-                                        style = AntiGemDesign.typography.codeInline,
+                                        style = AgclioDesign.typography.codeInline,
                                         color = if (m.contextLabel(draft) != null) muted else QuotaAmber, maxLines = 1, overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -739,14 +739,14 @@ private fun ProviderEditor(
                         )
                         Text(
                             stringResource(R.string.claude_providers_page_sonnet_opus_and_subagent_requests_are_always),
-                            style = AntiGemDesign.typography.rowSubtitle, color = muted
+                            style = AgclioDesign.typography.rowSubtitle, color = muted
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.claude_providers_page_send_a_thinking_budget), style = AntiGemDesign.typography.rowTitle)
+                                Text(stringResource(R.string.claude_providers_page_send_a_thinking_budget), style = AgclioDesign.typography.rowTitle)
                                 Text(
                                     stringResource(R.string.claude_providers_page_off_thinking_in_the_chat_never_sends),
-                                    style = AntiGemDesign.typography.rowSubtitle, color = muted
+                                    style = AgclioDesign.typography.rowSubtitle, color = muted
                                 )
                             }
                             DsSwitch(checked = sendThinking, onCheckedChange = { sendThinking = it })
@@ -764,9 +764,9 @@ private fun ProviderEditor(
                         }
                         Text(
                             stringResource(R.string.claude_providers_page_this_is_the_provider_s_default_any),
-                            style = AntiGemDesign.typography.rowSubtitle, color = muted
+                            style = AgclioDesign.typography.rowSubtitle, color = muted
                         )
-                        Text(stringResource(R.string.claude_providers_page_defaults_for_models_without_their_own_size), style = AntiGemDesign.typography.rowTitle)
+                        Text(stringResource(R.string.claude_providers_page_defaults_for_models_without_their_own_size), style = AgclioDesign.typography.rowTitle)
                         DsTextField(
                             value = defaultCtxText,
                             onValueChange = { defaultCtxText = it },
@@ -802,8 +802,8 @@ private fun ProviderEditor(
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.claude_providers_page_disable_experimental_betas), style = AntiGemDesign.typography.rowTitle)
-                                Text(stringResource(R.string.claude_providers_page_turn_on_if_the_provider_answers_400), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                                Text(stringResource(R.string.claude_providers_page_disable_experimental_betas), style = AgclioDesign.typography.rowTitle)
+                                Text(stringResource(R.string.claude_providers_page_turn_on_if_the_provider_answers_400), style = AgclioDesign.typography.rowSubtitle, color = muted)
                             }
                             DsSwitch(checked = disableBetas, onCheckedChange = { disableBetas = it })
                         }
@@ -831,9 +831,9 @@ private fun ProviderEditor(
                             placeholder = "CLAUDE_CODE_MAX_OUTPUT_TOKENS=8192",
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Text(stringResource(R.string.claude_providers_page_these_win_over_everything_above_so_they), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                        Text(stringResource(R.string.claude_providers_page_these_win_over_everything_above_so_they), style = AgclioDesign.typography.rowSubtitle, color = muted)
                     }
-                    Text(stringResource(R.string.claude_providers_page_changes_apply_the_next_time_a_chat), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                    Text(stringResource(R.string.claude_providers_page_changes_apply_the_next_time_a_chat), style = AgclioDesign.typography.rowSubtitle, color = muted)
     }
 
     editingModel?.let { m ->
@@ -879,8 +879,8 @@ private fun ProviderEditor(
 @Composable
 private fun EditorSection(title: String, subtitle: String, content: @Composable () -> Unit) {
     ClaudeCard {
-        Text(title, style = AntiGemDesign.typography.rowTitle)
-        Text(subtitle, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title, style = AgclioDesign.typography.rowTitle)
+        Text(subtitle, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
     }
 }
@@ -933,15 +933,15 @@ private fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvider
                 placeholder = if (provider.default_max_output > 0) stringResource(R.string.claude_providers_page_default_2, (tokenLabel(provider.default_max_output)).toString()) else stringResource(R.string.claude_providers_page_e_g_8k),
                 modifier = Modifier.fillMaxWidth()
             )
-            Text(stringResource(R.string.claude_chat_controls_thinking), style = AntiGemDesign.typography.rowTitle)
-            if (model.can_think) Text(stringResource(R.string.claude_providers_page_the_provider_s_model_list_says_this), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+            Text(stringResource(R.string.claude_chat_controls_thinking), style = AgclioDesign.typography.rowTitle)
+            if (model.can_think) Text(stringResource(R.string.claude_providers_page_the_provider_s_model_list_says_this), style = AgclioDesign.typography.rowSubtitle, color = muted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("" to "跟随提供商", "off" to "从不发送", "budget" to "自定义预算").forEach { (mode, label) ->
                     DsPresetChip(selected = thinkMode == mode, onClick = { thinkMode = mode }, label = label)
                 }
             }
-            if (thinkMode == "") Text(stringResource(R.string.claude_providers_page_inherits_the_provider, inherited.toString()), style = AntiGemDesign.typography.rowSubtitle, color = muted)
-            if (thinkMode == "off") Text(stringResource(R.string.claude_providers_page_thinking_in_the_chat_never_sends_a), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+            if (thinkMode == "") Text(stringResource(R.string.claude_providers_page_inherits_the_provider, inherited.toString()), style = AgclioDesign.typography.rowSubtitle, color = muted)
+            if (thinkMode == "off") Text(stringResource(R.string.claude_providers_page_thinking_in_the_chat_never_sends_a), style = AgclioDesign.typography.rowSubtitle, color = muted)
             if (thinkMode == "budget") {
                 DsTextField(
                     value = budgetText,
@@ -990,17 +990,17 @@ private fun FetchedModelsDialog(
                 items(shown, key = { it.id }) { m ->
                     val added = m.id in existing
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm))
                             .clickable(enabled = !added) { picked = if (m.id in picked) picked - m.id else picked + m.id },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         DsCheckbox(checked = added || m.id in picked, onCheckedChange = null, enabled = !added)
                         Spacer(Modifier.width(6.dp))
                         Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                            Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AntiGemDesign.typography.rowSubtitle)
+                            Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AgclioDesign.typography.rowSubtitle)
                             Text(
                                 listOfNotNull(m.id, m.contextLabel(), "支持推理".takeIf { m.can_think }, "已添加".takeIf { added }).joinToString(" · "),
-                                style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -1039,15 +1039,15 @@ private fun ModelIdField(
         )
         DsAnchoredPopup(expanded = open, onDismissRequest = { open = false }) {
             DsActionItem(
-                text = { Text(stringResource(R.string.claude_providers_page_same_as_the_chat_s_model), style = AntiGemDesign.typography.rowSubtitle) },
+                text = { Text(stringResource(R.string.claude_providers_page_same_as_the_chat_s_model), style = AgclioDesign.typography.rowSubtitle) },
                 onClick = { onValueChange(""); open = false }
             )
             models.forEach { m ->
                 DsActionItem(
                     text = {
                         Column {
-                            Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AntiGemDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (!m.name.isNullOrBlank()) Text(m.id, style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AgclioDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (!m.name.isNullOrBlank()) Text(m.id, style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     },
                     onClick = { onValueChange(m.id); open = false }
@@ -1089,22 +1089,22 @@ private fun RawResponseDialog(raw: ClaudeFetchRaw, onDismiss: () -> Unit) {
         onDismiss = onDismiss
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(verdict, style = AntiGemDesign.typography.rowTitle)
-            Text("GET ${raw.url}", style = AntiGemDesign.typography.codeInline)
-            raw.request_headers.forEach { Text(it, style = AntiGemDesign.typography.codeInline, color = muted) }
+            Text(verdict, style = AgclioDesign.typography.rowTitle)
+            Text("GET ${raw.url}", style = AgclioDesign.typography.codeInline)
+            raw.request_headers.forEach { Text(it, style = AgclioDesign.typography.codeInline, color = muted) }
             DsHairlineDivider()
-            Text(stringResource(R.string.claude_providers_page_http_listed_kept, raw.status.toString(), raw.entries.toString(), raw.kept.toString()), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+            Text(stringResource(R.string.claude_providers_page_http_listed_kept, raw.status.toString(), raw.entries.toString(), raw.kept.toString()), style = AgclioDesign.typography.rowSubtitle, color = muted)
             if (raw.pages > 0) {
                 Text(
                     stringResource(R.string.claude_providers_page_page_read_pagination, raw.pages.toString(), (if (raw.pages == 1) "" else "s").toString(), (raw.pagination.ifBlank { "无" }).toString()),
-                    style = AntiGemDesign.typography.rowSubtitle, color = muted
+                    style = AgclioDesign.typography.rowSubtitle, color = muted
                 )
             }
-            if (raw.paging_error.isNotBlank()) Text(stringResource(R.string.claude_providers_page_stopped_early, raw.paging_error.toString()), style = AntiGemDesign.typography.rowSubtitle, color = QuotaAmber)
-            Text(stringResource(R.string.claude_providers_page_the_body_below_is_the_first_page), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+            if (raw.paging_error.isNotBlank()) Text(stringResource(R.string.claude_providers_page_stopped_early, raw.paging_error.toString()), style = AgclioDesign.typography.rowSubtitle, color = QuotaAmber)
+            Text(stringResource(R.string.claude_providers_page_the_body_below_is_the_first_page), style = AgclioDesign.typography.rowSubtitle, color = muted)
             SettingsInsetBlock(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
                 Column(Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(8.dp)) {
-                    Text(raw.body.ifBlank { "（空响应体）" } + if (raw.truncated) "\n…（已截断）" else "", style = AntiGemDesign.typography.codeInline)
+                    Text(raw.body.ifBlank { "（空响应体）" } + if (raw.truncated) "\n…（已截断）" else "", style = AgclioDesign.typography.codeInline)
                 }
             }
         }
@@ -1138,13 +1138,13 @@ private fun SuggestField(
             }
         )
         DsAnchoredPopup(expanded = open, onDismissRequest = { open = false }) {
-            DsActionItem(text = { Text(autoLabel, style = AntiGemDesign.typography.rowSubtitle) }, onClick = { onValueChange(""); open = false })
+            DsActionItem(text = { Text(autoLabel, style = AgclioDesign.typography.rowSubtitle) }, onClick = { onValueChange(""); open = false })
             options.forEach { o ->
                 DsActionItem(
                     text = {
                         Column {
-                            Text(o.path.ifBlank { "（顶层）" }, style = AntiGemDesign.typography.codeInline)
-                            if (o.sample.isNotBlank()) Text(o.sample, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(o.path.ifBlank { "（顶层）" }, style = AgclioDesign.typography.codeInline)
+                            if (o.sample.isNotBlank()) Text(o.sample, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     },
                     onClick = { onValueChange(o.path); open = false }
@@ -1185,14 +1185,14 @@ private fun ModelsMappingDialog(
             Text(
                 if (raw == null || lists.isEmpty()) stringResource(R.string.claude_providers_page_fetch_once_to_get_suggestions_from_the)
                 else stringResource(R.string.claude_providers_page_suggestions_come_from_the_last_answer_leave),
-                style = AntiGemDesign.typography.rowSubtitle, color = muted
+                style = AgclioDesign.typography.rowSubtitle, color = muted
             )
-            Text(stringResource(R.string.claude_providers_page_where_the_models_are), style = AntiGemDesign.typography.rowTitle)
+            Text(stringResource(R.string.claude_providers_page_where_the_models_are), style = AgclioDesign.typography.rowTitle)
             SuggestField(
                 m.list_path, { m = m.copy(list_path = it) }, "列表路径",
                 lists.map { ClaudeRawKey(it.path, "${it.count} 项" + if (it.strings) "（ID 为纯文本）" else "") }
             )
-            Text(stringResource(R.string.claude_providers_page_fields_of_one_model), style = AntiGemDesign.typography.rowTitle)
+            Text(stringResource(R.string.claude_providers_page_fields_of_one_model), style = AgclioDesign.typography.rowTitle)
             SuggestField(m.id_field, { m = m.copy(id_field = it) }, "ID", itemKeys)
             SuggestField(m.name_field, { m = m.copy(name_field = it) }, "显示名称", itemKeys, "无")
             SuggestField(m.context_field, { m = m.copy(context_field = it) }, "上下文窗口", itemKeys, "无")
@@ -1205,7 +1205,7 @@ private fun ModelsMappingDialog(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Text(stringResource(R.string.claude_providers_page_pagination), style = AntiGemDesign.typography.rowTitle)
+            Text(stringResource(R.string.claude_providers_page_pagination), style = AgclioDesign.typography.rowTitle)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("" to "自动检测", "none" to "不分页", "cursor" to "游标", "token" to "页令牌", "next_url" to "下一页 URL").forEach { (mode, label) ->
                     DsPresetChip(selected = m.pagination == mode, onClick = { m = m.copy(pagination = mode) }, label = label)
@@ -1220,7 +1220,7 @@ private fun ModelsMappingDialog(
                     "token" -> stringResource(R.string.claude_providers_page_the_next_request_sends_the_token_from)
                     else -> stringResource(R.string.claude_providers_page_the_next_request_goes_to_the_url)
                 },
-                style = AntiGemDesign.typography.rowSubtitle, color = muted
+                style = AgclioDesign.typography.rowSubtitle, color = muted
             )
             if (m.pagination == "cursor") {
                 SuggestField(m.more_field, { m = m.copy(more_field = it) }, "表示还有下一页的字段", topKeys, "has_more")
@@ -1260,7 +1260,7 @@ private fun ModelsMappingDialog(
                     )
                 }
             }
-            Text(stringResource(R.string.claude_providers_page_at_most_100_pages_20_000_models), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+            Text(stringResource(R.string.claude_providers_page_at_most_100_pages_20_000_models), style = AgclioDesign.typography.rowSubtitle, color = muted)
             DsButton(
                 text = stringResource(R.string.claude_providers_page_reset),
                 onClick = { m = ClaudeModelsMapping(); sizeText = "" },

@@ -28,7 +28,7 @@ import ai.antigem.data.files.FileOpener
 import ai.antigem.data.files.FileProbe
 import ai.antigem.data.files.IdeFileLauncher
 import ai.antigem.data.files.OpenChoice
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.FullscreenVideo

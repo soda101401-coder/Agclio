@@ -17,7 +17,7 @@ import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.theme.QuotaGreen
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -110,7 +110,7 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
         AGENT_OPTIONS.forEach { option ->
             val isOn = option.agent in selected
             DsGroupedCard(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.md)).clickable {
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.md)).clickable {
                     val next = if (isOn) selected - option.agent else selected + option.agent
                     if (allowEmpty || next.isNotEmpty()) onSelect(next)
                 },
@@ -120,8 +120,8 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
                     AgentMark(option.agent, size = 40.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(option.title, style = AntiGemDesign.typography.rowTitle)
-                        Text(stringResource(option.description), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(option.title, style = AgclioDesign.typography.rowTitle)
+                        Text(stringResource(option.description), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(10.dp))
                     DsCheckbox(checked = isOn, onCheckedChange = null)
@@ -131,7 +131,7 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
         if (selected.size > 1) {
             Text(
                 stringResource(R.string.agents_setup_ui_with_several_agents_on_pick_the_agent),
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
@@ -195,7 +195,7 @@ fun AgentHubControlCard(
             Column(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth()
-                        .defaultMinSize(minHeight = AntiGemDesign.sizes.settingsRowMinHeight)
+                        .defaultMinSize(minHeight = AgclioDesign.sizes.settingsRowMinHeight)
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -208,7 +208,7 @@ fun AgentHubControlCard(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "启用 ${agent.label()}",
-                            style = AntiGemDesign.typography.rowTitle,
+                            style = AgclioDesign.typography.rowTitle,
                             color = colors.onSurface
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -218,7 +218,7 @@ fun AgentHubControlCard(
                                 text = if (!actual) stringResource(R.string.agclio_agent_disabled)
                                 else if (!canTurnOff) "${stringResource(R.string.agclio_agent_enabled)} · 至少保留一个智能体"
                                 else stringResource(R.string.agclio_agent_enabled),
-                                style = AntiGemDesign.typography.rowSubtitle,
+                                style = AgclioDesign.typography.rowSubtitle,
                                 color = stateColor
                             )
                         }
@@ -293,8 +293,8 @@ fun AgentsApplyingDialog() {
                 DsActivityIndicator(diameter = 20.dp)
                 Spacer(Modifier.width(14.dp))
                 Column {
-                    Text(stringResource(R.string.agents_setup_ui_applying_agents), style = AntiGemDesign.typography.rowTitle)
-                    Text(stringResource(R.string.agents_setup_ui_stopping_the_local_server_then_restarting_the), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.agents_setup_ui_applying_agents), style = AgclioDesign.typography.rowTitle)
+                    Text(stringResource(R.string.agents_setup_ui_stopping_the_local_server_then_restarting_the), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
     }

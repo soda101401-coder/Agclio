@@ -18,7 +18,7 @@ import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsIconButton
 
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
@@ -264,7 +264,7 @@ internal fun McpPresetTile(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         name,
-                        style = AntiGemDesign.typography.rowTitle,
+                        style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -277,7 +277,7 @@ internal fun McpPresetTile(
                 }
                 Text(
                     if (added) addedLabel else subtitle,
-                    style = AntiGemDesign.typography.rowSubtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -335,7 +335,7 @@ private fun McpSubScreen(
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            nativeStateNotice?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
+            nativeStateNotice?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
             if (!errorMessage.isNullOrBlank() && mcpServers.isNotEmpty()) {
                 DsHintBanner(
                     text = errorMessage,
@@ -348,7 +348,7 @@ private fun McpSubScreen(
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.settings_dialog_configured_servers, mcpServers.size.toString()),
-                    style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                    style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 DsIconButton(icon = DsRoundedIcons.Refresh,
                     label = stringResource(R.string.settings_dialog_test_refresh),
                     enabled = !isRefreshing && !isLoading, onClick = onRefreshAll)
@@ -440,7 +440,7 @@ private fun McpSubScreen(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = server.name,
-                                style = AntiGemDesign.typography.rowTitle,
+                                style = AgclioDesign.typography.rowTitle,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -452,7 +452,7 @@ private fun McpSubScreen(
                                     server.serverVersion?.let { "v$it" },
                                     server.tools.takeIf { it.isNotEmpty() }?.let { "${it.size} 个工具" }
                                 ).joinToString(" · "),
-                                style = AntiGemDesign.typography.rowSubtitle,
+                                style = AgclioDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -503,8 +503,8 @@ private fun McpSubScreen(
                     }
 
                     Column(
-                        Modifier.fillMaxWidth().padding(top = AntiGemDesign.spacing.xs),
-                        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                        Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                     ) {
                         HubMcpOAuthPanel(server, onRefreshAll)
                         if (cmdText.isNotBlank()) {
@@ -513,7 +513,7 @@ private fun McpSubScreen(
                         if (server.toolErrors.isNotEmpty()) {
                             Text(
                                 text = "部分工具加载失败（${server.toolErrors.size}）",
-                                style = AntiGemDesign.typography.rowSubtitle,
+                                style = AgclioDesign.typography.rowSubtitle,
                                 color = AppColors.warning
                             )
                         }
@@ -546,9 +546,9 @@ private fun McpSubScreen(
                                     DsHairlineDivider(Modifier.padding(vertical = 4.dp))
                                     server.tools.forEach { tool ->
                                         Column(modifier = Modifier.padding(vertical = 3.dp)) {
-                                            Text(tool.name, style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurface)
+                                            Text(tool.name, style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurface)
                                             if (tool.description.isNotBlank()) {
-                                                Text(tool.description, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                                                Text(tool.description, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
                                             }
                                         }
                                     }
@@ -1000,7 +1000,7 @@ private fun AddEditMcpServerDialog(
                 ) {
                     Text(
                         text = stringResource(R.string.settings_dialog_server_configuration_json),
-                        style = AntiGemDesign.typography.rowTitle,
+                        style = AgclioDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     DsButton(
@@ -1109,11 +1109,11 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
     val pageOperation = rememberSettingsOperation(server.name)
     val busy by pageOperation.busy
     var error by remember(server.name) { mutableStateOf<String?>(null) }
-    if (server.hasAuthToken) Text("原生服务报告已授权", style = AntiGemDesign.typography.rowSubtitle)
+    if (server.hasAuthToken) Text("原生服务报告已授权", style = AgclioDesign.typography.rowSubtitle)
     if (server.needsPluginSignIn) {
         Text(
             text = "该服务器需要原生插件登录，请通过插件管理或官方终端完成。",
-            style = AntiGemDesign.typography.rowSubtitle,
+            style = AgclioDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -1130,7 +1130,7 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
         })
     }
     attempt?.let { challenge ->
-        Text("在官方授权页面复制授权码，粘贴后提交给当前 AGY 服务。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("在官方授权页面复制授权码，粘贴后提交给当前 AGY 服务。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         DsTextField(value = code, onValueChange = { code = it.take(4096) }, label = "授权码",
             singleLine = true,
                 placeholder = "粘贴 OAuth 授权码",

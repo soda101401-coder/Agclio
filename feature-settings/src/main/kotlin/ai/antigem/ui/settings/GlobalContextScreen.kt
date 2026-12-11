@@ -45,7 +45,7 @@ import ai.antigem.data.memory.NativeGlobalContextState
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
-import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
@@ -91,8 +91,8 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AgclioDesign.spacing.screenHorizontal),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
     ) {
         DsSettingsGroup(5) { index ->
             when (index) {
@@ -130,7 +130,7 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
         }
         Text(
             "优先级：项目上下文（工作区菜单内配置） > 指定 Agent / 模型 > 全局通用",
-            style = AntiGemDesign.typography.rowSubtitle,
+            style = AgclioDesign.typography.rowSubtitle,
             color = muted
         )
         val globalEntries = remember(entries) { entries.filter { !it.isProjectScoped } }
@@ -197,7 +197,7 @@ private fun DeliveryContextPreview(onDismiss: () -> Unit) {
     val preview = remember(runtime, enabled, template, entries, active, tellAgents) { GlobalContext.previewNewChat() }
     SettingsSubPage(title = "应用实际注入预览", onBack = onDismiss) {
         if (preview.isBlank()) DsEmptyState(icon = DsRoundedIcons.File, title = "没有应用注入内容")
-        else SettingsContentCard { SelectionContainer { Text(preview, style = AntiGemDesign.typography.rowSubtitle) } }
+        else SettingsContentCard { SelectionContainer { Text(preview, style = AgclioDesign.typography.rowSubtitle) } }
     }
 }
 
@@ -220,7 +220,7 @@ private fun BuiltInContextEditor(onDismiss: () -> Unit) {
         if (previewMode) {
             ContextMarkdownPreview(GlobalContext.renderBuiltInTemplate(draft))
         } else {
-            Text("保留 {{runtime_notes}} 可动态填入接收会话的运行环境说明；保存后新消息生效。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("保留 {{runtime_notes}} 可动态填入接收会话的运行环境说明；保存后新消息生效。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             DsTextField(value = draft, onValueChange = { draft = it },
                 placeholder = "输入全局上下文指令…", singleLine = false,
                 minLines = 10, maxLines = 24, modifier = Modifier.fillMaxWidth())
@@ -311,7 +311,7 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
                 var showOpenCodeGuide by remember { mutableStateOf(false) }
                 DsDisclosureHeader(title = "OpenCode 配置字段说明", expanded = showOpenCodeGuide, onToggle = { showOpenCodeGuide = !showOpenCodeGuide }, compact = true)
                 DsExpandableContent(expanded = showOpenCodeGuide) {
-                    Text("instructions 为额外指令文件，agents 的 system（旧版 agent 的 prompt）为 Agent 提示词；字段编辑保留其他原生设置，原始配置可能含密钥。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("instructions 为额外指令文件，agents 的 system（旧版 agent 的 prompt）为 Agent 提示词；字段编辑保留其他原生设置，原始配置可能含密钥。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val fields = remember(state.kind, draft) {
                     runCatching { nativeOpenCodeInstructionFields(state.kind, draft) }.getOrNull()
@@ -417,7 +417,7 @@ internal fun EntryEditor(
         if (isProject) {
             Text(
                 text = "项目上下文具有最高优先级，冲突时会覆盖全局通用与 Agent / 模型专属上下文。",
-                style = AntiGemDesign.typography.rowSubtitle,
+                style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
@@ -442,7 +442,7 @@ internal fun EntryEditor(
             colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         )
         if (!isProject) {
-            Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                 Text("生效范围", style = MaterialTheme.typography.titleSmall)
                 SettingsSegments(
                     options = listOf("all" to "全部通用", "agent" to "指定 Agent", "model" to "指定模型"),
@@ -500,7 +500,7 @@ internal fun EntryEditor(
                 }
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             Text(stringResource(R.string.global_context_screen_when_to_send), style = MaterialTheme.typography.titleSmall)
             SettingsSegments(
                 listOf("first" to stringResource(R.string.agclio_context_first), "every" to stringResource(R.string.agclio_context_every)),
@@ -586,8 +586,8 @@ private fun NativeGlobalContextRuntimePage(
             catch (failure: Exception) { messageTone = DsStatusTone.DANGER; message = failure.message ?: "读取失败。" }
         }
     }
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)) {
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AgclioDesign.spacing.screenHorizontal),
+        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)) {
         DsSettingsGroup(1) {
             DsSettingsRow(title = "返回全局上下文", enabled = !busy, onClick = onBack)
         }
@@ -605,7 +605,7 @@ private fun NativeGlobalContextRuntimePage(
                 observation?.let { item ->
                     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        item.path?.let { SelectionContainer { Text(it, style = AntiGemDesign.typography.rowSubtitle) } }
+                        item.path?.let { SelectionContainer { Text(it, style = AgclioDesign.typography.rowSubtitle) } }
                         item.diagnostic?.let { ai.antigem.ui.designsystem.DsHintBanner(text = it,
                             tone = if (state == NativeGlobalContextState.UNAVAILABLE) DsStatusTone.DANGER else DsStatusTone.WARNING) }
                     }
