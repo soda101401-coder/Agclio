@@ -2093,10 +2093,13 @@ object MarkdownTextCache {
         if (text.contains("file://", true) || text.contains("conversation://", true) || text.contains("](") || text.contains("href=") || text.contains('`') || ARTIFACT_PATH.containsMatchIn(text) || WEB_LINK.containsMatchIn(text) || PROJECT_REFERENCE.containsMatchIn(text) || GIT_HASH.containsMatchIn(text)) {
             return buildRichAnnotatedString(text, isStrikethrough, isDark, density, fileLinkHandler, muted = muted, palette = palette)
         }
-        // Fast path for plain text without markdown tokens
+        // Fast path for plain text without markdown tokens and without semantic emoji:
+        // emoji substitution lives in the rich builder, so skipping it here would leave
+        // status emoji as raw glyphs in plain sentences.
         if (!text.contains('*') && !text.contains('_') && !text.contains('`') &&
             !text.contains('[') && !text.contains('<') && !text.contains('$') &&
-            !text.contains('\\') && !text.contains('~')
+            !text.contains('\\') && !text.contains('~') &&
+            !SEMANTIC_EMOJI_REGEX.containsMatchIn(text)
         ) {
             val clean = if (text.contains("<br", ignoreCase = true)) text.replace(BR_REGEX, "\n") else text
             val str = if (isStrikethrough) {
