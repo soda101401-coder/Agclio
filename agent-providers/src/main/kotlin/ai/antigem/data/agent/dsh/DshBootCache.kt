@@ -52,7 +52,7 @@ internal class DshBootCache(context: Context) {
                             .put("maxOutputTokens", m.maxOutputTokens ?: JSONObject.NULL)
                             .put("reasoningEfforts", efforts)
                             .put("defaultReasoningEffort", m.defaultReasoningEffort ?: JSONObject.NULL)
-                            .put("supportsImages", m.supportsImages)
+                            .put("supportsImages", m.supportsImages ?: JSONObject.NULL)
                     )
                 }
                 providersJson.put(
@@ -63,7 +63,9 @@ internal class DshBootCache(context: Context) {
                         .put("models", modelsJson)
                 )
             }
-            val root = JSONObject().put("providers", providersJson)
+            val root = JSONObject()
+                .put("schemaVersion", 2)
+                .put("providers", providersJson)
             catalog.defaultSelection?.let { def ->
                 root.put(
                     "defaultSelection",
@@ -80,6 +82,7 @@ internal class DshBootCache(context: Context) {
     fun loadModelCatalog(origin: String): DshModelCatalog? = runCatching {
         val raw = prefs.getString("catalog:$origin", null) ?: return null
         val root = JSONObject(raw)
+        val schemaVersion = root.optInt("schemaVersion", 1)
         val providersArr = root.optJSONArray("providers") ?: return null
         val providers = buildList {
             for (i in 0 until providersArr.length()) {
@@ -111,7 +114,11 @@ internal class DshBootCache(context: Context) {
                                     maxOutputTokens = mObj.optNullableInt("maxOutputTokens"),
                                     reasoningEfforts = efforts,
                                     defaultReasoningEffort = mObj.optNullableString("defaultReasoningEffort"),
-                                    supportsImages = mObj.optBoolean("supportsImages", false)
+                                    supportsImages = when {
+                                        mObj.isNull("supportsImages") -> null
+                                        schemaVersion < 2 && !mObj.optBoolean("supportsImages", false) -> null
+                                        else -> mObj.optBoolean("supportsImages")
+                                    }
                                 )
                             )
                         }

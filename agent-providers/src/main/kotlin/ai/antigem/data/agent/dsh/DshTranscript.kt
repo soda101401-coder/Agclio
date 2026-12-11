@@ -811,9 +811,10 @@ class DshTranscript(
             val obj = el as? JsonObject ?: continue
             when (obj.str("type")) {
                 "image" -> {
-                    val attId = obj.str("attachmentId") ?: "dsh-img-$seq-$idx"
-                    val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: "image.png"
-                    val mediaType = obj.str("mediaType") ?: "image/png"
+                    val att = (obj["attachment"] as? JsonObject) ?: obj
+                    val attId = att.str("attachmentId") ?: obj.str("attachmentId") ?: "dsh-img-$seq-$idx"
+                    val name = (att.str("name") ?: obj.str("name"))?.takeIf { it.isNotBlank() } ?: "image.png"
+                    val mediaType = att.str("mediaType") ?: obj.str("mediaType") ?: "image/png"
                     val cachedPath = resolveCachedImagePath(attId).orEmpty()
                     list += ChatAttachment(
                         id = attId,
@@ -821,21 +822,25 @@ class DshTranscript(
                         path = cachedPath,
                         isImage = true,
                         localUri = cachedPath.takeIf { it.isNotBlank() }?.let { "file://$it" },
-                        size = obj.long("bytes") ?: 0L,
+                        size = att.long("bytes") ?: obj.long("bytes") ?: 0L,
                         mimeType = mediaType,
-                        base64 = obj.str("data")
+                        base64 = obj.str("data") ?: att.str("data")
                     )
                 }
                 "file" -> {
-                    val attId = obj.str("attachmentId") ?: obj.str("receiptId") ?: "dsh-file-$seq-$idx"
-                    val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: "file"
+                    val att = (obj["attachment"] as? JsonObject) ?: obj
+                    val attId = att.str("attachmentId")
+                        ?: obj.str("attachmentId")
+                        ?: obj.str("receiptId")
+                        ?: "dsh-file-$seq-$idx"
+                    val name = (att.str("name") ?: obj.str("name"))?.takeIf { it.isNotBlank() } ?: "file"
                     list += ChatAttachment(
                         id = attId,
                         name = name,
                         path = "",
                         isImage = false,
-                        size = obj.long("bytes") ?: 0L,
-                        mimeType = obj.str("mediaType")
+                        size = att.long("bytes") ?: obj.long("bytes") ?: 0L,
+                        mimeType = att.str("mediaType") ?: obj.str("mediaType")
                     )
                 }
             }
@@ -925,18 +930,21 @@ class DshTranscript(
         for (event in durableEvents.values) {
             if (event.str("type") != "user/message") continue
             val data = (event["data"] as? JsonObject) ?: event
-            val parts = data["content"] as? JsonArray ?: continue
+            val parts = (data["content"] as? JsonArray)
+                ?: ((data["message"] as? JsonObject)?.get("content") as? JsonArray)
+                ?: continue
             for (el in parts) {
                 val obj = el as? JsonObject ?: continue
                 if (obj.str("type") != "image") continue
-                val attId = obj.str("attachmentId")?.takeIf { it.isNotBlank() } ?: continue
-                if (!obj.str("data").isNullOrBlank()) continue
+                val att = (obj["attachment"] as? JsonObject) ?: obj
+                val attId = (att.str("attachmentId") ?: obj.str("attachmentId"))?.takeIf { it.isNotBlank() } ?: continue
+                if (!(obj.str("data") ?: att.str("data")).isNullOrBlank()) continue
                 if (!resolveCachedImagePath(attId).isNullOrBlank()) continue
                 if (seen.add(attId)) {
                     refs += RemoteImageRef(
                         attachmentId = attId,
-                        mediaType = obj.str("mediaType"),
-                        name = obj.str("name")
+                        mediaType = att.str("mediaType") ?: obj.str("mediaType"),
+                        name = att.str("name") ?: obj.str("name")
                     )
                 }
             }

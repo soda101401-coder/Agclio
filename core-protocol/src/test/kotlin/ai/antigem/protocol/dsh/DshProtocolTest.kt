@@ -118,6 +118,11 @@ class DshProtocolTest {
                       "id": "deepseek-v4-pro",
                       "name": "DeepSeek-V4-Pro",
                       "reasoning": {"efforts": ["off", "low", "medium", "high"]}
+                    },
+                    {
+                      "id": "deepseek-text-only",
+                      "name": "DeepSeek-Text-Only",
+                      "inputModalities": ["text"]
                     }
                   ]
                 }
@@ -127,13 +132,15 @@ class DshProtocolTest {
         val catalog = DshProtocol.decodeModelCatalog(raw)
         assertEquals(1, catalog.providers.size)
         val models = catalog.providers.first().models
-        assertEquals(2, models.size)
+        assertEquals(3, models.size)
         assertEquals("deepseek-account:deepseek-flash", models[0].compositeId)
         assertEquals("DeepSeek-V4.1-Flash", models[0].displayName)
         assertEquals(listOf("off", "low", "medium", "high"), models[0].reasoningEfforts)
         assertEquals("medium", models[0].defaultReasoningEffort)
-        assertTrue(models[0].supportsImages)
+        assertEquals(true, models[0].supportsImages)
         assertEquals("DeepSeek-V4-Pro", models[1].displayName)
+        assertNull(models[1].supportsImages)
+        assertEquals(false, models[2].supportsImages)
     }
 
     @Test

@@ -404,8 +404,22 @@ object DshProtocol {
                 val rawInputs = (mObj["inputModalities"] as? JsonArray)
                     ?: (mObj["input_modalities"] as? JsonArray)
                     ?: (mObj["input"] as? JsonArray)
+                    ?: ((mObj["capabilities"] as? JsonObject)?.get("inputModalities") as? JsonArray)
+                    ?: ((mObj["modalities"] as? JsonObject)?.get("input") as? JsonArray)
                 val inputs = rawInputs.orEmpty()
-                    .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                    .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase() }
+                val explicitSupportsImages = mObj.bool("supportsImages")
+                    ?: mObj.bool("supports_images")
+                    ?: mObj.bool("imageInput")
+                    ?: mObj.bool("image_input")
+                    ?: (mObj["capabilities"] as? JsonObject)?.let { cap ->
+                        cap.bool("image") ?: cap.bool("vision") ?: cap.bool("supportsImages")
+                    }
+                val supportsImages: Boolean? = when {
+                    explicitSupportsImages != null -> explicitSupportsImages
+                    inputs.isNotEmpty() -> inputs.contains("image")
+                    else -> null
+                }
                 val displayName = (mObj.str("name") ?: mObj.str("displayName") ?: mObj.str("label"))
                     ?.trim()
                     ?.takeIf { it.isNotBlank() }
@@ -419,7 +433,7 @@ object DshProtocol {
                     maxOutputTokens = mObj.int("maxOutputTokens") ?: mObj.int("max_output_tokens") ?: mObj.int("maxTokens"),
                     reasoningEfforts = parsedEfforts,
                     defaultReasoningEffort = defaultEffort,
-                    supportsImages = inputs.contains("image")
+                    supportsImages = supportsImages
                 )
             }
             DshProviderCatalog(id = providerId, name = providerName, available = available, models = models)
@@ -678,7 +692,7 @@ data class DshModelSpec(
     val maxOutputTokens: Int? = null,
     val reasoningEfforts: List<String> = emptyList(),
     val defaultReasoningEffort: String? = null,
-    val supportsImages: Boolean = false
+    val supportsImages: Boolean? = null
 ) {
     val compositeId: String get() = "$providerId:$modelId"
 }

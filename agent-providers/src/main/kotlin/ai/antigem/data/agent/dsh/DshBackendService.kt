@@ -842,6 +842,7 @@ class DshBackendService(
         pendingTurnBalance.set(null)
         pendingOptimisticMessage = null
         _currentConversation.value = null
+        _error.value = null
         _messages.value = emptyList()
         _queuedMessages.value = emptyList()
         _isStreaming.value = false
@@ -868,6 +869,7 @@ class DshBackendService(
                 workingDirectory = initialCwd
             )
         _currentConversation.value = conv.copy(hasUnread = false)
+        _error.value = null
         _runState.value = AgentRunSnapshot.IDLE
         val readState = sessionReadStates[sessionId]
         if (readState != null && readState.isUnread) {
@@ -890,6 +892,7 @@ class DshBackendService(
         fileReceiptIds: List<String> = emptyList(),
         mode: String = "queue"
     ): Result<String> = withRpc { client ->
+        _error.value = null
         val sessionId = _currentConversation.value?.id ?: createAndSelectSession().getOrThrow()
         val balanceCapture = captureBeforeTurnBalance(sessionId)
         val reqId = try {
@@ -1621,6 +1624,7 @@ class DshBackendService(
     }
 
     suspend fun executeSlashCommand(commandLine: String): Result<JsonElement> = withRpc { client ->
+        _error.value = null
         val sid = _currentConversation.value?.sessionId?.takeIf { it.isNotBlank() }
             ?: createAndSelectSession().getOrThrow()
         client.executeCommand(sid, commandLine)
@@ -2444,7 +2448,7 @@ class DshBackendService(
                     outFile.writeBytes(bytes)
                     hydratedImagePaths[key] = outFile.absolutePath
                     if (_currentConversation.value?.id == sessionId) {
-                        _messages.value = transcript.toChatMessages()
+                        _messages.value = enrichMessagesWithTurnCosts(sessionId, transcript.toChatMessages())
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "hydrate image ${ref.attachmentId} failed: ${e.message}")

@@ -188,4 +188,75 @@ class DshTranscriptTest {
         assertEquals("call-1", settled[1].toolCalls[0].id)
         assertEquals("官方协议会话", transcript.sessionTitle)
     }
+
+    @Test
+    fun extractsNestedAttachmentBlocksAndHydratesImages() {
+        var cachedPath: String? = null
+        val transcript = DshTranscript(
+            conversationId = "sess-img",
+            resolveCachedImagePath = { attId -> if (attId == "sha256:abc123") cachedPath else null }
+        )
+        transcript.applyFollowFrame(
+            DshProtocol.json.parseToJsonElement(
+                """{
+                  "type": "snapshot",
+                  "events": [
+                    {
+                      "seq": 1,
+                      "type": "user/message",
+                      "data": {
+                        "source": {"kind": "user"},
+                        "content": [
+                          {"type": "text", "text": "看看这张图"},
+                          {
+                            "type": "image",
+                            "attachment": {
+                              "attachmentId": "sha256:abc123",
+                              "mediaType": "image/jpeg",
+                              "bytes": 2048,
+                              "width": 640,
+                              "height": 480,
+                              "name": "photo.jpg"
+                            }
+                          },
+                          {
+                            "type": "file",
+                            "attachment": {
+                              "attachmentId": "sha256:def456",
+                              "name": "notes.txt",
+                              "bytes": 128
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }"""
+            )
+        )
+
+        val missing = transcript.missingImageRefs()
+        assertEquals(1, missing.size)
+        assertEquals("sha256:abc123", missing[0].attachmentId)
+        assertEquals("image/jpeg", missing[0].mediaType)
+        assertEquals("photo.jpg", missing[0].name)
+
+        cachedPath = "/tmp/cache/sha256_abc123.jpg"
+        assertTrue(transcript.missingImageRefs().isEmpty())
+
+        val msgs = transcript.toChatMessages()
+        assertEquals(1, msgs.size)
+        assertEquals(2, msgs[0].attachments.size)
+        val img = msgs[0].attachments[0]
+        assertEquals("sha256:abc123", img.id)
+        assertEquals("photo.jpg", img.name)
+        assertEquals("/tmp/cache/sha256_abc123.jpg", img.path)
+        assertEquals("file:///tmp/cache/sha256_abc123.jpg", img.localUri)
+        assertEquals(2048L, img.size)
+        assertEquals("image/jpeg", img.mimeType)
+        val file = msgs[0].attachments[1]
+        assertEquals("sha256:def456", file.id)
+        assertEquals("notes.txt", file.name)
+        assertEquals(128L, file.size)
+    }
 }

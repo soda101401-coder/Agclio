@@ -329,8 +329,8 @@ class DshRpcClient(
 
     /**
      * Reads a durable historical image attachment (`session/attachment`).
-     * Tries the full attachment reference first and falls back to bare `attachmentId`
-     * for older Hosts that reject the `attachment` object.
+     * Sends `{ request: { sessionId, attachmentId } }` first (official DSH contract)
+     * and falls back to the nested `attachment` ref only if a host rejects bare `attachmentId`.
      */
     suspend fun readAttachment(
         sessionId: String,
@@ -354,16 +354,21 @@ class DshRpcClient(
             }
         )
         val res = try {
-            fetch(fullRef = true)
+            fetch(fullRef = false)
         } catch (e: DshRemoteException) {
             if (e.code == "gateway/arguments-invalid" || e.code == "gateway/input-invalid") {
-                fetch(fullRef = false)
+                fetch(fullRef = true)
             } else {
                 throw e
             }
         } as? JsonObject ?: return null
-        val data = res.str("data")?.takeIf { it.isNotBlank() } ?: return null
-        return runCatching { Base64.decode(data, Base64.DEFAULT) }.getOrNull()
+        val rawData = res.str("data")?.takeIf { it.isNotBlank() } ?: return null
+        val b64 = if (rawData.startsWith("data:") && rawData.contains("base64,")) {
+            rawData.substringAfter("base64,")
+        } else {
+            rawData
+        }
+        return runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull()
     }
 
     /**
@@ -910,14 +915,36 @@ class DshRpcClient(
             )
         )
 
-    suspend fun executeCommand(sessionId: String, commandLine: String): JsonElement =
-        call(
-            "commands/execute",
-            buildJsonObject {
-                put("agentId", JsonPrimitive(sessionId))
-                put("line", JsonPrimitive(commandLine))
+    suspend fun executeCommand(sessionId: String, commandLine: String): JsonElement {
+        return try {
+            call(
+                "commands/execute",
+                buildJsonObject {
+                    put("agentId", JsonPrimitive(sessionId))
+                    put("line", JsonPrimitive(commandLine))
+                    put("submittedAttachments", JsonArray(emptyList()))
+                }
+            )
+        } catch (e: DshRemoteException) {
+            val msg = e.remoteMessage.lowercase()
+            if ((e.code == "gateway/arguments-invalid" || e.code == "gateway/input-invalid") &&
+                msg.contains("submittedattachments")
+            ) {
+                call(
+                    "commands/execute",
+                    buildJsonObject {
+                        put("agentId", JsonPrimitive(sessionId))
+                        put("line", JsonPrimitive(commandLine))
+                        if (msg.contains("images")) {
+                            put("images", JsonArray(emptyList()))
+                        }
+                    }
+                )
+            } else {
+                throw e
             }
-        )
+        }
+    }
 
     suspend fun listPermissionPresetsWithDefault(): Pair<List<DshPermissionPreset>, String?> {
         val raw = call("permissionPresets/catalog")
