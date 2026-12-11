@@ -7,8 +7,6 @@ import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigTarget
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsContentDialog
-import ai.antigem.ui.designsystem.DsDisclosureHeader
-import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -74,27 +72,18 @@ fun ProjectContextSheet(
     var editing by remember { mutableStateOf<Pair<String, AgyNativeConfigTarget>?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
     var statuses by remember(workspace) { mutableStateOf<Map<AgyNativeConfigKind, ProjectFileStatus>>(emptyMap()) }
-    var showMoreConfigs by remember(workspace) { mutableStateOf(false) }
     var pathCopied by remember(workspace) { mutableStateOf(false) }
 
-    val primaryFiles = remember(workspace) {
+    // 各引擎私有指令（CLAUDE.md / GEMINI.md / opencode.json）在各自设置页维护；
+    // 这里只保留多引擎共享的 AGENTS.md。
+    val sharedFiles = remember {
         listOf(
-            ProjectInstructionEntry("AGENTS.md", "Codex / AGY / OpenCode / DSH", AgyNativeConfigKind.AGENTS_MD),
-            ProjectInstructionEntry("CLAUDE.md", "Claude", AgyNativeConfigKind.CLAUDE_PROJECT_MD),
-            ProjectInstructionEntry("GEMINI.md", "AGY", AgyNativeConfigKind.GEMINI_MD),
-        )
-    }
-    val extraFiles = remember(workspace) {
-        listOf(
-            ProjectInstructionEntry("AGENTS.override.md", "Codex", AgyNativeConfigKind.CODEX_PROJECT_OVERRIDE),
-            ProjectInstructionEntry(".claude/CLAUDE.md", "Claude", AgyNativeConfigKind.CLAUDE_PROJECT_DIR_MD),
-            ProjectInstructionEntry("opencode.json", "OpenCode", AgyNativeConfigKind.OPENCODE_PROJECT_JSON),
-            ProjectInstructionEntry("opencode.jsonc", "OpenCode", AgyNativeConfigKind.OPENCODE_PROJECT_JSONC),
+            ProjectInstructionEntry("AGENTS.md", "通用 · Codex / AGY / OpenCode / DSH", AgyNativeConfigKind.AGENTS_MD),
         )
     }
 
     LaunchedEffect(workspace, refreshKey) {
-        val allEntries = primaryFiles + extraFiles
+        val allEntries = sharedFiles
         val scanned = buildMap {
             for (entry in allEntries) {
                 val snap = runCatching {
@@ -108,9 +97,6 @@ fun ProjectContextSheet(
             }
         }
         statuses = scanned
-        if (extraFiles.any { scanned[it.kind]?.exists == true }) {
-            showMoreConfigs = true
-        }
     }
 
     LaunchedEffect(pathCopied) {
@@ -128,7 +114,6 @@ fun ProjectContextSheet(
     val notCreatedLabel = stringResource(R.string.project_context_not_created)
     val copiedLabel = stringResource(R.string.project_context_path_copied)
     val copyPathDesc = stringResource(R.string.project_context_copy_path)
-    val moreConfigsTitle = stringResource(R.string.project_context_more_configs)
     val insetSurfaceColor = dsGroupedCanvasColor()
 
     if (editing == null) DsContentDialog(
@@ -164,9 +149,12 @@ fun ProjectContextSheet(
                 )
             }
         }
-        DsSectionHeader(title = "工作区原生指令文件")
-        DsSettingsGroup(primaryFiles.size, containerColor = insetSurfaceColor) { index ->
-            val item = primaryFiles[index]
+        DsSectionHeader(
+            title = "工作区共享指令",
+            subtitle = "各引擎自己的指令文件请在对应引擎的设置中编辑"
+        )
+        DsSettingsGroup(sharedFiles.size, containerColor = insetSurfaceColor) { index ->
+            val item = sharedFiles[index]
             val status = statuses[item.kind]
             DsSettingsRow(
                 title = item.fileName,
@@ -187,37 +175,6 @@ fun ProjectContextSheet(
                 showChevron = true,
                 onClick = { editing = item.fileName to AgyNativeConfigTarget(item.kind, workspace = workspace) }
             )
-        }
-        DsDisclosureHeader(
-            title = moreConfigsTitle,
-            expanded = showMoreConfigs,
-            onToggle = { showMoreConfigs = !showMoreConfigs },
-            compact = true
-        )
-        DsExpandableContent(expanded = showMoreConfigs) {
-            DsSettingsGroup(extraFiles.size, containerColor = insetSurfaceColor) { index ->
-                val item = extraFiles[index]
-                val status = statuses[item.kind]
-                DsSettingsRow(
-                    title = item.fileName,
-                    subtitle = item.agents,
-                    icon = DsRoundedIcons.File,
-                    trailing = status?.let { st ->
-                        {
-                            DsStatusPill(
-                                label = if (st.exists) {
-                                    stringResource(R.string.project_context_configured_lines, st.lineCount)
-                                } else {
-                                    notCreatedLabel
-                                },
-                                tone = if (st.exists) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
-                            )
-                        }
-                    },
-                    showChevron = true,
-                    onClick = { editing = item.fileName to AgyNativeConfigTarget(item.kind, workspace = workspace) }
-                )
-            }
         }
     }
 

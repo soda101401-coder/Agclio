@@ -22,6 +22,8 @@ enum class AgyNativeConfigKind(val relativePath: String, val title: String, val 
     SKILLS_MANIFEST(".gemini/config/skills.json", "Skills 发现清单"),
     RULES_MANIFEST(".gemini/config/rules.json", "Rules 发现清单"),
     AGENTS_MD(".gemini/AGENTS.md", "AGENTS.md", true),
+    DSH_HOME_AGENTS(".dsh/AGENTS.md", "DSH 全局指令", true),
+    DSH_SHARED_AGENTS(".agents/AGENTS.md", "共享 Agent 全局指令", true),
     CODEX_USER_AGENTS(".codex/AGENTS.md", "Codex 全局指令", true),
     CODEX_USER_OVERRIDE(".codex/AGENTS.override.md", "Codex 全局覆盖指令", true),
     CLAUDE_USER_RULES(".claude/rules/agclio-global-context.md", "Claude 全局规则", true),
