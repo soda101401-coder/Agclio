@@ -931,7 +931,7 @@ object LocalServerManager {
             !DshLocalRuntime.usesRemoteEndpoint(app)) {
             managerScope.launch {
                 try {
-                    if (startingAgyHub || startingCodex || startingOpenCode) delay(1_800L)
+                    if (startingAgyHub) delay(300L)
                     DshLocalRuntime.prewarmIfInstalled(app, restart = restart, hostProvider = warmupHost)
                 } catch (cancelled: CancellationException) {
                     throw cancelled

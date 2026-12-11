@@ -16,6 +16,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -226,8 +228,11 @@ class DshAccountManager(
     suspend fun refreshProfileAndBalance() {
         val client = rpc ?: return
         if (!_state.value.signedIn) return
-        val profile = runCatching { client.getAccountProfile() }.getOrNull()
-        val balance = runCatching { client.getAccountBalance() }.getOrNull()
+        val (profile, balance) = coroutineScope {
+            val profileDeferred = async { runCatching { client.getAccountProfile() }.getOrNull() }
+            val balanceDeferred = async { runCatching { client.getAccountBalance() }.getOrNull() }
+            profileDeferred.await() to balanceDeferred.await()
+        }
         _state.value = _state.value.copy(
             profile = profile ?: _state.value.profile,
             balance = balance ?: _state.value.balance
@@ -293,11 +298,19 @@ class DshAccountManager(
             )
             if (!initializedForSignedIn) {
                 initializedForSignedIn = true
+                // Only run full post-login initialization when transitioning from signed-out/signing-in;
+                // on initial startup when already signed in, establishConnection() is already hydrating
+                // catalog/sessions/extensions so firing onSignedIn() again would double-hammer Node.
+                val transitionedFromSignIn = current.phase == Phase.SIGNING_IN || current.phase == Phase.SIGNED_OUT
                 scope.launch {
                     val client = rpc ?: return@launch
-                    runCatching { client.initializeDefaultModel() }
+                    if (transitionedFromSignIn) {
+                        runCatching { client.initializeDefaultModel() }
+                    }
                     refreshProfileAndBalance()
-                    onSignedIn?.invoke()
+                    if (transitionedFromSignIn) {
+                        onSignedIn?.invoke()
+                    }
                 }
             }
             return

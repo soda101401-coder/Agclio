@@ -122,6 +122,7 @@ class DshBackendService(
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val transcriptWorker = Dispatchers.IO.limitedParallelism(1)
     private val connectMutex = Mutex()
+    private val catalogRefreshMutex = Mutex()
     private val userDisconnected = AtomicBoolean(false)
 
     private val _connected = MutableStateFlow(false)
@@ -535,11 +536,9 @@ class DshBackendService(
                 baseUrl = session.baseUrl,
                 hostHeader = session.authority,
                 launchToken = session.launchToken,
-                callbackOrigin = session.callbackOrigin
+                callbackOrigin = session.callbackOrigin,
+                attachLocalMemoryMcp = true
             )
-            scope.launch {
-                runCatching { ensureMemoryMcpAttached(force = false) }
-            }
             Result.success(Unit)
         } catch (timeout: TimeoutCancellationException) {
             val err = IOException("连接本地 DSH 引擎超时（等待服务就绪超时）", timeout)
@@ -600,24 +599,33 @@ class DshBackendService(
         return accountManager.startSignIn(autoOpenBrowser = false).map { Unit }
     }
 
-    suspend fun refreshCatalogAndSessions() {
+    suspend fun refreshCatalogAndSessions(coalesce: Boolean = false) {
         val client = rpc ?: return
-        coroutineScope {
-            launch {
-                runCatching {
-                    val sessions = client.listSessions()
-                    _conversations.value = applySessionBadges(sessions.map { it.toConversation() })
-                }.onFailure { Log.w(TAG, "listSessions failed: ${it.message}") }
+        if (coalesce) {
+            if (!catalogRefreshMutex.tryLock()) return
+        } else {
+            catalogRefreshMutex.lock()
+        }
+        try {
+            coroutineScope {
+                launch {
+                    runCatching {
+                        val sessions = client.listSessions()
+                        _conversations.value = applySessionBadges(sessions.map { it.toConversation() })
+                    }.onFailure { Log.w(TAG, "listSessions failed: ${it.message}") }
+                }
+                launch {
+                    runCatching {
+                        val catalog = client.listModels()
+                        applyModelCatalog(catalog)
+                    }.onFailure { Log.w(TAG, "listModels failed: ${it.message}") }
+                }
+                launch {
+                    refreshPresets()
+                }
             }
-            launch {
-                runCatching {
-                    val catalog = client.listModels()
-                    applyModelCatalog(catalog)
-                }.onFailure { Log.w(TAG, "listModels failed: ${it.message}") }
-            }
-            launch {
-                refreshPresets()
-            }
+        } finally {
+            catalogRefreshMutex.unlock()
         }
     }
 
@@ -1771,7 +1779,8 @@ class DshBackendService(
         baseUrl: String,
         hostHeader: String,
         launchToken: String?,
-        callbackOrigin: String?
+        callbackOrigin: String?,
+        attachLocalMemoryMcp: Boolean = false
     ) {
         disconnect(stopLocalEngine = false)
 
@@ -1797,15 +1806,21 @@ class DshBackendService(
 
         accountManager.attach(rpcClient, callbackOrigin)
         observeHostEvents(muxClient)
-        startWatchingMcpServers(rpcClient)
-        startWatchingSessionStatus(rpcClient)
-        // Hydrate catalog, sessions, presets, commands, skills, schedules & notifications in parallel
-        // so connectLocal() / startOfficialSignIn() never block browser launch for 10-20s.
+        // Stage hydration into critical chat state first (sessions, models, presets) and defer
+        // secondary streams/metadata (MCP watch, session badges, slash commands, schedules,
+        // notifications, memory MCP auto-attach) until after the critical path completes so the
+        // single-threaded Node.js host is not saturated by 12+ concurrent startup requests.
         scope.launch {
-            launch { refreshCatalogAndSessions() }
+            refreshCatalogAndSessions(coalesce = true)
+            if (rpc !== rpcClient) return@launch
+            startWatchingMcpServers(rpcClient)
+            startWatchingSessionStatus(rpcClient)
             launch { refreshSlashCommandsAndSkills() }
             launch { refreshSchedules() }
             launch { refreshAccountNotifications() }
+            if (attachLocalMemoryMcp) {
+                launch { runCatching { ensureMemoryMcpAttached(force = false) } }
+            }
         }
     }
 
@@ -1840,11 +1855,13 @@ class DshBackendService(
             muxClient.hostEvents.collect { ev ->
                 if (ev is DshHostEvent.Emit) {
                     if (ev.name in REFRESH_TRIGGER_EVENTS) {
-                        refreshCatalogAndSessions()
+                        launch { refreshCatalogAndSessions(coalesce = true) }
                     }
                     if (ev.name in EXTENSION_REFRESH_EVENTS) {
-                        refreshSlashCommandsAndSkills()
-                        refreshPresets()
+                        launch {
+                            refreshSlashCommandsAndSkills()
+                            refreshPresets()
+                        }
                     }
                     if (ev.name == "schedule/changed") {
                         launch { refreshSchedules() }

@@ -304,6 +304,56 @@ object DshLocalRuntime {
         }.getOrNull()
     }
 
+    private fun resolveGuestNodeBinary(context: Context, runtime: RuntimeEnvironment): String? {
+        val pathDirs = runtime.processEnvironmentDefaults()["PATH"]
+            .orEmpty()
+            .split(':')
+            .filter { it.isNotBlank() }
+        val candidates = (pathDirs + listOf("/usr/local/bin", "/usr/bin")).distinct()
+        for (dir in candidates) {
+            val guestNode = "${dir.trimEnd('/')}/node"
+            val hostNode = RuntimeEnvironments.guestHostFile(context, runtime, guestNode)
+            if (hostNode != null && hostNode.isFile && hostNode.canExecute()) {
+                return guestNode
+            }
+        }
+        return null
+    }
+
+    /**
+     * Resolves a direct `[node, entry]` launch pair on the host filesystem to skip the
+     * `#!/bin/sh` launcher (`dirname`/`cd`/`pwd`/`command -v`) or `#!/usr/bin/env node`
+     * wrapper, saving several PRoot `fork+exec` hops on every cold start.
+     */
+    private fun resolveDirectNodeLaunch(
+        context: Context,
+        runtime: RuntimeEnvironment,
+        binary: String,
+    ): Pair<String, String>? {
+        val hostBinary = RuntimeEnvironments.guestHostFile(context, runtime, binary) ?: return null
+        if (!hostBinary.isFile) return null
+        val nodeGuest = resolveGuestNodeBinary(context, runtime) ?: return null
+
+        // Case 1: self-contained SharedTools package layout (<pkg>/bin/dsh -> <pkg>/node_modules/.bin/dsh)
+        val pkgDirGuest = binary.substringBeforeLast('/', "").substringBeforeLast('/', "")
+        if (pkgDirGuest.isNotEmpty() && binary.endsWith("/bin/dsh")) {
+            val entryGuest = "$pkgDirGuest/node_modules/.bin/dsh"
+            val hostEntry = RuntimeEnvironments.guestHostFile(context, runtime, entryGuest)
+            if (hostEntry != null && (hostEntry.isFile || Files.exists(hostEntry.toPath(), LinkOption.NOFOLLOW_LINKS))) {
+                return nodeGuest to entryGuest
+            }
+        }
+
+        // Case 2: direct npm/pnpm bin script starting with `#!/usr/bin/env node`
+        val firstLine = runCatching {
+            hostBinary.bufferedReader(Charsets.UTF_8).use { it.readLine() }
+        }.getOrNull().orEmpty()
+        if (firstLine.startsWith("#!/usr/bin/env node")) {
+            return nodeGuest to binary
+        }
+        return null
+    }
+
     private val daemon = RustManagedDaemon(
         spec = RustManagedDaemon.Spec(
             id = "dsh",
@@ -328,8 +378,14 @@ object DshLocalRuntime {
             },
             buildArgvForRuntime = { context, runtime, binary, port ->
                 val patchPath = prepareStartupPatchGuestPath(context, runtime)
+                val directNode = resolveDirectNodeLaunch(context, runtime, binary)
                 buildList {
-                    add(binary)
+                    if (directNode != null) {
+                        add(directNode.first)
+                        add(directNode.second)
+                    } else {
+                        add(binary)
+                    }
                     add("web")
                     if (!patchPath.isNullOrBlank()) {
                         add("--patch")

@@ -559,7 +559,13 @@ private fun rememberChatAgentStatuses(
         if (mode.isCodex) codexBackend.refreshModels()
         if (mode.isOpenCode) openCodeBackend.refreshChatModels()
         if (mode.isDsh) {
-            dshBackend.probeLocalEngine()
+            val phase = dshBackend.runtimeStatus.value.phase
+            if (!dshBackend.connected.value &&
+                phase != ai.antigem.data.local.DshLocalRuntime.Phase.STARTING &&
+                phase != ai.antigem.data.local.DshLocalRuntime.Phase.RUNNING
+            ) {
+                dshBackend.probeLocalEngine()
+            }
             if (dshBackend.availableModels.value.isEmpty()) dshBackend.refreshModels()
         }
     }

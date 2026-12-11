@@ -392,10 +392,13 @@ class DshChatBackend(
         scope.launch {
             _isRefreshingModels.value = true
             try {
-                if (!service.connected.value) {
+                val wasConnected = service.connected.value
+                if (!wasConnected) {
                     service.connectLocal(autoInstallIfMissing = false)
                 }
-                service.refreshCatalogAndSessions()
+                if (wasConnected || service.availableModels.value.isEmpty()) {
+                    service.refreshCatalogAndSessions(coalesce = !wasConnected)
+                }
             } finally {
                 _isRefreshingModels.value = false
             }
