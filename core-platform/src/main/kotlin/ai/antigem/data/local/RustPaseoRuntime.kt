@@ -1,6 +1,5 @@
 package ai.antigem.data.local
 
-import android.app.ActivityManager
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -35,13 +34,14 @@ object RustPaseoRuntime {
         val startMs = SystemClock.elapsedRealtime()
         val (host, plan, ticket) = coroutineScope {
             val pendingHost = async { LocalServerManager.ensureRustHost(context) }
+            val launchArgv = GuestNodeLauncher.rewriteArgvForDirectNode(context, runtime, argv, "paseo")
             val builtPlan = runtime.buildLaunchPlan(RuntimeLaunchRequest(
-                argv,
+                launchArgv,
                 runtime.homePath,
                 environment = mapOf(
                     "PASEO_HOME" to guestHome,
                     "NODE_COMPILE_CACHE" to AgentPersistentStorage.guestPaseoNodeCompileCacheDir(context, runtime),
-                    "NODE_OPTIONS" to "--max-old-space-size=${computeNodeOldSpaceMb(context)}",
+                    "NODE_OPTIONS" to "--max-old-space-size=${GuestNodeLauncher.computeNodeOldSpaceMb(context)}",
                     "UV_THREADPOOL_SIZE" to "2",
                 )
             ))
@@ -136,15 +136,4 @@ object RustPaseoRuntime {
         if (lines.isEmpty()) null else lines.joinToString("\n").takeLast(500)
     }.getOrNull()
 
-    private fun computeNodeOldSpaceMb(context: Context): Int {
-        val totalBytes = runCatching {
-            val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            val info = ActivityManager.MemoryInfo()
-            am?.getMemoryInfo(info)
-            info.totalMem
-        }.getOrDefault(0L)
-        if (totalBytes <= 0L) return 768
-        val quarterMb = totalBytes / (1024L * 1024L) / 4L
-        return ((quarterMb / 128L) * 128L).coerceIn(512L, 1536L).toInt()
-    }
 }

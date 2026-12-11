@@ -1,5 +1,6 @@
 package ai.antigem.data.local
 
+import android.app.ActivityManager
 import android.content.Context
 import java.io.File
 import java.nio.file.Files
@@ -11,6 +12,18 @@ import java.nio.file.LinkOption
  * wrapper scripts, saving multiple `fork+exec` hops under PRoot, Crest, and Burrow.
  */
 internal object GuestNodeLauncher {
+
+    fun computeNodeOldSpaceMb(context: Context): Int {
+        val totalBytes = runCatching {
+            val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val info = ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(info)
+            info.totalMem
+        }.getOrDefault(0L)
+        if (totalBytes <= 0L) return 768
+        val quarterMb = totalBytes / (1024L * 1024L) / 4L
+        return ((quarterMb / 128L) * 128L).coerceIn(512L, 1536L).toInt()
+    }
 
     fun resolveGuestNodeBinary(context: Context, runtime: RuntimeEnvironment): String? {
         val pathDirs = runtime.processEnvironmentDefaults()["PATH"]
@@ -64,6 +77,25 @@ internal object GuestNodeLauncher {
             return nodeGuest to binary
         }
         return null
+    }
+
+    /**
+     * Rewrites the leading executable in [argv] to `[node, entry, ...]` when it points to a
+     * Node.js wrapper/script; returns [argv] unchanged for native binaries or empty commands.
+     */
+    fun rewriteArgvForDirectNode(
+        context: Context,
+        runtime: RuntimeEnvironment,
+        argv: List<String>,
+        cliName: String? = null,
+    ): List<String> {
+        val head = argv.firstOrNull() ?: return argv
+        val direct = resolveDirectNodeLaunch(context, runtime, head, cliName) ?: return argv
+        return buildList(argv.size + 1) {
+            add(direct.first)
+            add(direct.second)
+            for (i in 1 until argv.size) add(argv[i])
+        }
     }
 
     private fun isElfBinary(file: File): Boolean = runCatching {

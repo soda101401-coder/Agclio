@@ -2,7 +2,6 @@ package ai.antigem.data.local
 
 import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.domain.model.AgentKind
-import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
@@ -220,18 +219,6 @@ object DshLocalRuntime {
 
     internal fun wasExplicitlyStopped(): Boolean = explicitlyStopped
 
-    private fun computeNodeOldSpaceMb(context: Context): Int {
-        val totalBytes = runCatching {
-            val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            val info = ActivityManager.MemoryInfo()
-            am?.getMemoryInfo(info)
-            info.totalMem
-        }.getOrDefault(0L)
-        if (totalBytes <= 0L) return 768
-        val quarterMb = totalBytes / (1024L * 1024L) / 4L
-        return ((quarterMb / 128L) * 128L).coerceIn(512L, 1536L).toInt()
-    }
-
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -319,7 +306,7 @@ object DshLocalRuntime {
                 mapOf(
                     "DSH_HOME" to AgentPersistentStorage.guestAgentDir(context, runtime, AgentPersistentStorage.AgentScope.DSH),
                     "NODE_COMPILE_CACHE" to AgentPersistentStorage.guestDshNodeCompileCacheDir(context, runtime),
-                    "NODE_OPTIONS" to "--max-old-space-size=${computeNodeOldSpaceMb(context)}",
+                    "NODE_OPTIONS" to "--max-old-space-size=${GuestNodeLauncher.computeNodeOldSpaceMb(context)}",
                     "UV_THREADPOOL_SIZE" to "2",
                 )
             },
