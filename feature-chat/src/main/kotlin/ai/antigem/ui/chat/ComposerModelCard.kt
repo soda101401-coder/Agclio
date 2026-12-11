@@ -9,11 +9,15 @@ import ai.antigem.ui.designsystem.DsSwitch
 import androidx.compose.runtime.key
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsAction
-import ai.antigem.ui.designsystem.DsActionGroup
+import ai.antigem.ui.designsystem.DsJoinedActionPair
+import ai.antigem.ui.designsystem.dsJoinedActionPairMinWidth
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.theme.QuotaGreen
+import ai.antigem.theme.QuotaRed
+import ai.antigem.theme.ThemeTokens
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.AnimatedContent
@@ -646,15 +650,25 @@ private fun ComposerBalanceRow(
     val topUpLabel = stringResource(R.string.composer_panel_balance_top_up)
     val detailsLabel = stringResource(R.string.composer_panel_balance_details)
     val labelStyle = MaterialTheme.typography.labelMedium
-    val valueStyle = MaterialTheme.typography.titleLarge.copy(
+    val valueStyle = MaterialTheme.typography.headlineSmall.copy(
         fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"
     )
-    val actions = listOf(
-        DsAction(topUpLabel, { balance.topUpUrl?.let(onOpenAccountLink) },
-            kind = DsButtonKind.SECONDARY, enabled = actionsEnabled && balance.topUpUrl != null),
-        DsAction(detailsLabel, { balance.usageUrl?.let(onOpenAccountLink) },
-            kind = DsButtonKind.TEXT, enabled = actionsEnabled && balance.usageUrl != null)
-    )
+    val topUp = DsAction(topUpLabel, { balance.topUpUrl?.let(onOpenAccountLink) },
+        enabled = actionsEnabled && balance.topUpUrl != null, leadingIcon = DsRoundedIcons.CircleAdd)
+    val details = DsAction(detailsLabel, { balance.usageUrl?.let(onOpenAccountLink) },
+        enabled = actionsEnabled && balance.usageUrl != null, leadingIcon = DsRoundedIcons.Receipt)
+    val surface = dsGroupedCardColor()
+    val rawTone = when {
+        balance.totalText == null -> colors.onSurfaceVariant
+        balance.isLow -> QuotaRed
+        else -> QuotaGreen
+    }
+    // Keep the shared semantic hue while meeting contrast on both the panel and tinted wallet.
+    val walletFill = if (balance.totalText == null) colors.surfaceContainerHighest
+        else rawTone.copy(alpha = 0.12f).compositeOver(surface)
+    val balanceTone = (0..10).asSequence().map { lerp(rawTone, colors.onSurface, it / 10f) }
+        .firstOrNull { ThemeTokens.contrast(it, surface) >= 4.5f && ThemeTokens.contrast(it, walletFill) >= 4.5f }
+        ?: colors.onSurface
     val gap = AntiGemDesign.spacing.sm
     val iconSize = 44.dp
     fun textWidth(text: String, style: androidx.compose.ui.text.TextStyle): Dp = with(density) {
@@ -663,21 +677,16 @@ private fun ComposerBalanceRow(
     val summaryWidth = iconSize + gap + maxOf(
         textWidth(label, labelStyle), textWidth(balance.totalText ?: "—", valueStyle)
     )
-    val actionWidth = actions.fold(0.dp) { width, action ->
-        val style = MaterialTheme.typography.labelLarge.copy(
-            fontSize = 13.sp, fontWeight = if (action.kind == DsButtonKind.TEXT) FontWeight.Medium else FontWeight.SemiBold
-        )
-        width + (textWidth(action.label, style) + AntiGemDesign.spacing.md * 2).coerceAtLeast(AntiGemDesign.sizes.touchTarget)
-    } + gap
+    val actionWidth = dsJoinedActionPairMinWidth(topUp, details)
     val summary: @Composable (Modifier) -> Unit = { modifier ->
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(iconSize).clip(RoundedCornerShape(AntiGemDesign.radii.md))
-                    .background(colors.surfaceContainerHighest),
+                    .background(walletFill),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(DsRoundedIcons.Wallet, contentDescription = null, tint = colors.onSurface,
-                    modifier = Modifier.size(AntiGemDesign.iconSizes.lg))
+                Icon(DsRoundedIcons.Wallet, contentDescription = null, tint = balanceTone,
+                    modifier = Modifier.size(26.dp))
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(label, style = labelStyle, color = colors.onSurfaceVariant)
@@ -687,7 +696,7 @@ private fun ComposerBalanceRow(
                     label = "accountBalance"
                 ) { value ->
                     Text(value ?: "—", style = valueStyle,
-                        color = if (balance.isLow) colors.error else colors.onSurface)
+                        color = balanceTone)
                 }
             }
         }
@@ -697,15 +706,12 @@ private fun ComposerBalanceRow(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap),
                 verticalAlignment = Alignment.CenterVertically) {
                 summary(Modifier.weight(1f))
-                actions.forEach { action ->
-                    DsButton(action.label, action.onClick, kind = action.kind, enabled = action.enabled,
-                        size = DsButtonSize.COMPACT)
-                }
+                DsJoinedActionPair(topUp, details)
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(gap)) {
                 summary(Modifier.fillMaxWidth())
-                DsActionGroup(actions, size = DsButtonSize.COMPACT)
+                DsJoinedActionPair(topUp, details, Modifier.fillMaxWidth())
             }
         }
     }

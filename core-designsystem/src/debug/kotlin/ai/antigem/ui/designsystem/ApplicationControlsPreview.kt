@@ -39,6 +39,14 @@ private fun ApplicationControlsPreview() {
                         DsMetricBar("缓存命中", "未知", null)
                     }
                 }
+                DsJoinedActionPair(
+                    DsAction("充值", {}, leadingIcon = DsRoundedIcons.CircleAdd),
+                    DsAction("明细", {}, leadingIcon = DsRoundedIcons.Receipt)
+                )
+                DsJoinedActionPair(
+                    DsAction("充值", {}, enabled = false, leadingIcon = DsRoundedIcons.CircleAdd),
+                    DsAction("明细", {}, leadingIcon = DsRoundedIcons.Receipt)
+                )
                 DsButton("主要操作", {}, Modifier.fillMaxWidth())
                 DsButton("次级操作", {}, Modifier.fillMaxWidth(), DsButtonKind.SECONDARY)
                 DsButton("连接测试", {}, Modifier.fillMaxWidth(), DsButtonKind.OUTLINE)

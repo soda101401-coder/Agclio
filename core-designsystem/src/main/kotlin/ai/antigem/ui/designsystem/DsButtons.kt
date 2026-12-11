@@ -4,6 +4,7 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.ThemeTokens
 import androidx.compose.ui.graphics.compositeOver
 import ai.antigem.theme.pressScaleFeedback
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -12,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -172,6 +174,58 @@ fun DsActionGroup(
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
                 actions.forEach { actionButton(it, Modifier.fillMaxWidth()) }
             }
+        }
+    }
+}
+
+/** Equal-priority adjacent actions share one neutral capsule, without selection semantics. */
+@Composable
+fun dsJoinedActionPairMinWidth(first: DsAction, second: DsAction): Dp {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val style = buttonLabelStyle(DsButtonKind.SECONDARY, compact = true)
+    val padding = buttonHorizontalPadding(compact = true) * 2
+    val minimum = listOf(first, second).maxOf { action ->
+        val textWidth = with(density) {
+            measurer.measure(action.label, style = style, maxLines = 1, softWrap = false).size.width.toDp()
+        }
+        val iconWidth = if (action.loading || action.leadingIcon != null)
+            AntiGemDesign.iconSizes.sm + AntiGemDesign.spacing.xs else 0.dp
+        (textWidth + padding + iconWidth + 1.dp).coerceAtLeast(AntiGemDesign.sizes.touchTarget)
+    }
+    return minimum * 2 + AntiGemDesign.borders.hairline
+}
+
+@Composable
+fun DsJoinedActionPair(first: DsAction, second: DsAction, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val actions = listOf(first, second).map { it.copy(kind = DsButtonKind.SECONDARY) }
+    val width = dsJoinedActionPairMinWidth(first, second)
+    val fill = dsTonalActionFill(dsGroupedCardColor(), colors.onSurface, lightweight = true)
+    val foreground = dsReadableForeground(fill, colors.onSurface)
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        if (maxWidth >= width) {
+            Row(
+                Modifier.width(width).clip(CircleShape).background(fill),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                actions.forEachIndexed { index, action ->
+                    if (index != 0) Box(
+                        Modifier.width(AntiGemDesign.borders.hairline).height(18.dp)
+                            .background(foreground.copy(alpha = 0.18f))
+                    )
+                    DsButton(
+                        action.label, action.onClick, Modifier.weight(1f),
+                        kind = DsButtonKind.SECONDARY, enabled = action.enabled,
+                        loading = action.loading, leadingIcon = action.leadingIcon,
+                        containerColor = Color.Transparent, contentColor = foreground,
+                        minHeight = 44.dp, size = DsButtonSize.COMPACT
+                    )
+                }
+            }
+        } else {
+            // Respect large accessibility fonts: allow the existing action group to stack.
+            DsActionGroup(actions, size = DsButtonSize.COMPACT)
         }
     }
 }

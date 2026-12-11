@@ -90,6 +90,8 @@ object DsRoundedIcons {
     val Forward by lazy { outline("Forward", "M14 5L20.5 12L14 19M20 12H3.5", mirror = true) }
     val Close by lazy { outline("Close", "M6 6L18 18M18 6L6 18") }
     val Add by lazy { outline("Add", "M12 5V19M5 12H19") }
+    val CircleAdd by lazy { outline("CircleAdd", "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM12 8V16M8 12H16") }
+    val Receipt by lazy { outline("Receipt", "M7 3.5H17Q20 3.5 20 6.5V21L16 18.5L12 21L8 18.5L4 21V6.5Q4 3.5 7 3.5ZM8 8H16M8 12H13") }
     val Remove by lazy { outline("Remove", "M5 12H19") }
     val Success by lazy { outline("Success", "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM7.5 12L10.5 15L16.5 9", stroke = 1.8f) }
     val Warning by lazy { outline("Warning", "M8.8 5.8Q12 0.8 15.2 5.8L20.4 15.8Q23 20.5 17.7 20.5H6.3Q1 20.5 3.6 15.8ZM12 9V13.5", dot = "M13 17A1 1 0 1 1 11 17A1 1 0 1 1 13 17Z") }
@@ -268,6 +270,8 @@ enum class DsIconKind(private val provider: () -> ImageVector) {
     Share({ DsRoundedIcons.Share }),
     Download({ DsRoundedIcons.Download }),
     Add({ DsRoundedIcons.Add }),
+    CircleAdd({ DsRoundedIcons.CircleAdd }),
+    Receipt({ DsRoundedIcons.Receipt }),
     Delete({ DsRoundedIcons.Delete }),
     SelectAll({ DsRoundedIcons.SelectAll }),
     File({ DsRoundedIcons.File }),
