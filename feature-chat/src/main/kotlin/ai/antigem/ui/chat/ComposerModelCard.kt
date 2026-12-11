@@ -218,7 +218,7 @@ internal fun ComposerModelCardPopover(
                                 Text(
                                     if (quotaLoading) stringResource(R.string.composer_panel_quota_refreshing) else quotaError.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (quotaLoading) MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (quotaLoading) composerPanelSecondaryTextColor()
                                         else MaterialTheme.colorScheme.error
                                 )
                             }
@@ -609,9 +609,7 @@ private fun ControlSelector(
                 .semantics { if (options.any { it.confirming } || localPendingId != null) stateDescription = "正在确认设置" },
             style = DsSlidingSelectorStyle.HighContrast,
             equalWidth = false,
-            unselectedContentColor = MaterialTheme.colorScheme.onSurface.copy(
-                alpha = if (ai.antigem.theme.isAppInDarkTheme()) 0.88f else 0.78f
-            ),
+            unselectedContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
             size = DsSlidingSelectorSize.Compact,
             itemSpacing = spacing,
             itemContentPadding = PaddingValues(vertical = DsSlidingSelectorSize.Compact.verticalPadding),
@@ -636,7 +634,7 @@ private fun ControlSelector(
 @Composable
 private fun composerPanelSecondaryTextColor(): Color {
     val colors = MaterialTheme.colorScheme
-    return lerp(colors.onSurfaceVariant, colors.onSurface, if (ai.antigem.theme.isAppInDarkTheme()) 0.42f else 0.25f)
+    return lerp(colors.onSurfaceVariant, colors.onSurface, if (ai.antigem.theme.isAppInDarkTheme()) 0.45f else 0.48f)
 }
 
 private fun compactPermissionLabel(label: String): String = when (label) {
@@ -769,7 +767,8 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             rows.forEach { (title, entries) ->
                 if (title.isNotBlank()) {
-                    Text(title, style = resetStyle, color = colors.onSurfaceVariant)
+                    val secondaryColor = composerPanelSecondaryTextColor()
+                    Text(title, style = resetStyle, color = secondaryColor)
                 }
                 entries.forEach { entry ->
                     if (horizontal) {
@@ -779,13 +778,13 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(entry.window.label, Modifier.width(labelWidth), style = labelStyle,
-                                color = colors.onSurfaceVariant, maxLines = 1)
+                                color = secondaryColor, maxLines = 1)
                             ComposerQuotaTrack(entry.window, Modifier.weight(1f))
                             Text(entry.percent, Modifier.width(percentWidth), style = valueStyle,
                                 color = colors.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                             if (hasReset) {
                                 Text(entry.reset, Modifier.width(resetWidth), style = resetStyle,
-                                    color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                                    color = secondaryColor, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                             }
                         }
                     } else {
@@ -794,12 +793,12 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Text(entry.window.label, Modifier.weight(1f), style = labelStyle,
-                                    color = colors.onSurfaceVariant)
+                                    color = secondaryColor)
                                 Text(entry.percent, style = valueStyle, color = colors.onSurface)
                             }
                             ComposerQuotaTrack(entry.window, Modifier.fillMaxWidth())
                             if (entry.reset.isNotBlank()) {
-                                Text(entry.reset, style = resetStyle, color = colors.onSurfaceVariant)
+                                Text(entry.reset, style = resetStyle, color = secondaryColor)
                             }
                         }
                     }
