@@ -2153,7 +2153,10 @@ class DshBackendService(
 
     private fun updateTelemetry(sessionId: String, messages: List<ChatMessage>) {
         val usages = messages.mapNotNull { it.tokenUsage }
-        if (usages.isEmpty()) return
+        val transcript = activeTranscript
+        val hostWindow = transcript?.contextWindow
+        val hostOccupancy = transcript?.contextOccupancyTokens?.toLong()
+        if (usages.isEmpty() && hostWindow == null && hostOccupancy == null) return
         val now = System.currentTimeMillis()
         var totalIn = 0L
         var totalOut = 0L
@@ -2181,7 +2184,7 @@ class DshBackendService(
                 }
             }
         }
-        _sessionUsage.value = SessionUsageSummary(
+        if (usages.isNotEmpty()) _sessionUsage.value = SessionUsageSummary(
             conversationId = sessionId,
             totalInputTokens = totalIn,
             totalOutputTokens = totalOut,
@@ -2195,12 +2198,17 @@ class DshBackendService(
             source = MetricSource.EXACT,
             updatedAtMs = now
         )
-        val latest = usages.last()
-        val currentUsed = (latest.promptTokens + latest.cachedTokens + latest.cacheCreationTokens)
-            .takeIf { it > 0 } ?: latest.totalTokens
+        val latest = usages.lastOrNull()
+        val usageUsed = latest?.let {
+            (it.promptTokens + it.cachedTokens + it.cacheCreationTokens).takeIf { v -> v > 0 } ?: it.totalTokens
+        } ?: 0L
+        // contextPressure 投影 = 上次采样 + 之后的上下文增减，代表「下一次请求」的占用；
+        // 按消息 usage 拼出来的值在压缩或剪枝之后会停在旧数字上，看起来就不准。
+        val currentUsed = hostOccupancy ?: usageUsed
         val activeModelId = _selectedModelId.value.takeIf { it.isNotBlank() }
-        val maxCtx = _availableModels.value.firstOrNull { it.id == activeModelId }?.nativeMaxTokens
+        val catalogMax = _availableModels.value.firstOrNull { it.id == activeModelId }?.nativeMaxTokens
             ?.takeIf { it > 0 }
+        val maxCtx = hostWindow ?: catalogMax
         _contextState.value = ContextWindowState(
             currentTokens = if (currentUsed > 0) MetricValue.exact(currentUsed, now) else MetricValue.unknown(),
             maxContextTokens = if (maxCtx != null) MetricValue.exact(maxCtx, now) else MetricValue.unknown(),

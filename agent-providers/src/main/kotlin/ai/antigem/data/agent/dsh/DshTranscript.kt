@@ -74,6 +74,9 @@ class DshTranscript(
     private val attemptFirstTokenTimes = HashMap<String, Long>()
     private var turnStartedAtMs: Long? = null
     private var terminalPhase: AgentRunPhase = AgentRunPhase.IDLE
+    private var contextWindowTokens: Int? = null
+    private var contextPressureTokens: Int? = null
+    private var contextProjectedTokens: Int? = null
 
     private data class MutableToolDraft(
         val callId: String,
@@ -85,6 +88,12 @@ class DshTranscript(
         private set
 
     val isRunning: Boolean get() = running
+
+    /** 宿主申报的上下文窗口（来自 `request/context` 或 contextPressure 投影）。 */
+    val contextWindow: Int? get() = contextWindowTokens
+
+    /** 下一次请求的上下文占用；`projectedTokens` 已包含上次采样后的增减。 */
+    val contextOccupancyTokens: Int? get() = contextProjectedTokens ?: contextPressureTokens
     val sessionTitle: String? get() = title
     val currentPermissionPreset: String? get() = permissionPreset
 
@@ -127,6 +136,7 @@ class DshTranscript(
         goalState = DshExtensionsProtocol.decodeGoalState(values?.get("goal"))
         agentTeamState = DshExtensionsProtocol.decodeAgentTeamState(values?.get("agentTeam"))
         applyInboxProjection(values?.get("inbox") as? JsonObject)
+        applyContextPressureProjection(values?.get("contextPressure") as? JsonObject)
 
         val historyRecords = (snapshot["records"] as? JsonArray) ?: (snapshot["events"] as? JsonArray)
         historyRecords?.forEach { el ->
@@ -153,6 +163,13 @@ class DshTranscript(
         if (!running) terminalPhase = AgentRunPhase.IDLE
     }
 
+    private fun applyContextPressureProjection(obj: JsonObject?) {
+        if (obj == null) return
+        obj.int("contextWindow")?.takeIf { it > 0 }?.let { contextWindowTokens = it }
+        obj.int("pressureTokens")?.takeIf { it >= 0 }?.let { contextPressureTokens = it }
+        obj.int("projectedTokens")?.takeIf { it >= 0 }?.let { contextProjectedTokens = it }
+    }
+
     private fun applyInboxProjection(inboxObj: JsonObject?) {
         inbox["next-step"] = mutableListOf()
         inbox["next-turn"] = mutableListOf()
@@ -174,6 +191,9 @@ class DshTranscript(
 
         val data = (event["data"] as? JsonObject) ?: event
         when (event.str("type")) {
+            "request/context" -> {
+                data.int("contextWindow")?.takeIf { it > 0 }?.let { contextWindowTokens = it }
+            }
             "turn/start" -> {
                 running = true
                 terminalPhase = AgentRunPhase.IDLE
