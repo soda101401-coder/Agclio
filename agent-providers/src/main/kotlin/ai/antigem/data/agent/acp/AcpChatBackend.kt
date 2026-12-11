@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -1499,7 +1500,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         mutableProviderProbes.value[probeCacheKey(runtimeId, providerId)]
 
     private fun cacheProbe(runtimeId: String, providerId: String, probe: Probe): Probe {
-        mutableProviderProbes.value = mutableProviderProbes.value + (probeCacheKey(runtimeId, providerId) to probe)
+        mutableProviderProbes.update { it + (probeCacheKey(runtimeId, providerId) to probe) }
         return probe
     }
 
@@ -1588,21 +1589,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return AcpCliAuthProbe.probeStatus(runtime, provider, mergedEnv, context = app)
     }
 
-    /**
-     * Fast-path auth status refresh for providers whose cached handshake is already known
-     * and whose auth state is determined from local CLI credentials/env rather than ACP `auth/status`.
-     * Avoids cold-spawning a PRoot Node/CLI process just to re-check login state.
-     */
-    suspend fun refreshCachedProbeAuth(provider: AcpProvider): Probe? = withContext(Dispatchers.IO) {
+    /** Recheck CLI credentials cheaply when they can confirm login; otherwise ask the native Agent. */
+    suspend fun refreshProviderAuth(provider: AcpProvider): Probe = withContext(Dispatchers.IO) {
         val runtime = RuntimeEnvironments.current(app)
-        if (executionUnavailable(runtime) != null) return@withContext null
-        val cached = cachedProbe(runtime.id, provider.id) ?: return@withContext null
-        if (cached.supportsProtocolAuthStatus) return@withContext null
-        val fallback = AcpCliAuthProbe.probeStatus(runtime, provider, provider.environment, context = app)
-            ?: return@withContext cached
-        val updated = cached.copy(
-            authState = fallback.state,
-            accountLabel = fallback.accountLabel?.takeIf { fallback.state.equals("authenticated", ignoreCase = true) },
+        executionUnavailable(runtime)?.let { error(it) }
+        val updated = refreshAcpAuthStatus(
+            cached = cachedProbe(runtime.id, provider.id),
+            checkCli = { AcpCliAuthProbe.probeStatus(runtime, provider, provider.environment, context = app) },
+            checkNative = { nativeProviderProbe(runtime, provider) },
         )
         cacheProbe(runtime.id, provider.id, updated)
     }
@@ -1610,9 +1604,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     suspend fun probe(provider: AcpProvider): Probe = withContext(Dispatchers.IO) {
         val runtime = RuntimeEnvironments.current(app)
         executionUnavailable(runtime)?.let { error(it) }
+        cacheProbe(runtime.id, provider.id, nativeProviderProbe(runtime, provider))
+    }
+
+    private suspend fun nativeProviderProbe(runtime: RuntimeEnvironment, provider: AcpProvider): Probe {
         val result = nativeAccountOperation(runtime, provider, provider.directory, "probe")
-        val fallback = resolveCliFallback(runtime, provider, result)
-        cacheProbe(runtime.id, provider.id, parseProbeResult(result, fallback))
+        return parseProbeResult(result, resolveCliFallback(runtime, provider, result))
     }
 
     suspend fun signInProvider(

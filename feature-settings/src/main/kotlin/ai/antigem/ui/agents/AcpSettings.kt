@@ -1298,6 +1298,7 @@ private fun AcpAccountDialog(
     var operation by remember(provider.id) { mutableStateOf<Job?>(null) }
     var busy by remember(provider.id) { mutableStateOf(probe == null) }
     var signingIn by remember(provider.id) { mutableStateOf(false) }
+    var pendingResumeRefresh by remember(provider.id, runtime.id) { mutableStateOf(false) }
     var loginAttempt by remember(provider.id) { mutableStateOf<String?>(null) }
     var busyLabel by remember(provider.id) { mutableStateOf("正在检测 ACP 握手与登录状态…") }
     var error by remember(provider.id) { mutableStateOf<String?>(null) }
@@ -1355,22 +1356,9 @@ private fun AcpAccountDialog(
         }
     }
 
-    fun refreshProbe(forceHandshake: Boolean = true, fallbackHandshakeIfUnauthed: Boolean = false) {
-        if (!forceHandshake && probe != null && probe?.supportsProtocolAuthStatus == false) {
-            operation?.cancel()
-            operation = scope.launch {
-                val fast = runCatching { backend.refreshCachedProbeAuth(provider) }.getOrNull()
-                if (fast != null) probe = fast
-                if (fallbackHandshakeIfUnauthed && !fast?.authState.equals("authenticated", ignoreCase = true)) {
-                    launchAction("正在验证登录状态…") {
-                        probe = backend.probe(provider)
-                    }
-                }
-            }
-            return
-        }
+    fun refreshProbe(forceHandshake: Boolean = true) {
         launchAction("正在检测 ACP 握手与登录状态…") {
-            probe = backend.probe(provider)
+            probe = if (forceHandshake) backend.probe(provider) else backend.refreshProviderAuth(provider)
         }
     }
 
@@ -1396,7 +1384,13 @@ private fun AcpAccountDialog(
         refreshProbe(forceHandshake = probe == null)
     }
     OnAppResume {
-        if (!busy && terminal == null) refreshProbe(forceHandshake = false)
+        if (terminal == null) pendingResumeRefresh = true
+    }
+    LaunchedEffect(pendingResumeRefresh, busy, terminal) {
+        if (pendingResumeRefresh && !busy && terminal == null) {
+            pendingResumeRefresh = false
+            refreshProbe(forceHandshake = false)
+        }
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -1539,6 +1533,8 @@ private fun AcpAccountDialog(
                                                     loginUrl = url
                                                 }
                                             }
+                                            // A browser return can precede the final account response.
+                                            pendingResumeRefresh = !probe?.authState.equals("authenticated", ignoreCase = true)
                                         }
                                     }
                                 )
@@ -1646,7 +1642,7 @@ private fun AcpAccountDialog(
         fun closeTerminal() {
             session.close()
             terminal = null
-            refreshProbe(forceHandshake = false, fallbackHandshakeIfUnauthed = true)
+            refreshProbe(forceHandshake = false)
         }
         DsContentDialog(
             onDismiss = ::closeTerminal,
