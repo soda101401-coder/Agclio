@@ -130,7 +130,7 @@ object ConversationExportHelper {
 
             return Triple(itemUri, mimeType, fileName)
         } catch (e: Exception) {
-            Log.e(TAG, "Failed saving to AntiGem/Exports: ${e.message}", e)
+            Log.e(TAG, "Failed saving to Agclio/Exports: ${e.message}", e)
             return Triple(null, mimeType, fileName)
         }
     }

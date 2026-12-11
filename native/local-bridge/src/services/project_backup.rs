@@ -648,7 +648,7 @@ pub(crate) fn run_bootstrap(args: &[String]) -> io::Result<()> {
         }
     }
     let stamp = chrono::Utc::now().format("%Y-%m-%d-%H-%M-%S").to_string();
-    let default = format!("/sdcard/Download/Antigem/backups/bootrapz_{stamp}.zip");
+    let default = format!("/sdcard/Download/Agclio/backups/bootrapz_{stamp}.zip");
     let path = PathBuf::from(output.unwrap_or(&default));
     let path = if path.is_absolute() { path } else { env::current_dir()?.join(path) };
     let result = backup_bootstrap(&prefix, &home, &path, include_secrets)?;
@@ -663,7 +663,7 @@ pub(crate) fn run_chats(args: &[String], restore: bool) -> io::Result<()> {
     if args.len() > 2 { return Err(invalid("Expected ZIP path and optional password")); }
     let password = args.get(1).filter(|s| !s.is_empty()).map(String::as_str);
     let stamp = chrono::Utc::now().format("%Y-%m-%d-%H-%M-%S").to_string();
-    let default = format!("/sdcard/Download/Antigem/backups/agy_chats_backup_{stamp}.zip");
+    let default = format!("/sdcard/Download/Agclio/backups/agy_chats_backup_{stamp}.zip");
     let value = args.first().filter(|s| !s.is_empty());
     if restore {
         require_standalone_restore()?;
@@ -718,7 +718,7 @@ pub(crate) fn run(args: &[String]) -> io::Result<()> {
     let home = PathBuf::from(env::var_os("HOME").ok_or_else(|| invalid("HOME is required"))?);
     let temp = PathBuf::from(env::var_os("TMPDIR").unwrap_or_else(|| env::temp_dir().into_os_string()));
     let stamp = chrono::Utc::now().format("%Y-%m-%d-%H-%M-%S").to_string();
-    let default = format!("/sdcard/Download/Antigem/backups/projects_backup_{stamp}.zip");
+    let default = format!("/sdcard/Download/Agclio/backups/projects_backup_{stamp}.zip");
     let output = args.first().filter(|v| !v.is_empty()).map(String::as_str).unwrap_or(&default);
     let output = if Path::new(output).is_absolute() { PathBuf::from(output) } else { env::current_dir()?.join(output) };
     let mode = args.get(1).map(String::as_str).unwrap_or("git");

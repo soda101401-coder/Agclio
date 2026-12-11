@@ -197,7 +197,7 @@ fn index_text(items:&[Value])->String {
         let group=if field(m,"scope")=="project"{field(m,"project_dir")}else{"global"};
         groups.entry(group).or_default().push(m);
     }
-    let mut text=String::from("# AntiGem agent memory\n\nEvery memory, one line each: file · mode · description · last updated. Open a file to read it in full.\n");
+    let mut text=String::from("# Agclio agent memory\n\nEvery memory, one line each: file · mode · description · last updated. Open a file to read it in full.\n");
     if groups.is_empty(){text.push_str("\nNo memories saved yet.\n");}
     let ordered=groups.remove("global").into_iter().map(|v|("global",v)).chain(groups);
     for (g,mut list) in ordered {
@@ -836,7 +836,7 @@ fn memory_context(state: &SharedStoreState, body: &Value) -> Result<Value> {
     passive_scored.sort_by(|(sa, a), (sb, b)| sb.cmp(sa).then_with(|| b.updated.cmp(&a.updated)));
 
     let mut out = String::new();
-    out.push_str("[AntiGem agent memory: from the app, not written by the user. Shared by every agent and chat on this machine.]\n");
+    out.push_str("[Agclio agent memory: from the app, not written by the user. Shared by every agent and chat on this machine.]\n");
 
     let mut always_count = 0usize;
     let mut always_chars = 0usize;

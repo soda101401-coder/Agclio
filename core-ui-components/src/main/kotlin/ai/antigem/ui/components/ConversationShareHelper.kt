@@ -166,7 +166,7 @@ object ConversationShareHelper {
                 out.flush()
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed saving to Downloads/AntiGem/Exports: ${e.message}", e)
+            Log.e(TAG, "Failed saving to Downloads/Agclio/Exports: ${e.message}", e)
         }
         return fileName
     }
