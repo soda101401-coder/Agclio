@@ -16,7 +16,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,6 +34,7 @@ internal fun DshAgentPresetDialog(backend: DshChatBackend, onDismiss: () -> Unit
     val presets by backend.agentPresets.collectAsStateWithLifecycle()
     val activePreset by backend.activeAgentPreset.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    var selecting by remember { mutableStateOf(false) }
 
     DsContentDialog(onDismiss = onDismiss) {
         Column(
@@ -61,9 +65,19 @@ internal fun DshAgentPresetDialog(backend: DshChatBackend, onDismiss: () -> Unit
                             title = backend.agentPresetLabel(preset),
                             subtitle = preset.description.takeIf { it.isNotBlank() },
                             onClick = {
-                                scope.launch { backend.selectAgentPreset(preset.id) }
-                                onDismiss()
+                                if (!selecting) {
+                                    selecting = true
+                                    scope.launch {
+                                        try {
+                                            backend.selectAgentPreset(preset.id)
+                                            onDismiss()
+                                        } finally {
+                                            selecting = false
+                                        }
+                                    }
+                                }
                             },
+                            enabled = !selecting,
                             trailing = if (selected) {
                                 { DsSelectionCheck() }
                             } else {
