@@ -6,6 +6,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -35,6 +36,21 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
     var tone by remember { mutableStateOf(DsStatusTone.WARNING) }
     var discard by remember { mutableStateOf(false) }
     var reset by remember { mutableStateOf(false) }
+    var builtIn by remember { mutableStateOf<List<CodexChatBackend.PromptSection>?>(null) }
+    var builtInError by remember { mutableStateOf<String?>(null) }
+    var builtInLoading by remember { mutableStateOf(false) }
+    var expandedSection by remember { mutableStateOf(-1) }
+    fun loadBuiltIn() {
+        if (builtInLoading) return
+        builtInLoading = true
+        builtInError = null
+        scope.launch {
+            backend.promptInputSections(target)
+                .onSuccess { builtIn = it; expandedSection = -1 }
+                .onFailure { builtInError = it.message ?: "无法读取 Codex 内置指令" }
+            builtInLoading = false
+        }
+    }
     val selected = snapshot?.fields?.firstOrNull { it.key == selectedKey }
     val dirty = selected?.let { draft != it.userValue.orEmpty() } == true
     val canEdit = selected?.let { !it.flag || it.reported } == true
@@ -143,6 +159,45 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                         onClick = { draft = field.userValue.orEmpty() })
                     DsButton(text = "恢复原生默认", kind = DsButtonKind.SECONDARY,
                         enabled = !busy && canEdit && field.userValue != null, onClick = { reset = true })
+                }
+            }
+        }
+        ai.antigem.ui.settings.SettingsSection(title = "内置指令（只读）") {
+            SettingsContentCard {
+                Text(
+                    "Codex 的基础指令编译在 CLI 二进制里，配置层读不到；下面直接渲染模型实际收到的提示词。修改内置内容不在支持范围内，如需覆盖请用上方 developer_instructions。",
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                DsButton(
+                    text = if (builtIn == null) "读取内置指令" else "重新读取",
+                    kind = DsButtonKind.SECONDARY,
+                    enabled = !builtInLoading,
+                    onClick = { loadBuiltIn() }
+                )
+                if (builtInLoading) DsLoadingRow("正在渲染 Codex 提示词…")
+                builtInError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                builtIn?.forEachIndexed { index, section ->
+                    DsHairlineDivider()
+                    val open = expandedSection == index
+                    DsSettingsRow(
+                        title = "${section.role} · 第 ${index + 1} 段",
+                        subtitle = "${section.text.length} 字符",
+                        trailing = {
+                            Text(
+                                if (open) "收起" else "展开",
+                                style = AgclioDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        },
+                        showChevron = false,
+                        onClick = { expandedSection = if (open) -1 else index }
+                    )
+                    if (open) {
+                        SelectionContainer {
+                            Text(section.text, style = AgclioDesign.typography.rowSubtitle)
+                        }
+                    }
                 }
             }
         }

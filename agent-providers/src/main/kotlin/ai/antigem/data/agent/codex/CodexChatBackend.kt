@@ -2839,6 +2839,58 @@ class CodexChatBackend(
 
     data class NativeInstructionWrite(val settings: NativeInstructionSettings, val overridden: Boolean)
 
+    /** One model-visible prompt block Codex assembles, including its compiled-in instructions. */
+    data class PromptSection(val role: String, val text: String)
+
+    /**
+     * Codex compiles its base instructions into the CLI binary, so `config/read` cannot show
+     * them. `debug prompt-input` is the CLI's own way to render exactly what the model
+     * receives; this exposes that dump read-only.
+     */
+    suspend fun promptInputSections(target: String? = null): Result<List<PromptSection>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val runtime = ai.antigem.data.local.RuntimeEnvironments.current(application)
+                val exe = ai.antigem.data.local.RuntimeEnvironments.resolveManagedCli(runtime, "codex")
+                    ?: runtime.resolveExecutable("codex", runtime.homePath)
+                val dir = target?.takeIf { it.startsWith("/") && java.io.File(it).isDirectory }
+                    ?: runtime.homePath
+                val res = runtime.executeArgv(
+                    listOf(exe, "debug", "prompt-input"),
+                    timeoutSeconds = 90,
+                    workingDir = dir,
+                )
+                if (res.exitCode != 0) {
+                    error(res.output.trim().takeLast(400).ifBlank { "无法读取 Codex 内置指令" })
+                }
+                parsePromptSections(res.output)
+            }
+        }
+
+    private fun parsePromptSections(raw: String): List<PromptSection> {
+        val start = raw.indexOf('[')
+        val end = raw.lastIndexOf(']')
+        require(start >= 0 && end > start) { "Codex 未返回可解析的指令内容" }
+        val array = org.json.JSONArray(raw.substring(start, end + 1))
+        val sections = ArrayList<PromptSection>(array.length())
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            if (item.optString("type") != "message") continue
+            val content = item.opt("content")
+            val text = when (content) {
+                is String -> content
+                is org.json.JSONArray -> (0 until content.length()).mapNotNull { i ->
+                    content.optJSONObject(i)?.optString("text")?.takeIf { part -> part.isNotBlank() }
+                }.joinToString("\n")
+                else -> ""
+            }
+            if (text.isNotBlank()) {
+                sections += PromptSection(item.optString("role").ifBlank { "developer" }, text)
+            }
+        }
+        return sections
+    }
+
     // The documented Codex config keys, not an independent prompt store.
     private val nativeInstructionKeys = linkedMapOf(
         "developer_instructions" to false,
