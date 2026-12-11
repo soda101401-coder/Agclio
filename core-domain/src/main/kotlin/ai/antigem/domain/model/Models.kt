@@ -3,7 +3,7 @@ package ai.antigem.domain.model
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
-enum class SupplementDelivery { SENDING, WAITING_FOR_AGENT, UNCONFIRMED }
+enum class SupplementDelivery { SENDING, WAITING_FOR_AGENT, UNCONFIRMED, REQUEUED }
 
 enum class MessageRole {
     USER,

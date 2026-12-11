@@ -39,6 +39,7 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ModelFamily
 import ai.antigem.domain.model.QueuedMessage
 import ai.antigem.domain.model.SessionUsageSummary
+import ai.antigem.domain.model.SupplementDelivery
 import ai.antigem.domain.model.ToolCall
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1805,7 +1806,10 @@ class CodexChatBackend(
             _goalError.value = null
             _goalLoaded.value = false
         }
-        if (left != null && left != id && transcript.isTurnActive && !left.startsWith("codex-new-")) shadows[left] = transcript
+        if (left != null && left != id && !left.startsWith("codex-new-") &&
+            (transcript.isTurnActive || (transcript.hasPendingSupplements && shadows.size < MAX_SHADOWS))) {
+            shadows[left] = transcript
+        }
         transcript = id?.let { shadows.remove(it) } ?: CodexTranscript(id.orEmpty(), application)
         transcript.threadId = id.orEmpty()
         attachedId = id
@@ -3964,6 +3968,8 @@ class CodexChatBackend(
 
     private var queueRefreshJob: Job? = null
     private var queueReadSequence = 0L
+    // Last visible queue, only for immediate local feedback. Re-read the input before mutating it.
+    private var queueClientIds: Pair<String, Map<String, String>>? = null
 
     private suspend fun readNativeQueue(threadId: String, capturedBinding: RustCodexRuntime.Binding? = null): Result<List<JsonObject>> = runCatching {
         val binding = capturedBinding ?: client.captureLocalBinding(threadId)
@@ -3987,6 +3993,11 @@ class CodexChatBackend(
         val entries = readNativeQueue(threadId, binding).getOrNull() ?: return
         if (sequence != queueReadSequence || attachedId != threadId || wantedId != threadId) return
         if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) return
+        val clientIds = entries.mapNotNull { q ->
+            val id = q.str("id") ?: return@mapNotNull null
+            id to (q.str("clientUserMessageId")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null)
+        }.toMap()
+        queueClientIds = threadId to clientIds
         _queuedMessages.value = entries.mapNotNull { q ->
             val id = q.str("id") ?: return@mapNotNull null
             val parts = q.a("input").orEmpty().mapNotNull { it.obj() }
@@ -3996,13 +4007,17 @@ class CodexChatBackend(
                 attachmentCount = parts.count { it.str("type") != "text" }
             )
         }
+        if (transcript.reconcileRequeuedSupplements(clientIds.values.toSet())) emitNow()
     }
 
     /** "Send now": the queued message joins the running turn (Codex reads it at its next step) instead of waiting. */
     fun sendQueuedNow(id: String) {
-        val tid = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id ?: return
+        val tid = store.currentConversation.value?.takeIf { isFocusedNativeChat(it) }?.id ?: return
+        val expectedHost = AuthPreferences.currentBridgeHttpUrl
+        val expectedLocal = RustCodexRuntime.managesLocal(application)
         backendScope.launch(worker) {
-            if (attachedId != tid || wantedId != tid || _queuedMessages.value.none { it.id == id }) return@launch
+            if (attachedId != tid || wantedId != tid) return@launch
+            val entry = _queuedMessages.value.singleOrNull { it.id == id } ?: return@launch
             val turnId = transcript.activeTurnId
             if (turnId == null) {
                 client.rpc("thread/queue/start", buildJsonObject { put("threadId", tid); put("queuedSubmissionId", id) })
@@ -4010,46 +4025,110 @@ class CodexChatBackend(
                 refreshQueue(tid)
                 return@launch
             }
-            val item = readNativeQueue(tid).getOrElse {
+            val target = transcript
+            val clientId = queueClientIds?.takeIf { it.first == tid }?.second?.get(id)
+            if (clientId == null) {
+                _toasts.tryEmit("未确认待发送消息的原生标识，请查看最新队列。")
+                refreshQueue(tid)
+                return@launch
+            }
+            if (target.hasLocalSupplement(clientId)) return@launch
+            target.addLocalPrompt(clientId, entry.text,
+                List(entry.attachmentCount) { "attachment" }, startsTurn = false)
+            emitNow()
+
+            fun updateDelivery(delivery: SupplementDelivery) {
+                target.updateLocalSupplement(clientId, delivery)
+                if (transcript === target) emitNow()
+            }
+            fun removePreview() {
+                target.removeLocalSupplement(clientId)
+                if (transcript === target) emitNow()
+            }
+            val binding = try {
+                client.captureLocalBinding(tid)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                removePreview()
+                throw cancelled
+            } catch (error: Exception) {
+                removePreview()
+                _toasts.tryEmit("无法连接此 Codex 会话，原消息未移动：${error.message}")
+                return@launch
+            }
+            fun sameService(): Boolean = if (binding != null) {
+                expectedLocal && RustCodexRuntime.isActiveBinding(application, binding)
+            } else !expectedLocal && !RustCodexRuntime.managesLocal(application) && AuthPreferences.currentBridgeHttpUrl == expectedHost
+            fun sameTurn(): Boolean =
+                transcript === target && attachedId == tid && wantedId == tid && target.activeTurnId == turnId && sameService()
+
+            val item = readNativeQueue(tid, binding).getOrElse {
+                removePreview()
                 _toasts.tryEmit("无法读取待发送消息：${it.message}")
                 return@launch
-            }.firstOrNull { it.str("id") == id }
-            if (attachedId != tid || wantedId != tid || transcript.activeTurnId != turnId) {
-                _toasts.tryEmit("当前轮次已变化，消息仍保留在原生队列。")
-                refreshQueue(tid)
-                return@launch
-            }
+            }.firstOrNull { it.str("id") == id && it.str("clientUserMessageId") == clientId }
             val input = item.a("input")
-            if (item == null || input == null || input.isEmpty()) {
-                _toasts.tryEmit("待发送消息已变化，请查看最新队列。")
-                refreshQueue(tid)
+            if (item == null || input == null || input.isEmpty() || !sameTurn() || !target.hasLocalSupplement(clientId)) {
+                if (sameService()) refreshQueue(tid, binding)
+                removePreview()
+                _toasts.tryEmit("待发送消息或当前轮次已变化，未移动队列消息。")
                 return@launch
             }
-            val removed = client.rpc("thread/queue/delete", buildJsonObject { put("threadId", tid); put("queuedSubmissionId", id) })
-            if (removed.getOrNull().obj().str("deleted") != "true") {
-                _toasts.tryEmit(removed.exceptionOrNull()?.message ?: "该消息已不在队列中，请查看最新状态。")
-                refreshQueue(tid)
-                return@launch
-            }
-            client.rpc("turn/steer", buildJsonObject {
-                put("threadId", tid); put("expectedTurnId", turnId); put("input", input)
-                item.str("clientUserMessageId")?.let { put("clientUserMessageId", it) }
-            }).onFailure { error ->
-                if ((error is CodexRpcException && error.outcomeUnknown) || error is java.io.IOException) {
-                    _toasts.tryEmit("补充消息接收结果尚未确认，请查看对话，不要重复发送。")
-                } else {
-                    // A rejected steer can be restored to the native queue.
-                    client.rpc("thread/queue/add", buildJsonObject {
-                        put("threadId", tid); put("input", input)
-                        put("clientUserMessageId", item.str("clientUserMessageId") ?: ("agm_" + UUID.randomUUID()))
-                    }).onSuccess {
-                        _toasts.tryEmit("未能补充到当前轮次，已重新加入 Codex 队列。")
-                    }.onFailure {
-                        _toasts.tryEmit("补充消息未发送，重新入队结果未确认：${it.message}")
+            val nativeParts = input.mapNotNull { it.obj() }
+            target.updateLocalSupplement(
+                clientId, SupplementDelivery.SENDING,
+                text = nativeParts.filter { it.str("type") == "text" }.joinToString("\n") { it.str("text").orEmpty() },
+                attachmentNames = nativeParts.filter { it.str("type") != "text" }.map { part ->
+                    part.str("path")?.substringAfterLast('/') ?: part.str("name") ?: "attachment"
+                }
+            )
+            emitNow()
+            var settled = false
+            try {
+                val removed = client.rpc("thread/queue/delete", buildJsonObject {
+                    put("threadId", tid); put("queuedSubmissionId", id)
+                }, binding = binding)
+                if (removed.getOrNull().obj().str("deleted") != "true") {
+                    if (removed.isSuccess) {
+                        if (sameService()) refreshQueue(tid, binding)
+                        removePreview()
+                    } else updateDelivery(SupplementDelivery.UNCONFIRMED)
+                    _toasts.tryEmit("未确认移出队列，请核对消息状态。")
+                    settled = true
+                    return@launch
+                }
+
+                // A confirmed deletion owns this input. On a definite rejection restore it once
+                // to the same native queue; a transport failure is not proof of rejection.
+                val result = if (sameService() && target.activeTurnId == turnId) {
+                    client.rpc("turn/steer", buildJsonObject {
+                        put("threadId", tid); put("expectedTurnId", turnId); put("input", input)
+                        put("clientUserMessageId", clientId)
+                        item["responsesapiClientMetadata"]?.let { put("responsesapiClientMetadata", it) }
+                    }, binding = binding)
+                } else null
+                val error = result?.exceptionOrNull()
+                when {
+                    result?.isSuccess == true -> updateDelivery(SupplementDelivery.WAITING_FOR_AGENT)
+                    sameService() && (result == null || (error is CodexRpcException && !error.outcomeUnknown)) -> {
+                        val restored = client.rpc("thread/queue/add", buildJsonObject {
+                            put("threadId", tid); put("input", input); put("clientUserMessageId", clientId)
+                            item["responsesapiClientMetadata"]?.let { put("responsesapiClientMetadata", it) }
+                        }, binding = binding)
+                        if (restored.isSuccess) {
+                            updateDelivery(SupplementDelivery.REQUEUED)
+                            _toasts.tryEmit("未能补充到当前轮次，已重新加入 Codex 队列。")
+                        } else updateDelivery(SupplementDelivery.UNCONFIRMED)
+                    }
+                    else -> {
+                        updateDelivery(SupplementDelivery.UNCONFIRMED)
+                        _toasts.tryEmit("补充消息接收结果尚未确认，请查看对话，不要重复发送。")
                     }
                 }
+                settled = true
+            } finally {
+                if (!settled) updateDelivery(SupplementDelivery.UNCONFIRMED)
+                if (sameService() && attachedId == tid && wantedId == tid) refreshQueue(tid, binding)
             }
-            refreshQueue(tid)
         }
     }
 

@@ -19,6 +19,7 @@ import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.FileDiffEntry
 import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.SupplementDelivery
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.MetricValue
 import ai.antigem.data.agent.SessionUsageAccumulator
@@ -110,10 +111,11 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
     }
 
     /** A prompt sent from the app that Codex has not shown as a user message yet. */
-    class LocalPrompt(
+    private data class LocalPrompt(
         val clientId: String, val text: String, val attachmentNames: List<String>, val created: Long,
         /** Images sent with it, shown as previews until Codex confirms the message. */
-        val images: List<ai.antigem.domain.model.ChatAttachment> = emptyList()
+        val images: List<ai.antigem.domain.model.ChatAttachment> = emptyList(),
+        val supplementDelivery: SupplementDelivery? = null
     )
 
     /** A question Codex asked (`item/tool/requestUserInput`), answered in the chat's question card. */
@@ -159,6 +161,7 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
     val activeTurnId: String? get() = turns.values.lastOrNull { it.status == "inProgress" }?.id
 
     val isEmpty get() = turns.isEmpty() && localPrompts.isEmpty()
+    val hasPendingSupplements get() = localPrompts.values.any { it.supplementDelivery != null }
 
     fun reset(id: String) {
         cachedUsageSummary = null
@@ -327,9 +330,32 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
         clientId: String, text: String, attachmentNames: List<String>, startsTurn: Boolean,
         images: List<ai.antigem.domain.model.ChatAttachment> = emptyList()
     ) {
-        localPrompts[clientId] = LocalPrompt(clientId, text, attachmentNames, System.currentTimeMillis(), images)
+        localPrompts[clientId] = LocalPrompt(
+            clientId, text, attachmentNames, System.currentTimeMillis(), images,
+            if (startsTurn) null else SupplementDelivery.SENDING
+        )
         if (startsTurn) awaitingStart = true
     }
+
+    fun hasLocalSupplement(clientId: String) = localPrompts[clientId]?.supplementDelivery != null
+
+    fun updateLocalSupplement(clientId: String, delivery: SupplementDelivery, text: String? = null,
+        attachmentNames: List<String>? = null) {
+        val current = localPrompts[clientId]?.takeIf { it.supplementDelivery != null } ?: return
+        localPrompts[clientId] = current.copy(
+            supplementDelivery = delivery, text = text ?: current.text,
+            attachmentNames = attachmentNames ?: current.attachmentNames
+        )
+    }
+
+    fun removeLocalSupplement(clientId: String) {
+        if (hasLocalSupplement(clientId)) localPrompts.remove(clientId)
+    }
+
+    fun reconcileRequeuedSupplements(queuedClientIds: Set<String>): Boolean =
+        localPrompts.entries.removeAll { (key, value) ->
+            key in queuedClientIds && value.supplementDelivery == SupplementDelivery.REQUEUED
+        }
 
     fun removeLocalPrompt(clientId: String) {
         localPrompts.remove(clientId)
@@ -759,7 +785,8 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
             val (text, files) = ai.antigem.data.files.AttachedFiles.extract(lp.text, "local_" + lp.clientId)
             out.add(ChatMessage(id = "local_" + lp.clientId, conversationId = conversationId, role = MessageRole.USER,
                 content = text + transcriptAttachmentSuffix(lp.attachmentNames), attachments = lp.images + files, createdAt = lp.created,
-                checkpointKey = lp.clientId))
+                checkpointKey = lp.clientId, isSupplement = lp.supplementDelivery != null,
+                supplementDelivery = lp.supplementDelivery))
         }
         for ((at, e) in errorCards) {
             out.add(ChatMessage(id = "err_$at", conversationId = conversationId, role = MessageRole.ASSISTANT,

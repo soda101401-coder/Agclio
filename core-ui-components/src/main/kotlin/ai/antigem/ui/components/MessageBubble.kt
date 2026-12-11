@@ -350,6 +350,7 @@ fun UserMessageBubble(
                                     ai.antigem.domain.model.SupplementDelivery.SENDING -> R.string.chat_supplement_sending
                                     ai.antigem.domain.model.SupplementDelivery.WAITING_FOR_AGENT -> R.string.chat_supplement_waiting
                                     ai.antigem.domain.model.SupplementDelivery.UNCONFIRMED -> R.string.chat_supplement_unconfirmed
+                                    ai.antigem.domain.model.SupplementDelivery.REQUEUED -> R.string.chat_supplement_requeued
                                     null -> R.string.chat_supplement_received
                                 }
                             ),
