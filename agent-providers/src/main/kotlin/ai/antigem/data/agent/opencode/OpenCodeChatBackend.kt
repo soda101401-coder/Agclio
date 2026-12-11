@@ -1694,24 +1694,13 @@ class OpenCodeChatBackend(
     private fun saveCachedModels(origin: String, models: List<AiModel>, defaultId: String?) {
         if (models.isEmpty()) return
         runCatching {
-            val arr = org.json.JSONArray()
-            models.take(120).forEach { m ->
-                arr.put(
-                    org.json.JSONObject()
-                        .put("id", m.id)
-                        .put("name", m.displayName)
-                        .put("family", m.family.name)
-                        .put("desc", m.description)
-                        .put("base", m.baseName)
-                        .put("thinking", m.supportsThinking)
-                        .put("images", m.supportsImages == true)
-                        .put("def", m.id == defaultId)
-                )
+            val normalized = models.take(120).map { m ->
+                if (defaultId != null) m.copy(isDefault = m.id == defaultId) else m
             }
-            val payload = org.json.JSONObject()
-                .put("defaultId", defaultId ?: "")
-                .put("models", arr)
-                .toString()
+            val payload = kotlinx.serialization.json.buildJsonObject {
+                put("defaultId", kotlinx.serialization.json.JsonPrimitive(defaultId ?: ""))
+                put("models", ai.antigem.data.agent.AgentModelCatalogCache.encodeModels(normalized, maxCount = 120))
+            }.toString()
             catalogCachePrefs.edit().putString("catalog:$origin", payload).apply()
         }
     }
@@ -1720,28 +1709,20 @@ class OpenCodeChatBackend(
         if (_availableModels.value.isNotEmpty()) return
         runCatching {
             val raw = catalogCachePrefs.getString("catalog:$origin", null) ?: return
-            val root = org.json.JSONObject(raw)
-            val savedDefault = root.optString("defaultId").takeIf { it.isNotBlank() }
-            val arr = root.optJSONArray("models") ?: return
-            val restored = buildList {
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
-                    val family = runCatching {
-                        ai.antigem.domain.model.ModelFamily.valueOf(o.optString("family", "OTHER"))
-                    }.getOrDefault(ai.antigem.domain.model.ModelFamily.OTHER)
-                    add(
-                        AiModel(
-                            id = id,
-                            displayName = o.optString("name", id),
-                            family = family,
-                            description = o.optString("desc", ""),
-                            isDefault = o.optBoolean("def", false) || id == savedDefault,
-                            key = id,
-                            baseName = o.optString("base", ""),
-                            supportsThinking = o.optBoolean("thinking", false),
-                            supportsImages = o.optBoolean("images", false)
-                        )
+            val root = ai.antigem.data.agent.AgentModelCatalogCache.parseElement(raw)
+                ?.let { with(ai.antigem.data.agent.AgentModelCatalogCache) { it.asJsonObjectOrNull() } }
+                ?: return
+            val savedDefault = with(ai.antigem.data.agent.AgentModelCatalogCache) {
+                root.stringValue("defaultId")?.takeIf { it.isNotBlank() }
+            }
+            val arr = with(ai.antigem.data.agent.AgentModelCatalogCache) { root.arrayValue("models") } ?: return
+            val restored = arr.mapNotNull { item ->
+                with(ai.antigem.data.agent.AgentModelCatalogCache) { item.asJsonObjectOrNull() }?.let { obj ->
+                    ai.antigem.data.agent.AgentModelCatalogCache.decodeModel(
+                        obj = obj,
+                        defaultFamily = ai.antigem.domain.model.ModelFamily.OTHER,
+                        defaultKey = { it },
+                        defaultModelId = savedDefault,
                     )
                 }
             }

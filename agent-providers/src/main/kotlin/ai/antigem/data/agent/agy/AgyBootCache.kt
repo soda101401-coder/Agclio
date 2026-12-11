@@ -1,10 +1,14 @@
 package ai.antigem.data.agent.agy
 
+import ai.antigem.data.agent.AgentModelCatalogCache
+import ai.antigem.data.agent.AgentModelCatalogCache.arrayValue
+import ai.antigem.data.agent.AgentModelCatalogCache.asJsonObjectOrNull
+import ai.antigem.data.agent.AgentModelCatalogCache.stringValue
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelFamily
 import android.content.Context
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * Lightweight SharedPreferences boot cache for AGY so the chat UI can display
@@ -23,64 +27,31 @@ internal class AgyBootCache(context: Context) {
     fun saveCatalog(origin: String, models: List<AiModel>, selectedModelId: String) {
         if (models.isEmpty()) return
         runCatching {
-            val arr = JSONArray()
-            models.take(MAX_CACHED_MODELS).forEach { m ->
-                arr.put(
-                    JSONObject()
-                        .put("id", m.id)
-                        .put("displayName", m.displayName)
-                        .put("family", m.family.name)
-                        .put("supportsThinking", m.supportsThinking)
-                        .put("description", m.description)
-                        .put("isDefault", m.isDefault)
-                        .put("key", m.key)
-                        .put("baseName", m.baseName)
-                        .put("tier", m.tier ?: JSONObject.NULL)
-                        .put("supportsImages", m.supportsImages ?: JSONObject.NULL)
-                        .put("nativeMaxTokens", m.nativeMaxTokens ?: JSONObject.NULL)
-                        .put("nativeMaxOutputTokens", m.nativeMaxOutputTokens ?: JSONObject.NULL)
-                )
+            val root = buildJsonObject {
+                put("selectedModelId", selectedModelId)
+                put("models", AgentModelCatalogCache.encodeModels(models, MAX_CACHED_MODELS))
             }
-            val root = JSONObject()
-                .put("selectedModelId", selectedModelId)
-                .put("models", arr)
             prefs.edit().putString("catalog:$origin", root.toString()).apply()
         }
     }
 
     fun loadCatalog(origin: String): CachedCatalog? = runCatching {
         val raw = prefs.getString("catalog:$origin", null) ?: return null
-        val root = JSONObject(raw)
-        val arr = root.optJSONArray("models") ?: return null
-        val models = buildList {
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
-                val family = runCatching {
-                    ModelFamily.valueOf(o.optString("family", ModelFamily.GEMINI.name))
-                }.getOrDefault(ModelFamily.GEMINI)
-                add(
-                    AiModel(
-                        id = id,
-                        displayName = o.optString("displayName", id),
-                        family = family,
-                        supportsThinking = o.optBoolean("supportsThinking", false),
-                        description = o.optString("description", ""),
-                        isDefault = o.optBoolean("isDefault", false),
-                        key = o.optString("key", ""),
-                        baseName = o.optString("baseName", ""),
-                        tier = if (o.isNull("tier")) null else o.optString("tier").takeIf { it.isNotBlank() },
-                        supportsImages = if (o.isNull("supportsImages")) null else o.optBoolean("supportsImages"),
-                        nativeMaxTokens = if (o.isNull("nativeMaxTokens")) null else o.optInt("nativeMaxTokens").takeIf { it > 0 },
-                        nativeMaxOutputTokens = if (o.isNull("nativeMaxOutputTokens")) null else o.optInt("nativeMaxOutputTokens").takeIf { it > 0 }
-                    )
+        val root = AgentModelCatalogCache.parseElement(raw)?.asJsonObjectOrNull() ?: return null
+        val arr = root.arrayValue("models") ?: return null
+        val models = arr.mapNotNull { item ->
+            item.asJsonObjectOrNull()?.let { obj ->
+                AgentModelCatalogCache.decodeModel(
+                    obj = obj,
+                    defaultFamily = ModelFamily.GEMINI,
+                    defaultKey = { "" },
                 )
             }
         }
         if (models.isEmpty()) return null
         CachedCatalog(
             models = models,
-            selectedModelId = root.optString("selectedModelId", "")
+            selectedModelId = root.stringValue("selectedModelId").orEmpty()
         )
     }.getOrNull()
 
