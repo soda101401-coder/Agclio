@@ -611,9 +611,9 @@ object LinuxEnvironmentManager {
         else RegistryTransportFailure(host, cause)
 
     private suspend fun <T> withRegistryResponse(request: Request, metadata: Boolean = false,
-        metadataTimeout: Long = 10, block: suspend (okhttp3.Response) -> T): T {
+        metadataTimeout: Long = 10, transfer: LinuxMirrorTransfer? = null, block: suspend (okhttp3.Response) -> T): T {
         val job = checkNotNull(currentCoroutineContext()[Job])
-        val call = http.newCall(request)
+        val call = (transfer?.client ?: http).newCall(request)
         if (metadata) call.timeout().timeout(metadataTimeout, TimeUnit.SECONDS)
         synchronized(lock) {
             job.ensureActive()
@@ -628,6 +628,7 @@ object LinuxEnvironmentManager {
             return response.use { block(it) }
         } catch (failure: IOException) {
             job.ensureActive()
+            transfer?.recordFailure(failure)
             throw failure
         } finally {
             synchronized(lock) { if (activeCalls[job] === call) activeCalls.remove(job) }
@@ -646,9 +647,9 @@ object LinuxEnvironmentManager {
             "https://docker.1ms.run/openapi/v1/auth/token?service=docker.1ms.run&scope=repository:$repo:pull"),
     )
 
-    private suspend fun fetchToken(source: RegistrySource): String? {
+    private suspend fun fetchToken(source: RegistrySource, transfer: LinuxMirrorTransfer): String? {
         val url = source.tokenUrl ?: return null
-        return JSONObject(String(readSmall(url), Charsets.UTF_8)).getString("token")
+        return JSONObject(String(readSmall(url, transfer = transfer), Charsets.UTF_8)).getString("token")
     }
 
     private suspend fun provision(context: Context, distro: LinuxTerminalRuntime, stage: Path): String {
@@ -663,29 +664,28 @@ object LinuxEnvironmentManager {
         }
         val domesticMinimal = LinuxImageSources.domestic(distro)
         val domesticFallback = LinuxImageSources.domesticLxcFallback(distro)
-        val routes: List<suspend () -> Pair<String, String?>> = if (domestic) buildList {
-            if (domesticMinimal.isNotEmpty()) {
-                add { provisionArchives(context, distro, stage, domesticMinimal) }
+        val routes: List<suspend (LinuxMirrorTransfer) -> Pair<String, String?>> = buildList {
+            val domesticRoutes: List<suspend (LinuxMirrorTransfer) -> Pair<String, String?>> = buildList {
+                val (major, other) = domesticMinimal.partition { it.label in setOf("Aliyun", "Huawei Cloud") }
+                if (major.isNotEmpty()) add { provisionArchives(context, distro, stage, major, it) }
+                add { provisionRegistry(context, distro, stage, localRegistries, it) to null }
+                if (other.isNotEmpty()) add { provisionArchives(context, distro, stage, other, it) }
+                add { provisionArchives(context, distro, stage, domesticFallback, it) }
             }
-            add { provisionRegistry(context, distro, stage, localRegistries) to null }
-            add { provisionArchives(context, distro, stage, domesticFallback) }
-            add { provisionRegistry(context, distro, stage, globalRegistries) to null }
-            add { provisionArchives(context, distro, stage, LinuxImageSources.international(distro)) }
-        } else buildList {
-            add { provisionRegistry(context, distro, stage, globalRegistries) to null }
-            add { provisionArchives(context, distro, stage, LinuxImageSources.international(distro)) }
-            if (domesticMinimal.isNotEmpty()) {
-                add { provisionArchives(context, distro, stage, domesticMinimal) }
-            }
-            add { provisionRegistry(context, distro, stage, localRegistries) to null }
+            val internationalRoutes: List<suspend (LinuxMirrorTransfer) -> Pair<String, String?>> = listOf(
+                { provisionRegistry(context, distro, stage, globalRegistries, it) to null },
+                { provisionArchives(context, distro, stage, LinuxImageSources.international(distro), it) },
+            )
+            addAll(if (domestic) domesticRoutes + internationalRoutes else internationalRoutes + domesticRoutes)
         }
-        var result: Pair<String, String?>? = null
         var last: Exception? = null
-        for (route in routes) {
+        suspend fun attempt(
+            route: suspend (LinuxMirrorTransfer) -> Pair<String, String?>,
+            transfer: LinuxMirrorTransfer,
+        ): Pair<String, String?>? {
             currentCoroutineContext().ensureActive()
-            try {
-                result = route()
-                break
+            return try {
+                route(transfer)
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
@@ -694,6 +694,24 @@ object LinuxEnvironmentManager {
                 android.util.Log.w("LinuxEnvironmentManager", "Image route failed", failure)
                 val root = stage.resolve("rootfs")
                 if (Files.exists(root, NOFOLLOW_LINKS)) deleteStage(root)
+                null
+            }
+        }
+        val fast = LinuxMirrorTransfer(http, fast = true)
+        val timedOut = mutableListOf<suspend (LinuxMirrorTransfer) -> Pair<String, String?>>()
+        var result: Pair<String, String?>? = null
+        for (route in routes) {
+            result = attempt(route, fast)
+            if (result != null) break
+            if (fast.takeTimeout()) timedOut += route
+        }
+        // One slow connection must not prevent trying other mirrors. If every fast
+        // route failed, retry only groups which timed out, in the original order.
+        if (result == null && timedOut.isNotEmpty()) {
+            val recovery = LinuxMirrorTransfer(http, fast = false)
+            for (route in timedOut) {
+                result = attempt(route, recovery)
+                if (result != null) break
             }
         }
         val (image, source) = result ?: throw (last ?: IOException("All image sources failed"))
@@ -702,7 +720,7 @@ object LinuxEnvironmentManager {
     }
 
     private suspend fun provisionRegistry(
-        context: Context, distro: LinuxTerminalRuntime, stage: Path, sources: List<RegistrySource>
+        context: Context, distro: LinuxTerminalRuntime, stage: Path, sources: List<RegistrySource>, transfer: LinuxMirrorTransfer
     ): String {
             val repo = "library/" + distro.image.substringBefore(':')
             val digest = distro.image.substringAfter('@')
@@ -719,14 +737,14 @@ object LinuxEnvironmentManager {
                 try {
                     val tok = if (source.tokenUrl != null) {
                         stage("${source.label} · authentication")
-                        fetchToken(source)
+                        fetchToken(source, transfer)
                     } else null
                     val registry = "${source.registryBase}/v2/$repo"
                     stage("${source.label} · image manifest")
-                    val m = verifiedJson("$registry/manifests/$digest", tok, digest, true)
+                    val m = verifiedJson("$registry/manifests/$digest", tok, digest, manifest = true, transfer = transfer)
                     val cfgDigest = m.getJSONObject("config").getString("digest")
                     stage("${source.label} · image configuration")
-                    val c = verifiedJson("$registry/blobs/$cfgDigest", tok, cfgDigest)
+                    val c = verifiedJson("$registry/blobs/$cfgDigest", tok, cfgDigest, transfer = transfer)
                     activeSource = source
                     token = tok
                     manifest = m
@@ -766,7 +784,7 @@ object LinuxEnvironmentManager {
                 val initialPct = (partial.length().coerceIn(0L, layer.second) * 100 / layer.second).toInt()
                 stage("${source.label} · connecting to layer storage", initialPct)
                 val sourceToken = try {
-                    if (source == chosen) token else fetchToken(source)
+                    if (source == chosen) token else fetchToken(source, transfer)
                 } catch (failure: IOException) {
                     lastLayerError = failure
                     continue
@@ -777,7 +795,7 @@ object LinuxEnvironmentManager {
                 try {
                     while (true) {
                         try {
-                            downloadVerified(layerUrl, sourceToken, layer.first, layer.second, archive) { percent ->
+                            downloadVerified(layerUrl, sourceToken, layer.first, layer.second, archive, transfer) { percent ->
                                 stage(if (resumed) "${source.label} · resuming layer" else "${source.label} · image layer", percent)
                             }
                             downloaded = true
@@ -786,7 +804,7 @@ object LinuxEnvironmentManager {
                             currentCoroutineContext().ensureActive()
                             // Only retry the same registry when it actually made progress;
                             // otherwise fail over immediately to the next mirror instead of stalling at 0%.
-                            if (resumed || partial.length() <= bytesBeforeSource) throw failure
+                            if (transfer.fast || resumed || partial.length() <= bytesBeforeSource) throw failure
                             resumed = true
                             val pct = (partial.length().coerceIn(0L, layer.second) * 100 / layer.second).toInt()
                             stage("${source.label} · reconnecting", pct)
@@ -838,20 +856,20 @@ object LinuxEnvironmentManager {
     }
 
 
-    private suspend fun resolveArchive(source: LinuxImageSources.Source): LinuxImageSources.Candidate {
+    private suspend fun resolveArchive(source: LinuxImageSources.Source, transfer: LinuxMirrorTransfer): LinuxImageSources.Candidate {
         val directory = source.base + source.directory
         val paths = if (source.rolling) LinuxImageSources.snapshots(
-            readSmall(directory, timeout = 5).toString(Charsets.UTF_8)).map { directory + it + "/" }
+            readSmall(directory, timeout = 5, transfer = transfer).toString(Charsets.UTF_8)).map { directory + it + "/" }
         else listOf(directory)
         var last: Exception? = null
         for (path in paths) {
             try {
-                val sha = LinuxImageSources.checksum(readSmall(path + source.checksum, timeout = 5).toString(Charsets.UTF_8), source.filename)
+                val sha = LinuxImageSources.checksum(readSmall(path + source.checksum, timeout = 5, transfer = transfer).toString(Charsets.UTF_8), source.filename)
                     ?: throw IOException("Missing or ambiguous SHA-256")
                 val url = path + source.filename
                 val started = System.nanoTime()
                 val req = request(url).newBuilder().header("Range", "bytes=0-262143").build()
-                return withRegistryResponse(req, metadata = true, metadataTimeout = 6) { response ->
+                return withRegistryResponse(req, metadata = true, metadataTimeout = 6, transfer = transfer) { response ->
                     val body = response.body ?: throw IOException("Missing archive")
                     val size = when (response.code) {
                         206 -> {
@@ -881,14 +899,14 @@ object LinuxEnvironmentManager {
     }
 
     private suspend fun provisionArchives(context: Context, distro: LinuxTerminalRuntime, stage: Path,
-        sources: List<LinuxImageSources.Source>): Pair<String, String?> {
+        sources: List<LinuxImageSources.Source>, transfer: LinuxMirrorTransfer): Pair<String, String?> {
         if (sources.isEmpty()) throw IOException("No configured image archive sources")
         update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, detail = "Testing image sources"))
         val candidates = coroutineScope {
             val channel = Channel<LinuxImageSources.Candidate?>(sources.size)
             val probeJobs = sources.map { source ->
                 launch(Dispatchers.IO) {
-                    val result = try { resolveArchive(source) }
+                    val result = try { resolveArchive(source, transfer) }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (failure: Exception) {
                         currentCoroutineContext().ensureActive()
@@ -907,11 +925,11 @@ object LinuxEnvironmentManager {
                     completed++
                     if (item != null) collected += item
                 }
-                // Phase 2: once one fast mirror responds, wait at most 1.2s for other fast mirrors instead of blocking on slow timeouts
+                // Phase 2: once one fast mirror responds, wait at most 1s for other fast mirrors instead of blocking on slow timeouts
                 if (collected.isNotEmpty() && completed < sources.size) {
-                    val deadlineMs = System.currentTimeMillis() + 1_200L
+                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1)
                     while (completed < sources.size) {
-                        val remainingMs = deadlineMs - System.currentTimeMillis()
+                        val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
                         if (remainingMs <= 0L) break
                         val got = withTimeoutOrNull(remainingMs) {
                             val item = channel.receive()
@@ -922,8 +940,14 @@ object LinuxEnvironmentManager {
                         if (got == null) break
                     }
                 }
+                if (completed < sources.size) transfer.markStalled()
             } finally {
-                probeJobs.forEach { it.cancel() }
+                synchronized(lock) {
+                    probeJobs.forEach { job ->
+                        job.cancel()
+                        activeCalls[job]?.cancel()
+                    }
+                }
                 channel.close()
             }
             collected.sortedByDescending { it.sampleBytes.toDouble() / it.sampleNanos }
@@ -944,11 +968,11 @@ object LinuxEnvironmentManager {
                 fun progress(percent: Int) = update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING,
                     percent, detail = source.label + " · image archive"))
                 try {
-                    downloadVerified(candidate.url, null, candidate.digest, candidate.size, archive, ::progress)
+                    downloadVerified(candidate.url, null, candidate.digest, candidate.size, archive, transfer, ::progress)
                 } catch (failure: RegistryTransportFailure) {
                     currentCoroutineContext().ensureActive()
-                    if (partial.length() <= before) throw failure
-                    downloadVerified(candidate.url, null, candidate.digest, candidate.size, archive, ::progress)
+                    if (transfer.fast || partial.length() <= before) throw failure
+                    downloadVerified(candidate.url, null, candidate.digest, candidate.size, archive, transfer, ::progress)
                 }
                 update(distro, LinuxInstallStatus(LinuxInstallPhase.EXTRACTING, detail = source.label))
                 Files.createDirectory(root)
@@ -1323,8 +1347,8 @@ object LinuxEnvironmentManager {
         }.build()
 
     private suspend fun readSmall(url: String, token: String? = null, manifest: Boolean = false,
-        timeout: Long = 10): ByteArray =
-        withRegistryResponse(request(url, token, manifest), metadata = true, metadataTimeout = timeout) { response ->
+        timeout: Long = 10, transfer: LinuxMirrorTransfer? = null): ByteArray =
+        withRegistryResponse(request(url, token, manifest), metadata = true, metadataTimeout = timeout, transfer = transfer) { response ->
             if (!response.isSuccessful) throw IOException("Registry HTTP ${response.code} (${response.request.url.host})")
             val body = response.body ?: throw IOException("Empty registry metadata")
             val bytes = try { body.byteStream().readNBytes(1024 * 1024 + 1) }
@@ -1333,9 +1357,10 @@ object LinuxEnvironmentManager {
             bytes
         }
 
-    private suspend fun verifiedJson(url: String, token: String?, expected: String, manifest: Boolean = false): JSONObject {
+    private suspend fun verifiedJson(url: String, token: String?, expected: String, manifest: Boolean = false,
+        transfer: LinuxMirrorTransfer): JSONObject {
         require(validDigest(expected))
-        val bytes = readSmall(url, token, manifest)
+        val bytes = readSmall(url, token, manifest, transfer = transfer)
         require(digest(bytes) == expected) { "Registry metadata SHA-256 mismatch" }
         return JSONObject(String(bytes, Charsets.UTF_8))
     }
@@ -1372,7 +1397,8 @@ object LinuxEnvironmentManager {
     }
 
     internal suspend fun downloadVerified(
-        url: String, token: String?, expected: String, size: Long, file: File, progress: (Int) -> Unit
+        url: String, token: String?, expected: String, size: Long, file: File,
+        transfer: LinuxMirrorTransfer? = null, progress: (Int) -> Unit
     ) {
         require(size in 1..MAX_COMPRESSED && validDigest(expected))
         val path = file.toPath()
@@ -1394,7 +1420,7 @@ object LinuxEnvironmentManager {
                     if (received > 0) header("Range", "bytes=$received-")
                 }.build()
                 retry = false
-                withRegistryResponse(req) { response ->
+                withRegistryResponse(req, transfer = transfer) { response ->
                     if (received > 0 && response.code == 416) {
                         Files.deleteIfExists(part)
                         received = 0
