@@ -4,15 +4,14 @@
     <string name="a2ui_view_json">查看 JSON</string>
     <string name="a2ui_loading">正在生成结构化界面…</string>
     <string name="a2ui_native_fallback">A2UI 渲染已降级为源码：%1$s</string>
-    <string name="a2ui_native_sent">已发送交互事件：%1$s</string>
-    <string name="a2ui_native_captured">已捕获交互：%1$s（已复制）</string>
-    <string name="a2ui_native_copied">已捕获 A2UI 交互事件并复制到剪贴板</string>
     <string name="a2ui_native_badge">A2UI v1.0 · 原生</string>
     <string name="a2ui_web_title">A2UI 交互界面</string>
     <string name="a2ui_web_rerender">重新渲染</string>
     <string name="a2ui_web_fullscreen">全屏交互</string>
     <string name="a2ui_web_error">A2UI WebUI 提示：%1$s</string>
-    <string name="a2ui_web_sent">已发送交互事件到 Agent</string>
-    <string name="a2ui_web_recent">最近交互：%1$s</string>
     <string name="a2ui_web_close_fullscreen">关闭全屏</string>
+    <string name="a2ui_action_local_only">仅在本地处理，未发送给 Agent</string>
+    <string name="a2ui_action_handed_off">已交给聊天处理，未确认送达</string>
+    <string name="a2ui_action_copy">复制交互数据</string>
+    <string name="a2ui_native_copied">已复制，未发送给 Agent</string>
 </resources>

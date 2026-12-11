@@ -4,15 +4,14 @@
     <string name="a2ui_view_json">View JSON</string>
     <string name="a2ui_loading">Generating structured interface…</string>
     <string name="a2ui_native_fallback">Showing A2UI source instead: %1$s</string>
-    <string name="a2ui_native_sent">Interaction sent: %1$s</string>
-    <string name="a2ui_native_captured">Interaction captured and copied: %1$s</string>
-    <string name="a2ui_native_copied">A2UI interaction copied to clipboard</string>
     <string name="a2ui_native_badge">A2UI v1.0 · Native</string>
     <string name="a2ui_web_title">A2UI interface</string>
     <string name="a2ui_web_rerender">Render again</string>
     <string name="a2ui_web_fullscreen">Open fullscreen</string>
     <string name="a2ui_web_error">A2UI WebUI: %1$s</string>
-    <string name="a2ui_web_sent">Interaction sent to agent</string>
-    <string name="a2ui_web_recent">Latest interaction: %1$s</string>
     <string name="a2ui_web_close_fullscreen">Close fullscreen</string>
+    <string name="a2ui_action_local_only">Handled locally, not sent to the agent</string>
+    <string name="a2ui_action_handed_off">Handed off to chat; delivery unconfirmed</string>
+    <string name="a2ui_action_copy">Copy interaction data</string>
+    <string name="a2ui_native_copied">Copied, not sent to the agent</string>
 </resources>

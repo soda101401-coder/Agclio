@@ -214,12 +214,12 @@ internal fun A2UiWebSurfaceCard(
     var showRaw by remember(json) { mutableStateOf(false) }
     var isFullscreen by remember(json) { mutableStateOf(false) }
     var reloadKey by remember(json) { mutableIntStateOf(0) }
-    var lastActionSummary by remember(json) { mutableStateOf<String?>(null) }
+    var lastActionStatus by remember(json) { mutableIntStateOf(0) }
     var renderError by remember(json) { mutableStateOf<String?>(null) }
 
     val handleAction: (String) -> Unit = { payloadJson ->
-        lastActionSummary = payloadJson
         actionHandler?.invoke(payloadJson)
+        lastActionStatus = if (actionHandler == null) R.string.a2ui_action_local_only else R.string.a2ui_action_handed_off
     }
 
     val html = remember(json, isDark) { buildA2UiV1WebHtml(json = json, isDark = isDark) }
@@ -312,18 +312,7 @@ internal fun A2UiWebSurfaceCard(
                     onAction = handleAction,
                     onError = { renderError = it }
                 )
-                lastActionSummary?.let { summary ->
-                    Text(
-                        text = if (actionHandler != null) stringResource(R.string.a2ui_web_sent) else stringResource(R.string.a2ui_web_recent, summary.take(90)),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AppColors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = AntiGemDesign.spacing.md, vertical = 6.dp)
-                    )
-                }
+                A2UiWebActionStatus(lastActionStatus)
             }
         }
     }
@@ -385,10 +374,25 @@ internal fun A2UiWebSurfaceCard(
                         onError = { renderError = it },
                         modifier = Modifier.weight(1f)
                     )
+                    A2UiWebActionStatus(lastActionStatus)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun A2UiWebActionStatus(status: Int) {
+    if (status == 0) return
+    Text(
+        text = stringResource(status),
+        style = MaterialTheme.typography.labelSmall,
+        color = AppColors.textSecondary,
+        modifier = Modifier.fillMaxWidth().padding(
+            horizontal = AntiGemDesign.spacing.md,
+            vertical = AntiGemDesign.spacing.xs
+        )
+    )
 }
 
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")

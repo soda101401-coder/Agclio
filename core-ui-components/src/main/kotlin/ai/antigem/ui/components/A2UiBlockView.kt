@@ -22,8 +22,7 @@ import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
-import android.widget.Toast
+import android.os.PersistableBundle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -1058,26 +1057,18 @@ fun A2UiBlockView(
     val actionHandler = LocalA2UiActionHandler.current
     var showRaw by remember(json) { mutableStateOf(false) }
     val formValues = remember(json) { mutableStateMapOf<String, Any>() }
-    var lastActionNote by remember(json) { mutableStateOf<String?>(null) }
+    var pendingLocalAction by remember(json) { mutableStateOf<String?>(null) }
+    var handedOff by remember(json) { mutableStateOf(false) }
+    var copied by remember(json) { mutableStateOf(false) }
 
     val dispatchNativeAction: (String) -> Unit = { actionName ->
-        fun esc(s: String): String = s.replace("\\", "\\\\").replace("\"", "\\\"")
-        val entries = formValues.entries.joinToString(",") { (k, v) ->
-            val vJson = when (v) {
-                is Boolean, is Number -> v.toString()
-                is List<*> -> v.joinToString(",", "[", "]") { "\"${esc(it.toString())}\"" }
-                else -> "\"${esc(v.toString())}\""
-            }
-            "\"${esc(k)}\":$vJson"
-        }
-        val payload = "{\"renderer_to_agent\":{\"userAction\":{\"surfaceId\":\"${esc(document.surfaceId)}\",\"name\":\"${esc(actionName)}\",\"dataModel\":{$entries}}}}"
-        lastActionNote = if (actionHandler != null) context.getString(R.string.a2ui_native_sent, actionName) else context.getString(R.string.a2ui_native_captured, actionName)
+        val payload = a2UiActionPayload(document.surfaceId, actionName, formValues)
+        copied = false
+        pendingLocalAction = if (actionHandler == null) payload else null
+        handedOff = false
         if (actionHandler != null) {
             actionHandler.invoke(payload)
-        } else {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            clipboard?.setPrimaryClip(ClipData.newPlainText("A2UI Action", payload))
-            Toast.makeText(context, context.getString(R.string.a2ui_native_copied), Toast.LENGTH_SHORT).show()
+            handedOff = true
         }
     }
 
@@ -1153,11 +1144,35 @@ fun A2UiBlockView(
                         onAction = dispatchNativeAction
                     )
                 }
-                lastActionNote?.let { note ->
+                if (handedOff || pendingLocalAction != null) {
                     Text(
-                        text = note,
+                        text = stringResource(
+                            when {
+                                handedOff -> R.string.a2ui_action_handed_off
+                                copied -> R.string.a2ui_native_copied
+                                else -> R.string.a2ui_action_local_only
+                            }
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = scheme.onSurfaceVariant
+                    )
+                }
+                pendingLocalAction?.let { payload ->
+                    DsButton(
+                        text = stringResource(R.string.a2ui_action_copy),
+                        onClick = {
+                            val clipboard = context.getSystemService(ClipboardManager::class.java)
+                            if (clipboard != null) {
+                                val clip = ClipData.newPlainText(context.getString(R.string.a2ui_action_copy), payload)
+                                clip.description.extras = PersistableBundle().apply {
+                                    putBoolean("android.content.extra.IS_SENSITIVE", true)
+                                }
+                                clipboard.setPrimaryClip(clip)
+                                copied = true
+                            }
+                        },
+                        kind = DsButtonKind.TEXT,
+                        size = DsButtonSize.COMPACT
                     )
                 }
             }
