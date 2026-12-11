@@ -154,7 +154,10 @@ internal fun ManageSpaceScreen(
 
     var totalDataBytes by remember { mutableLongStateOf(0L) }
     var report by remember { mutableStateOf(emptyStorageReport()) }
-    var isCalculating by remember { mutableStateOf(true) }
+    var hasScanned by remember { mutableStateOf(false) }
+    var isCalculating by remember { mutableStateOf(false) }
+    var isCleaning by remember { mutableStateOf(false) }
+    val isBusy = isCalculating || isCleaning
     var lastActionMessage by remember { mutableStateOf<String?>(null) }
 
     var pendingDeleteTool by remember { mutableStateOf<AppStorageCleaner.RedundantToolItem?>(null) }
@@ -166,8 +169,11 @@ internal fun ManageSpaceScreen(
     var resetCountdown by remember { mutableIntStateOf(5) }
 
     fun refreshSizes() {
+        if (isBusy) return
         scope.launch(Dispatchers.IO) {
-            isCalculating = true
+            withContext(Dispatchers.Main) {
+                isCalculating = true
+            }
             var total = 0L
             var calculatedViaStats = false
 
@@ -207,13 +213,10 @@ internal fun ManageSpaceScreen(
             withContext(Dispatchers.Main) {
                 totalDataBytes = total
                 report = fullReport
+                hasScanned = true
                 isCalculating = false
             }
         }
-    }
-
-    LaunchedEffect(Unit) {
-        refreshSizes()
     }
 
     LaunchedEffect(showResetConfirmation) {
@@ -250,6 +253,36 @@ internal fun ManageSpaceScreen(
             }
 
             // ================================================================
+            // Manual Scan Trigger (no auto-scan on open or after each deletion)
+            // ================================================================
+            DsActionGroup(
+                actions = listOf(
+                    DsAction(
+                        label = when {
+                            isCalculating -> "正在扫描存储空间…"
+                            isCleaning -> "正在清理选中项…"
+                            hasScanned -> "重新扫描存储空间"
+                            else -> "开始扫描存储空间"
+                        },
+                        onClick = { refreshSizes() },
+                        kind = if (hasScanned) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
+                        enabled = !isBusy,
+                    )
+                )
+            )
+            if (!hasScanned && !isCalculating) {
+                Hint("点击上方「开始扫描存储空间」后才会统计磁盘占用；清理单项后会自动更新数值，不再重复全盘扫描。")
+            }
+
+            val sizeText: (Long) -> String? = { bytes ->
+                when {
+                    isCalculating -> null
+                    !hasScanned -> "未扫描"
+                    else -> Formatter.formatFileSize(context, bytes)
+                }
+            }
+
+            // ================================================================
             // Layer 1: Full App Storage Breakdown
             // ================================================================
             DsSectionHeader("存储占用总览")
@@ -259,38 +292,45 @@ internal fun ManageSpaceScreen(
                         title = stringResource(R.string.manage_space_activity_total_app_footprint),
                         subtitle = "包含应用本体、Linux 环境、工具链、模型数据与缓存",
                         icon = DsRoundedIcons.Storage,
-                        trailingText = if (isCalculating) stringResource(R.string.manage_space_activity_calculating_storage)
-                        else Formatter.formatFileSize(context, totalDataBytes)
+                        trailingText = when {
+                            isCalculating -> stringResource(R.string.manage_space_activity_calculating_storage)
+                            !hasScanned -> "未扫描"
+                            else -> Formatter.formatFileSize(context, totalDataBytes)
+                        }
                     )
                     1 -> DsSettingsRow(
                         title = "Linux 运行环境",
                         subtitle = "已安装的独立 Linux 发行版与用户主目录",
                         icon = DsRoundedIcons.Terminal,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, report.linuxRuntimesBytes)
+                        trailingText = sizeText(report.linuxRuntimesBytes)
                     )
                     2 -> DsSettingsRow(
                         title = "共享组件与 CLI 工具",
                         subtitle = "各模型 CLI、本地引擎、渲染包与 ACP 工具链",
                         icon = DsRoundedIcons.Download,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, report.sharedComponentsBytes)
+                        trailingText = sizeText(report.sharedComponentsBytes)
                     )
                     3 -> DsSettingsRow(
                         title = stringResource(R.string.manage_space_activity_agent_persistent_data),
                         subtitle = stringResource(R.string.manage_space_activity_agent_persistent_data_sub),
                         icon = DsRoundedIcons.Agent,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, report.agentPersistentBytes)
+                        trailingText = sizeText(report.agentPersistentBytes)
                     )
                     4 -> DsSettingsRow(
                         title = "聊天附件与 ACP 历史",
-                        subtitle = "去重附件（${Formatter.formatFileSize(context, report.chatAttachmentsBytes)}）与 ACP 记录（${Formatter.formatFileSize(context, report.acpHistoryBytes)}）",
+                        subtitle = if (hasScanned) {
+                            "去重附件（${Formatter.formatFileSize(context, report.chatAttachmentsBytes)}）与 ACP 记录（${Formatter.formatFileSize(context, report.acpHistoryBytes)}）"
+                        } else {
+                            "去重附件与 ACP 历史记录（扫描后显示占用）"
+                        },
                         icon = DsRoundedIcons.File,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, report.chatAttachmentsBytes + report.acpHistoryBytes)
+                        trailingText = sizeText(report.chatAttachmentsBytes + report.acpHistoryBytes)
                     )
                     else -> DsSettingsRow(
                         title = "可安全清理的缓存与残留",
                         subtitle = "包含应用缓存、镜像下载包、Linux 包管理缓存与安装残留",
                         icon = DsRoundedIcons.Brush,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, safeCacheTotal)
+                        trailingText = sizeText(safeCacheTotal)
                     )
                 }
             }
@@ -302,10 +342,14 @@ internal fun ManageSpaceScreen(
             DsActionGroup(
                 actions = listOf(
                     DsAction(
-                        label = if (isCalculating) "正在扫描可清理空间…"
-                        else "一键安全清理（可释放 ${Formatter.formatFileSize(context, safeCacheTotal)}）",
+                        label = when {
+                            isCalculating -> "正在扫描可清理空间…"
+                            isCleaning -> "正在清理缓存…"
+                            !hasScanned -> "请先点击上方扫描可清理空间"
+                            else -> "一键安全清理（可释放 ${Formatter.formatFileSize(context, safeCacheTotal)}）"
+                        },
                         onClick = {
-                            isCalculating = true
+                            isCleaning = true
                             scope.launch(Dispatchers.IO) {
                                 val reclaimed = runCatching {
                                     AppStorageCleaner.clearAllSafeStorage(
@@ -314,13 +358,18 @@ internal fun ManageSpaceScreen(
                                     )
                                 }.getOrDefault(0L)
                                 withContext(Dispatchers.Main) {
+                                    val delta = if (reclaimed > 0L) reclaimed else safeCacheTotal
+                                    totalDataBytes = (totalDataBytes - delta).coerceAtLeast(0L)
+                                    report = report.copy(
+                                        safeCache = AppStorageCleaner.SafeCacheSummary(0L, 0L, 0L, 0L, 0L, 0L)
+                                    )
                                     lastActionMessage = "已完成全面安全清理，本次释放 ${Formatter.formatFileSize(context, reclaimed)}。"
+                                    isCleaning = false
                                 }
-                                refreshSizes()
                             }
                         },
                         kind = DsButtonKind.PRIMARY,
-                        enabled = !isCalculating && safeCacheTotal > 0L,
+                        enabled = !isBusy && hasScanned && safeCacheTotal > 0L,
                     )
                 )
             )
@@ -331,31 +380,31 @@ internal fun ManageSpaceScreen(
                         title = "预览图、传输与 DSH 附件缓存",
                         subtitle = "图片缩略图、临时传输文件、DSH 历史图与日志",
                         icon = DsRoundedIcons.Brush,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, sc.previewCacheBytes + sc.transferCacheBytes)
+                        trailingText = sizeText(sc.previewCacheBytes + sc.transferCacheBytes)
                     )
                     1 -> DsSettingsRow(
                         title = "CLI 运行与编译缓存",
                         subtitle = "XDG 缓存、Node 编译缓存与代码缓存（保留活跃锁文件）",
                         icon = DsRoundedIcons.Terminal,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, sc.agentCliCacheBytes)
+                        trailingText = sizeText(sc.agentCliCacheBytes)
                     )
                     2 -> DsSettingsRow(
                         title = "Linux 镜像下载缓存",
                         subtitle = "安装发行版时留下的 rootfs 压缩包（已安装环境不受影响）",
                         icon = DsRoundedIcons.Download,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, sc.linuxImageCacheBytes)
+                        trailingText = sizeText(sc.linuxImageCacheBytes)
                     )
                     3 -> DsSettingsRow(
                         title = "Linux 包管理缓存",
                         subtitle = "apt / npm / pip / uv / yarn / pnpm / cargo 缓存与过期 tmp",
                         icon = DsRoundedIcons.Storage,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, sc.linuxPackageCacheBytes)
+                        trailingText = sizeText(sc.linuxPackageCacheBytes)
                     )
                     else -> DsSettingsRow(
                         title = "安装、回滚与组件下载残留",
                         subtitle = "中断的临时安装包、usr.rollback 与组件下载缓存",
                         icon = DsRoundedIcons.Warning,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, sc.installStagingBytes)
+                        trailingText = sizeText(sc.installStagingBytes)
                     )
                 }
             }
@@ -372,13 +421,20 @@ internal fun ManageSpaceScreen(
                             label = stringResource(R.string.manage_space_bulk_tools, Formatter.formatFileSize(context, bulkRedundantBytes)),
                             onClick = { confirmCleanAllTools = true },
                             kind = DsButtonKind.SECONDARY,
-                            enabled = !isCalculating,
+                            enabled = !isBusy,
                         )
                     )
                 )
             }
             if (isCalculating && redundantTools.isEmpty()) {
                 DsLoadingRow(label = stringResource(R.string.manage_space_activity_scanning))
+            } else if (!hasScanned) {
+                DsEmptyState(
+                    icon = DsRoundedIcons.Search,
+                    title = "尚未扫描多余工具与环境",
+                    subtitle = "点击顶部「开始扫描存储空间」后检测旧版 CLI、已禁用模型的工具包及闲置 Linux 发行版。",
+                    kind = DsEmptyStateKind.INLINE
+                )
             } else if (redundantTools.isEmpty()) {
                 DsEmptyState(
                     icon = DsRoundedIcons.Storage,
@@ -398,7 +454,7 @@ internal fun ManageSpaceScreen(
                                 text = stringResource(R.string.manage_space_activity_clean_item),
                                 kind = DsButtonKind.TEXT,
                                 size = DsButtonSize.COMPACT,
-                                enabled = !isCalculating,
+                                enabled = !isBusy,
                                 onClick = { pendingDeleteTool = item }
                             )
                         }
@@ -430,35 +486,43 @@ internal fun ManageSpaceScreen(
                                 text = stringResource(R.string.manage_space_activity_clean_item),
                                 kind = DsButtonKind.TEXT,
                                 size = DsButtonSize.COMPACT,
-                                enabled = !isCalculating,
+                                enabled = !isBusy,
                                 onClick = { confirmCleanOrphans = true }
                             )
                         }
                     )
                     "prune30" -> DsSettingsRow(
                         title = "清理 30 天前的对话历史与日志",
-                        subtitle = "预计可释放 ${Formatter.formatFileSize(context, report.historyOlderThan30DaysBytes)}（保留最近 30 天记录与所有登录配置）",
+                        subtitle = if (hasScanned) {
+                            "预计可释放 ${Formatter.formatFileSize(context, report.historyOlderThan30DaysBytes)}（保留最近 30 天记录与所有登录配置）"
+                        } else {
+                            "扫描后显示可释放空间（保留最近 30 天记录与所有登录配置）"
+                        },
                         icon = DsRoundedIcons.History,
                         trailing = {
                             DsButton(
                                 text = stringResource(R.string.manage_space_activity_clean_item),
                                 kind = DsButtonKind.TEXT,
                                 size = DsButtonSize.COMPACT,
-                                enabled = !isCalculating && report.historyOlderThan30DaysBytes > 0L,
+                                enabled = !isBusy && hasScanned && report.historyOlderThan30DaysBytes > 0L,
                                 onClick = { pendingPruneHistoryDays = 30 }
                             )
                         }
                     )
                     else -> DsSettingsRow(
                         title = "清理 90 天前的对话历史与日志",
-                        subtitle = "预计可释放 ${Formatter.formatFileSize(context, report.historyOlderThan90DaysBytes)}（保留最近 90 天记录与所有登录配置）",
+                        subtitle = if (hasScanned) {
+                            "预计可释放 ${Formatter.formatFileSize(context, report.historyOlderThan90DaysBytes)}（保留最近 90 天记录与所有登录配置）"
+                        } else {
+                            "扫描后显示可释放空间（保留最近 90 天记录与所有登录配置）"
+                        },
                         icon = DsRoundedIcons.History,
                         trailing = {
                             DsButton(
                                 text = stringResource(R.string.manage_space_activity_clean_item),
                                 kind = DsButtonKind.TEXT,
                                 size = DsButtonSize.COMPACT,
-                                enabled = !isCalculating && report.historyOlderThan90DaysBytes > 0L,
+                                enabled = !isBusy && hasScanned && report.historyOlderThan90DaysBytes > 0L,
                                 onClick = { pendingPruneHistoryDays = 90 }
                             )
                         }
@@ -478,7 +542,7 @@ internal fun ManageSpaceScreen(
                                 text = stringResource(R.string.manage_space_activity_clean_item),
                                 kind = DsButtonKind.TEXT,
                                 size = DsButtonSize.COMPACT,
-                                enabled = !isCalculating,
+                                enabled = !isBusy,
                                 onClick = { pendingClearAgentHistory = entry }
                             )
                         }
@@ -540,13 +604,19 @@ internal fun ManageSpaceScreen(
             destructive = true,
             onConfirm = {
                 confirmCleanOrphans = false
-                isCalculating = true
+                isCleaning = true
                 scope.launch(Dispatchers.IO) {
                     runCatching { AttachedFiles.pruneOrphans(context) }
                     withContext(Dispatchers.Main) {
+                        totalDataBytes = (totalDataBytes - orphanBytes).coerceAtLeast(0L)
+                        report = report.copy(
+                            orphanFilesCount = 0,
+                            orphanFilesBytes = 0L,
+                            chatAttachmentsBytes = (report.chatAttachmentsBytes - orphanBytes).coerceAtLeast(0L)
+                        )
                         lastActionMessage = "已清理 $orphanCount 个孤立附件（约 ${Formatter.formatFileSize(context, orphanBytes)}）。"
+                        isCleaning = false
                     }
-                    refreshSizes()
                 }
             },
             onDismiss = { confirmCleanOrphans = false }
@@ -564,13 +634,18 @@ internal fun ManageSpaceScreen(
             destructive = true,
             onConfirm = {
                 pendingDeleteTool = null
-                isCalculating = true
+                isCleaning = true
                 scope.launch(Dispatchers.IO) {
                     val reclaimed = runCatching { AppStorageCleaner.deleteRedundantTool(item) }.getOrDefault(0L)
                     withContext(Dispatchers.Main) {
+                        val delta = if (reclaimed > 0L) reclaimed else item.bytes
+                        totalDataBytes = (totalDataBytes - delta).coerceAtLeast(0L)
+                        report = report.copy(
+                            redundantTools = report.redundantTools.filterNot { it == item }
+                        )
                         lastActionMessage = "已清理「${item.title}」，释放 ${Formatter.formatFileSize(context, reclaimed)}。"
+                        isCleaning = false
                     }
-                    refreshSizes()
                 }
             },
             onDismiss = { pendingDeleteTool = null }
@@ -587,15 +662,21 @@ internal fun ManageSpaceScreen(
             destructive = true,
             onConfirm = {
                 confirmCleanAllTools = false
-                isCalculating = true
+                isCleaning = true
                 scope.launch(Dispatchers.IO) {
                     val reclaimed = snapshot.sumOf {
                         runCatching { AppStorageCleaner.deleteRedundantTool(it) }.getOrDefault(0L)
                     }
                     withContext(Dispatchers.Main) {
+                        val removed = snapshot.toSet()
+                        val delta = if (reclaimed > 0L) reclaimed else snapshot.sumOf { it.bytes }
+                        totalDataBytes = (totalDataBytes - delta).coerceAtLeast(0L)
+                        report = report.copy(
+                            redundantTools = report.redundantTools.filterNot { it in removed }
+                        )
                         lastActionMessage = "已清理 ${snapshot.size} 项多余工具与环境，共释放 ${Formatter.formatFileSize(context, reclaimed)}。"
+                        isCleaning = false
                     }
-                    refreshSizes()
                 }
             },
             onDismiss = { confirmCleanAllTools = false }
@@ -612,13 +693,19 @@ internal fun ManageSpaceScreen(
             destructive = true,
             onConfirm = {
                 pendingPruneHistoryDays = null
-                isCalculating = true
+                isCleaning = true
                 scope.launch(Dispatchers.IO) {
                     val reclaimed = runCatching { AppStorageCleaner.pruneHistoryOlderThanDays(context, days) }.getOrDefault(0L)
                     withContext(Dispatchers.Main) {
+                        val delta = if (reclaimed > 0L) reclaimed else expectedBytes
+                        totalDataBytes = (totalDataBytes - delta).coerceAtLeast(0L)
+                        report = report.copy(
+                            historyOlderThan30DaysBytes = if (days <= 30) 0L else (report.historyOlderThan30DaysBytes - delta).coerceAtLeast(0L),
+                            historyOlderThan90DaysBytes = if (days <= 90) 0L else (report.historyOlderThan90DaysBytes - delta).coerceAtLeast(0L)
+                        )
                         lastActionMessage = "已清理 $days 天前的历史记录，释放 ${Formatter.formatFileSize(context, reclaimed)}。"
+                        isCleaning = false
                     }
-                    refreshSizes()
                 }
             },
             onDismiss = { pendingPruneHistoryDays = null }
@@ -634,13 +721,18 @@ internal fun ManageSpaceScreen(
             destructive = true,
             onConfirm = {
                 pendingClearAgentHistory = null
-                isCalculating = true
+                isCleaning = true
                 scope.launch(Dispatchers.IO) {
                     val reclaimed = runCatching { AppStorageCleaner.clearAgentHistory(context, entry.target) }.getOrDefault(0L)
                     withContext(Dispatchers.Main) {
+                        val delta = if (reclaimed > 0L) reclaimed else entry.bytes
+                        totalDataBytes = (totalDataBytes - delta).coerceAtLeast(0L)
+                        report = report.copy(
+                            agentHistories = report.agentHistories.filterNot { it.target == entry.target }
+                        )
                         lastActionMessage = "已清空「${entry.target.displayName}」历史记录，释放 ${Formatter.formatFileSize(context, reclaimed)}。"
+                        isCleaning = false
                     }
-                    refreshSizes()
                 }
             },
             onDismiss = { pendingClearAgentHistory = null }
