@@ -633,7 +633,7 @@ fun ChatHistoryDrawer(
         drawerTonalElevation = 0.dp
     ) {
         MaterialTheme(colorScheme = colors) {
-        Box(Modifier.fillMaxSize().imePadding().padding(top = 12.dp)) {
+        Box(Modifier.fillMaxSize().imePadding()) {
             val bottomFadeHeight = 144.dp
             val bottomFade = remember(canvas) {
                 Brush.verticalGradient(
@@ -666,7 +666,7 @@ fun ChatHistoryDrawer(
             ) {
                 item("history-intro") {
                     val reducedMotion = AntiGemDesign.reducedMotion
-                    Column {
+                    Column(Modifier.padding(top = 12.dp)) {
                         AnimatedContent(
                             targetState = searchActive && isOpen,
                             transitionSpec = {
@@ -792,11 +792,11 @@ fun ChatHistoryDrawer(
                 }
                 stickyHeader(key = "history-filters") {
                     Column(
-                        Modifier.fillMaxWidth().background(canvas).padding(top = 6.dp, bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        Modifier.fillMaxWidth().background(canvas).padding(top = 2.dp, bottom = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (teamsOnly) {
