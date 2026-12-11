@@ -967,7 +967,10 @@ internal fun ChatTopBar(
                                     !currentConv.readOnly && !currentConv.isCloud && !currentConv.sessionId.isNullOrBlank() -> {
                                     { ai.antigem.ui.opencode.OpenCodeNativeContextActions(viewModel.openCodeBackend, currentConv.id) }
                                 }
-                                currentConv != null && !currentConv.readOnly && !isPaseoChat &&
+                                // 空对话不提供压缩：此时没有 sessionId，执行命令会先创建一个空会话，
+                                // 宿主随即以「会话没有消息」拒绝，留下一个被选中的空会话。
+                                currentConv != null && messages.isNotEmpty() &&
+                                    !currentConv.readOnly && !isPaseoChat &&
                                     (currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX ||
                                         currentConv.agent == ai.antigem.domain.model.AgentKind.CLAUDE ||
                                         currentConv.agent == ai.antigem.domain.model.AgentKind.DSH) -> {
