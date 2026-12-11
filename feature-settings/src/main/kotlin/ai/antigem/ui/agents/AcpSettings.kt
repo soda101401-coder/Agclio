@@ -1618,7 +1618,7 @@ private fun AcpAccountDialog(
                     onClick = onConfigureEnv,
                 )
                 DsButton(
-                    text = "刷新状态",
+                    text = "重新检测",
                     kind = DsButtonKind.TEXT,
                     minHeight = 34.dp,
                     enabled = !busy && terminal == null,

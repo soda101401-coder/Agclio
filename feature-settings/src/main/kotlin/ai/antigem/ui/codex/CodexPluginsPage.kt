@@ -284,7 +284,9 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
             loadingByTab.remove(index)
         }
     }
+    // 进入标签即加载；在线目录首次进入时直接请求网络，不再让用户先点「加载」。
     LaunchedEffect(tab) {
+        if (tab == 1) onlineRequested = true
         if (dataByTab[tab] == null) {
             val index = tab
             scope.launch { reload(index) }
@@ -398,9 +400,9 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                 if (error != null) {
                     Text(error, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.height(8.dp))
-                    if (tab == 1 && !onlineRequested) {
+                    if (tab == 1) {
                         DsButton(
-                            text = "加载在线目录",
+                            text = "重试",
                             onClick = {
                                 onlineRequested = true
                                 scope.launch { reload(1, online = true) }
@@ -460,18 +462,6 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                     }
                 }
                 1 -> {
-                    item(key = "online_catalog") {
-                        DsButton(
-                            text = if (onlineRequested) "刷新在线目录" else "加载在线目录",
-                            onClick = {
-                                onlineRequested = true
-                                scope.launch { reload(1, online = true) }
-                            },
-                            kind = DsButtonKind.SECONDARY,
-                            enabled = !loading,
-                            loading = loading
-                        )
-                    }
                     item(key = "search") {
                         DsSearchField(
                             value = query,
