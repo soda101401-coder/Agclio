@@ -41,7 +41,7 @@ Follows the official Google A2UI v1.0 protocol (`agent_to_renderer` envelopes, `
 
 Supported official A2UI v1.0 Basic Catalog components (both Native Compose & WebUI):
 - Layout: `Column`, `Row`, `Card`, `List`, `Tabs`, `Divider`
-- Display: `Text` (`variant`: `h1`, `h2`, `h3`, `body`, `caption`; live `${/path}` updates), `Icon` (`name`, `label`, `tone`), `Image`, `Chart` (`chartType`: `bar`, `line`, `area`, `pie`, `donut`)
+- Display: `Text` (`variant`: `h1`, `h2`, `h3`, `body`, `caption`; live `${/path}` updates), `Icon` (`name`, `label`, `tone`), `Image`, `Chart` (`chartType`: `bar`, `horizontal_bar`, `stacked_bar`, `line`, `area`, `pie`, `donut`, `radar`), `Table` (supports `sortable` and rich cells: `badge`, `delta`, `progress`, `sparkline`, `tone`, `numeric`), `Callout`, `Compare` (`tone`), `Steps`, `Heatmap` (`rowLabels`, `colLabels`, `unit`)
 - Interactive: `Button` (`primary`, `variant`: `solid|outline|soft|danger`, `action`), `TextField` (`label`, `value`, `placeholder`), `Switch` (`label`, `description`, `value`), `CheckBox` (`label`, `value`), `ChoicePicker` (`label`, `options`, `selections`, `maxAllowedSelections`), `Slider` (`label`, `min`, `max`, `step`, `value`)
 - Bindings: `{"@path": "/a/b"}` (v1.0) or `{"path": "/a/b"}` (v0.9 compat), `{"literalString": "..."}`, and `${/a/b}` string interpolation.
 

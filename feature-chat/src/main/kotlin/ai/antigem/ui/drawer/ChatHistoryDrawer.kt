@@ -899,12 +899,10 @@ fun ChatHistoryDrawer(
                                 )
                                 if (detail == null && !searching) {
                                     val anyOpen = grouped.keys.any { it in openGroups }
-                                    DsButton(
-                                        text = stringResource(if (anyOpen) R.string.chat_history_drawer_collapse_workspaces else R.string.chat_history_drawer_expand_all),
-                                        leadingIcon = if (anyOpen) DsRoundedIcons.Up else DsRoundedIcons.Down,
-                                        kind = DsButtonKind.TEXT,
-                                        minHeight = AgclioDesign.sizes.touchTarget,
-                                        contentColor = colors.onSurfaceVariant,
+                                    DsIconButton(
+                                        icon = if (anyOpen) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                                        label = stringResource(if (anyOpen) R.string.chat_history_drawer_collapse_workspaces else R.string.chat_history_drawer_expand_all),
+                                        tint = colors.onSurfaceVariant,
                                         onClick = {
                                             manualOpenGroups = if (anyOpen) emptySet() else grouped.keys.toSet()
                                             if (anyOpen) expandedParentIds = emptySet()

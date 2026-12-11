@@ -368,4 +368,91 @@ class A2UiParserTest {
         val progress = doc.blocks.single() as A2UiNode.ProgressList
         assertEquals("剩余一项", progress.items.single().displayText)
     }
+
+    @Test
+    fun parsesRichTableNewChartTypesCompareToneAndLabeledHeatmap() {
+        val raw = """
+            {
+              "title": "扩展原生卡片",
+              "blocks": [
+                {
+                  "type": "table",
+                  "sortable": true,
+                  "columns": ["服务", "状态", "P95", "成功率", "走势"],
+                  "rows": [
+                    [
+                      "支付回调",
+                      { "badge": "异常", "tone": "error" },
+                      { "text": "486ms", "delta": "+168ms", "deltaTone": "error", "numeric": true },
+                      { "text": "97.1%", "progress": 97.1, "max": 100, "tone": "error" },
+                      { "sparkline": [185, 240, 310, 486], "tone": "error" }
+                    ]
+                  ]
+                },
+                {
+                  "type": "chart",
+                  "chartType": "horizontal_bar",
+                  "categories": ["编译", "单测"],
+                  "series": [{ "name": "耗时", "values": [38.4, 19.6] }]
+                },
+                {
+                  "type": "chart",
+                  "chartType": "stacked_bar",
+                  "categories": ["周一", "周二"],
+                  "series": [
+                    { "name": "编译", "values": [32, 40] },
+                    { "name": "单测", "values": [18, 22] }
+                  ]
+                },
+                {
+                  "type": "chart",
+                  "chartType": "radar",
+                  "categories": ["速度", "省Token", "一致性", "自由度", "定制性"],
+                  "series": [{ "name": "a2ui", "values": [96, 95, 98, 52, 48] }]
+                },
+                {
+                  "type": "compare",
+                  "items": [
+                    { "label": "错误率", "before": "0.2%", "after": "2.9%", "delta": "+2.7%", "tone": "error" }
+                  ]
+                },
+                {
+                  "type": "heatmap",
+                  "columns": 3,
+                  "rowLabels": ["W1", "W2"],
+                  "colLabels": ["一", "二", "三"],
+                  "unit": "次",
+                  "values": [2, 5, 8, 6, 11, 7]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val doc = requireNotNull(parseA2UiDocument(raw))
+        assertEquals(6, doc.blocks.size)
+
+        val table = doc.blocks[0] as A2UiNode.Table
+        assertTrue(table.sortable)
+        assertEquals(listOf("支付回调", "异常", "486ms", "97.1%", ""), table.rows.single())
+        val rich = table.richRows.single()
+        assertEquals("异常", rich[1].badge)
+        assertEquals(A2UiTone.ERROR, rich[1].tone)
+        assertEquals("+168ms", rich[2].delta)
+        assertEquals(A2UiTone.ERROR, rich[2].deltaTone)
+        assertEquals(97.1, rich[3].progress!!, 0.001)
+        assertEquals(listOf(185.0, 240.0, 310.0, 486.0), rich[4].sparkline)
+
+        assertEquals(A2UiChartType.HORIZONTAL_BAR, (doc.blocks[1] as A2UiNode.BarChart).chartType)
+        assertEquals(A2UiChartType.STACKED_BAR, (doc.blocks[2] as A2UiNode.BarChart).chartType)
+        assertEquals(A2UiChartType.RADAR, (doc.blocks[3] as A2UiNode.BarChart).chartType)
+
+        val compare = doc.blocks[4] as A2UiNode.Compare
+        assertEquals(A2UiTone.ERROR, compare.items.single().tone)
+
+        val heatmap = doc.blocks[5] as A2UiNode.Heatmap
+        assertEquals(3, heatmap.columns)
+        assertEquals(listOf("W1", "W2"), heatmap.rowLabels)
+        assertEquals(listOf("一", "二", "三"), heatmap.colLabels)
+        assertEquals("次", heatmap.unit)
+    }
 }

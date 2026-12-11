@@ -92,6 +92,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -105,9 +106,13 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlin.math.PI
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Native Jetpack Compose renderer for `a2ui` fenced blocks.
@@ -142,17 +147,23 @@ enum class A2UiTone {
 
 enum class A2UiChartType {
     BAR,
+    HORIZONTAL_BAR,
+    STACKED_BAR,
     LINE,
     AREA,
     PIE,
-    DONUT;
+    DONUT,
+    RADAR;
 
     companion object {
         fun parse(raw: String?): A2UiChartType = when (raw?.trim()?.lowercase()) {
+            "horizontal_bar", "horizontalbar", "hbar", "bar_horizontal" -> HORIZONTAL_BAR
+            "stacked_bar", "stackedbar", "stacked", "stack_bar", "stack" -> STACKED_BAR
             "line", "line_chart", "linechart", "trend" -> LINE
             "area", "area_chart", "areachart" -> AREA
             "pie", "pie_chart", "piechart" -> PIE
             "donut", "doughnut", "donut_chart", "donutchart", "ring" -> DONUT
+            "radar", "radar_chart", "radarchart", "spider" -> RADAR
             else -> BAR
         }
     }
@@ -198,7 +209,9 @@ sealed class A2UiNode {
     data class Table(
         val columns: List<String> = emptyList(),
         val rows: List<List<String>> = emptyList(),
-        val caption: String? = null
+        val caption: String? = null,
+        val richRows: List<List<A2UiTableCell>> = emptyList(),
+        val sortable: Boolean = false
     ) : A2UiNode()
 
     /** Two values side by side: a headline number, its replacement, and the delta between them. */
@@ -238,6 +251,9 @@ sealed class A2UiNode {
         val values: List<Double>,
         val columns: Int = 7,
         val caption: String? = null,
+        val rowLabels: List<String> = emptyList(),
+        val colLabels: List<String> = emptyList(),
+        val unit: String? = null,
     ) : A2UiNode()
     data class TextBlock(
         val text: String,
@@ -624,11 +640,35 @@ private fun extractChildIds(comp: JsonObject): List<String> {
     return emptyList()
 }
 
+data class A2UiTableCell(
+    val text: String,
+    val badge: String? = null,
+    val tone: A2UiTone = A2UiTone.DEFAULT,
+    val delta: String? = null,
+    val deltaTone: A2UiTone? = null,
+    val progress: Double? = null,
+    val progressMax: Double = 100.0,
+    val sparkline: List<Double> = emptyList(),
+    val numeric: Boolean = false,
+) {
+    val isRich: Boolean
+        get() = badge != null ||
+            tone != A2UiTone.DEFAULT ||
+            delta != null ||
+            progress != null ||
+            sparkline.isNotEmpty() ||
+            numeric
+
+    val displayText: String
+        get() = text.ifBlank { badge.orEmpty() }
+}
+
 data class CompareItem(
     val label: String,
     val before: String,
     val after: String,
     val delta: String? = null,
+    val tone: A2UiTone = A2UiTone.SUCCESS,
 )
 
 data class DiffItem(
@@ -686,7 +726,9 @@ private fun parseCompactNode(obj: JsonObject, dataModel: JsonObject): A2UiNode? 
             parseStatusItem(obj, dataModel)?.let { A2UiNode.StatusList(listOf(it)) }
         }
         "bar_chart", "barchart", "chart", "line_chart", "linechart", "area_chart", "areachart",
-        "pie_chart", "piechart", "donut_chart", "donutchart" -> parseBarChart(obj, dataModel, type)
+        "pie_chart", "piechart", "donut_chart", "donutchart",
+        "horizontal_bar", "horizontalbar", "hbar", "stacked_bar", "stackedbar",
+        "radar", "radar_chart", "radarchart" -> parseBarChart(obj, dataModel, type)
         "callout", "alert", "notice", "banner" -> {
             val text = resolveString(obj["text"] ?: obj["message"] ?: obj["body"], dataModel)
                 ?: return null
@@ -713,16 +755,24 @@ private fun parseCompactNode(obj: JsonObject, dataModel: JsonObject): A2UiNode? 
             val colArr = (obj["columns"] ?: obj["headers"] ?: obj["cols"]) as? JsonArray
             val columns = colArr?.mapNotNull { resolveString(it, dataModel) }.orEmpty()
             val rowArr = (obj["rows"] ?: obj["data"] ?: obj["items"]) as? JsonArray
-            val rows = rowArr?.mapNotNull { el ->
+            val richRows = rowArr?.mapNotNull { el ->
                 when (el) {
-                    is JsonArray -> el.map { resolveString(it, dataModel).orEmpty() }
-                    is JsonObject -> columns.map { c -> resolveString(el[c], dataModel).orEmpty() }
+                    is JsonArray -> el.map { parseTableCell(it, dataModel) }
+                    is JsonObject -> columns.map { c -> parseTableCell(el[c], dataModel) }
                     else -> null
                 }
             }.orEmpty()
+            val rows = richRows.map { row -> row.map { it.displayText } }
             val caption = resolveString(obj["caption"], dataModel)
+            val sortable = (obj["sortable"] as? JsonPrimitive)?.booleanOrNull == true
             if (columns.isEmpty() && rows.isEmpty()) null
-            else A2UiNode.Table(columns = columns, rows = rows, caption = caption)
+            else A2UiNode.Table(
+                columns = columns,
+                rows = rows,
+                caption = caption,
+                richRows = richRows,
+                sortable = sortable
+            )
         }
         "compare", "before_after" -> {
             val arr = (obj["items"] ?: obj["rows"]) as? JsonArray
@@ -731,7 +781,9 @@ private fun parseCompactNode(obj: JsonObject, dataModel: JsonObject): A2UiNode? 
                 val label = resolveString(o["label"] ?: o["title"], dataModel) ?: return@mapNotNull null
                 val before = resolveString(o["before"] ?: o["from"], dataModel) ?: return@mapNotNull null
                 val after = resolveString(o["after"] ?: o["to"], dataModel) ?: return@mapNotNull null
-                CompareItem(label, before, after, resolveString(o["delta"], dataModel))
+                val rawTone = o.str("tone") ?: o.str("status")
+                val tone = if (rawTone != null) A2UiTone.parse(rawTone) else A2UiTone.SUCCESS
+                CompareItem(label, before, after, resolveString(o["delta"], dataModel), tone)
             }.orEmpty()
             items.takeIf { it.isNotEmpty() }
                 ?.let { A2UiNode.Compare(it, resolveString(obj["title"], dataModel)) }
@@ -771,11 +823,24 @@ private fun parseCompactNode(obj: JsonObject, dataModel: JsonObject): A2UiNode? 
             val values = arr?.mapNotNull { el ->
                 resolveDouble(el, dataModel)
             }.orEmpty()
+            val rowLabels = ((obj["rowLabels"] ?: obj["row_labels"] ?: obj["rows"]) as? JsonArray)
+                ?.mapNotNull { resolveString(it, dataModel) }
+                .orEmpty()
+            val colLabels = ((obj["colLabels"] ?: obj["col_labels"] ?: obj["colNames"]) as? JsonArray)
+                ?.mapNotNull { resolveString(it, dataModel) }
+                .orEmpty()
+            val unit = resolveString(obj["unit"], dataModel)
             values.takeIf { it.isNotEmpty() }?.let {
+                val cols = obj.str("columns")?.toIntOrNull()?.coerceIn(1, 31)
+                    ?: colLabels.size.takeIf { c -> c in 1..31 }
+                    ?: 7
                 A2UiNode.Heatmap(
                     values = it,
-                    columns = obj.str("columns")?.toIntOrNull()?.coerceIn(1, 31) ?: 7,
+                    columns = cols,
                     caption = resolveString(obj["caption"], dataModel),
+                    rowLabels = rowLabels,
+                    colLabels = colLabels,
+                    unit = unit,
                 )
             }
         }
@@ -798,6 +863,48 @@ private fun parseCompactNode(obj: JsonObject, dataModel: JsonObject): A2UiNode? 
         "divider", "separator", "hr" -> A2UiNode.Divider
         else -> null
     }
+}
+
+private fun parseTableCell(el: JsonElement?, dataModel: JsonObject): A2UiTableCell {
+    if (el == null) return A2UiTableCell("")
+    val resolved = resolveElement(el, dataModel) ?: el
+    if (resolved is JsonObject) {
+        val text = resolveString(resolved["text"] ?: resolved["value"] ?: resolved["label"], dataModel).orEmpty()
+        val badge = resolveString(resolved["badge"] ?: resolved["tag"], dataModel)
+        val rawTone = resolved.str("tone") ?: resolved.str("status")
+        val tone = A2UiTone.parse(rawTone)
+        val delta = resolveString(resolved["delta"] ?: resolved["change"], dataModel)
+        val deltaTone = (resolved.str("deltaTone") ?: resolved.str("delta_tone"))?.let { A2UiTone.parse(it) }
+            ?: delta?.let {
+                when {
+                    it.startsWith("+") -> A2UiTone.SUCCESS
+                    it.startsWith("-") || it.startsWith("−") -> A2UiTone.ERROR
+                    else -> null
+                }
+            }
+        val progress = resolveDouble(resolved["progress"] ?: resolved["percent"], dataModel)
+        val progressMax = (resolveDouble(resolved["max"], dataModel) ?: 100.0).coerceAtLeast(1.0)
+        val sparkline = ((resolved["sparkline"] ?: resolved["trend"]) as? JsonArray)
+            ?.mapNotNull { resolveDouble(it, dataModel)?.takeIf { d -> d.isFinite() } }
+            .orEmpty()
+        val align = resolved.str("align")?.lowercase()
+        val numeric = (resolved["numeric"] as? JsonPrimitive)?.booleanOrNull == true ||
+            align == "right" ||
+            delta != null ||
+            progress != null
+        return A2UiTableCell(
+            text = text,
+            badge = badge,
+            tone = tone,
+            delta = delta,
+            deltaTone = deltaTone,
+            progress = progress,
+            progressMax = progressMax,
+            sparkline = sparkline,
+            numeric = numeric,
+        )
+    }
+    return A2UiTableCell(text = resolveString(resolved, dataModel).orEmpty())
 }
 
 private fun parseIconNode(comp: JsonObject, dataModel: JsonObject): A2UiNode.IconBlock? {
@@ -1909,6 +2016,9 @@ private fun chartPalette(): List<Color> {
 private fun A2UiChartView(chart: A2UiNode.BarChart) {
     when (chart.chartType) {
         A2UiChartType.PIE, A2UiChartType.DONUT -> A2UiPieDonutChartView(chart)
+        A2UiChartType.HORIZONTAL_BAR -> A2UiHorizontalBarChartView(chart)
+        A2UiChartType.STACKED_BAR -> A2UiStackedBarChartView(chart)
+        A2UiChartType.RADAR -> A2UiRadarChartView(chart)
         A2UiChartType.LINE, A2UiChartType.AREA -> A2UiCartesianChartView(chart, isLineOrArea = true)
         A2UiChartType.BAR -> A2UiCartesianChartView(chart, isLineOrArea = false)
     }
@@ -2406,6 +2516,410 @@ private fun A2UiPieDonutChartView(chart: A2UiNode.BarChart) {
     }
 }
 
+@Composable
+private fun A2UiHorizontalBarChartView(chart: A2UiNode.BarChart) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = chartPalette()
+    val seriesColors = chart.series.mapIndexed { idx, s -> chartSeriesColor(s.tone, idx, palette) }
+    val rawMax = chart.series.asSequence().flatMap { it.values.asSequence() }.filter { it.isFinite() }.maxOrNull() ?: 1.0
+    val niceMax = computeNiceCeiling(max(rawMax, 1.0))
+    val showLegend = chart.series.size > 1 && chart.series.any { it.name.isNotBlank() }
+    var selectedIndex by remember(chart) { mutableIntStateOf(-1) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (!chart.title.isNullOrBlank()) {
+            Text(
+                text = chart.title,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurfaceVariant
+            )
+        }
+        if (showLegend) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                chart.series.forEachIndexed { idx, s ->
+                    if (s.name.isBlank()) return@forEachIndexed
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(seriesColors[idx]))
+                        Text(s.name, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            chart.categories.forEachIndexed { cIdx, cat ->
+                val isSel = selectedIndex == cIdx
+                val rowBg = if (isSel) scheme.surfaceVariant.copy(alpha = 0.45f) else Color.Transparent
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(rowBg)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { selectedIndex = if (selectedIndex == cIdx) -1 else cIdx }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = cat,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
+                            color = scheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (chart.series.size == 1) {
+                            val v = chart.series[0].values.getOrNull(cIdx)?.takeIf { it.isFinite() } ?: 0.0
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = formatNumber(v),
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.onSurface
+                            )
+                        }
+                    }
+                    chart.series.forEachIndexed { sIdx, ser ->
+                        val v = ser.values.getOrNull(cIdx)?.takeIf { it.isFinite() } ?: 0.0
+                        val frac = (v / niceMax).toFloat().coerceIn(0f, 1f)
+                        val barColor = if (chart.series.size == 1 && ser.tone == null) {
+                            palette[cIdx % palette.size]
+                        } else {
+                            seriesColors[sIdx]
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(if (chart.series.size == 1) 8.dp else 6.dp)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(scheme.surfaceVariant.copy(alpha = 0.7f))
+                            ) {
+                                if (frac > 0f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(frac.coerceAtLeast(0.02f))
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(barColor.copy(alpha = if (selectedIndex == -1 || isSel) 0.95f else 0.45f))
+                                    )
+                                }
+                            }
+                            if (chart.series.size > 1) {
+                                Text(
+                                    text = formatNumber(v),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = scheme.onSurfaceVariant,
+                                    modifier = Modifier.width(42.dp),
+                                    textAlign = TextAlign.End
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun A2UiStackedBarChartView(chart: A2UiNode.BarChart) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = chartPalette()
+    val seriesColors = chart.series.mapIndexed { idx, s -> chartSeriesColor(s.tone, idx, palette) }
+    val catCount = chart.categories.size.coerceAtLeast(1)
+    val totals = List(catCount) { c ->
+        chart.series.sumOf { s -> s.values.getOrNull(c)?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0 }
+    }
+    val niceMax = computeNiceCeiling(max(totals.maxOrNull() ?: 1.0, 1.0))
+    val gridColor = scheme.outlineVariant.copy(alpha = 0.26f)
+    val baselineColor = scheme.outlineVariant.copy(alpha = 0.65f)
+    var selectedIndex by remember(chart) { mutableIntStateOf(if (catCount > 0) catCount - 1 else -1) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (!chart.title.isNullOrBlank()) {
+            Text(
+                text = chart.title,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurfaceVariant
+            )
+        }
+        if (selectedIndex in 0 until catCount) {
+            val cat = chart.categories[selectedIndex]
+            val total = totals[selectedIndex]
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(scheme.surfaceVariant.copy(alpha = 0.45f))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(Modifier.width(3.dp).height(26.dp).clip(RoundedCornerShape(2.dp)).background(palette[0]))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "$cat · 总计 ${formatNumber(total)}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        chart.series.forEachIndexed { sIdx, s ->
+                            val v = s.values.getOrNull(selectedIndex)?.takeIf { it.isFinite() } ?: 0.0
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(Modifier.size(7.dp).clip(CircleShape).background(seriesColors[sIdx]))
+                                Text(
+                                    text = "${s.name.ifBlank { "S${sIdx + 1}" }} ${formatNumber(v)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = scheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().height(168.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.width(40.dp).fillMaxHeight().padding(top = 8.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                listOf(niceMax, niceMax * 0.5, 0.0).forEach { tick ->
+                    Text(
+                        text = formatNumber(tick),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        maxLines = 1
+                    )
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .pointerInput(chart) {
+                        detectTapGestures { offset ->
+                            val idx = ((offset.x / size.width.coerceAtLeast(1)) * catCount).toInt().coerceIn(0, catCount - 1)
+                            selectedIndex = idx
+                        }
+                    }
+                    .pointerInput(chart) {
+                        detectHorizontalDragGestures { change, _ ->
+                            val idx = ((change.position.x / size.width.coerceAtLeast(1)) * catCount).toInt().coerceIn(0, catCount - 1)
+                            selectedIndex = idx
+                        }
+                    }
+            ) {
+                Canvas(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
+                    val topPad = 10.dp.toPx()
+                    val bottomPad = 6.dp.toPx()
+                    val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
+                    val groupW = size.width / catCount
+                    val barW = (groupW * 0.52f).coerceIn(10.dp.toPx(), 34.dp.toPx())
+                    val gapPx = 1.5.dp.toPx()
+                    val radiusPx = 3.dp.toPx()
+
+                    for (i in 0..2) {
+                        val y = topPad + plotH * (i / 2f)
+                        drawLine(
+                            color = if (i == 2) baselineColor else gridColor,
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = if (i == 2) 1.dp.toPx() else 0.75.dp.toPx()
+                        )
+                    }
+
+                    for (c in 0 until catCount) {
+                        val cx = c * groupW + groupW / 2f
+                        val isSel = selectedIndex == -1 || selectedIndex == c
+                        var yCur = topPad + plotH
+                        chart.series.forEachIndexed { sIdx, ser ->
+                            val v = ser.values.getOrNull(c)?.takeIf { it.isFinite() && it > 0.0 } ?: return@forEachIndexed
+                            val segH = ((v / niceMax).toFloat() * plotH).coerceAtLeast(2.dp.toPx())
+                            val topY = (yCur - segH).coerceAtLeast(topPad)
+                            val drawH = (yCur - topY - gapPx).coerceAtLeast(1.5.dp.toPx())
+                            drawRoundRect(
+                                color = seriesColors[sIdx].copy(alpha = if (isSel) 0.96f else 0.42f),
+                                topLeft = Offset(cx - barW / 2f, topY),
+                                size = Size(barW, drawH),
+                                cornerRadius = CornerRadius(radiusPx, radiusPx)
+                            )
+                            yCur = topY
+                        }
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 46.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            chart.categories.forEachIndexed { idx, cat ->
+                val isSel = idx == selectedIndex
+                Text(
+                    text = cat,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isSel) scheme.onSurface else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { selectedIndex = idx }
+                )
+            }
+        }
+        if (chart.series.size > 1 && chart.series.any { it.name.isNotBlank() }) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                chart.series.forEachIndexed { idx, s ->
+                    if (s.name.isBlank()) return@forEachIndexed
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(seriesColors[idx]))
+                        Text(s.name, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun A2UiRadarChartView(chart: A2UiNode.BarChart) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = chartPalette()
+    val textMeasurer = rememberTextMeasurer()
+    val seriesColors = chart.series.mapIndexed { idx, s -> chartSeriesColor(s.tone, idx, palette) }
+    val axes = chart.categories
+    val axisCount = axes.size.coerceAtLeast(3)
+    val rawMax = chart.series.asSequence().flatMap { it.values.asSequence() }.filter { it.isFinite() }.maxOrNull() ?: 100.0
+    val maxVal = if (rawMax <= 100.0 && rawMax > 50.0) 100.0 else computeNiceCeiling(max(rawMax, 1.0))
+    val gridColor = scheme.outlineVariant.copy(alpha = 0.38f)
+    val labelStyle = TextStyle(fontSize = 11.sp, color = scheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (!chart.title.isNullOrBlank()) {
+            Text(
+                text = chart.title,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(228.dp)
+        ) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val radius = (min(size.width, size.height) / 2f - 34.dp.toPx()).coerceAtLeast(36.dp.toPx())
+
+            fun vertex(index: Int, ratio: Float): Offset {
+                val angle = -PI / 2.0 + (2.0 * PI * index) / axisCount
+                return Offset(
+                    x = cx + (radius * ratio * cos(angle)).toFloat(),
+                    y = cy + (radius * ratio * sin(angle)).toFloat()
+                )
+            }
+
+            // Concentric guide polygons
+            for (level in 1..4) {
+                val r = level / 4f
+                val path = Path().apply {
+                    for (i in 0 until axisCount) {
+                        val pt = vertex(i, r)
+                        if (i == 0) moveTo(pt.x, pt.y) else lineTo(pt.x, pt.y)
+                    }
+                    close()
+                }
+                drawPath(path, color = gridColor, style = Stroke(width = 0.9.dp.toPx()))
+            }
+
+            // Spokes and axis labels
+            for (i in 0 until axisCount) {
+                val edge = vertex(i, 1f)
+                drawLine(color = gridColor, start = Offset(cx, cy), end = edge, strokeWidth = 0.9.dp.toPx())
+                val lbl = axes.getOrElse(i) { "#${i + 1}" }
+                val measured = textMeasurer.measure(lbl, style = labelStyle)
+                val anchor = vertex(i, 1.18f)
+                val tx = (anchor.x - measured.size.width / 2f).coerceIn(2f, (size.width - measured.size.width - 2f).coerceAtLeast(2f))
+                val ty = (anchor.y - measured.size.height / 2f).coerceIn(2f, (size.height - measured.size.height - 2f).coerceAtLeast(2f))
+                drawText(measured, topLeft = Offset(tx, ty))
+            }
+
+            // Data polygons
+            chart.series.forEachIndexed { sIdx, ser ->
+                val color = seriesColors[sIdx]
+                val pts = List(axisCount) { i ->
+                    val v = ser.values.getOrNull(i)?.takeIf { it.isFinite() } ?: 0.0
+                    vertex(i, (v / maxVal).toFloat().coerceIn(0f, 1f))
+                }
+                val poly = Path().apply {
+                    pts.forEachIndexed { i, pt -> if (i == 0) moveTo(pt.x, pt.y) else lineTo(pt.x, pt.y) }
+                    close()
+                }
+                drawPath(poly, color = color.copy(alpha = 0.20f))
+                drawPath(
+                    poly,
+                    color = color,
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+                pts.forEach { pt ->
+                    drawCircle(color = scheme.surface, radius = 3.5.dp.toPx(), center = pt)
+                    drawCircle(color = color, radius = 2.3.dp.toPx(), center = pt)
+                }
+            }
+        }
+        if (chart.series.any { it.name.isNotBlank() }) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                chart.series.forEachIndexed { idx, s ->
+                    if (s.name.isBlank()) return@forEachIndexed
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(seriesColors[idx]))
+                        Text(s.name, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
 private val LIGHTWEIGHT_CALLOUT_TITLES = setOf("说明", "备注", "注", "提示", "note", "notes", "caption", "disclaimer")
 
 @Composable
@@ -2493,21 +3007,26 @@ private fun A2UiKeyValueView(items: List<Pair<String, String>>) {
     }
 }
 
-/** Structured cells are literal data, rendered with the same scrollable table as chat. */
+/** Structured cells are literal data; switches to native rich table when rich cells or sorting are used. */
 @Composable
 private fun A2UiTableView(node: A2UiNode.Table) {
     val columnCount = maxOf(node.columns.size, node.rows.maxOfOrNull { it.size } ?: 0)
     if (columnCount == 0) return
+    val useRichTable = node.sortable || node.richRows.any { row -> row.any { it.isRich } }
     Column(modifier = Modifier.fillMaxWidth()) {
-        MarkdownTableView(
-            table = MarkdownBlock.Table(
-                headers = node.columns,
-                rows = node.rows,
-                // 结构化内容多为文本（路径、结论）；右对齐会把长串挤成乱码，统一左对齐更易读。
-                alignments = List(columnCount) { TableAlignment.LEFT }
-            ),
-            literalCells = true
-        )
+        if (useRichTable) {
+            A2UiRichTableView(node, columnCount)
+        } else {
+            MarkdownTableView(
+                table = MarkdownBlock.Table(
+                    headers = node.columns,
+                    rows = node.rows,
+                    // 结构化内容多为文本（路径、结论）；右对齐会把长串挤成乱码，统一左对齐更易读。
+                    alignments = List(columnCount) { TableAlignment.LEFT }
+                ),
+                literalCells = true
+            )
+        }
         node.caption?.takeIf { it.isNotBlank() }?.let { caption ->
             Spacer(Modifier.height(AgclioDesign.spacing.xs))
             Text(
@@ -2519,39 +3038,316 @@ private fun A2UiTableView(node: A2UiNode.Table) {
     }
 }
 
+private fun extractSortNumber(text: String): Double? {
+    val cleaned = text.replace(",", "").trim()
+    val match = Regex("[-−+]?\\d+(?:\\.\\d+)?").find(cleaned) ?: return null
+    return match.value.replace('−', '-').toDoubleOrNull()
+}
+
+@Composable
+private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int) {
+    val scheme = MaterialTheme.colorScheme
+    val sourceRows = remember(node) {
+        if (node.richRows.isNotEmpty()) node.richRows
+        else node.rows.map { r -> r.map { A2UiTableCell(it) } }
+    }
+    var sortCol by remember(node) { mutableIntStateOf(-1) }
+    var sortAsc by remember(node) { mutableStateOf(false) }
+
+    val displayRows = remember(sourceRows, sortCol, sortAsc) {
+        if (sortCol !in 0 until columnCount) return@remember sourceRows
+        sourceRows.sortedWith { a, b ->
+            val ca = a.getOrNull(sortCol)
+            val cb = b.getOrNull(sortCol)
+            val na = ca?.progress ?: ca?.sparkline?.lastOrNull() ?: ca?.displayText?.let(::extractSortNumber)
+            val nb = cb?.progress ?: cb?.sparkline?.lastOrNull() ?: cb?.displayText?.let(::extractSortNumber)
+            val cmp = if (na != null && nb != null) {
+                na.compareTo(nb)
+            } else {
+                (ca?.displayText.orEmpty()).compareTo(cb?.displayText.orEmpty(), ignoreCase = true)
+            }
+            if (sortAsc) cmp else -cmp
+        }
+    }
+
+    val colRightAligned = remember(sourceRows, columnCount) {
+        List(columnCount) { c -> sourceRows.any { it.getOrNull(c)?.numeric == true } }
+    }
+    val colWidths = remember(node.columns, sourceRows, columnCount) {
+        List(columnCount) { c ->
+            val headerLen = node.columns.getOrNull(c)?.length ?: 0
+            val hasSpark = sourceRows.any { (it.getOrNull(c)?.sparkline?.size ?: 0) >= 2 }
+            val hasProgress = sourceRows.any { it.getOrNull(c)?.progress != null }
+            val hasDelta = sourceRows.any { it.getOrNull(c)?.delta != null }
+            val maxText = sourceRows.maxOfOrNull { row ->
+                val cell = row.getOrNull(c)
+                (cell?.displayText?.length ?: 0) + (cell?.delta?.length ?: 0)
+            } ?: 0
+            when {
+                hasSpark -> 88.dp
+                hasProgress -> 122.dp
+                hasDelta -> 124.dp
+                else -> (maxOf(headerLen, maxText) * 9 + 28).coerceIn(72, 168).dp
+            }
+        }
+    }
+
+    val scrollState = rememberScrollState()
+    Surface(
+        shape = RoundedCornerShape(AgclioDesign.radius.md),
+        color = scheme.surface,
+        border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.horizontalScroll(scrollState)) {
+            if (node.columns.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .background(scheme.surfaceVariant.copy(alpha = 0.45f))
+                        .padding(horizontal = 8.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    for (c in 0 until columnCount) {
+                        val title = node.columns.getOrNull(c).orEmpty()
+                        val right = colRightAligned[c]
+                        val sortMark = when {
+                            !node.sortable -> ""
+                            sortCol == c && sortAsc -> " ▲"
+                            sortCol == c && !sortAsc -> " ▼"
+                            else -> " ⇅"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(colWidths[c])
+                                .let { m ->
+                                    if (node.sortable) {
+                                        m.clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            if (sortCol == c) sortAsc = !sortAsc
+                                            else {
+                                                sortCol = c
+                                                sortAsc = false
+                                            }
+                                        }
+                                    } else m
+                                }
+                                .padding(horizontal = 6.dp),
+                            contentAlignment = if (right) Alignment.CenterEnd else Alignment.CenterStart
+                        ) {
+                            Text(
+                                text = title + sortMark,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (sortCol == c) scheme.primary else scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                DsHairlineDivider()
+            }
+
+            displayRows.forEachIndexed { rIdx, row ->
+                if (rIdx > 0) DsHairlineDivider()
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    for (c in 0 until columnCount) {
+                        val cell = row.getOrNull(c) ?: A2UiTableCell("")
+                        val right = colRightAligned[c] || cell.numeric
+                        Box(
+                            modifier = Modifier
+                                .width(colWidths[c])
+                                .padding(horizontal = 6.dp),
+                            contentAlignment = if (right) Alignment.CenterEnd else Alignment.CenterStart
+                        ) {
+                            A2UiRichTableCellView(cell = cell, firstCol = c == 0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun A2UiRichTableCellView(cell: A2UiTableCell, firstCol: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    when {
+        cell.sparkline.size >= 2 -> {
+            val lineColor = if (cell.tone != A2UiTone.DEFAULT) toneAccentColor(cell.tone) else scheme.primary
+            Canvas(modifier = Modifier.width(66.dp).height(20.dp)) {
+                val minV = cell.sparkline.minOrNull() ?: 0.0
+                val maxV = cell.sparkline.maxOrNull() ?: 1.0
+                val span = (maxV - minV).takeIf { it > 0.0 } ?: 1.0
+                val pad = 2.dp.toPx()
+                val w = (size.width - pad * 2).coerceAtLeast(1f)
+                val h = (size.height - pad * 2).coerceAtLeast(1f)
+                val path = Path()
+                var lastPt = Offset.Zero
+                cell.sparkline.forEachIndexed { idx, v ->
+                    val x = pad + (idx.toFloat() / (cell.sparkline.size - 1)) * w
+                    val y = pad + h * (1f - ((v - minV) / span).toFloat().coerceIn(0f, 1f))
+                    val pt = Offset(x, y)
+                    if (idx == 0) path.moveTo(pt.x, pt.y) else path.lineTo(pt.x, pt.y)
+                    lastPt = pt
+                }
+                drawPath(
+                    path = path,
+                    color = lineColor,
+                    style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+                drawCircle(color = lineColor, radius = 2.4.dp.toPx(), center = lastPt)
+            }
+        }
+        cell.badge != null -> {
+            val fg = toneForegroundColor(cell.tone)
+            val bg = toneContainerColor(cell.tone)
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(bg)
+                    .padding(horizontal = 8.dp, vertical = 2.5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(fg))
+                Text(
+                    text = cell.badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = fg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        cell.progress != null -> {
+            val frac = (cell.progress / cell.progressMax).toFloat().coerceIn(0f, 1f)
+            val barColor = if (cell.tone != A2UiTone.DEFAULT) toneAccentColor(cell.tone) else scheme.primary
+            val label = cell.text.ifBlank { "${formatNumber(cell.progress)}%" }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = scheme.onSurface,
+                    maxLines = 1
+                )
+                Box(
+                    modifier = Modifier
+                        .width(44.dp)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(scheme.surfaceVariant)
+                ) {
+                    if (frac > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(frac.coerceAtLeast(0.06f))
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(barColor)
+                        )
+                    }
+                }
+            }
+        }
+        else -> {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = cell.text,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFeatureSettings = if (cell.numeric) "tnum" else null
+                    ),
+                    fontWeight = if (firstCol) FontWeight.Medium else FontWeight.Normal,
+                    color = if (cell.tone != A2UiTone.DEFAULT) toneForegroundColor(cell.tone) else scheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                cell.delta?.takeIf { it.isNotBlank() }?.let { d ->
+                    val dTone = cell.deltaTone ?: A2UiTone.DEFAULT
+                    Text(
+                        text = d,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        color = toneForegroundColor(dTone),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun A2UiCompareView(node: A2UiNode.Compare) {
     val scheme = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
         node.items.forEach { item ->
-            Text(
-                text = item.label,
-                style = MaterialTheme.typography.labelMedium,
-                color = scheme.onSurfaceVariant,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg),
-            ) {
+            val accent = toneForegroundColor(item.tone)
+            val badgeBg = toneContainerColor(item.tone)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = item.before,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    text = item.label,
+                    style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = item.after,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = AppColors.success,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            item.delta?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                ) {
+                    Text(
+                        text = item.before,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFeatureSettings = "tnum",
+                            textDecoration = TextDecoration.LineThrough
+                        ),
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "→",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = item.after,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    item.delta?.takeIf { it.isNotBlank() }?.let { delta ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(badgeBg)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = delta,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.SemiBold,
+                                color = accent,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -2695,9 +3491,9 @@ private fun A2UiStepsView(node: A2UiNode.Steps) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+        verticalAlignment = Alignment.Top,
     ) {
-        node.items.forEach { step ->
+        node.items.forEachIndexed { idx, step ->
             val done = step.state == "done"
             val current = step.state == "current"
             val fill = when {
@@ -2705,37 +3501,68 @@ private fun A2UiStepsView(node: A2UiNode.Steps) {
                 current -> scheme.primary
                 else -> scheme.surfaceVariant
             }
+            val leftLineColor = when {
+                idx == 0 -> Color.Transparent
+                done || current -> AppColors.success.copy(alpha = 0.8f)
+                else -> scheme.outlineVariant.copy(alpha = 0.6f)
+            }
+            val rightLineColor = when {
+                idx == node.items.lastIndex -> Color.Transparent
+                done -> AppColors.success.copy(alpha = 0.8f)
+                else -> scheme.outlineVariant.copy(alpha = 0.6f)
+            }
             Column(
                 modifier = Modifier.weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Box(
-                    Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(fill),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(26.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    when {
-                        done -> Icon(
-                            imageVector = DsRoundedIcons.Check,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        current -> Box(
-                            Modifier.size(8.dp).clip(CircleShape).background(Color.White)
-                        )
-                        else -> Unit
+                    Box(Modifier.weight(1f).height(2.dp).background(leftLineColor))
+                    Box(
+                        modifier = Modifier
+                            .size(if (current) 26.dp else 22.dp)
+                            .clip(CircleShape)
+                            .background(if (current) scheme.primary.copy(alpha = 0.18f) else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(fill),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            when {
+                                done -> Icon(
+                                    imageVector = DsRoundedIcons.Check,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                current -> Box(
+                                    Modifier.size(8.dp).clip(CircleShape).background(Color.White)
+                                )
+                                else -> Text(
+                                    text = "${idx + 1}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
+                    Box(Modifier.weight(1f).height(2.dp).background(rightLineColor))
                 }
                 Text(
                     text = step.label,
                     style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (done || current) scheme.onSurface else scheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
@@ -2745,26 +3572,102 @@ private fun A2UiStepsView(node: A2UiNode.Steps) {
 @Composable
 private fun A2UiHeatmapView(node: A2UiNode.Heatmap) {
     val scheme = MaterialTheme.colorScheme
+    val cols = node.columns.coerceAtLeast(1)
     val max = node.values.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        node.values.chunked(node.columns.coerceAtLeast(1)).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                row.forEach { value ->
-                    val ratio = (value / max).coerceIn(0.0, 1.0).toFloat()
-                    Box(
-                        Modifier
-                            .size(12.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(
-                                if (ratio <= 0f) scheme.surfaceVariant
-                                else scheme.primary.copy(alpha = 0.15f + 0.85f * ratio)
-                            )
-                    )
+    val rows = remember(node.values, cols) { node.values.chunked(cols) }
+    val hasRowLabels = node.rowLabels.isNotEmpty()
+    val hasColLabels = node.colLabels.isNotEmpty()
+    var selectedCell by remember(node) { mutableIntStateOf(-1) }
+    val cellSize = if (cols <= 8) 20.dp else 14.dp
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (hasColLabels) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (hasRowLabels) Spacer(Modifier.width(34.dp))
+                    for (c in 0 until cols) {
+                        Text(
+                            text = node.colLabels.getOrNull(c).orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            modifier = Modifier.width(cellSize)
+                        )
+                    }
+                }
+            }
+            rows.forEachIndexed { rIdx, row ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (hasRowLabels) {
+                        Text(
+                            text = node.rowLabels.getOrNull(rIdx).orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.width(34.dp)
+                        )
+                    }
+                    row.forEachIndexed { cIdx, value ->
+                        val flatIdx = rIdx * cols + cIdx
+                        val isSel = selectedCell == flatIdx
+                        val ratio = (value / max).coerceIn(0.0, 1.0).toFloat()
+                        Box(
+                            Modifier
+                                .size(cellSize)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(
+                                    if (ratio <= 0f) scheme.surfaceVariant.copy(alpha = 0.65f)
+                                    else scheme.primary.copy(alpha = 0.18f + 0.82f * ratio)
+                                )
+                                .let { m ->
+                                    if (isSel) m.background(Color.Transparent)
+                                    else m
+                                }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { selectedCell = if (selectedCell == flatIdx) -1 else flatIdx }
+                        ) {
+                            if (isSel) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color.Transparent,
+                                    border = BorderStroke(1.5.dp, scheme.onSurface),
+                                    modifier = Modifier.size(cellSize)
+                                ) {}
+                            }
+                        }
+                    }
                 }
             }
         }
-        node.caption?.let {
-            Text(it, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+        val readout = if (selectedCell in node.values.indices) {
+            val r = selectedCell / cols
+            val c = selectedCell % cols
+            val rLbl = node.rowLabels.getOrNull(r) ?: "R${r + 1}"
+            val cLbl = node.colLabels.getOrNull(c) ?: "C${c + 1}"
+            val unitSuffix = node.unit?.let { " $it" }.orEmpty()
+            "$rLbl · $cLbl：${formatNumber(node.values[selectedCell])}$unitSuffix"
+        } else {
+            node.caption
+        }
+        readout?.takeIf { it.isNotBlank() }?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = if (selectedCell in node.values.indices) scheme.onSurface else scheme.onSurfaceVariant
+            )
         }
     }
 }
