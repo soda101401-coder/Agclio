@@ -515,9 +515,8 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             ) {
                 DsButton(
                     text = if (checking) "同步中…" else "刷新目录与本机",
-                    kind = DsButtonKind.SECONDARY,
+                    kind = DsButtonKind.TEXT,
                     minHeight = 36.dp,
-                    modifier = Modifier.weight(1f),
                     enabled = !checking,
                     loading = checking,
                     onClick = {
@@ -885,7 +884,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         DsLoadingRow("正在加载官方 ACP 目录…")
     } else if (!registryAvailable && catalog.isEmpty()) {
         DsHintBanner(
-            text = "无法连接到 ACP 官方目录，请检查网络后点击上方「刷新目录与本机」。",
+            text = "无法连接到 ACP 官方目录，请检查网络后下拉本页重试。",
             tone = DsStatusTone.WARNING,
         )
     } else if (catalog.isNotEmpty()) {
