@@ -478,20 +478,33 @@ fun CodexSettingsScreen(
                     nativeJob?.inventoryRevision ?: 0L) else null
                 val installed = status?.installed == true || managedVersion != null
                 if (nativeJobsAvailable || status?.installed == true || (!installed && state == CodexState.NOT_INSTALLED)) {
-                    if (installed) {
-                        ai.antigem.ui.settings.AgentCliUpdateAction("codex", runtime, managedVersion?.takeUnless { it == "已安装" } ?: status?.version,
-                            enabled = !jobRunning && !restarting, busy = jobRunning, revision = nativeJob?.inventoryRevision ?: job?.exit_code) {
-                            backend.startCliJob("update")
+                    ai.antigem.ui.designsystem.DsSettingsGroup(if (status?.installed == true) 2 else 1) { index ->
+                        if (!installed) {
+                            ai.antigem.ui.designsystem.DsSettingsRow(
+                                title = stringResource(R.string.codex_settings_screen_install_codex),
+                                icon = DsRoundedIcons.Download,
+                                showChevron = true,
+                                enabled = !jobRunning && !restarting,
+                                onClick = { backend.startCliJob("install") },
+                            )
+                        } else if (index == 0) {
+                            ai.antigem.ui.designsystem.DsSettingsRow(
+                                title = "检查更新",
+                                subtitle = (managedVersion?.takeUnless { it == "已安装" } ?: status?.version)?.let { "当前 $it" },
+                                icon = DsRoundedIcons.Download,
+                                showChevron = true,
+                                enabled = !jobRunning && !restarting,
+                                onClick = { backend.startCliJob("update") },
+                            )
+                        } else {
+                            ai.antigem.ui.designsystem.DsSettingsRow(
+                                title = stringResource(R.string.codex_settings_screen_restart),
+                                icon = DsRoundedIcons.Refresh,
+                                showChevron = true,
+                                enabled = !restarting && !jobRunning,
+                                onClick = { confirmRestart = true },
+                            )
                         }
-                    } else {
-                        AgentSettingAction(stringResource(R.string.codex_settings_screen_install_codex), DsRoundedIcons.Download,
-                            enabled = !jobRunning && !restarting, busy = jobRunning) {
-                            backend.startCliJob("install")
-                        }
-                    }
-                    if (status?.installed == true) {
-                        AgentSettingAction(stringResource(R.string.codex_settings_screen_restart), DsRoundedIcons.Refresh,
-                            enabled = !restarting && !jobRunning, busy = restarting) { confirmRestart = true }
                     }
                 }
                 if (confirmRestart) DsConfirmDialog(
