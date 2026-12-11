@@ -204,23 +204,38 @@ fun DsSettingsGroup(
 fun DsSectionHeader(
     title: String,
     subtitle: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trailing: (@Composable RowScope.() -> Unit)? = null
 ) {
-    Column(
-        modifier = modifier.padding(horizontal = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
-    ) {
-        Text(
-            text = title,
-            style = AntiGemDesign.typography.sectionTitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (!subtitle.isNullOrBlank()) {
+    val labelColumn: @Composable (Modifier) -> Unit = { colMod ->
+        Column(
+            modifier = colMod,
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+        ) {
             Text(
-                text = subtitle,
-                style = AntiGemDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                text = title,
+                style = AntiGemDesign.typography.sectionTitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                )
+            }
+        }
+    }
+    if (trailing == null) {
+        labelColumn(modifier.padding(horizontal = 4.dp))
+    } else {
+        Row(
+            modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        ) {
+            labelColumn(Modifier.weight(1f))
+            trailing()
         }
     }
 }

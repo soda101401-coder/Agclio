@@ -17,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 
 /**
@@ -186,5 +188,41 @@ fun DsSelectionToolbar(
                 }
             }
         }
+    }
+}
+
+/** Unified key-value detail row for telemetry, account, and metadata cards. */
+@Composable
+fun DsKeyValueRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    monospaceValue: Boolean = false
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+    ) {
+        Text(
+            text = label,
+            style = AntiGemDesign.typography.rowSubtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            style = AntiGemDesign.typography.rowSubtitle.copy(
+                fontFamily = if (monospaceValue) FontFamily.Monospace else null
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

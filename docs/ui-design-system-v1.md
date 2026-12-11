@@ -17,11 +17,11 @@ Agclio 的正式视觉与交互标准；按当前任务阅读对应章节，组�
 | --- | --- | --- |
 | 主题、布局、颜色、字体 | AntiGemDesign、ThemeTokens（core-designsystem） | 本文全局令牌 |
 | 动效、缓动、手势与减少动效 | AppMotion、各公共动效组件及专用宿主 | [全局动效标准](#agclio-motion-system-v1) |
-| 卡片、设置、标题 | DsCard、DsGroupedCard、DsSettingsGroup、DsSettingsRow、DsSectionHeader | [基础控件](#基础控件-v1设计定稿) |
+| 卡片、设置、标题 | DsCard、DsGroupedCard、DsSettingsGroup、DsSettingsRow、DsSectionHeader（支持右侧 trailing）、DsKeyValueRow | [基础控件](#基础控件-v1设计定稿) |
 | 按钮与确认 | DsButton、DsActionPair、DsJoinedActionPair、DsConfirmDialog、DsContentDialog、DsContentSheet | [基础控件](#基础控件-v1设计定稿) |
 | 输入、搜索、密码 | DsTextField、DsStateTextField、DsSearchField、DsPasswordField | [基础控件](#基础控件-v1设计定稿) |
 | 开关、选择、滑块 | DsSwitch、DsCheckbox、DsRadioButton、DsSlider、DsSlidingSelector | [基础控件](#基础控件-v1设计定稿) |
-| 锚点菜单、底部浮层、材质 | DsAnchoredPopup、DsActionItem、DsAnchoredChoiceRow、DsActionSheet、DsBottomSheet、DsFloatingPopover | [操作浮层](#操作浮层与底部操作面板) |
+| 锚点菜单、底部浮层、材质 | DsAnchoredPopup、DsActionItem、DsAnchoredChoiceRow、DsActionSheet、DsBottomSheet、DsSheetHeader、DsFloatingPopover | [操作浮层](#操作浮层与底部操作面板) |
 | 图标、顶栏与列表 | DsIcon、DsRoundedIcons、DsIconButton、DsCircleIconButton、DsTopBar、DsObjectRow、DsCompactRow、DsSelectionToolbar | [列表与图标](#顶栏列表与图标-v1) |
 | 分割线 | DsInsetDivider、DsHairlineDivider、DsLabeledDivider | [列表与图标](#顶栏列表与图标-v1) |
 | 对象标签、工具栏、滚动条、拖拽 | 复用现有图标、菜单、AppMotion、dsObjectItemMotion；公共组合与通用滚动能力待核对补齐 | [列表与图标](#顶栏列表与图标-v1) |

@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.components.label
 
 /** Sheet header shared by both agents' pickers: agent mark, title, "Agent · detail" line. */
@@ -35,21 +36,13 @@ fun AgentSheetHeader(
     /** Extra buttons shown at the trailing edge (e.g. the model picker's "edit groups"). */
     actions: (@Composable () -> Unit)? = null
 ) {
-    Row(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        AgentMark(agent, size = 36.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            Text(
-                listOfNotNull(agent.label(), detail).joinToString(" · "),
-                fontSize = 12.5.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        actions?.invoke()
-    }
+    DsSheetHeader(
+        title = title,
+        subtitle = listOfNotNull(agent.label(), detail).joinToString(" · "),
+        modifier = modifier,
+        leading = { AgentMark(agent, size = 36.dp) },
+        actions = actions?.let { { it() } }
+    )
 }
 
 /** Round agent mark rendering the authentic brand SVG logo with an optional independent status badge. */

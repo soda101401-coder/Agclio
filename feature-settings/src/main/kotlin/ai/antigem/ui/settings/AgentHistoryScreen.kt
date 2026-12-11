@@ -337,13 +337,7 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
 @Composable
 private fun HistoryGroupHeader(title: String, subtitle: String?) {
     Spacer(Modifier.height(14.dp))
-    DsSectionHeader(title)
-    if (!subtitle.isNullOrBlank()) {
-        Text(
-            subtitle, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis
-        )
-    }
+    DsSectionHeader(title = title, subtitle = subtitle)
     Spacer(Modifier.height(8.dp))
 }
 

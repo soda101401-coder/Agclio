@@ -44,6 +44,7 @@ import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -235,22 +236,17 @@ fun CheckpointRestoreSheet(
 private fun SheetHeader(cp: CheckpointSummary, fromChat: Boolean) {
     val agent = agentOf(cp.agent)
     val color = MaterialTheme.colorScheme.primary
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(42.dp).clip(RoundedCornerShape(AntiGemDesign.radii.md)).background(color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-            Icon(DsRoundedIcons.History, null, tint = color, modifier = Modifier.size(22.dp))
+    DsSheetHeader(
+        title = if (cp.isPreRestore) stringResource(R.string.checkpoint_restore_sheet_undo_that_restore)
+            else if (fromChat) stringResource(R.string.checkpoint_restore_sheet_go_back_to_before_this_message)
+            else stringResource(R.string.checkpoint_restore_sheet_restore_this_checkpoint),
+        subtitle = listOfNotNull(agent?.label(), formatCheckpointTime(cp.time)).joinToString(" · "),
+        leading = {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(AntiGemDesign.radii.md)).background(color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                Icon(DsRoundedIcons.History, null, tint = color, modifier = Modifier.size(22.dp))
+            }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                if (cp.isPreRestore) stringResource(R.string.checkpoint_restore_sheet_undo_that_restore) else if (fromChat) stringResource(R.string.checkpoint_restore_sheet_go_back_to_before_this_message) else stringResource(R.string.checkpoint_restore_sheet_restore_this_checkpoint),
-                fontSize = 17.sp, fontWeight = FontWeight.Bold
-            )
-            Text(
-                listOfNotNull(agent?.label(), formatCheckpointTime(cp.time)).joinToString(" · "),
-                fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+    )
     cp.title?.takeIf { it.isNotBlank() }?.let {
         Spacer(Modifier.height(8.dp))
         Text(

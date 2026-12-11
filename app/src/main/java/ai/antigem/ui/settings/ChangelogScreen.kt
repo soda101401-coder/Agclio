@@ -286,26 +286,16 @@ private fun VersionCard(
 
 @Composable
 private fun VersionBadge(text: String, color: Color) {
-    Text(
-        text, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = color,
-        modifier = Modifier.clip(RoundedCornerShape(AntiGemDesign.radii.pill)).background(color.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 2.5.dp)
-    )
+    DsStatusPill(label = text, dotColor = color)
 }
 
-/** "2 New · 1 Fixed" as small coloured chips. */
+/** "2 New · 1 Fixed" as small status pills. */
 @Composable
 private fun KindSummary(version: ChangelogVersion) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         ChangeKind.entries.forEach { kind ->
             val n = version.counts[kind] ?: return@forEach
-            Row(
-                Modifier.clip(RoundedCornerShape(AntiGemDesign.radii.pill)).background(kind.color().copy(alpha = 0.10f)).padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(kind.color()))
-                Spacer(Modifier.width(5.dp))
-                Text("$n ${kind.label}", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = kind.color())
-            }
+            DsStatusPill(label = "$n ${kind.label}", dotColor = kind.color())
         }
     }
 }

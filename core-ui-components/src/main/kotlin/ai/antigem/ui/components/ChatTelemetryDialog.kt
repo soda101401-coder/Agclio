@@ -343,50 +343,14 @@ private fun TelemetryGroupHeader(
     title: String,
     badgeSource: MetricSource? = null
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 2.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            text = title,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        if (badgeSource != null) {
-            MetricSourceBadge(badgeSource)
-        }
-    }
+    DsSectionHeader(
+        title = title,
+        modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
+        trailing = badgeSource?.let { source -> { MetricSourceBadge(source) } }
+    )
 }
 
 @Composable
 private fun TelemetryKeyValueRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text(
-            text = label,
-            fontSize = 13.5.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = value,
-            fontSize = 13.5.sp,
-            fontFamily = FontFamily.Monospace,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
+    DsKeyValueRow(label = label, value = value, monospaceValue = true)
 }
