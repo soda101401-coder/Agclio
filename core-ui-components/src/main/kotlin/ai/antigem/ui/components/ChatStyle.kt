@@ -11,21 +11,74 @@ internal enum class ChatStyle(
     lineHeight: Int,
     listIndent: Int,
     val quoteFill: Float,
+    quoteBarWidth: Float,
     val codeBorder: Float,
     headingGap: Int,
     val headingScale: Float,
+    val headingUnderline: Boolean,
+    val headingAccentBar: Boolean,
     tableCellPadding: Int,
     val tableHeaderFill: Float,
     val tableStripe: Float,
+    val tableBorderAlpha: Float,
     val technicalGrid: Boolean = false
 ) {
-    MINIMAL(2, 22, 14, 0f, 0f, -2, 0.95f, 5, 0f, 0f),
-    STANDARD(6, 27, 18, 0.32f, 0.10f, 4, 1.08f, 9, 0.40f, 0.08f),
-    ENGINEERING(3, 23, 16, 0.20f, 0.22f, 0, 1f, 6, 0.75f, 0.12f, technicalGrid = true);
+    MINIMAL(
+        paragraphPadding = 2,
+        lineHeight = 22,
+        listIndent = 12,
+        quoteFill = 0f,
+        quoteBarWidth = 1.5f,
+        codeBorder = 0f,
+        headingGap = -2,
+        headingScale = 0.94f,
+        headingUnderline = false,
+        headingAccentBar = false,
+        tableCellPadding = 5,
+        tableHeaderFill = 0f,
+        tableStripe = 0f,
+        tableBorderAlpha = 0f,
+        technicalGrid = false
+    ),
+    STANDARD(
+        paragraphPadding = 8,
+        lineHeight = 28,
+        listIndent = 20,
+        quoteFill = 0.42f,
+        quoteBarWidth = 3f,
+        codeBorder = 0.08f,
+        headingGap = 8,
+        headingScale = 1.14f,
+        headingUnderline = true,
+        headingAccentBar = false,
+        tableCellPadding = 10,
+        tableHeaderFill = 0.45f,
+        tableStripe = 0.10f,
+        tableBorderAlpha = 0.10f,
+        technicalGrid = false
+    ),
+    ENGINEERING(
+        paragraphPadding = 3,
+        lineHeight = 22,
+        listIndent = 16,
+        quoteFill = 0.22f,
+        quoteBarWidth = 4f,
+        codeBorder = 0.30f,
+        headingGap = 2,
+        headingScale = 1f,
+        headingUnderline = false,
+        headingAccentBar = true,
+        tableCellPadding = 6,
+        tableHeaderFill = 0.80f,
+        tableStripe = 0.14f,
+        tableBorderAlpha = 0.24f,
+        technicalGrid = true
+    );
 
     val paragraphPadding = paragraphPadding.dp
     val lineHeight = lineHeight.sp
     val listIndent = listIndent.dp
+    val quoteBarWidth = quoteBarWidth.dp
     val headingGap = headingGap.dp
     val tableCellPadding = tableCellPadding.dp
 }

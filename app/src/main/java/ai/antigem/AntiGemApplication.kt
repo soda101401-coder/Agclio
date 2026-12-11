@@ -49,6 +49,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         ai.antigem.data.local.GitHubNetworkHelper.observeNetworkChanges(this)
         // Configure build metadata, ports, runtime hooks, and inspector callbacks before hydration
         ai.antigem.data.preferences.ComposerGlowPrefs.init(this)
+        ai.antigem.data.preferences.ChatDisplayPrefs.init(this)
         ai.antigem.data.preferences.AppBuildConfig.configure(
             applicationId = BuildConfig.APPLICATION_ID,
             targetAbi = BuildConfig.TARGET_ABI,

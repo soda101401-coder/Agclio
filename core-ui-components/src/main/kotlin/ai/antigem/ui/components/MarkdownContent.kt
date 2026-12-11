@@ -252,15 +252,35 @@ fun MarkdownBlockView(
                 5 -> Triple(13.sp, 6.dp, 2.dp)
                 else -> Triple(12.5.sp, 5.dp, 2.dp)
             }
-            FormattedInlineText(
-                text = block.text,
-                style = TextStyle(
-                    fontSize = fontSize * (chatStyle?.headingScale ?: 1f),
-                    fontWeight = FontWeight.Bold,
-                    color = if (block.level <= 3) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                ),
-                modifier = modifier.padding(top = topPad + (chatStyle?.headingGap ?: 0.dp), bottom = bottomPad)
+            val headerTextStyle = TextStyle(
+                fontSize = fontSize * (chatStyle?.headingScale ?: 1f),
+                fontWeight = FontWeight.Bold,
+                color = if (block.level <= 3) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
             )
+            val headerTop = (topPad + (chatStyle?.headingGap ?: 0.dp)).coerceAtLeast(2.dp)
+            Column(modifier = modifier.fillMaxWidth().padding(top = headerTop, bottom = bottomPad)) {
+                if (chatStyle?.headingAccentBar == true && block.level <= 3) {
+                    Row(modifier = Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .width(3.dp)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.75f), RoundedCornerShape(1.5.dp))
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FormattedInlineText(text = block.text, style = headerTextStyle)
+                    }
+                } else {
+                    FormattedInlineText(text = block.text, style = headerTextStyle)
+                }
+                if (chatStyle?.headingUnderline == true && block.level <= 2) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(top = 4.dp),
+                        thickness = AntiGemDesign.borders.hairline,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                    )
+                }
+            }
         }
         is MarkdownBlock.Bullet -> {
             Row(
@@ -360,8 +380,11 @@ fun MarkdownBlockView(
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .width(AntiGemDesign.borders.strong)
-                            .background(MaterialTheme.colorScheme.outline)
+                            .width(chatStyle?.quoteBarWidth ?: AntiGemDesign.borders.strong)
+                            .background(
+                                if (chatStyle == ChatStyle.ENGINEERING) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                else MaterialTheme.colorScheme.outline
+                            )
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     FormattedInlineText(
@@ -1757,14 +1780,17 @@ fun MarkdownTableView(
         }
     }
 
+    val tableBorderAlpha = style?.tableBorderAlpha ?: if (grid) 0.18f else 0.08f
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
             .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
-            .border(
-                BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = if (grid) 0.18f else 0.08f)),
-                RoundedCornerShape(AntiGemDesign.radii.sm)
+            .then(
+                if (tableBorderAlpha > 0f) Modifier.border(
+                    BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = tableBorderAlpha)),
+                    RoundedCornerShape(AntiGemDesign.radii.sm)
+                ) else Modifier
             )
     ) {
         val availableWidthDp = maxWidth.value
