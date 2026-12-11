@@ -1,20 +1,17 @@
 # 构建 Agclio
 
-正式 ARM64 构建使用 JDK 21、Android SDK、NDK 28.2.13676358、Rust 1.99.1（根目录 rust-toolchain.toml）、Python ≥3.12、Git、make 和必要 Linux 工具。当前全部 APK 构建及工程编译验证由 GitHub Actions 执行；手机不安装构建工具链，仅用于安装和真机验收。以下本地命令仅供具备完整工具链的 Linux 构建宿主复现云端流程。本地与远程受管 Bridge 均由 Rust Workspace 提供；Go 工程已退出当前源码树与构建任务。Linux 服务器使用独立的 Linux server artifacts 工作流，不复用 Android ELF。
-安装 SDK Platform 37.1、Termux:AM 所需的 SDK Platform 36 和 Build Tools 36.0.0，并通过 `ANDROID_HOME` 指定 SDK 路径。
+正式 ARM64 构建使用 JDK 21、Android SDK、NDK 28.2.13676358、Rust 1.99.1（根目录 rust-toolchain.toml）、Python ≥3.12、Git、make 和必要 Linux 工具。工程编译验证与 APK 打包可在具备完整工具链的 Linux 构建宿主执行，也可使用 GitHub Actions；手机主要用于安装和真机验收。本地与远程受管 Bridge 均由 Rust Workspace 提供；Go 工程已退出当前源码树与构建任务。Linux 服务器使用独立的 Linux server artifacts 工作流，不复用 Android ELF。
+安装 SDK Platform 37.1、SDK Platform 36 和 Build Tools 36.0.0，并通过 `ANDROID_HOME` 指定 SDK 路径。
 Gradle 版本由仓库中的 Wrapper 固定。
 
 ```sh
 git clone https://github.com/soda101401-coder/Agclio.git
 cd Agclio
-git submodule update --init --depth 1 termux-am
 sdkmanager 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
 ```
 
 请完整克隆主仓库。构建会读取 `version.json` 的提交历史来生成应用内的更新记录。
-复现某次发布时，请在初始化子模块前检出该 Release 对应的标签。
-历史版本 `v2.0.1` 使用上游构建提交 `bbb2619` 作为基线；后续版本以 `main` 为长期主线，不再建立长期版本分支。
-
+复现某次发布时，检出该 Release 对应的标签。
 同步上游时，在第一次克隆后设置 `upstream` 远程。选定新版 Release 对应的构建提交后，更新 `main` 分支并检查新增的英文资源是否已有对应的 `values-b+zh+Hans` 条目。
 
 ```sh
@@ -71,77 +68,18 @@ cargo xtask apk --mode release-fast --rust-jni-dir /absolute/path/to/jniLibs --p
 汉化版使用自己的发布签名。Android 只允许用相同应用 ID 和相同签名的包原地升级，因此已安装上游官方版时，需要先备份数据并卸载官方版，再安装汉化版。
 外置 Termux:API 与主应用共享 Android UID，必须和主应用使用同一签名。上游提供的外置 APK 使用上游签名，与汉化版的签名不同。
 
-## 工程结构与构建成本收敛
+## 构建配置与增量复用
 
-目标是降低维护、冷构建和增量构建成本，以职责内聚、稳定接口、单向依赖和实际编译隔离收益决定模块粒度。Gradle 模块是编译及依赖边界，包和目录承担模块内部职责分类。维持 [开发规则](../AGENTS.md) 定义的 Kotlin/Rust 分工、CLI 原生能力和外接运行环境定位。
+模块边界见 [架构规范](ARCHITECTURE.md)，实际模块以 `settings.gradle.kts` 为准。公共 Android SDK、Gradle Wrapper、版本目录、Rust 工具链及构建入口集中管理；子模块不重复指定。Rust Edition 变更需通过 `cargo fix --edition`、锁定依赖与 Android 交叉编译验证。
 
-### 模块调整方案与实施进度
-
-以整改前的 27 个 Gradle 模块为基线，优先收敛至 18 个左右，进一步评估 16–18 个的合理范围。数量仅为规划参考，以真实调用、资源、测试和增量构建结果决定最终边界。优先复用现有主模块目录和 Kotlin 包名，避免无价值的目录改名及业务重写。
-
-| 现有模块 | 候选归属 | 职责 |
-| --- | --- | --- |
-| core-domain、core-agent-api | core-domain（公共契约） | 已合并至原 domain 目录，转为 Kotlin/JVM Library；保留包名和契约，待编译验收 |
-| core-bridge-api | core-platform | Android 宿主回调 DataUiBridge 及其测试迁入平台模块，保留包名与注册方式 |
-| protocol-acp、protocol-paseo | core-protocol | 已合并并转换为 Kotlin/JVM Library，保留独立协议实现；待编译验收 |
-| core-runtime、core-device、core-network | core-platform | Android 系统、网络与外接运行环境能力 |
-| core-bridge、core-engine | core-bridge | 应用层后端连接、事件和数据适配 |
-| core-designsystem、core-ui-theme、core-navigation | core-designsystem | 公共主题、设计标准与导航；稳定路由契约如有编译隔离价值则独立保留 |
-| feature-files、feature-run | feature-workspace | 文件及运行工作区 |
-
-保留 app、termux-am、core-prefs、core-ui-resources、core-ui-components、core-terminal-view、protocol-agy-proto、agent-providers、agent-paseo、feature-chat、feature-settings、feature-ide 的独立边界。进一步评估 Workspace 与 IDE、Contracts 与 Protocol 的合并价值，注意编辑器依赖传播和公共契约稳定性。AGY Protobuf 生成、独立辅助 APK 及重型第三方渲染组件优先隔离。独立模块确有维护、依赖或编译隔离收益时予以保留。
-
-纯 Kotlin/JVM 模块优先使用 JVM Library；转换前核对 Android API、资源、Manifest、生成代码、测试框架及插件要求。依赖关系按实际公开 ABI 收敛：内部依赖使用 implementation，公共 API 需要的依赖才使用 api；通过 Kotlin internal/private 限制实现暴露。应用入口负责组装，功能模块避免互相依赖具体实现；复用已有契约，不为形式上的分层增设接口或管理器。
-
-### 并行实施分工
-
-各组以共同开发分支为唯一基线，优先完成本组模块收敛及内部精简；不创建任务分支，不重复触发完整 APK 构建。
-
-| 实施组 | 负责模块与边界 |
-| --- | --- |
-| 公共契约与协议 | core-domain（含原 agent-api）、core-protocol；AGY Protobuf 保持独立，验证 JVM 化与公共 API |
-| 平台与后端连接 | core-platform、core-prefs、core-bridge；保留现有 APP/Rust 职责，核查资源和系统入口 |
-| 公共 UI | core-designsystem、core-ui-theme、core-navigation、core-ui-components、core-ui-resources、core-terminal-view；保留已定稿交互和独立资源、渲染边界 |
-| 应用业务 | feature-files、feature-run、feature-ide、feature-chat、feature-settings、agent-providers、agent-paseo；合并工作区，精简重复应用业务，保留 CLI 原生差异 |
-| 构建与整合 | settings.gradle.kts、根 Gradle 配置、版本目录、公共构建约定、CI、脚本及 app 组装；维护全局模块图、汇总跨组迁移并集中验收 |
-
-各组负责本组源码、测试、资源与模块级构建配置；跨组依赖改动提前协调并由整合组统一处理共享文件。迁移时先确认最新 HEAD，按可回溯的完整迁移组提交，禁止覆盖其他组改动。已完成协议模块迁移后，以 `core-protocol` 为唯一协议模块入口，不继续引用原两个 Gradle 模块；源码包和协议语义保持原样。实际编译及测试由约定构建环境集中验证。
-
-公共契约和协议均使用 Kotlin/JVM + Java Library，继承仓库 Kotlin 版本，JDK 21 工具链及 JVM 17 字节码；测试入口为 `:core-domain:test`、`:core-protocol:test`。Android 宿主回调留在 core-platform，避免将 Android SDK 依赖引入公共契约。Navigation、IDE 等已有独立职责的模块不为达到数量指标而强行合并，以实际维护和增量编译收益决定。
-
-### 合并与精简同步实施
-
-每组合并同时检查源模块及其调用方，交付完整、可验证的精简结果：
-
-- 合并同职责的重复工具函数、数据转换、状态读取、事件映射、UI 组件调用和构建配置；复用已有正确实现。不同 CLI 的原生语义和已适配功能继续独立保留。
-- 移除仅为旧模块边界存在且不再承担隔离、测试或协议职责的转发接口、包装类、重复模型与无效中间调用；必要的公共契约仍保留。
-- 清理已被替代的 Kotlin 管理逻辑、旧服务入口、重复状态容器、无效轮询和已确认无用的资源及依赖。CLI 原生能力、Rust 执行契约、APP 环境与组件管理职责按开发规则保持；不借模块合并再次迁移核心业务。
-- 以实际引用、动态注册、反射、序列化、JNI、资源引用、Manifest、测试及 CI 调用关系确认退役范围，删除旧模块目录、空壳、过渡别名和无用 Gradle 入口；不以行数或模块数量作为删除依据。
-- 保留现有 UI 设计、语义色、动画、多语言及交互。迁移 Runtime/Device 时合并同路径 strings.xml 并核对资源键、格式占位符及 R 命名空间；保留设计系统现有资源和生成任务。
-
-### 构建配置与按需复用
-
-公共 Android Library 的 SDK 默认值由 `settings.gradle.kts` 中的 Android Settings 插件统一提供；Termux AM 保留独立 SDK，APP 保留原生打包脚本所读取的显式 minSdk。公共 Compose Library Host Test 约定由根 Gradle 配置提供，截图测试等专用配置仍留在所属模块。
-
-CI 使用[CI Verification](../.github/workflows/ci-verify.yml) 进行分阶段验证。各组源码整改完成后，先选择 `release-compile`，集中编译所有 Release 生产代码及 JVM 模块，使用 `--continue` 收集独立模块的错误，不打包、不运行测试；通过后选择 `normal`，复用编译缓存并执行 Release 模块单元测试及 Rust 工作区测试。`debug-check` 独立验证 Debug 生产代码和单元测试，在正式 APK 构建前完成需要的变体验证。常规验证保留 Gradle Build Cache、Configuration Cache、Kotlin 增量编译和 Rust 缓存；编译报告使用 Kotlin 原生 build report，不再使用临时 FIR 探针、清空缓存或反复切换编译器进程的实验流程。所有验证通过后，使用原有正式 APK 工作流。
-
-- 使用现有版本目录与 Wrapper 统一版本；将真正重复的 Android Library、JVM、Compose 配置收敛为最小的 Gradle convention plugins 或等效公共配置，保留模块自身差异。优先采用惰性任务注册、精确输入输出和可缓存任务，避免新增重复构建编排。
-- 以 GitHub Actions runner 实际 CPU、内存为依据，实测 Kotlin Daemon/in-process、worker 数和 GC 后选型；不为手机建立编译参数体系。保留 Build Cache、Configuration Cache 和有效增量编译，日常不执行 clean。
-- 复用原生输入工作流、Rust Workspace 和 `cargo xtask apk` 共用入口。Rust、Crest、PRoot、Burrow、Termux JNI 按各自产物的完整输入指纹复用，Kotlin/UI 修改不使未变化的原生组件重新编译。Rust 宿主测试与 Android 交叉编译按验证目的分别执行；正式发布继续执行必要的回归与产物完整性校验。Linux rootfs 与 CLI 独立更新。
-- 缓存命中仍校验来源及兼容性；新仓库首次冷构建与同仓库热缓存构建分别统计。sccache 等辅助工具仅在实测有收益且不重复现有缓存能力时启用。
-
-### 实施和验收
-
-历史性能参照：第二账户 [2026-12-03 ARM64 Debug 构建](https://github.com/soda101401-coder/Agclio/actions/runs/47195457641/job/144572200638) 中，Gradle 初始配置检查 127 秒、Rust Dev 编译 94 秒、Android Release Rust 编译 230 秒、APK Gradle 构建 1069 秒（528 个任务：400 执行、127 从缓存恢复、1 已最新）；后续应用单测 51 秒且失败。Rust、Crest、PRoot 缓存均未命中。这是旧工作流的部分冷缓存参照，不是当前提交的全冷或热构建实测。后续固定提交、工具链、runner 规格和任务入口，分别记录无缓存、同输入重建、Kotlin 局部修改、Rust 局部修改的时间和执行/恢复/已最新任务数量。优先使用已有阶段日志、setup-gradle 构建摘要和按需 --profile，不额外触发发布。手动 staging APK 构建允许保存 Gradle User Home 缓存；配置 GRADLE_ENCRYPTION_KEY（GitHub Actions Secret）后才可跨 CI 运行保存和恢复 Configuration Cache。手机不参与构建性能测量。签名工作流不跨运行保存 Configuration Cache。
-
-1. 核对共同分支最新模块依赖图、源码、资源、测试与 CI 路径；记录同一工具链下现有冷构建、无改动重建、单功能修改及 Rust 修改的任务范围和耗时，优先复用已有 Actions 日志、Gradle --profile 或按需使用 Gradle Profiler。
-2. 分组迁移薄模块和关联职责，同步完成上面的精简及依赖收敛；每组更新 settings.gradle.kts、项目依赖、资源命名空间、测试入口、构建脚本、工作流及相关文档，确认无旧模块引用、循环依赖、重复实现或丢失功能。提交粒度以完整迁移组为准，便于回溯。
-3. 验证 Gradle 配置、受影响模块编译和测试、APK 构建及缓存复用；对比相同环境的构建时间、实际执行任务、缓存命中和编译传播。未验证的性能收益不得作为完成结论；如合并使增量编译或维护显著恶化，保留原有合理边界。
-4. 完整验收覆盖现有 Agent 聊天、设置、原生登录与运行链路、环境切换、公共 UI、工作区、终端及首次安装的运行环境下载；保持签名、应用 ID、资源与原生产物兼容。遵守开发规则的外部构建授权，不为每组迁移反复触发完整 APK 构建；集中进行必要的构建及真机回归。区分静态检查、真实编译与设备验收。
-
-参考标准：[Android 模块化指南](https://developer.android.com/topic/modularization)、[常见模块化模式](https://developer.android.com/topic/modularization/patterns)、[Android 构建性能优化](https://developer.android.com/build/optimize-your-build)、[构建性能分析](https://developer.android.com/build/profile-your-build)、[Gradle API 与 implementation](https://docs.gradle.org/current/userguide/java_library_plugin.html)、[Gradle Convention Plugins](https://docs.gradle.org/current/userguide/implementing_gradle_plugins_convention.html)。
+- 日常保留 Gradle Build Cache、Configuration Cache、Kotlin 增量编译与 Cargo 缓存，不无故 clean。按宿主资源选择并发和 JVM 参数，以相同工具链和任务的实测判断收益。
+- 原生输入按完整指纹复用，Kotlin/UI 修改不应触发未变化的 Rust 或第三方组件重建。Android 交叉编译走 `cargo xtask`；独立 Linux 与 Termux 不混用不兼容二进制；Codex Cloud 复用现有 CLI，不独立编译其上游依赖树。
+- 编译、模块测试、Rust 宿主验证、Android 交叉验证和 APK 打包按实际任务选择，命令及 CI profile 见 [开发验证矩阵](CONTRIBUTING.md#3-验证矩阵)。不以全量 APK 构建替代编译检查。
+- 构建并发布 APK 前记录完整提交 SHA、源分支、工作区状态、versionCode 与产物校验信息；APK、Linux rootfs、CLI 和原生组件独立更新，保留版本兼容及来源校验。
 
 ## CI 与正式发布
+
+正式发布须获得用户授权并通过构建、签名和功能回归验证。`version.json` 的 `version_code` 单调递增，`release_tag` 对应 `v<version_name>-zh-cn.<序号>`，标签重复会被拒绝；应用内更新读取其中的 changelog。发布标签与实际源码提交对应。
 
 GitHub Actions 收敛为 4 个工作流：
 1. `android-apk.yml`：ARM64 APK 构建与正式发布（支持 `signed-fast`、`signed-release`、`debug`、`isolated-preview` 与按需 `publish`）。
@@ -151,7 +89,7 @@ GitHub Actions 收敛为 4 个工作流：
 
 日常提交和 Pull Request 不自动触发云端检查或 Linux 服务构建。Rust 工作区单测与进程 smoke 统一通过 `cargo xtask rust-test` / `cargo xtask rust-validate` 运行。正式发布仍保留完整 R8 优化、单元测试、签名验签、16KB 对齐、NDK 符号审计与 PRoot 对应源码归档。
 
-完整 Termux 运行环境通过 `runtime.json` 独立发布。自动下载要求兼容的 ABI、APK 版本、Android SDK 和 SHA-256。更新 APK 时无需同步发布运行环境。
+Linux 运行环境通过 `runtime.json` 独立发布。自动下载要求兼容的 ABI、APK 版本、Android SDK 和 SHA-256。更新 APK 时无需同步发布运行环境。
 
 ## 上游参考和补充翻译
 

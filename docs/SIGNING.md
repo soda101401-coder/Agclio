@@ -32,7 +32,7 @@ Android 只允许在 **applicationId 相同且签名证书相同** 时原地升�
 | `RELEASE_KEY_PASSWORD` | Secret | 私钥口令（与上面相同则可不设） |
 正式证书 SHA-256 固定在 [仓库签名基准](../.github/release/antigem-cn-cert.sha256)，来源是已安装的正式版。构建前比对 keystore 对应证书，出包后再次用 `apksigner verify --print-certs` 比对。备份包附带的指纹只用于识别该备份。
 
-预览 workflow 固定生成 `ai.antidev` 调试包，用于 CI 验证。正式发布从 `release/zh-cn-*` 候选分支手动运行，必须提供发布密钥和证书指纹。缺少配置或校验失败时，发布中止。
+预览 workflow 固定生成 `ai.antidev` 调试包，用于 CI 验证。正式发布从 main 的合规提交手动运行，必须提供发布密钥和证书指纹；以实际工作流的提交祖先与发布校验为准。缺少配置或校验失败时，发布中止。
 
 ## 本地 / 合作方构建
 

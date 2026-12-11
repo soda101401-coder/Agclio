@@ -83,7 +83,6 @@
 - **UI 基础层**：`:core-ui-resources`、`:core-designsystem`、`:core-navigation`、`:core-ui-components`、`:core-terminal-view`
 - **功能模块层**：`:feature-chat`、`:feature-settings`、`:feature-ide`、`:feature-workspace`
 - **宿主壳工程**：`:app`
-- **第三方子模块**：`:termux-am`（TermuxAm，随 APK 构建）
 
 完整的模块依赖、原生层职责与运行链路见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；开发环境、提交规范与验证矩阵见 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)。
 
