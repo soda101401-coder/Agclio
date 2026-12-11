@@ -17,6 +17,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDisclosureHeader
@@ -130,11 +131,11 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                 onClick = { showAddDialog = true },
                 modifier = Modifier.weight(1f)
             )
-            DsButton(
-                text = "刷新",
-                leadingIcon = DsRoundedIcons.Refresh,
-                kind = DsButtonKind.SECONDARY,
+            DsIconButton(
+                icon = DsRoundedIcons.Refresh,
+                label = "刷新",
                 enabled = !loading,
+                loading = loading,
                 onClick = { reload() }
             )
         }
@@ -860,18 +861,18 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                     onClick = { showInstallDialog = true },
                     modifier = Modifier.weight(1f)
                 )
-                DsButton(
-                    text = "刷新",
-                    leadingIcon = DsRoundedIcons.Refresh,
-                    kind = DsButtonKind.SECONDARY,
+                DsIconButton(
+                    icon = DsRoundedIcons.Refresh,
+                    label = "刷新",
                     enabled = !loading,
+                    loading = loading,
                     onClick = { reloadInstalled() }
                 )
-                DsButton(
-                    text = if (marketLoading) "检查中…" else "检查更新",
-                    leadingIcon = DsRoundedIcons.Search,
-                    kind = DsButtonKind.SECONDARY,
+                DsIconButton(
+                    icon = DsRoundedIcons.Search,
+                    label = "检查更新",
                     enabled = !loading && !marketLoading,
+                    loading = marketLoading,
                     onClick = { checkUpdates() }
                 )
             }
