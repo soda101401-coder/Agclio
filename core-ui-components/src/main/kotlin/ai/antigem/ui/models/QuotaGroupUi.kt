@@ -1,5 +1,7 @@
 package ai.antigem.ui.models
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.theme.AntiGemDesign
 import androidx.compose.runtime.rememberUpdatedState
@@ -95,11 +97,12 @@ fun GroupMoveButton(
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Box {
-        Surface(
-            onClick = { if (pendingAction == null) open = true },
-            shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-            color = ai.antigem.ui.designsystem.dsSoftSelectedFill(),
-            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                .background(ai.antigem.ui.designsystem.dsSoftSelectedFill())
+                .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(AntiGemDesign.radii.sm))
+                .clickable { if (pendingAction == null) open = true }
         ) {
             Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(DsRoundedIcons.RouteSwitch, null, tint = onSurface, modifier = Modifier.size(14.dp))

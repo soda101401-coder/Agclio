@@ -1,5 +1,7 @@
 package ai.antigem.ui.files
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.theme.AppMotion
 
@@ -279,18 +281,20 @@ internal fun EntryTile(
     onLongClick: () -> Unit
 ) {
     val isDark = isAppInDarkTheme()
-    Surface(
-        shape = RoundedCornerShape(AntiGemDesign.radii.lg),
-        color = if (selected) dsSoftSelectedFill() else dsGroupedCardColor(),
-        border = when {
-            selected -> BorderStroke(1.25.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f))
-            isDark -> BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-            else -> BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-        },
+    val tileShape = RoundedCornerShape(AntiGemDesign.radii.lg)
+    val tileBorderWidth = if (selected) 1.25.dp else AntiGemDesign.borders.hairline
+    val tileBorderColor = when {
+        selected -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
+        isDark -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    }
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(4.dp)
-            .clip(RoundedCornerShape(AntiGemDesign.radii.lg))
+            .clip(tileShape)
+            .background(if (selected) dsSoftSelectedFill() else dsGroupedCardColor())
+            .border(tileBorderWidth, tileBorderColor, tileShape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .alpha(if (dimmed || cut) 0.45f else if (entry.hidden) 0.5f else 1f)
     ) {
@@ -364,15 +368,15 @@ internal fun BreadcrumbBar(
             .padding(start = AntiGemDesign.spacing.screenHorizontal, end = AntiGemDesign.spacing.screenHorizontal, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            onClick = onPlaces,
-            shape = CircleShape,
-            color = dsSoftSelectedFill(),
-            modifier = Modifier.size(34.dp)
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(dsSoftSelectedFill())
+                .clickable(onClick = onPlaces),
+            contentAlignment = Alignment.Center
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(DsRoundedIcons.SdCard, contentDescription = stringResource(R.string.explorer_components_places), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
-            }
+            Icon(DsRoundedIcons.SdCard, contentDescription = stringResource(R.string.explorer_components_places), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
         }
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {

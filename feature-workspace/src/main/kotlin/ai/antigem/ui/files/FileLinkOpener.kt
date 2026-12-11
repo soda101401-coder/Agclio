@@ -307,25 +307,27 @@ fun FileLinkOpenerHost(opener: FileLinkOpener) {
 
 @Composable
 private fun BusyDialog(label: String, progress: Float?, onCancel: () -> Unit) {
-    DsModalDialog(onDismissRequest = onCancel, properties = DialogProperties(dismissOnClickOutside = false)) {
-        Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sheet), color = dsGroupedCardColor(), modifier = Modifier.widthIn(min = 260.dp, max = 360.dp)) {
-            Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (progress == null) {
-                    DsLoadingRow(label = label)
-                } else {
-                    Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
-                    DsProgress(
-                        progress = progress,
-                        label = stringResource(R.string.file_link_opener_copying_to_this_phone, ((progress * 100).toInt()).toString())
-                    )
-                }
-                DsButton(
-                    text = stringResource(R.string.accounts_ui_cancel),
-                    onClick = onCancel,
-                    kind = DsButtonKind.TEXT,
-                    modifier = Modifier.align(Alignment.End)
+    DsModalDialog(
+        onDismissRequest = onCancel,
+        modifier = Modifier.widthIn(min = 260.dp, max = 360.dp),
+        properties = DialogProperties(dismissOnClickOutside = false)
+    ) {
+        Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (progress == null) {
+                DsLoadingRow(label = label)
+            } else {
+                Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
+                DsProgress(
+                    progress = progress,
+                    label = stringResource(R.string.file_link_opener_copying_to_this_phone, ((progress * 100).toInt()).toString())
                 )
             }
+            DsButton(
+                text = stringResource(R.string.accounts_ui_cancel),
+                onClick = onCancel,
+                kind = DsButtonKind.TEXT,
+                modifier = Modifier.align(Alignment.End)
+            )
         }
     }
 }

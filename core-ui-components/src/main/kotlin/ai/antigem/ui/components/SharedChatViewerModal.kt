@@ -57,9 +57,10 @@ fun SharedChatViewerModal(
         DsPageFrame(
             containerColor = MaterialTheme.colorScheme.background,
             header = {
-                Surface(
-                    color = dsGroupedCardColor(),
-                    tonalElevation = AntiGemDesign.elevation.flat
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(dsGroupedCardColor())
                 ) {
                     Column {
                         Row(
@@ -138,20 +139,14 @@ fun SharedChatLoadingDialog(
 ) {
     DsModalDialog(
         onDismissRequest = onCancel,
+        modifier = Modifier.fillMaxWidth(),
         properties = DialogProperties(
             dismissOnBackPress = true,
             dismissOnClickOutside = false
-        )
+        ),
+        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            color = dsGroupedCardColor(),
-            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-            tonalElevation = AntiGemDesign.elevation.flat,
-            modifier = Modifier
-                .fillMaxWidth()
-        ) {
-            Column(
+        Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(AntiGemDesign.spacing.lg),
@@ -169,7 +164,6 @@ fun SharedChatLoadingDialog(
                     kind = DsButtonKind.SECONDARY,
                     modifier = Modifier.fillMaxWidth()
                 )
-            }
         }
     }
 }

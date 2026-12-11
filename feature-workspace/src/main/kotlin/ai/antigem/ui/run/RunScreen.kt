@@ -1,5 +1,7 @@
 package ai.antigem.ui.run
 
+import androidx.compose.foundation.border
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -336,10 +338,11 @@ private fun PanelHeader(
             color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(Modifier.weight(1f))
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.md),
-            color = dsGroupedCardColor(),
-            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                .background(dsGroupedCardColor())
+                .border(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(AntiGemDesign.radii.md))
         ) {
             Row(
                 Modifier.padding(3.dp),
@@ -360,11 +363,11 @@ private fun PanelHeader(
 
 @Composable
 private fun SegmentButton(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-        color = if (selected) dsSoftSelectedFill() else Color.Transparent
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+            .background(if (selected) dsSoftSelectedFill() else Color.Transparent)
+            .clickable(enabled = enabled, onClick = onClick)
     ) {
         Text(
             label,
@@ -523,15 +526,11 @@ private fun FolderRow(
     onBrowse: () -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
-    val isDark = isAppInDarkTheme()
     Box(Modifier.padding(start = AntiGemDesign.spacing.screenHorizontal, end = AntiGemDesign.spacing.screenHorizontal, top = 12.dp, bottom = 4.dp)) {
-        Surface(
-            onClick = { menu = true },
-            shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
-            color = dsGroupedCardColor(),
-            border = if (isDark) BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)) else null,
-            shadowElevation = if (isDark) 0.dp else 0.5.dp,
-            modifier = Modifier.fillMaxWidth()
+        DsGroupedCard(
+            modifier = Modifier
+                .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
+                .clickable { menu = true }
         ) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -599,13 +598,10 @@ private fun CommandRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val isDark = isAppInDarkTheme()
-    Surface(
-        shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
-        color = dsGroupedCardColor(),
-        border = if (isDark) BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)) else null,
-        shadowElevation = if (isDark) 0.dp else 0.5.dp,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup)).combinedClickable(onClick = onRun, onLongClick = { menu = true })
+    DsGroupedCard(
+        modifier = Modifier
+            .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
+            .combinedClickable(onClick = onRun, onLongClick = { menu = true })
     ) {
         Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -658,14 +654,10 @@ private fun CommandRow(
 
 @Composable
 private fun TemplateRow(t: RunTemplate, onRun: () -> Unit, onAdd: (() -> Unit)?) {
-    val isDark = isAppInDarkTheme()
-    Surface(
-        onClick = onRun,
-        shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
-        color = dsGroupedCardColor(),
-        border = if (isDark) BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)) else null,
-        shadowElevation = if (isDark) 0.dp else 0.5.dp,
-        modifier = Modifier.fillMaxWidth()
+    DsGroupedCard(
+        modifier = Modifier
+            .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
+            .clickable(onClick = onRun)
     ) {
         Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -834,14 +826,17 @@ private fun RunsView(
         ) {
             runs.forEach { run ->
                 val isSel = run.id == selected.id
-                Surface(
-                    onClick = { onSelect(run.id) },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                    color = if (isSel) dsSoftSelectedFill() else dsGroupedCardColor(),
-                    border = BorderStroke(
-                        width = if (isSel) 1.dp else AntiGemDesign.borders.hairline,
-                        color = if (isSel) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                    )
+                val chipShape = RoundedCornerShape(AntiGemDesign.radii.md)
+                Box(
+                    modifier = Modifier
+                        .clip(chipShape)
+                        .background(if (isSel) dsSoftSelectedFill() else dsGroupedCardColor())
+                        .border(
+                            width = if (isSel) 1.dp else AntiGemDesign.borders.hairline,
+                            color = if (isSel) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                            shape = chipShape
+                        )
+                        .clickable { onSelect(run.id) }
                 ) {
                     Row(Modifier.padding(start = 10.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         StatusDot(run.status, Modifier.size(14.dp))
@@ -882,12 +877,14 @@ private fun RunsView(
                 )
             }
             if (selected.status == RunStatus.RUNNING) {
-                Surface(
-                    onClick = { RunManager.stop(selected.id) },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                    color = AppColors.danger.copy(alpha = 0.14f),
-                    border = BorderStroke(AntiGemDesign.borders.hairline, AppColors.danger.copy(alpha = 0.35f)),
-                    modifier = Modifier.padding(horizontal = 4.dp)
+                val stopShape = RoundedCornerShape(AntiGemDesign.radii.pill)
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .clip(stopShape)
+                        .background(AppColors.danger.copy(alpha = 0.14f))
+                        .border(AntiGemDesign.borders.hairline, AppColors.danger.copy(alpha = 0.35f), stopShape)
+                        .clickable { RunManager.stop(selected.id) }
                 ) {
                     Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(DsRoundedIcons.Stop, null, tint = AppColors.danger, modifier = Modifier.size(16.dp))
@@ -913,10 +910,11 @@ private fun RunsView(
             )
         }
         if (selected.status == RunStatus.FAILED) {
-            Surface(
-                onClick = { onSendToChat(selected) },
-                color = AppColors.danger.copy(alpha = 0.12f),
-                modifier = Modifier.fillMaxWidth()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AppColors.danger.copy(alpha = 0.12f))
+                    .clickable { onSendToChat(selected) }
             ) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(DsRoundedIcons.Send, null, tint = AppColors.danger, modifier = Modifier.size(16.dp))

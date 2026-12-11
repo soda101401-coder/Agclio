@@ -1,5 +1,8 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -195,9 +198,9 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                     style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(AntiGemDesign.spacing.sm))
-                Surface(
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md), color = dsGroupedCanvasColor(),
-                    modifier = Modifier.fillMaxWidth().weight(1f)
+                DsInsetBlock(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    radius = AntiGemDesign.radii.md
                 ) {
                     Box {
                         SelectionContainer {
@@ -207,9 +210,12 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 44.dp)
                             )
                         }
-                        Surface(
-                            shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = dsGroupedCardColor(),
-                            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp)
+                                .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                                .background(dsGroupedCardColor())
                         ) {
                             DsIconButton(
                                 icon = if (copied) DsRoundedIcons.Check else DsRoundedIcons.Copy,

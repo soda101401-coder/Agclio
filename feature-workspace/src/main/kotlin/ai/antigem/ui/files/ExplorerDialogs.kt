@@ -1,5 +1,6 @@
 package ai.antigem.ui.files
 
+import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
@@ -364,7 +365,7 @@ internal fun DeleteConfirmDialog(entries: List<ExplorerEntry>, onConfirm: () -> 
         confirmEnabled = !needsAck || ack
     ) {
         if (entries.size > 1) {
-            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            DsInsetBlock(radius = AntiGemDesign.radii.md, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     entries.take(4).forEach { e ->
                         Row(verticalAlignment = Alignment.CenterVertically) {

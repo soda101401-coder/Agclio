@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
@@ -145,15 +146,11 @@ fun ProjectContextSheet(
         onDismiss = onDismiss,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-            color = insetSurfaceColor,
-            modifier = Modifier
-                .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
-                .clickable {
-                    clipboard.setText(AnnotatedString(cleanWorkspace))
-                    pathCopied = true
-                }
+        DsInsetBlock(
+            modifier = Modifier.clickable {
+                clipboard.setText(AnnotatedString(cleanWorkspace))
+                pathCopied = true
+            }
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),

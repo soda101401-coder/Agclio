@@ -252,7 +252,7 @@ fun CloudProjectsDialog(
     LaunchedEffect(Unit) { AgyCloud.refreshProjects() }
 
     DsModalDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = dsGroupedCanvasColor()) {
+        Box(Modifier.fillMaxSize().background(dsGroupedCanvasColor())) {
             Column(Modifier.systemBarsPadding().padding(horizontal = SettingsDesign.PageGutter, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))

@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsGroupedListRow
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
@@ -328,7 +329,7 @@ private fun SkillItemCard(
         "DISCOVERY_CATEGORY_WORKSPACE" -> stringResource(R.string.agclio_agent_skill_workspace)
         else -> stringResource(R.string.agclio_agent_skill_global)
     }
-    Surface(shape = shape, color = dsGroupedCardColor()) {
+    DsGroupedListRow(shape = shape) {
         DsSettingsRow(title = "/${skill.name}",
             leading = {
                 if (!skill.logo.isNullOrBlank()) AsyncImage(model = skill.logo, contentDescription = null, modifier = Modifier.size(22.dp))
@@ -418,7 +419,7 @@ private fun InstalledPluginCard(
         )
     }
 
-    Surface(modifier = Modifier.fillMaxWidth(), shape = shape, color = dsGroupedCardColor()) {
+    DsGroupedListRow(shape = shape) {
         Column {
             DsSettingsRow(
                 title = plugin.displayName.ifBlank { plugin.name },
@@ -547,7 +548,7 @@ private fun GoogleCatalogPluginCard(
 ) {
     val p = item.plugin ?: return
 
-    Surface(modifier = Modifier.fillMaxWidth(), shape = shape, color = dsGroupedCardColor()) {
+    DsGroupedListRow(shape = shape) {
         Column {
             DsSettingsRow(
                 title = p.name,

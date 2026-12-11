@@ -1,5 +1,6 @@
 package ai.antigem.ui.designsystem
 
+import androidx.compose.ui.graphics.Shape
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.AnimatedVisibility
@@ -284,11 +285,24 @@ fun DsGroupedListRow(
     modifier: Modifier = Modifier,
     containerColor: Color = dsGroupedCardColor(),
     content: @Composable BoxScope.() -> Unit
+) = DsGroupedListRow(
+    shape = dsGroupedRowShape(index, count),
+    modifier = modifier,
+    containerColor = containerColor,
+    content = content
+)
+
+@Composable
+fun DsGroupedListRow(
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    containerColor: Color = dsGroupedCardColor(),
+    content: @Composable BoxScope.() -> Unit
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(dsGroupedRowShape(index, count))
+            .clip(shape)
             .background(containerColor),
         content = content
     )

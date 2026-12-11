@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsActionPair
@@ -108,9 +109,8 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
                 modifier = Modifier.padding(top = AntiGemDesign.spacing.xs)
             )
             Spacer(Modifier.height(AntiGemDesign.spacing.sm))
-            Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            DsInsetBlock(
+                radius = AntiGemDesign.radii.md,
                 modifier = Modifier.fillMaxWidth().weight(1f)
             ) {
                 SelectionContainer {

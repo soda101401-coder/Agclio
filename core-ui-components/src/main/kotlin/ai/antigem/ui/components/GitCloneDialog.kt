@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import androidx.compose.foundation.border
+import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AntiGemDesign
@@ -159,22 +161,18 @@ fun GitCloneDialog(
 
     DsModalDialog(
         onDismissRequest = { if (!isRunning) onDismiss() },
+        modifier = Modifier
+            .widthIn(max = 480.dp)
+            .fillMaxWidth(0.92f)
+            .then(if (started) Modifier.fillMaxHeight(0.80f) else Modifier),
         properties = DialogProperties(
             dismissOnBackPress = !isRunning,
             dismissOnClickOutside = !isRunning,
             usePlatformDefaultWidth = false
-        )
+        ),
+        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            color = dsGroupedCardColor(),
-            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-            modifier = Modifier
-                .widthIn(max = 480.dp)
-                .fillMaxWidth(0.92f)
-                .then(if (started) Modifier.fillMaxHeight(0.80f) else Modifier)
-        ) {
-            Column(
+        Column(
                 modifier = Modifier
                     .then(if (started) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
                     .padding(AntiGemDesign.spacing.lg)
@@ -291,13 +289,13 @@ fun GitCloneDialog(
                     )
                 } else {
                     // Terminal output container
-                    Surface(
-                        shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                        color = ai.antigem.theme.AppColors.terminalBg,
-                        border = BorderStroke(AntiGemDesign.borders.hairline, AppColors.editorBorder),
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
+                            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                            .background(ai.antigem.theme.AppColors.terminalBg)
+                            .border(AntiGemDesign.borders.hairline, AppColors.editorBorder, RoundedCornerShape(AntiGemDesign.radii.sm))
                     ) {
                         LazyColumn(
                             state = listState,
@@ -308,9 +306,9 @@ fun GitCloneDialog(
                             items(logs) { line ->
                                 val cleanLine = line.replace(Regex("\u001B\\[[;\\d]*m"), "")
                                 val lineColor = when {
-                                    cleanLine.startsWith("❌") || cleanLine.startsWith("fatal:") || cleanLine.startsWith("error:") -> ai.antigem.theme.AppColors.danger
-                                    cleanLine.startsWith("✅") -> ai.antigem.theme.AppColors.success
-                                    cleanLine.startsWith("⚠️") || cleanLine.startsWith("warning:") -> ai.antigem.theme.AppColors.warning
+                                    cleanLine.startsWith("\u274C") || cleanLine.startsWith("fatal:") || cleanLine.startsWith("error:") -> ai.antigem.theme.AppColors.danger
+                                    cleanLine.startsWith("\u2705") -> ai.antigem.theme.AppColors.success
+                                    cleanLine.startsWith("\u26A0\uFE0F") || cleanLine.startsWith("warning:") -> ai.antigem.theme.AppColors.warning
                                     cleanLine.startsWith("=") || cleanLine.startsWith("[") -> ai.antigem.theme.AppColors.info
                                     else -> AppColors.terminalFg
                                 }
@@ -352,7 +350,6 @@ fun GitCloneDialog(
                     }
                 }
             }
-        }
     }
 }
 
@@ -380,11 +377,12 @@ private fun GitHubRepoPicker(github: ai.antigem.data.github.GitHubManager.State,
             matches.isEmpty() -> Text(if (q.isEmpty()) stringResource(R.string.git_clone_dialog_no_repositories) else stringResource(R.string.git_clone_dialog_no_repository_matches, q.toString()), style = AntiGemDesign.typography.rowSubtitle)
         }
         if (matches.isNotEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                color = dsGroupedCanvasColor(),
-                border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)
+            DsInsetBlock(
+                radius = AntiGemDesign.radii.sm,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .border(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(AntiGemDesign.radii.sm))
             ) {
                 LazyColumn {
                     items(matches, key = { it.fullName }) { repo ->

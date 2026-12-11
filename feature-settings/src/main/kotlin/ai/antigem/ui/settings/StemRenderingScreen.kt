@@ -197,7 +197,7 @@ private fun StemGuideDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val blocks = remember { parseMarkdownBlocks(RenderBundle.guideText(context), emptyList()) }
     DsModalDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 Row(
                     Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp),

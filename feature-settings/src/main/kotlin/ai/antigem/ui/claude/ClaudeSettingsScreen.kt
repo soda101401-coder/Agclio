@@ -761,9 +761,12 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
             srv.error?.takeIf { it.isNotBlank() }?.let { err ->
                 val open = srv.name in expandedErrors
                 Spacer(Modifier.height(8.dp))
-                Surface(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable { expandedErrors = if (open) expandedErrors - srv.name else expandedErrors + srv.name },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = QuotaRed.copy(alpha = 0.08f)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                        .background(QuotaRed.copy(alpha = 0.08f))
+                        .clickable { expandedErrors = if (open) expandedErrors - srv.name else expandedErrors + srv.name }
                 ) {
                     Text(err, style = AntiGemDesign.typography.rowSubtitle, color = QuotaRed, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))

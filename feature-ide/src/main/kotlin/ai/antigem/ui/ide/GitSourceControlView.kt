@@ -1,5 +1,7 @@
 package ai.antigem.ui.ide
 
+import androidx.compose.foundation.border
+import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
 import ai.antigem.ui.components.ChatToastType
@@ -251,11 +253,12 @@ private fun GitSourceControlContent(
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         // --- 1. Branch & Sync Header ---
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.md),
-            color = dsSoftSelectedFill(),
-            border = androidx.compose.foundation.BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-            modifier = Modifier.fillMaxWidth()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                .background(dsSoftSelectedFill())
+                .border(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(AntiGemDesign.radii.md))
         ) {
             Row(
                 modifier = Modifier
@@ -265,11 +268,12 @@ private fun GitSourceControlContent(
             ) {
                 if (status?.isGitRepo != false) {
                     Box {
-                        Surface(
-                            shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                            color = dsGroupedCardColor(),
-                            border = androidx.compose.foundation.BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                            modifier = Modifier.clickable { showBranchMenu = true }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                                .background(dsGroupedCardColor())
+                                .border(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(AntiGemDesign.radii.sm))
+                                .clickable { showBranchMenu = true }
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -375,12 +379,12 @@ private fun GitSourceControlContent(
                             iconSize = DsRoundedIcons.fileTreeSize
                         )
                         if (unpushedCount > 0) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = AppColors.primary,
+                            Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .offset(x = 2.dp, y = (-2).dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(AppColors.primary)
                             ) {
                                 Text(
                                     text = if (unpushedCount > 99) "99+" else "$unpushedCount",
@@ -866,15 +870,17 @@ private fun GitSourceControlContent(
                     Text(stringResource(R.string.git_source_control_view_pull_rebase_strategy_pull_rebase), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(3.dp))
                     Box {
-                        Surface(
-                            onClick = { pullRebaseMenuOpen = true },
-                            shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                            color = dsGroupedCardColor(),
-                            border = BorderStroke(
-                                AntiGemDesign.borders.hairline,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                                .background(dsGroupedCardColor())
+                                .border(
+                                    AntiGemDesign.borders.hairline,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                    RoundedCornerShape(AntiGemDesign.radii.md)
+                                )
+                                .clickable { pullRebaseMenuOpen = true }
                         ) {
                             Row(
                                 modifier = Modifier
@@ -965,48 +971,44 @@ private fun GitSourceControlContent(
         LaunchedEffect(remoteLog, running) {
             if (running) outputScroll.scrollTo(outputScroll.maxValue)
         }
-        DsModalDialog(onDismissRequest = { if (!running) executionError = null }) {
-            Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-                color = dsGroupedCardColor(),
-                modifier = Modifier.fillMaxWidth()
+        DsModalDialog(
+            onDismissRequest = { if (!running) executionError = null },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (running) {
+                        DsActivityIndicator(modifier = Modifier.size(20.dp))
+                    } else {
+                        Icon(DsRoundedIcons.Error, contentDescription = null, tint = ai.antigem.theme.AppColors.danger)
+                    }
+                    Text(if (running) remoteTitle else executionError?.first.orEmpty(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                }
+                DsInsetBlock(
+                    radius = AntiGemDesign.radii.sm,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (running) {
-                            DsActivityIndicator(modifier = Modifier.size(20.dp))
-                        } else {
-                            Icon(DsRoundedIcons.Error, contentDescription = null, tint = ai.antigem.theme.AppColors.danger)
-                        }
-                        Text(if (running) remoteTitle else executionError?.first.orEmpty(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    Text(
+                        text = if (running) remoteLog.ifBlank { "等待 Git 输出…" } else executionError?.second.orEmpty(),
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 260.dp)
-                    ) {
-                        Text(
-                            text = if (running) remoteLog.ifBlank { "等待 Git 输出…" } else executionError?.second.orEmpty(),
-                            fontSize = 11.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .padding(10.dp)
-                                .verticalScroll(outputScroll)
-                        )
-                    }
-                    DsButton(
-                        text = stringResource(if (running) R.string.accounts_ui_cancel else R.string.browser_screen_dismiss),
-                        onClick = { if (running) remoteJob?.cancel() else executionError = null },
-                        kind = DsButtonKind.SECONDARY,
-                        modifier = Modifier.align(Alignment.End)
+                            .padding(10.dp)
+                            .verticalScroll(outputScroll)
                     )
                 }
+                DsButton(
+                    text = stringResource(if (running) R.string.accounts_ui_cancel else R.string.browser_screen_dismiss),
+                    onClick = { if (running) remoteJob?.cancel() else executionError = null },
+                    kind = DsButtonKind.SECONDARY,
+                    modifier = Modifier.align(Alignment.End)
+                )
             }
         }
     }
@@ -1242,9 +1244,8 @@ private fun GitSourceControlContent(
             },
             onDismiss = { showCommitDialog = false }
         ) {
-            Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            DsInsetBlock(
+                radius = AntiGemDesign.radii.sm,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -1311,9 +1312,10 @@ private fun GitFileRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Status badge (M, A, D, U)
-        Surface(
-            shape = RoundedCornerShape(3.dp),
-            color = statusBg
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(3.dp))
+                .background(statusBg)
         ) {
             Text(
                 text = file.status,
@@ -1383,14 +1385,12 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
         loading = false
         if (details == null) error = "当前仓库无法解析此提交：${reference.hash}"
     }
-    DsModalDialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            color = dsGroupedCardColor(),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(16.dp).heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    DsModalDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(16.dp).heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Git 提交", style = MaterialTheme.typography.titleMedium)
                 Text(reference.projectPath, style = MaterialTheme.typography.bodySmall)
                 if (loading || openingDiff) DsActivityIndicator(modifier = Modifier.size(20.dp))
@@ -1417,7 +1417,6 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                 }
                 DsButton(text = stringResource(R.string.accounts_ui_cancel), onClick = onDismiss, kind = DsButtonKind.TEXT,
                     modifier = Modifier.align(Alignment.End))
-            }
         }
     }
 }
@@ -1431,13 +1430,13 @@ private fun CommitLogRow(
     onToggle: () -> Unit = {},
     onOpenFileDiff: (filePath: String) -> Unit = {}
 ) {
-    Surface(
-        shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-        color = if (isExpanded) dsSoftSelectedFill() else Color.Transparent,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onToggle() }
             .padding(vertical = 2.dp)
+            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+            .background(if (isExpanded) dsSoftSelectedFill() else Color.Transparent)
+            .clickable { onToggle() }
     ) {
         Column(
             modifier = Modifier
@@ -1445,9 +1444,10 @@ private fun CommitLogRow(
                 .padding(horizontal = 6.dp, vertical = 4.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     Text(
                         text = commit.shortHash,
@@ -1545,7 +1545,7 @@ private fun CommitLogRow(
                                         .padding(vertical = 3.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Surface(shape = RoundedCornerShape(3.dp), color = badgeBg) {
+                                    Box(Modifier.clip(RoundedCornerShape(3.dp)).background(badgeBg)) {
                                         Text(
                                             text = fileChange.status,
                                             fontSize = 9.sp,

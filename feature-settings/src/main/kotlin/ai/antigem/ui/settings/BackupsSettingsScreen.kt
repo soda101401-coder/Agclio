@@ -635,9 +635,10 @@ private fun ProjectsBackupRestorePage(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            color = dsGroupedCanvasColor(),
-            modifier = Modifier.fillMaxSize()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(dsGroupedCanvasColor())
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 DsTopBar(

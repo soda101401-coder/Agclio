@@ -1,5 +1,7 @@
 package ai.antigem.ui.files
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.border
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsIndeterminateTrack
@@ -892,7 +894,7 @@ fun FileExplorer(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = {},
         topBar = {
-            Surface(color = MaterialTheme.colorScheme.background) {
+            Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
                 Column(Modifier.fillMaxWidth().statusBarsPadding()) {
                     when {
                         selecting && onPickFiles != null -> {
@@ -1102,10 +1104,12 @@ fun FileExplorer(
         bottomBar = {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
                 AnimatedVisibility(busy != null, enter = AppMotion.Transitions.expand(AntiGemDesign.reducedMotion), exit = AppMotion.Transitions.collapse(AntiGemDesign.reducedMotion)) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.inverseSurface,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                            .background(MaterialTheme.colorScheme.inverseSurface)
                     ) {
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             DsActivityIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.inverseOnSurface)
@@ -1320,10 +1324,7 @@ fun FileExplorer(
                     // threshold (haptic tick when reached), and spins at the top while refreshing.
                     if (refreshing || listBounce.offsetY > 1f) {
                         val pullFraction = (listBounce.offsetY / refreshPullPx).coerceIn(0f, 1f)
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shadowElevation = 3.dp,
+                        Box(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .graphicsLayer {
@@ -1336,6 +1337,9 @@ fun FileExplorer(
                                     scaleY = 0.6f + 0.4f * shown
                                 }
                                 .size(36.dp)
+                                .shadow(3.dp, CircleShape)
+                                .clip(CircleShape)
+                                .background(dsGroupedCardColor())
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 if (refreshing) {
@@ -1974,7 +1978,7 @@ private fun ConfirmFolderBar(
     enabled: Boolean,
     onConfirm: () -> Unit
 ) {
-    Surface(color = dsGroupedCardColor(), modifier = Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxWidth().background(dsGroupedCardColor())) {
         Column {
             DsHairlineDivider()
             Row(Modifier.padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2007,7 +2011,7 @@ private fun ConfirmFolderBar(
 
 @Composable
 private fun SaveBar(name: String, folderName: String, onName: (String) -> Unit, enabled: Boolean, onSave: () -> Unit) {
-    Surface(color = dsGroupedCardColor(), modifier = Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxWidth().background(dsGroupedCardColor())) {
         Column {
             DsHairlineDivider()
             Column(Modifier.padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = 10.dp)) {
@@ -2062,16 +2066,19 @@ private fun SideTabs(
         @Composable
         fun Tab(s: ExplorerSide, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
             val on = s == side
-            Surface(
-                onClick = { onSide(s) },
-                enabled = enabled || on,
-                shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                color = if (on) dsSoftSelectedFill() else dsGroupedCardColor(),
-                border = androidx.compose.foundation.BorderStroke(
-                    width = if (on) 1.dp else AntiGemDesign.borders.hairline,
-                    color = if (on) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                ),
-                modifier = modifier.height(38.dp)
+            val tabShape = RoundedCornerShape(AntiGemDesign.radii.md)
+            Box(
+                modifier = modifier
+                    .height(38.dp)
+                    .clip(tabShape)
+                    .background(if (on) dsSoftSelectedFill() else dsGroupedCardColor())
+                    .border(
+                        width = if (on) 1.dp else AntiGemDesign.borders.hairline,
+                        color = if (on) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        shape = tabShape
+                    )
+                    .clickable(enabled = enabled || on) { onSide(s) },
+                contentAlignment = Alignment.Center
             ) {
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     Icon(icon, null, tint = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
@@ -2115,15 +2122,19 @@ private fun FolderTabs(
             items(tabs.size, key = { tabs[it].id }) { i ->
                 val t = tabs[i]
                 val on = i == active
-                Surface(
-                    onClick = { onOpen(i) },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                    color = if (on) dsSoftSelectedFill() else dsGroupedCardColor(),
-                    border = androidx.compose.foundation.BorderStroke(
-                        width = if (on) 1.dp else AntiGemDesign.borders.hairline,
-                        color = if (on) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    ),
-                    modifier = Modifier.height(36.dp)
+                val tabShape = RoundedCornerShape(AntiGemDesign.radii.md)
+                Box(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(tabShape)
+                        .background(if (on) dsSoftSelectedFill() else dsGroupedCardColor())
+                        .border(
+                            width = if (on) 1.dp else AntiGemDesign.borders.hairline,
+                            color = if (on) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            shape = tabShape
+                        )
+                        .clickable { onOpen(i) },
+                    contentAlignment = Alignment.Center
                 ) {
                     Row(Modifier.padding(start = 10.dp, end = if (tabs.size > 1) 2.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(
