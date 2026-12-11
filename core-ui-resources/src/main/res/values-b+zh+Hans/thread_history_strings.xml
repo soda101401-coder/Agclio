@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="thread_history_handoff">接力</string>
+    <string name="thread_history_reference">引用</string>
+    <string name="thread_history_fallback">历史对话</string>
+    <string name="thread_history_remove">移除上下文</string>
+    <string name="thread_history_reference_title">引用历史对话 (@thread)</string>
+    <string name="thread_history_search_reference">搜索任意引擎的历史对话标题或内容…</string>
+    <string name="thread_history_loading_reference">正在检索可引用对话…</string>
+    <string name="thread_history_empty_reference">暂无可引用的历史对话。完成任意一轮对话后会自动镜像到跨引擎历史库。</string>
+    <string name="thread_history_dsh_section">DSH 原生引用 (@session)</string>
+    <string name="thread_history_saved_section">全引擎统一历史镜像（离线跨引擎）</string>
+    <string name="thread_history_untitled">未命名对话</string>
+    <string name="thread_history_message_count">%1$s · %2$d 条消息</string>
+    <string name="thread_history_handoff_title">切换引擎继续对话</string>
+    <string name="thread_history_cancel">取消</string>
+    <string name="thread_history_handoff_description">来自「%1$s」的上下文会随下一条消息带入新对话，原对话不变。</string>
+    <string name="thread_history_current">当前对话</string>
+    <string name="thread_history_restart">当前引擎 · 摘要新开</string>
+    <string name="thread_history_continue">切换继续</string>
+    <string name="thread_history_detail">历史对话详情</string>
+    <string name="thread_history_title">全引擎统一历史镜像</string>
+    <string name="thread_history_back">返回列表</string>
+    <string name="thread_history_attach">引用到当前对话</string>
+    <string name="thread_history_choose_agent">选引擎继续</string>
+    <string name="thread_history_loading_detail">正在加载离线记录…</string>
+    <string name="thread_history_empty_detail">暂无可展示的消息内容。</string>
+    <string name="thread_history_you">你</string>
+    <string name="thread_history_search">离线搜索所有引擎的历史对话…</string>
+    <string name="thread_history_loading">正在读取跨环境镜像…</string>
+    <string name="thread_history_empty">当前还没有镜像记录。任意引擎完成一轮对话后，都会自动保存在跨环境历史库中，切换 Linux/Termux 也能离线查看和接力。</string>
+</resources>

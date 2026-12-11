@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="thread_history_handoff">Handoff</string>
+    <string name="thread_history_reference">Reference</string>
+    <string name="thread_history_fallback">Conversation</string>
+    <string name="thread_history_remove">Remove context</string>
+    <string name="thread_history_reference_title">Reference a conversation (@thread)</string>
+    <string name="thread_history_search_reference">Search conversations by title or content…</string>
+    <string name="thread_history_loading_reference">Finding conversations…</string>
+    <string name="thread_history_empty_reference">No conversations to reference yet. Completed conversations appear here.</string>
+    <string name="thread_history_dsh_section">Native DSH references (@session)</string>
+    <string name="thread_history_saved_section">Saved conversations · available offline</string>
+    <string name="thread_history_untitled">Untitled conversation</string>
+    <string name="thread_history_message_count">%1$s · Messages: %2$d</string>
+    <string name="thread_history_handoff_title">Continue with another agent</string>
+    <string name="thread_history_cancel">Cancel</string>
+    <string name="thread_history_handoff_description">The next message carries context from “%1$s” into a new conversation. The original stays unchanged.</string>
+    <string name="thread_history_current">Current conversation</string>
+    <string name="thread_history_restart">Start new with summary</string>
+    <string name="thread_history_continue">Switch and continue</string>
+    <string name="thread_history_detail">Conversation details</string>
+    <string name="thread_history_title">Saved conversations</string>
+    <string name="thread_history_back">Back to list</string>
+    <string name="thread_history_attach">Reference in chat</string>
+    <string name="thread_history_choose_agent">Choose an agent</string>
+    <string name="thread_history_loading_detail">Loading conversation…</string>
+    <string name="thread_history_empty_detail">No messages to show.</string>
+    <string name="thread_history_you">You</string>
+    <string name="thread_history_search">Search saved conversations…</string>
+    <string name="thread_history_loading">Loading saved conversations…</string>
+    <string name="thread_history_empty">No saved conversations yet. Completed conversations can be read and continued offline across environments.</string>
+</resources>

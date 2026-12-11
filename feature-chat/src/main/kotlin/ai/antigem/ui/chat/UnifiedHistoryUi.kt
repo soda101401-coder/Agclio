@@ -1,15 +1,28 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.acp.AcpProvider
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.history.UnifiedConversationStore
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.protocol.dsh.DshSessionRefCandidate
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCard
+import ai.antigem.ui.designsystem.DsChoiceSurface
+import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
+import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,16 +32,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,17 +96,16 @@ internal fun PendingThreadContextStrip(
     ) {
         contexts.forEach { ctx ->
             val isContinue = ctx.mode == "continue"
-            val tag = if (isContinue) "接力" else "引用"
+            val tag = if (isContinue) stringResource(R.string.thread_history_handoff) else stringResource(R.string.thread_history_reference)
             val engineLabel = unifiedEngineDisplayName(ctx.sourceAgent)
-            Surface(
-                shape = RoundedCornerShape(12.dp),
+            DsTopBarCapsuleSurface(
                 color = if (isContinue) {
                     MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
                 } else {
                     MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
                 },
                 border = BorderStroke(
-                    width = 0.5.dp,
+                    width = AntiGemDesign.borders.hairline,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 ),
             ) {
@@ -118,7 +125,7 @@ internal fun PendingThreadContextStrip(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "$tag · ${ctx.title.ifBlank { "历史对话" }} ($engineLabel)",
+                        text = "$tag · ${ctx.title.ifBlank { stringResource(R.string.thread_history_fallback) }} ($engineLabel)",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -130,17 +137,11 @@ internal fun PendingThreadContextStrip(
                         },
                         modifier = Modifier.padding(end = 2.dp),
                     )
-                    IconButton(
+                    DsIconButton(
+                        icon = DsRoundedIcons.Close,
+                        label = stringResource(R.string.thread_history_remove),
                         onClick = { onRemove(ctx.threadId) },
-                        modifier = Modifier.size(24.dp),
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Close,
-                            contentDescription = "移除上下文",
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    )
                 }
             }
         }
@@ -186,121 +187,121 @@ internal fun UnifiedThreadReferenceDialog(
         loading = false
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("引用历史对话 (@thread)") },
-        text = {
+    ThreadContentDialog(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.thread_history_reference_title),
+        closeLabel = stringResource(R.string.accounts_ui_close),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DsTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = stringResource(R.string.thread_history_search_reference),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                DsTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = "搜索任意引擎的历史对话标题或内容…",
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (loading && dshCandidates.isEmpty() && unifiedThreads.isEmpty()) {
+                if (loading && dshCandidates.isEmpty() && unifiedThreads.isEmpty()) {
+                    Text(
+                        stringResource(R.string.thread_history_loading_reference),
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (dshCandidates.isEmpty() && unifiedThreads.isEmpty()) {
+                    Text(
+                        stringResource(R.string.thread_history_empty_reference),
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    if (dshCandidates.isNotEmpty()) {
                         Text(
-                            "正在检索可引用对话…",
-                            fontSize = 12.5.sp,
+                            stringResource(R.string.thread_history_dsh_section),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        dshCandidates.forEach { item ->
+                            DsChoiceSurface(
+                                selected = false,
+                                kind = DsChoiceSurfaceKind.PICKER,
+                                onClick = { onSelectDshNativeMention(item.mention) },
+                                modifier = Modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                    Text(
+                                        item.title,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        item.mention + (if (!item.sameWorkspace && !item.cwd.isNullOrBlank()) " · ${item.cwd}" else ""),
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                        if (unifiedThreads.isNotEmpty()) {
+                            DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        }
+                    }
+                    if (unifiedThreads.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.thread_history_saved_section),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    } else if (dshCandidates.isEmpty() && unifiedThreads.isEmpty()) {
-                        Text(
-                            "暂无可引用的历史对话。完成任意一轮对话后会自动镜像到跨引擎历史库。",
-                            fontSize = 12.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        if (dshCandidates.isNotEmpty()) {
-                            Text(
-                                "DSH 原生引用 (@session)",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            dshCandidates.forEach { item ->
-                                Surface(
-                                    onClick = { onSelectDshNativeMention(item.mention) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    modifier = Modifier.fillMaxWidth(),
+                        unifiedThreads.forEach { thread ->
+                            DsChoiceSurface(
+                                selected = false,
+                                kind = DsChoiceSurfaceKind.PICKER,
+                                onClick = { onAttachUnifiedThread(thread) },
+                                modifier = Modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
                                         Text(
-                                            item.title,
+                                            thread.title.ifBlank { stringResource(R.string.thread_history_untitled) },
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Medium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
                                         )
+                                        Spacer(Modifier.width(6.dp))
                                         Text(
-                                            item.mention + (if (!item.sameWorkspace && !item.cwd.isNullOrBlank()) " · ${item.cwd}" else ""),
-                                            fontSize = 11.5.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            stringResource(R.string.thread_history_message_count, unifiedEngineDisplayName(thread.primaryAgent), thread.messageCount),
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.primary,
                                         )
                                     }
-                                }
-                            }
-                            if (unifiedThreads.isNotEmpty()) {
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                            }
-                        }
-                        if (unifiedThreads.isNotEmpty()) {
-                            Text(
-                                "全引擎统一历史镜像（离线跨引擎）",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            unifiedThreads.forEach { thread ->
-                                Surface(
-                                    onClick = { onAttachUnifiedThread(thread) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                thread.title.ifBlank { "未命名对话" },
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                "${unifiedEngineDisplayName(thread.primaryAgent)} · ${thread.messageCount} 条",
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.primary,
-                                            )
-                                        }
-                                        if (thread.preview.isNotBlank()) {
-                                            Text(
-                                                thread.preview,
-                                                fontSize = 11.5.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
+                                    if (thread.preview.isNotBlank()) {
+                                        Text(
+                                            thread.preview,
+                                            fontSize = 11.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
                             }
@@ -308,14 +309,13 @@ internal fun UnifiedThreadReferenceDialog(
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
-    )
+        }
+    }
 }
 
 /**
  * Target-engine selector for one-tap cross-engine handoff ("切换引擎继续") or same-engine
- * summary restart ("当前引擎 · 摘要新开").
+ * summary restart (stringResource(R.string.thread_history_restart)).
  */
 @Composable
 internal fun CrossEngineHandoffDialog(
@@ -333,30 +333,66 @@ internal fun CrossEngineHandoffDialog(
         if (list.isNotEmpty()) list else listOf(AgentKind.CLAUDE, AgentKind.CODEX, AgentKind.OPENCODE, AgentKind.DSH)
     }
 
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("切换引擎继续对话") },
-        text = {
+    ThreadContentDialog(
+        onDismiss = { if (!busy) onDismiss() },
+        title = stringResource(R.string.thread_history_handoff_title),
+        closeLabel = stringResource(R.string.thread_history_cancel),
+        closeEnabled = !busy,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                stringResource(R.string.thread_history_handoff_description, sourceTitle.ifBlank { stringResource(R.string.thread_history_current) }),
+                fontSize = 12.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    "将「${sourceTitle.ifBlank { "当前对话" }}」的上下文打包接力到新对话，发送下一条消息时自动带入，原 CLI 会话保持完整不受影响。",
-                    fontSize = 12.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    orderedAgents.forEach { agent ->
-                        val isSame = sourceAgentKey.equals(agent.name, ignoreCase = true)
-                        Surface(
-                            onClick = { if (!busy) onSelectTarget(agent, null) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
+                orderedAgents.forEach { agent ->
+                    val isSame = sourceAgentKey.equals(agent.name, ignoreCase = true)
+                    DsChoiceSurface(
+                        selected = false,
+                        kind = DsChoiceSurfaceKind.PICKER,
+                        onClick = { onSelectTarget(agent, null) },
+                        enabled = !busy,
+                        modifier = Modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                agentKindDisplayName(agent),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                if (isSame) stringResource(R.string.thread_history_restart) else stringResource(R.string.thread_history_continue),
+                                fontSize = 11.5.sp,
+                                color = if (isSame) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                            )
+                        }
+                    }
+                }
+                if (enabledAcpProviders.isNotEmpty()) {
+                    DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    enabledAcpProviders.forEach { provider ->
+                        val isSame = sourceAgentKey.equals("acp:${provider.id}", ignoreCase = true)
+                        DsChoiceSurface(
+                            selected = false,
+                            kind = DsChoiceSurfaceKind.PICKER,
+                            onClick = { onSelectTarget(AgentKind.AGY, provider) },
+                            enabled = !busy,
+                            modifier = Modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -364,12 +400,12 @@ internal fun CrossEngineHandoffDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    agentKindDisplayName(agent),
+                                    "ACP · ${provider.name.ifBlank { provider.id }}",
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Medium,
                                 )
                                 Text(
-                                    if (isSame) "当前引擎 · 摘要新开" else "切换继续",
+                                    if (isSame) stringResource(R.string.thread_history_restart) else stringResource(R.string.thread_history_continue),
                                     fontSize = 11.5.sp,
                                     color = if (isSame) {
                                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -380,46 +416,10 @@ internal fun CrossEngineHandoffDialog(
                             }
                         }
                     }
-                    if (enabledAcpProviders.isNotEmpty()) {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                        enabledAcpProviders.forEach { provider ->
-                            val isSame = sourceAgentKey.equals("acp:${provider.id}", ignoreCase = true)
-                            Surface(
-                                onClick = { if (!busy) onSelectTarget(AgentKind.AGY, provider) },
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        "ACP · ${provider.name.ifBlank { provider.id }}",
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                    Text(
-                                        if (isSame) "当前引擎 · 摘要新开" else "切换继续",
-                                        fontSize = 11.5.sp,
-                                        color = if (isSame) {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        } else {
-                                            MaterialTheme.colorScheme.primary
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") }
-        },
-    )
+        }
+    }
 }
 
 /**
@@ -456,180 +456,71 @@ internal fun UnifiedHistoryBrowserDialog(
         loadingDetail = false
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                selectedSummary?.title?.ifBlank { "历史对话详情" } ?: "全引擎统一历史镜像",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        text = {
-            val activeSummary = selectedSummary
-            if (activeSummary != null) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+    ThreadContentDialog(
+        onDismiss = onDismiss,
+        title = selectedSummary?.title?.ifBlank { stringResource(R.string.thread_history_detail) } ?: stringResource(R.string.thread_history_title),
+        closeLabel = stringResource(R.string.accounts_ui_close),
+    ) {
+        val activeSummary = selectedSummary
+        if (activeSummary != null) {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "${unifiedEngineDisplayName(activeSummary.primaryAgent)} · ${activeSummary.messageCount} 条消息",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        TextButton(onClick = { selectedSummary = null }) {
-                            Text("返回列表", fontSize = 12.sp)
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Surface(
-                            onClick = { onAttachReference(activeSummary) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                "引用到当前对话",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            )
-                        }
-                        Surface(
-                            onClick = { onRequestHandoff(activeSummary) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                "选引擎继续",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
-                    HorizontalDivider()
-                    Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (loadingDetail) {
-                            Text("正在加载离线记录…", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else {
-                            val msgs = selectedDetail?.messages.orEmpty()
-                            if (msgs.isEmpty()) {
-                                Text("暂无可展示的消息内容。", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else {
-                                msgs.takeLast(40).forEach { msg ->
-                                    val isUser = msg.role == "user"
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = if (isUser) {
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainer
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                                        ) {
-                                            Text(
-                                                if (isUser) "你" else unifiedEngineDisplayName(msg.agent.ifBlank { activeSummary.primaryAgent }),
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                            Text(
-                                                msg.content,
-                                                fontSize = 12.5.sp,
-                                                maxLines = 12,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    DsTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = "离线搜索所有引擎的历史对话…",
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                    Text(
+                        stringResource(R.string.thread_history_message_count, unifiedEngineDisplayName(activeSummary.primaryAgent), activeSummary.messageCount),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.primary,
                     )
-                    Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (loading && threads.isEmpty()) {
-                            Text("正在读取跨环境镜像…", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else if (threads.isEmpty()) {
-                            Text(
-                                "当前还没有镜像记录。任意引擎完成一轮对话后，都会自动保存在跨环境历史库中，切换 Linux/Termux 也能离线查看和接力。",
-                                fontSize = 12.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    DsButton(stringResource(R.string.thread_history_back), onClick = { selectedSummary = null }, kind = DsButtonKind.TEXT)
+                }
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.thread_history_attach),
+                    primaryLabel = stringResource(R.string.thread_history_choose_agent),
+                    onSecondary = { onAttachReference(activeSummary) },
+                    onPrimary = { onRequestHandoff(activeSummary) },
+                )
+                DsHairlineDivider()
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (loadingDetail) {
+                        Text(stringResource(R.string.thread_history_loading_detail), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        val msgs = selectedDetail?.messages.orEmpty()
+                        if (msgs.isEmpty()) {
+                            Text(stringResource(R.string.thread_history_empty_detail), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
-                            threads.forEach { thread ->
-                                Surface(
-                                    onClick = { selectedSummary = thread },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                            msgs.takeLast(40).forEach { msg ->
+                                val isUser = msg.role == "user"
+                                DsCard(
+                                    flat = true,
+                                    containerColor = if (isUser) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainer
+                                    },
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                thread.title.ifBlank { "未命名对话" },
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                "${unifiedEngineDisplayName(thread.primaryAgent)} · ${thread.messageCount} 条",
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.primary,
-                                            )
-                                        }
-                                        if (thread.preview.isNotBlank()) {
-                                            Text(
-                                                thread.preview,
-                                                fontSize = 11.5.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
+                                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                                        Text(
+                                            if (isUser) stringResource(R.string.thread_history_you) else unifiedEngineDisplayName(msg.agent.ifBlank { activeSummary.primaryAgent }),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Text(
+                                            msg.content,
+                                            fontSize = 12.5.sp,
+                                            maxLines = 12,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
                             }
@@ -637,7 +528,109 @@ internal fun UnifiedHistoryBrowserDialog(
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
-    )
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DsTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = stringResource(R.string.thread_history_search),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (loading && threads.isEmpty()) {
+                        Text(stringResource(R.string.thread_history_loading), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (threads.isEmpty()) {
+                        Text(
+                            stringResource(R.string.thread_history_empty),
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        threads.forEach { thread ->
+                            DsChoiceSurface(
+                                selected = false,
+                                kind = DsChoiceSurfaceKind.PICKER,
+                                onClick = { selectedSummary = thread },
+                                modifier = Modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            thread.title.ifBlank { stringResource(R.string.thread_history_untitled) },
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            stringResource(R.string.thread_history_message_count, unifiedEngineDisplayName(thread.primaryAgent), thread.messageCount),
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    if (thread.preview.isNotBlank()) {
+                                        Text(
+                                            thread.preview,
+                                            fontSize = 11.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ThreadContentDialog(
+    title: String,
+    closeLabel: String,
+    onDismiss: () -> Unit,
+    closeEnabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    DsContentDialog(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier.padding(AntiGemDesign.spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box(Modifier.weight(1f, fill = false)) { content() }
+            DsButton(
+                text = closeLabel,
+                onClick = onDismiss,
+                enabled = closeEnabled,
+                kind = DsButtonKind.TEXT,
+                modifier = Modifier.align(Alignment.End),
+            )
+        }
+    }
 }
