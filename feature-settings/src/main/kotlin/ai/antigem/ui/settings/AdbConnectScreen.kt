@@ -376,7 +376,7 @@ private fun PairingStatus(pairing: Pairing) {
         Pairing.Searching -> DsLoadingRow("正在等待配对弹窗…")
         is Pairing.Ready -> DsHintBanner(text = "已在端口 ${pairing.port} 找到配对弹窗。请在通知里输入配对码。", icon = DsRoundedIcons.About, tone = DsStatusTone.NEUTRAL)
         is Pairing.InProgress -> DsLoadingRow(stringResource(R.string.settings_form_adb_pairing_port, pairing.port))
-        Pairing.Paired -> ai.antigem.ui.designsystem.DsStatusPill(text = "已配对 · 本机无需重复配对", tone = DsStatusTone.SUCCESS)
+        Pairing.Paired -> ai.antigem.ui.designsystem.DsStatusPill(label = "已配对 · 本机无需重复配对", tone = DsStatusTone.SUCCESS)
         is Pairing.Failed -> DsHintBanner(text = pairing.message, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER)
     }
 }

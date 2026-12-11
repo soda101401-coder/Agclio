@@ -1547,7 +1547,7 @@ private fun RustHostControls() {
         version?.let { Text("版本 $it", style = AntiGemDesign.typography.rowSubtitle) }
         tested?.let {
             ai.antigem.ui.designsystem.DsStatusPill(
-                text = if (it) "桥接可访问" else "桥接不可访问",
+                label = if (it) "桥接可访问" else "桥接不可访问",
                 tone = if (it) DsStatusTone.SUCCESS else DsStatusTone.DANGER
             )
         }

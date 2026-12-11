@@ -357,14 +357,14 @@ private fun DshAccountPage(backend: DshChatBackend) {
                     val balanceSummary = formatDshBalance(accountState.balance)
                     if (balanceSummary != null) {
                         ai.antigem.ui.designsystem.DsStatusPill(
-                            text = "账号余额：$balanceSummary" +
+                            label = "账号余额：$balanceSummary" +
                                 if (models.isNotEmpty()) " · ${models.size} 个可用模型" else "",
                             tone = DsStatusTone.SUCCESS
                         )
                         Spacer(Modifier.height(12.dp))
                     } else if (models.isNotEmpty()) {
                         ai.antigem.ui.designsystem.DsStatusPill(
-                            text = "已连接 DeepSeek 官方账号 · ${models.size} 个可用模型",
+                            label = "已连接 DeepSeek 官方账号 · ${models.size} 个可用模型",
                             tone = DsStatusTone.SUCCESS
                         )
                         Spacer(Modifier.height(12.dp))
