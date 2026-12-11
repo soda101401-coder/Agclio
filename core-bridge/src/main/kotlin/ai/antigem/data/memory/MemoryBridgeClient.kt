@@ -33,6 +33,11 @@ import kotlin.coroutines.resume
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
+/** A routing hint only: the bridge still revalidates the active profile and endpoint. */
+internal fun isLocalRecallScope(scope: String): Boolean =
+    (scope.startsWith("shared-local:") || scope.startsWith("session:local:")) &&
+        !scope.endsWith(":unavailable")
+
 /** The IDE bridge's /api/memory (its pkg/memory): memory files and chat history, kept next to the agents. */
 object MemoryBridgeClient {
 
@@ -167,8 +172,7 @@ object MemoryBridgeClient {
 
     /** Optional local recall: the native turn must proceed even if storage is slow or unavailable. */
     suspend fun recall(project: String?, message: String, scope: String, limit: Int): String? {
-        if (AuthPreferences.isRemoteEndpoint() || !scope.startsWith("session:local:") ||
-            scope.endsWith(":unavailable") || message.isBlank()) return null
+        if (AuthPreferences.isRemoteEndpoint() || !isLocalRecallScope(scope) || message.isBlank()) return null
         return try {
             val body = JSONObject().put("project", project.orEmpty())
                 .put("message", message.take(4000)).put("limit", limit.coerceIn(0, 3))
@@ -189,7 +193,9 @@ object MemoryBridgeClient {
                                     val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
                                     if (obj["recall_v1"]?.jsonPrimitive?.booleanOrNull != true ||
                                         obj["success"]?.jsonPrimitive?.booleanOrNull != true) null
-                                    else obj["text"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                                    else obj["text"]?.jsonPrimitive?.contentOrNull?.takeIf {
+                                        it.isNotBlank() && RustPublicServices.isPersistenceScopeCurrent(scope)
+                                    }
                                 }.getOrNull()
                             }
                             if (continuation.isActive) continuation.resume(text)
