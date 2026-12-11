@@ -149,6 +149,14 @@ fun ProjectContextSheet(
                 )
             }
         }
+        if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
+            // 远端环境读的是远端工作区文件，本机编辑不生效，不再提供入口。
+            Text(
+                text = "当前连接远端环境，工作区指令文件在远端，App 暂不支持编辑。",
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
         DsSectionHeader(
             title = "工作区共享指令",
             subtitle = "各引擎自己的指令文件请在对应引擎的设置中编辑"
@@ -175,6 +183,7 @@ fun ProjectContextSheet(
                 showChevron = true,
                 onClick = { editing = item.fileName to AgyNativeConfigTarget(item.kind, workspace = workspace) }
             )
+        }
         }
     }
 

@@ -4,6 +4,7 @@ import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigTarget
 import ai.antigem.data.agent.native.NativeInstructions
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -37,6 +38,15 @@ fun NativeInstructionsSection(agent: AgentKind, workspace: String?) {
     if (!NativeInstructions.supports(agent)) {
         Text(
             text = "该引擎没有原生指令文件，使用 App 全局上下文即可。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    if (AuthPreferences.isRemoteEndpoint()) {
+        // 远端环境里引擎读的是远端文件，本机编辑不生效，直接不展示入口。
+        Text(
+            text = "当前连接远端环境，原生指令文件在远端，App 暂不支持编辑，避免误改本机文件。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -55,10 +55,15 @@ private fun AgyNativeCustomizationsScreen() {
         var busy by remember(workspace) { mutableStateOf(true) }
         val namedKinds = if (workspace != null) listOf(Kind.SKILL, Kind.RULE, Kind.AGENT_MD, Kind.AGENT_DIR_MD)
             else listOf(Kind.SKILL, Kind.CLI_SKILL, Kind.LEGACY_SKILL, Kind.RULE, Kind.CLI_RULE, Kind.AGENT_MD, Kind.AGENT_DIR_MD)
-        val fixedKinds = if (workspace != null) listOf(Kind.AGENTS_MD, Kind.GEMINI_MD, Kind.HOOKS,
+        // 远端 Hub 下这些文件在远端，本机编辑不生效，直接不提供入口。
+        val remoteHub = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+        val instructionKinds = if (workspace != null) listOf(Kind.AGENTS_MD, Kind.GEMINI_MD)
+            else listOf(Kind.AGENTS_MD, Kind.GEMINI_MD, Kind.CONFIG_AGENTS_MD, Kind.CONFIG_GEMINI_MD)
+        val fixedKinds = (if (workspace != null) listOf(Kind.AGENTS_MD, Kind.GEMINI_MD, Kind.HOOKS,
             Kind.SKILLS_MANIFEST, Kind.RULES_MANIFEST)
             else listOf(Kind.AGENTS_MD, Kind.GEMINI_MD, Kind.CONFIG_AGENTS_MD, Kind.CONFIG_GEMINI_MD,
-                Kind.HOOKS, Kind.SKILLS_MANIFEST, Kind.RULES_MANIFEST)
+                Kind.HOOKS, Kind.SKILLS_MANIFEST, Kind.RULES_MANIFEST))
+            .filterNot { remoteHub && it in instructionKinds }
         LaunchedEffect(workspace, selected) {
             if (selected != null) return@LaunchedEffect
             busy = true
