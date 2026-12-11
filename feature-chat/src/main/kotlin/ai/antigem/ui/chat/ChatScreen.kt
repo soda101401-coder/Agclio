@@ -566,7 +566,7 @@ private fun rememberChatAgentStatuses(
             ) {
                 dshBackend.probeLocalEngine()
             }
-            if (dshBackend.availableModels.value.isEmpty()) dshBackend.refreshModels()
+            if (!dshBackend.connected.value || dshBackend.availableModels.value.isEmpty()) dshBackend.refreshModels()
         }
     }
     var scopedOpenCodeState by remember(currentConv?.id) {

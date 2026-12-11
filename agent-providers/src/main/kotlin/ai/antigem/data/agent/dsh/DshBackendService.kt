@@ -103,6 +103,7 @@ class DshBackendService(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) {
     val preferences = DshPreferences(context)
+    private val bootCache = DshBootCache(context)
     val accountManager = DshAccountManager(
         context = context,
         scope = scope,
@@ -453,7 +454,50 @@ class DshBackendService(
     private val autoRestartTimestamps = ArrayDeque<Long>()
     private var autoRestartJob: Job? = null
 
+    private fun currentCacheOrigin(): String {
+        val remote = preferences.remoteBaseUrl.value.trim()
+        if (remote.isNotBlank()) return "remote:$remote"
+        val runtimeId = runCatching {
+            ai.antigem.data.local.RuntimeEnvironments.current(context).id
+        }.getOrDefault("default")
+        return "local:$runtimeId"
+    }
+
+    private fun restoreBootCache() {
+        val origin = currentCacheOrigin()
+        if (_modelCatalog.value.providers.isEmpty()) {
+            bootCache.loadModelCatalog(origin)?.let { applyModelCatalog(it, persist = false) }
+        }
+        if (_permissionPresets.value.isEmpty()) {
+            bootCache.loadPermissionPresets(origin)?.let { cached ->
+                _permissionPresets.value = cached.presets
+                if (!cached.defaultId.isNullOrBlank()) catalogDefaultPermissionPreset = cached.defaultId
+                val current = _activePermissionPreset.value
+                if (current.isBlank() || cached.presets.none { it.id == current }) {
+                    val resolved = resolvePreferredPermissionPreset(cached.presets)
+                    if (resolved.isNotBlank()) _activePermissionPreset.value = resolved
+                }
+            }
+        }
+        if (_agentPresets.value.isEmpty()) {
+            val cachedAgents = bootCache.loadAgentPresets(origin)
+            if (cachedAgents.isNotEmpty()) {
+                _agentPresets.value = cachedAgents
+                if (_activeAgentPreset.value.isBlank()) {
+                    cachedAgents.firstOrNull { it.isDefault }?.let { _activeAgentPreset.value = it.id }
+                }
+            }
+        }
+        if (_conversations.value.isEmpty()) {
+            val cachedSessions = bootCache.loadConversations(origin)
+            if (cachedSessions.isNotEmpty()) {
+                _conversations.value = cachedSessions
+            }
+        }
+    }
+
     init {
+        restoreBootCache()
         scope.launch {
             DshLocalRuntime.status.collect { status ->
                 if (DshLocalRuntime.usesRemoteEndpoint(context)) return@collect
@@ -611,7 +655,9 @@ class DshBackendService(
                 launch {
                     runCatching {
                         val sessions = client.listSessions()
-                        _conversations.value = applySessionBadges(sessions.map { it.toConversation() })
+                        val mapped = applySessionBadges(sessions.map { it.toConversation() })
+                        _conversations.value = mapped
+                        bootCache.saveConversations(currentCacheOrigin(), mapped)
                     }.onFailure { Log.w(TAG, "listSessions failed: ${it.message}") }
                 }
                 launch {
@@ -636,6 +682,7 @@ class DshBackendService(
                 runCatching {
                     val (presets, catalogDefault) = client.listPermissionPresetsWithDefault()
                     _permissionPresets.value = presets
+                    bootCache.savePermissionPresets(currentCacheOrigin(), presets, catalogDefault)
                     if (!catalogDefault.isNullOrBlank()) catalogDefaultPermissionPreset = catalogDefault
                     val current = _activePermissionPreset.value
                     if (current.isBlank() || presets.none { it.id == current }) {
@@ -648,6 +695,7 @@ class DshBackendService(
                 runCatching {
                     val presets = client.listAgentPresets()
                     _agentPresets.value = presets
+                    bootCache.saveAgentPresets(currentCacheOrigin(), presets)
                     if (_activeAgentPreset.value.isBlank()) {
                         presets.firstOrNull { it.isDefault }?.let { _activeAgentPreset.value = it.id }
                     }
@@ -2303,8 +2351,11 @@ class DshBackendService(
         }
     }
 
-    private fun applyModelCatalog(catalog: DshModelCatalog) {
+    private fun applyModelCatalog(catalog: DshModelCatalog, persist: Boolean = true) {
         _modelCatalog.value = catalog
+        if (persist && catalog.providers.isNotEmpty()) {
+            bootCache.saveModelCatalog(currentCacheOrigin(), catalog)
+        }
         val models = catalog.providers
             .filter { it.available }
             .flatMap { p ->
