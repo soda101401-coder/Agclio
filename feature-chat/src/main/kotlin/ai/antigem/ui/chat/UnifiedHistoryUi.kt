@@ -14,6 +14,11 @@ import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsChoiceSurface
 import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
 import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.designsystem.DsContentSheet
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsObjectRow
+import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
@@ -187,125 +192,64 @@ internal fun UnifiedThreadReferenceDialog(
         loading = false
     }
 
-    ThreadContentDialog(
-        onDismiss = onDismiss,
+    DsContentSheet(
         title = stringResource(R.string.thread_history_reference_title),
         closeLabel = stringResource(R.string.accounts_ui_close),
+        onDismiss = onDismiss,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            DsTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = stringResource(R.string.thread_history_search_reference),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+        DsSearchField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = stringResource(R.string.thread_history_search_reference),
+            clearDescription = stringResource(R.string.thread_history_cancel),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (loading && dshCandidates.isEmpty() && unifiedThreads.isEmpty()) {
+            DsLoadingRow(label = stringResource(R.string.thread_history_loading_reference))
+        } else if (dshCandidates.isEmpty() && unifiedThreads.isEmpty()) {
+            Text(
+                text = stringResource(R.string.thread_history_empty_reference),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        } else {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
             ) {
-                if (loading && dshCandidates.isEmpty() && unifiedThreads.isEmpty()) {
-                    Text(
-                        stringResource(R.string.thread_history_loading_reference),
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else if (dshCandidates.isEmpty() && unifiedThreads.isEmpty()) {
-                    Text(
-                        stringResource(R.string.thread_history_empty_reference),
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    if (dshCandidates.isNotEmpty()) {
-                        Text(
-                            stringResource(R.string.thread_history_dsh_section),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
+                if (dshCandidates.isNotEmpty()) {
+                    DsSectionHeader(title = stringResource(R.string.thread_history_dsh_section))
+                    dshCandidates.forEach { item ->
+                        DsObjectRow(
+                            title = item.title,
+                            subtitle = item.mention +
+                                if (!item.sameWorkspace && !item.cwd.isNullOrBlank()) " · ${item.cwd}" else "",
+                            onClick = { onSelectDshNativeMention(item.mention) },
                         )
-                        dshCandidates.forEach { item ->
-                            DsChoiceSurface(
-                                selected = false,
-                                kind = DsChoiceSurfaceKind.PICKER,
-                                onClick = { onSelectDshNativeMention(item.mention) },
-                                modifier = Modifier.heightIn(min = AgclioDesign.sizes.touchTarget),
-                            ) {
-                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                                    Text(
-                                        item.title,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        item.mention + (if (!item.sameWorkspace && !item.cwd.isNullOrBlank()) " · ${item.cwd}" else ""),
-                                        fontSize = 11.5.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                        if (unifiedThreads.isNotEmpty()) {
-                            DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
-                        }
                     }
-                    if (unifiedThreads.isNotEmpty()) {
-                        Text(
-                            stringResource(R.string.thread_history_saved_section),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                }
+                if (unifiedThreads.isNotEmpty()) {
+                    DsSectionHeader(title = stringResource(R.string.thread_history_saved_section))
+                    unifiedThreads.forEach { thread ->
+                        DsObjectRow(
+                            title = thread.title.ifBlank { stringResource(R.string.thread_history_untitled) },
+                            subtitle = cleanThreadPreview(thread.preview).ifBlank { null },
+                            onClick = { onAttachUnifiedThread(thread) },
+                            trailing = {
+                                Text(
+                                    text = stringResource(
+                                        R.string.thread_history_message_count,
+                                        unifiedEngineDisplayName(thread.primaryAgent),
+                                        thread.messageCount,
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
                         )
-                        unifiedThreads.forEach { thread ->
-                            DsChoiceSurface(
-                                selected = false,
-                                kind = DsChoiceSurfaceKind.PICKER,
-                                onClick = { onAttachUnifiedThread(thread) },
-                                modifier = Modifier.heightIn(min = AgclioDesign.sizes.touchTarget),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            thread.title.ifBlank { stringResource(R.string.thread_history_untitled) },
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            stringResource(R.string.thread_history_message_count, unifiedEngineDisplayName(thread.primaryAgent), thread.messageCount),
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                    if (thread.preview.isNotBlank()) {
-                                        Text(
-                                            thread.preview,
-                                            fontSize = 11.5.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -605,6 +549,12 @@ internal fun UnifiedHistoryBrowserDialog(
 
 
 @Composable
+/** Drops hidden control markers (`<!-- tool_call:… -->`) and collapses whitespace for row previews. */
+private fun cleanThreadPreview(raw: String): String =
+    raw.replace(Regex("<!--[\\s\\S]*?-->"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
 private fun ThreadContentDialog(
     title: String,
     closeLabel: String,
