@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="manage_space_bulk_tools">Clean unused tools and environments (%1$s)</string>
+    <string name="manage_space_bulk_tools_title">Clean unused tools and environments</string>
+    <string name="manage_space_bulk_tools_detail">Remove %1$d items and reclaim about %2$s. Retired Termux and Ubuntu chroot folders are not included.</string>
+    <string name="manage_space_retired_runtime_warning">This permanently deletes the selected legacy folder. Back up any files you still need before continuing. Estimated space reclaimed: %1$s.</string>
+</resources>

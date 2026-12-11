@@ -286,7 +286,7 @@ fun DsGroupedListRow(
     containerColor: Color = dsGroupedCardColor(),
     content: @Composable BoxScope.() -> Unit
 ) = DsGroupedListRow(
-    shape = dsGroupedRowShape(index, count),
+    shape = dsGroupedRowShape(index, count, outside = AntiGemDesign.radii.cardGroup, inside = AntiGemDesign.spacing.xs),
     modifier = modifier,
     containerColor = containerColor,
     content = content

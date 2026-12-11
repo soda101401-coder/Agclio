@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="manage_space_bulk_tools">清理多余工具与闲置环境（%1$s）</string>
+    <string name="manage_space_bulk_tools_title">清理多余工具与闲置环境</string>
+    <string name="manage_space_bulk_tools_detail">将删除 %1$d 项，预计释放 %2$s。此操作不包含旧版 Termux 和 Ubuntu chroot 目录。</string>
+    <string name="manage_space_retired_runtime_warning">将永久删除选中的旧环境目录。继续前请备份仍需要的文件。预计释放 %1$s。</string>
+</resources>

@@ -2,6 +2,9 @@ package ai.antigem.ui.files
 
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsIndeterminateTrack
@@ -2062,7 +2065,7 @@ private fun SideTabs(
     enabled: Boolean,
     onSide: (ExplorerSide) -> Unit
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         @Composable
         fun Tab(s: ExplorerSide, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
             val on = s == side
@@ -2077,7 +2080,7 @@ private fun SideTabs(
                         color = if (on) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                         shape = tabShape
                     )
-                    .clickable(enabled = enabled || on) { onSide(s) },
+                    .selectable(selected = on, enabled = enabled || on, role = Role.Tab) { onSide(s) },
                 contentAlignment = Alignment.Center
             ) {
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
@@ -2115,7 +2118,7 @@ private fun FolderTabs(
     Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.foundation.lazy.LazyRow(
             state = listState,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(horizontal = 4.dp)
         ) {
@@ -2133,7 +2136,7 @@ private fun FolderTabs(
                             color = if (on) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                             shape = tabShape
                         )
-                        .clickable { onOpen(i) },
+                        .selectable(selected = on, role = Role.Tab) { onOpen(i) },
                     contentAlignment = Alignment.Center
                 ) {
                     Row(Modifier.padding(start = 10.dp, end = if (tabs.size > 1) 2.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {

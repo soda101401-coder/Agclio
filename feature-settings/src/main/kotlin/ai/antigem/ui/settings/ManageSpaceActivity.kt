@@ -226,7 +226,8 @@ internal fun ManageSpaceScreen(
 
     val safeCacheTotal = report.safeCache.totalBytes
     val redundantTools = report.redundantTools
-    val redundantTotalBytes = report.totalRedundantToolsBytes
+    val bulkRedundantTools = report.bulkRedundantTools
+    val bulkRedundantBytes = bulkRedundantTools.sumOf { it.bytes }
     val nonEmptyAgentHistories = remember(report.agentHistories) {
         report.agentHistories.filter { it.bytes > 0L }
     }
@@ -364,11 +365,11 @@ internal fun ManageSpaceScreen(
             // Layer 3: Redundant Tools & Unused Environments
             // ================================================================
             DsSectionHeader("多余工具与闲置环境")
-            if (redundantTools.isNotEmpty()) {
+            if (bulkRedundantTools.isNotEmpty()) {
                 DsActionGroup(
                     actions = listOf(
                         DsAction(
-                            label = "清理全部多余工具与环境（${Formatter.formatFileSize(context, redundantTotalBytes)}）",
+                            label = stringResource(R.string.manage_space_bulk_tools, Formatter.formatFileSize(context, bulkRedundantBytes)),
                             onClick = { confirmCleanAllTools = true },
                             kind = DsButtonKind.SECONDARY,
                             enabled = !isCalculating,
@@ -555,7 +556,9 @@ internal fun ManageSpaceScreen(
     pendingDeleteTool?.let { item ->
         DsConfirmDialog(
             title = "确认清理：${item.title}",
-            message = "${item.subtitle}\n\n预计释放：${Formatter.formatFileSize(context, item.bytes)}",
+            message = if (item.kind == AppStorageCleaner.RedundantToolKind.RETIRED_LOCAL_RUNTIME) {
+                stringResource(R.string.manage_space_retired_runtime_warning, Formatter.formatFileSize(context, item.bytes))
+            } else "${item.subtitle}\n\n预计释放：${Formatter.formatFileSize(context, item.bytes)}",
             confirmLabel = stringResource(R.string.manage_space_activity_clean_item),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
@@ -575,10 +578,10 @@ internal fun ManageSpaceScreen(
     }
 
     if (confirmCleanAllTools) {
-        val snapshot = redundantTools
+        val snapshot = bulkRedundantTools
         DsConfirmDialog(
-            title = "清理全部多余工具与闲置环境",
-            message = "将删除共 ${snapshot.size} 项多余工具/旧版本/未选中环境，预计释放 ${Formatter.formatFileSize(context, redundantTotalBytes)}。当前启用的模型与活动 Linux 环境不受影响。",
+            title = stringResource(R.string.manage_space_bulk_tools_title),
+            message = stringResource(R.string.manage_space_bulk_tools_detail, snapshot.size, Formatter.formatFileSize(context, bulkRedundantBytes)),
             confirmLabel = stringResource(R.string.manage_space_activity_clean_all),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,

@@ -34,6 +34,7 @@ object AppStorageCleaner {
         OLD_RELEASE,
         DISABLED_AGENT_TOOL,
         UNUSED_LINUX_DISTRO,
+        RETIRED_LOCAL_RUNTIME,
     }
 
     data class RedundantToolItem(
@@ -92,8 +93,8 @@ object AppStorageCleaner {
         val historyOlderThan30DaysBytes: Long,
         val historyOlderThan90DaysBytes: Long,
     ) {
-        val totalRedundantToolsBytes: Long
-            get() = redundantTools.sumOf { it.bytes }
+        val bulkRedundantTools: List<RedundantToolItem>
+            get() = redundantTools.filterNot { it.kind == RedundantToolKind.RETIRED_LOCAL_RUNTIME }
         val totalAgentHistoryBytes: Long
             get() = agentHistories.sumOf { it.bytes }
     }
@@ -498,9 +499,9 @@ object AppStorageCleaner {
                 if (sz > 0L) {
                     found += RedundantToolItem(
                         id = "legacy-termux-usr",
-                        kind = RedundantToolKind.UNUSED_LINUX_DISTRO,
+                        kind = RedundantToolKind.RETIRED_LOCAL_RUNTIME,
                         title = "旧版 Termux 运行时残留 (files/usr)",
-                        subtitle = "当前未启用 Termux，删除可回收旧运行时空间（保留 home/projects 与登录数据）",
+                        subtitle = "旧版 Termux 的运行目录，删除前请确认所需文件已备份",
                         bytes = sz,
                         targets = listOf(legacyUsr),
                     )
@@ -515,9 +516,9 @@ object AppStorageCleaner {
             if (sz > 0L) {
                 found += RedundantToolItem(
                     id = "legacy-ubuntu-chroot",
-                    kind = RedundantToolKind.UNUSED_LINUX_DISTRO,
+                    kind = RedundantToolKind.RETIRED_LOCAL_RUNTIME,
                     title = "旧版 Ubuntu chroot 残留 (files/chroot)",
-                    subtitle = "Ubuntu chroot 已退役，删除可回收旧目录空间",
+                    subtitle = "旧版 Ubuntu chroot 的应用目录，删除前请确认所需文件已备份",
                     bytes = sz,
                     targets = listOf(legacyChroot),
                 )
