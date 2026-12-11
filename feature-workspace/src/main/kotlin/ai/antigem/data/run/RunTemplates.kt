@@ -36,7 +36,7 @@ object RunTemplates {
     suspend fun detect(context: Context, folder: String): List<RunTemplateGroup> {
         if (folder.isBlank()) return emptyList()
         val remote = AuthPreferences.remoteShell
-        val runtime = RuntimeEnvironments.appRuntime(context)
+        val runtime = RuntimeEnvironments.current(context)
         val adevReady = remote || runCatching { runtime.resolveExecutable("adev", runtime.homePath) }.isSuccess
         val adev = if (remote) "" else "adev "
         suspend fun read(rel: String) = RunConfigManager.readText("$folder/$rel")
@@ -153,8 +153,6 @@ object RunTemplates {
             ),
             RunTemplate(if (open != null) "Install & open" else "Install", installOpen, cwd = cwd, note = adbNote)
         )
-        // Without adb: Android's package installer opens and the user taps Install
-        if (!remote) list += RunTemplate("Install with Android's installer", "termux-open $apk", cwd = cwd, note = "No adb needed: tap Install on the screen that opens.")
         if (appId != null) {
             list += RunTemplate("App log (logcat)", "adb logcat --pid=\$(adb shell pidof -s $appId)", cwd = cwd, note = "Start the app first. Stop ends it.")
         }

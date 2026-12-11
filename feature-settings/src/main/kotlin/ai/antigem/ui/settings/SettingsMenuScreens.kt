@@ -144,9 +144,7 @@ internal fun ServersSettingsRoute(
     agyBackend: ai.antigem.data.agent.agy.AgyChatBackend,
     cardBg: Color,
     cardBorder: BorderStroke,
-    onInstallTermux: () -> Unit,
     onOpenLocalTerminal: () -> Unit = {},
-    onManageChroot: (String?) -> Unit,
     backRequest: Int = 0,
     onNavigateBack: () -> Unit = {}
 ) {
@@ -169,9 +167,7 @@ internal fun ServersSettingsRoute(
             }
             if (bridgeUrl.isNotBlank()) authPrefs.saveAgyBridgeHttpUrl(bridgeUrl.trim())
         },
-        onInstallTermux = onInstallTermux,
         onOpenLocalTerminal = onOpenLocalTerminal,
-        onManageChroot = onManageChroot,
         backRequest = backRequest,
         onNavigateBack = onNavigateBack
     )
@@ -260,9 +256,6 @@ private fun MainSettingsMenu(
     val memoryEnabled by ai.antigem.data.memory.AgentMemory.enabled.collectAsState()
     val deviceTools = rememberDeviceToolRows(onNavigate)
     val githubRow = rememberGitHubRow(onNavigate)
-    val apiMode = if (ai.antigem.data.local.LocalEnvironmentManager.getTermuxApiProvider(context) ==
-        ai.antigem.data.local.LocalEnvironmentManager.TERMUX_API_PROVIDER_EXTERNAL
-    ) stringResource(R.string.settings_termux_api_app) else stringResource(R.string.custom_slash_commands_screen_built_in)
 
     SettingsRowList(
         scrollState = scrollState,
@@ -305,7 +298,7 @@ private fun MainSettingsMenu(
                 row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt),
                 row(SettingsSection.SLASH_COMMANDS, DsRoundedIcons.Slash, c.accentAlt)
             ),
-            // 3. Runtime environment (Termux / Linux / Chroot / SSH & Terminal)
+            // 3. Runtime environment (Independent Linux / SSH & Terminal)
             listOf(
                 row(SettingsSection.SERVERS, DsIconKind.Runtime.vector, c.info, runtimeLabel),
                 row(
@@ -320,10 +313,7 @@ private fun MainSettingsMenu(
                 row(SettingsSection.SHARED_TOOLS, DsRoundedIcons.Download, c.accentTeal),
                 githubRow,
                 deviceTools.automation,
-                deviceTools.adb,
-                if (!chrootRunsPhone()) {
-                    row(SettingsSection.TERMUX_API, DsRoundedIcons.Cable, AppColors.accentTeal, apiMode)
-                } else null
+                deviceTools.adb
             ),
             // 5. System (data security & about)
             listOf(
@@ -486,85 +476,4 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
             if (automationAllowed) stringResource(R.string.app_permissions_dialog_allowed) else stringResource(R.string.settings_off), if (automationAllowed) QuotaGreen else null
         ) { onNavigate(SettingsSection.ANDROID_AUTOMATION) }
     )
-}
-
-/**
- * Settings → Termux Support → Termux:API: how termux-api commands are handled, by AntiGem's built-in
- * handlers or by the external Termux:API companion app (it shares AntiGem's UID).
- */
-@Composable
-internal fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
-    val context = LocalContext.current
-    val env = ai.antigem.data.local.LocalEnvironmentManager
-    val scope = rememberCoroutineScope()
-    var mode by remember { mutableStateOf(env.getTermuxApiProvider(context)) }
-    var activeCommandExecution by remember { mutableStateOf<Pair<String, String>?>(null) }
-    // both can change outside this page (an install in the terminal, the app installed from its APK): re-checked
-    var packageInstalled by remember { mutableStateOf(env.isTermuxApiPackageInstalled(context)) }
-    var appInstalled by remember { mutableStateOf(env.isTermuxApiAppInstalled(context)) }
-    LaunchedEffect(activeCommandExecution) {
-        while (true) {
-            packageInstalled = withContext(Dispatchers.IO) { env.isTermuxApiPackageInstalled(context) }
-            val nowInstalled = withContext(Dispatchers.IO) { env.isTermuxApiAppInstalled(context) }
-            if (nowInstalled != appInstalled) {
-                appInstalled = nowInstalled
-                // the dispatcher says whether the app is installed: rewritten now, not only at the next start
-                withContext(Dispatchers.IO) { env.ensureTermuxApiDispatcher(context) }
-            }
-            delay(2000)
-        }
-    }
-    val apiApp = env.termuxApiAppPackage(context)
-
-    fun choose(newMode: String) {
-        if (mode == newMode) return
-        mode = newMode
-        scope.launch(Dispatchers.IO) { env.setTermuxApiProvider(context, newMode) }
-    }
-
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
-        SettingsGroupCard(color = cardBg) {
-            Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("命令处理方式", style = AntiGemDesign.typography.rowTitle)
-                DsSlidingSelector(
-                    options = listOf(
-                        DsSegmentOption(env.TERMUX_API_PROVIDER_BUILTIN, stringResource(R.string.custom_slash_commands_screen_built_in)),
-                        DsSegmentOption(env.TERMUX_API_PROVIDER_EXTERNAL, "独立应用", enabled = appInstalled || mode == env.TERMUX_API_PROVIDER_EXTERNAL)
-                    ), selected = mode, onSelect = { selected ->
-                        if (selected == env.TERMUX_API_PROVIDER_BUILTIN || appInstalled) choose(selected)
-                    }, modifier = Modifier.fillMaxWidth(), style = DsSlidingSelectorStyle.HighContrast, equalWidth = true
-                )
-                Hint(if (mode == env.TERMUX_API_PROVIDER_BUILTIN) stringResource(R.string.settings_termux_builtin_desc)
-                    else stringResource(R.string.settings_termux_external_desc, apiApp))
-                if (mode == env.TERMUX_API_PROVIDER_EXTERNAL && !appInstalled) {
-                    DsHintBanner(text = stringResource(R.string.settings_dialog_the_app_isn_t_installed_termux_commands), tone = DsStatusTone.WARNING)
-                }
-            }
-        }
-        SettingsSectionTitle("安装状态")
-        DevToolMenu(listOf(
-            DevToolEntry("termux-api", DsRoundedIcons.Terminal, if (packageInstalled) "已安装" else "未安装",
-                packageInstalled, statusOnly = packageInstalled) {
-                activeCommandExecution = context.getString(R.string.settings_termux_install_title) to "pkg install -y termux-api"
-            },
-            DevToolEntry("Termux:API 独立应用", DsRoundedIcons.Device, if (appInstalled) "已安装" else "未安装",
-                appInstalled, statusOnly = appInstalled) {
-                try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/soda101401-coder/Agclio/releases"))) }
-                catch (_: Exception) {}
-            }
-        ), cardBg)
-    }
-
-    activeCommandExecution?.let { (title, cmd) ->
-        CommandExecutionDialog(
-            title = title,
-            command = cmd,
-            onDismiss = {
-                activeCommandExecution = null
-                // a package just installed: its own libexec/termux-api is moved aside and AntiGem's put back
-                scope.launch(Dispatchers.IO) { env.ensureTermuxApiDispatcher(context) }
-            }
-        )
-    }
 }

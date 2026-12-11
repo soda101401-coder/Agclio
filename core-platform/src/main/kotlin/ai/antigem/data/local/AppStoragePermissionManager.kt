@@ -13,8 +13,8 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import java.io.File
 
-object TermuxStorageSetupManager {
-    private const val TAG = "TermuxStorageSetup"
+object AppStoragePermissionManager {
+    private const val TAG = "AppStoragePermission"
 
     fun hasStoragePermission(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -54,7 +54,7 @@ object TermuxStorageSetupManager {
 
     /** Refresh the runtime links after returning from Android settings. */
     fun refreshStorageMappings(context: Context) {
-        if (hasStoragePermission(context) && LocalEnvironmentManager.getHomeDir(context).isDirectory) {
+        if (hasStoragePermission(context) && File(context.filesDir, "home").isDirectory) {
             setupStorageSymlinks(context)
         }
     }
@@ -62,7 +62,7 @@ object TermuxStorageSetupManager {
     @Synchronized
     fun setupStorageSymlinks(context: Context): Boolean {
         return try {
-            val homeDir = LocalEnvironmentManager.getHomeDir(context)
+            val homeDir = File(context.filesDir, "home")
             val storageDir = File(homeDir, "storage")
             if (!storageDir.exists()) {
                 storageDir.mkdirs()
@@ -103,7 +103,7 @@ object TermuxStorageSetupManager {
                 }
             }
 
-            Log.i(TAG, "Termux storage symlinks setup successfully at ${storageDir.absolutePath}")
+            Log.i(TAG, "App storage symlinks setup successfully at ${storageDir.absolutePath}")
             true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to setup storage symlinks: ${e.message}", e)

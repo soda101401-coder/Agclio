@@ -1,6 +1,5 @@
 package ai.antigem.data.local
 
-import ai.antigem.data.local.chroot.ChrootManager
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -34,27 +33,6 @@ internal fun RuntimeEnvironment.ptyLaunch(
         workingDirectory, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, environmentOverrides,
         usePreferredShell
     )
-    is RuntimeEnvironment.Ubuntu -> {
-        val filesPath = context.filesDir.absolutePath
-        // Discard host paths when the caller still holds a working directory from the app filesystem.
-        val cwd = workingDirectory?.takeIf { it.startsWith("/") && it != filesPath && !it.startsWith("$filesPath/") }
-        val shellArgs = ChrootManager.terminalArgs(context, cwd, initialCommand, execShellAfterCommand, install = install)
-        LocalPtyLaunch(
-            "/system/bin/sh",
-            filesPath,
-            shellArgs,
-            arrayOf(
-                "PATH=${System.getenv("PATH") ?: "/system/bin:/system/xbin"}",
-                "ANDROID_ROOT=/system",
-                "ANDROID_DATA=/data",
-                "TERM=xterm-256color",
-                "COLORTERM=truecolor",
-                "LANG=C.UTF-8",
-                "COLUMNS=$safeCols",
-                "LINES=$safeRows"
-            )
-        )
-    }
     else -> error("A native PTY requires an on-device runtime")
 }
 
@@ -76,7 +54,6 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
             LocalEnvironmentManager.ensureGlibcEnvironment(context)
             LocalEnvironmentManager.ensureTermuxApiDispatcher(context)
             TermuxBridgeAssets.ensureBundledHelpers(context)
-            TermuxRelocation.ensurePackageHooks(context)
         } catch (t: Throwable) {
             termuxPtyEnvPrepared.set(false)
             throw t

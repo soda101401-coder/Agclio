@@ -15,7 +15,7 @@
     <string name="settings_section_stem_rendering_title">"内容渲染"</string>
     <string name="settings_section_stem_rendering_subtitle">聊天内公式、图表、电路与离线 Mermaid 渲染引擎</string>
     <string name="settings_section_servers_title">"运行环境"</string>
-    <string name="settings_section_servers_subtitle">选择本机（Termux / Linux / Chroot）或远程服务器作为 Agent 执行宿主机</string>
+    <string name="settings_section_servers_subtitle">选择本机独立 Linux 或远程服务器作为 Agent 执行宿主机</string>
     <string name="settings_section_slash_commands_title">"斜杠命令"</string>
     <string name="settings_section_slash_commands_subtitle">聊天输入框自定义的 / 快捷指令模板（跨 Agent 通用）</string>
     <string name="settings_section_mcp_title">"MCP 服务器"</string>
@@ -24,12 +24,8 @@
     <string name="settings_section_skills_plugins_subtitle">仅用于 Antigravity 的专属技能与 Google 插件</string>
     <string name="settings_section_terminal_title">"终端"</string>
     <string name="settings_section_terminal_subtitle">内置终端字体、配色与 SSH 连接模式</string>
-    <string name="settings_section_ubuntu_chroot_title">"Ubuntu chroot"</string>
-    <string name="settings_section_ubuntu_chroot_subtitle">"已 root 的 Ubuntu 的状态、挂载、共享文件夹、存储、软件包和设置"</string>
-    <string name="settings_section_termux_only_title">"仅 Termux"</string>
-    <string name="settings_section_termux_only_subtitle">"仅在 Termux 环境下可用"</string>
     <string name="settings_section_backups_title">"备份与恢复"</string>
-    <string name="settings_section_backups_subtitle">备份或恢复本机 Termux 环境、项目及 AGY 聊天</string>
+    <string name="settings_section_backups_subtitle">备份或恢复本机项目及 AGY 聊天</string>
     <string name="settings_section_data_protection_title">"数据保护"</string>
     <string name="settings_section_data_protection_subtitle">本机防误卸载与防清除应用数据保护</string>
     <string name="settings_section_project_checkpoints_title">"项目检查点"</string>
@@ -65,8 +61,6 @@
     <string name="settings_section_adb_connect_subtitle">无线调试连接本机 ADB，供终端与 Agent 调试设备</string>
     <string name="settings_section_android_automation_title">"Android 自动化"</string>
     <string name="settings_section_android_automation_subtitle">无障碍权限开关，允许 Agent 查看与操作本机屏幕</string>
-    <string name="settings_section_termux_api_title">"Termux:API"</string>
-    <string name="settings_section_termux_api_subtitle">本机 Termux 环境下 termux-* 命令的内置或外部应用处理</string>
     <string name="settings_section_about_title">"关于"</string>
     <string name="settings_section_about_subtitle">"应用版本、检查更新与项目仓库"</string>
     <string name="settings_offline">"离线"</string>
@@ -81,10 +75,6 @@
     <string name="settings_auto_run">"自动运行"</string>
     <string name="settings_smart_safety">"智能安全策略"</string>
     <string name="settings_ask_first">"先询问"</string>
-    <string name="settings_termux_api_app">"Termux:API 应用"</string>
-    <string name="settings_termux_builtin_desc">"Agclio 可处理剪贴板、提示消息、手电筒、振动、文字转语音、电量、音量及通知。位置、相机、传感器、短信等其他命令会提示需要安装 Agclio 的 Termux:API 应用。"</string>
-    <string name="settings_termux_external_desc">"所有 termux-* 命令均由此应用（%1$s）处理。"</string>
-    <string name="settings_termux_install_title">"安装 termux-api"</string>
     <string name="settings_install_full">"安装（%1$s）"</string>
     <string name="settings_install_minimal">"安装精简版（约 33 MB）"</string>
     <string name="settings_install_zip">"从 ZIP 文件安装"</string>
@@ -103,7 +93,6 @@
     <string name="settings_full_environment_error_single_mirror">"请重试，或打开下载页面（↗）下载 zip，再通过“从 ZIP 文件安装”进行安装。"</string>
     <string name="settings_full_environment_error_zip">"请重试，或改为从 ZIP 文件安装。"</string>
     <string name="settings_minimal_environment">"精简环境"</string>
-    <string name="settings_minimal_environment_desc">"适用于 %1$s 的纯净 Termux 基础环境，包含核心工具和软件包管理器。"</string>
     <string name="settings_zip_environment">"从 ZIP 文件安装"</string>
     <string name="settings_zip_environment_desc">"使用本手机上的引导环境备份或自定义 rootfs。"</string>
     <string name="settings_backup_section">"备份"</string>

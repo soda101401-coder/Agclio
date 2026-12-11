@@ -28,7 +28,7 @@
     <string name="thread_history_you">你</string>
     <string name="thread_history_search">离线搜索所有引擎的历史对话…</string>
     <string name="thread_history_loading">正在读取跨环境镜像…</string>
-    <string name="thread_history_empty">当前还没有镜像记录。任意引擎完成一轮对话后，都会自动保存在跨环境历史库中，切换 Linux/Termux 也能离线查看和接力。</string>
+    <string name="thread_history_empty">当前还没有镜像记录。任意引擎完成一轮对话后，都会自动保存在跨环境历史库中，切换不同 Linux 环境也能离线查看和接力。</string>
     <string name="thread_history_handoff_ready">已准备接力到 %1$s，发送下一条消息即可继续。</string>
     <string name="thread_history_handoff_failed">无法准备对话接力。</string>
     <string name="thread_history_reference_attached">已引用到当前对话：%1$s</string>

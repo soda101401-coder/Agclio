@@ -183,7 +183,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         session?.takeIf { it.transcript.provider.id == "agy" }?.let {
             Triple(
                 it.transcript.conversation.id,
-                it.transcript.runtimeId ?: RuntimeEnvironments.appRuntime(application).id,
+                it.transcript.runtimeId ?: RuntimeEnvironments.LEGACY_TERMUX_RUNTIME_ID,
                 acpBackend.sessionAgyAccount(it)
             )
         }
@@ -1413,7 +1413,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val bound = conv?.let {
                 when {
                     it.acpProvider != null -> acpBackend.sessions.value[it.id]?.let { session ->
-                        session.transcript.runtimeId ?: RuntimeEnvironments.appRuntime(app).id
+                        session.transcript.runtimeId ?: RuntimeEnvironments.LEGACY_TERMUX_RUNTIME_ID
                     }
                     it.agent == AgentKind.CODEX -> codexBackend.nativeRuntimeId(it.id)
                     it.agent == AgentKind.OPENCODE -> openCodeBackend.nativeRuntimeId(it.id)
@@ -2174,7 +2174,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val app = getApplication<Application>()
         return when {
             conversation.acpProvider != null -> acpBackend.sessions.value[conversation.id]?.let {
-                it.transcript.runtimeId ?: RuntimeEnvironments.appRuntime(app).id
+                it.transcript.runtimeId ?: RuntimeEnvironments.LEGACY_TERMUX_RUNTIME_ID
             }
             conversation.agent == AgentKind.CODEX -> codexBackend.nativeRuntimeId(conversation.id)
             conversation.agent == AgentKind.OPENCODE -> openCodeBackend.nativeRuntimeId(conversation.id)

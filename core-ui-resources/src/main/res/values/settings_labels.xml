@@ -15,7 +15,7 @@
     <string name="settings_section_stem_rendering_title">"Content rendering"</string>
     <string name="settings_section_stem_rendering_subtitle">In-chat math, plots, circuits &amp; offline Mermaid renderer</string>
     <string name="settings_section_servers_title">"Runtime environment"</string>
-    <string name="settings_section_servers_subtitle">Choose where agents run (Termux, Linux, Ubuntu chroot, or remote server) and connection settings</string>
+    <string name="settings_section_servers_subtitle">Choose where agents run (independent Linux or remote server) and connection settings</string>
     <string name="settings_section_slash_commands_title">"Slash Commands"</string>
     <string name="settings_section_slash_commands_subtitle">Custom / prompt templates for the chat composer across agents</string>
     <string name="settings_section_mcp_title">"MCP Servers"</string>
@@ -24,12 +24,8 @@
     <string name="settings_section_skills_plugins_subtitle">Antigravity-specific skills and Google plugins</string>
     <string name="settings_section_terminal_title">"Terminal"</string>
     <string name="settings_section_terminal_subtitle">Built-in terminal font, theme &amp; SSH mode</string>
-    <string name="settings_section_ubuntu_chroot_title">"Ubuntu chroot"</string>
-    <string name="settings_section_ubuntu_chroot_subtitle">"Status, mounts, shared folders, storage, packages and settings of the rooted Ubuntu"</string>
-    <string name="settings_section_termux_only_title">"Termux only"</string>
-    <string name="settings_section_termux_only_subtitle">"Works with the Termux environment"</string>
     <string name="settings_section_backups_title">"Backups &amp; Restore"</string>
-    <string name="settings_section_backups_subtitle">Back up or restore local Termux rootfs, projects &amp; AGY chats</string>
+    <string name="settings_section_backups_subtitle">Back up or restore local projects &amp; AGY chats</string>
     <string name="settings_section_data_protection_title">"Data protection"</string>
     <string name="settings_section_data_protection_subtitle">Device-level uninstall shield &amp; clear-data protection</string>
     <string name="settings_section_project_checkpoints_title">"Project checkpoints"</string>
@@ -65,8 +61,6 @@
     <string name="settings_section_adb_connect_subtitle">Connect local ADB over Wireless debugging for terminal &amp; agents</string>
     <string name="settings_section_android_automation_title">"Android Automation"</string>
     <string name="settings_section_android_automation_subtitle">Accessibility permission letting agents view and control this phone</string>
-    <string name="settings_section_termux_api_title">"Termux:API"</string>
-    <string name="settings_section_termux_api_subtitle">Built-in vs. companion app handling for local Termux termux-* commands</string>
     <string name="settings_section_about_title">"About"</string>
     <string name="settings_section_about_subtitle">"App version, updates &amp; repository"</string>
     <string name="settings_offline">"Offline"</string>
@@ -81,10 +75,6 @@
     <string name="settings_auto_run">"Auto-run"</string>
     <string name="settings_smart_safety">"Smart safety"</string>
     <string name="settings_ask_first">"Ask first"</string>
-    <string name="settings_termux_api_app">"Termux:API app"</string>
-    <string name="settings_termux_builtin_desc">"Agclio handles clipboard, toast, torch, vibration, text to speech, battery, volume and notifications. Other commands (location, camera, sensors, SMS, …) say they need Agclio's Termux:API app."</string>
-    <string name="settings_termux_external_desc">"Every termux-* command goes to the app (%1$s), all of them supported."</string>
-    <string name="settings_termux_install_title">"Install termux-api"</string>
     <string name="settings_install_full">"Install (%1$s)"</string>
     <string name="settings_install_minimal">"Install minimal (~33 MB)"</string>
     <string name="settings_install_zip">"Install from ZIP"</string>
@@ -103,7 +93,6 @@
     <string name="settings_full_environment_error_single_mirror">"Try again, or open the download page (↗), download the zip and install it with \"From a ZIP file\"."</string>
     <string name="settings_full_environment_error_zip">"You can try again, or install from a ZIP file instead."</string>
     <string name="settings_minimal_environment">"Minimal"</string>
-    <string name="settings_minimal_environment_desc">"Clean Termux base for %1$s: core utilities and the package manager."</string>
     <string name="settings_zip_environment">"From a ZIP file"</string>
     <string name="settings_zip_environment_desc">"A bootstrap backup or custom rootfs on this phone."</string>
     <string name="settings_backup_section">"Backup"</string>

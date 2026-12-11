@@ -671,7 +671,7 @@ private fun McpSubScreen(
             SettingsSection(title = "传输方式") {
                 DsGroupedCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Hint("• Stdio（本地命令）：在当前运行环境（内置 Termux、Ubuntu chroot 或远程服务器）中拉起子进程并通过标准输入输出通信，例如 npx、python3。")
+                        Hint("• Stdio（本地命令）：在当前运行环境（独立 Linux 或远程服务器）中拉起子进程并通过标准输入输出通信，例如 npx、python3。")
                         Hint("• SSE / HTTP（远程或本机桥接）：通过 URL 与可选 HTTP 请求头（如 API Key、X-Device-Id）连接服务端。")
                     }
                 }

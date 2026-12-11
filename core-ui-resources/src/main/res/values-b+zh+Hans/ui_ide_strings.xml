@@ -31,7 +31,7 @@
     <string name="git_source_control_view_preserve_merges_merges">"保留合并（合并）"</string>
     <string name="git_source_control_view_remote_origin_url">"远程 origin URL"</string>
     <string name="git_source_control_view_save_as_global_config_global">另存为全局配置（--global）</string>
-    <string name="git_source_control_view_applies_across_all_repositories_in_termux">"适用于 Termux 中的所有仓库"</string>
+    <string name="git_source_control_view_applies_across_all_repositories_in_termux">"适用于当前运行环境中的所有仓库"</string>
     <string name="git_source_control_view_save_continue">"保存并继续"</string>
     <string name="git_source_control_view_create_checkout_branch">"创建并检出分支"</string>
     <string name="git_source_control_view_branch_name_e_g_feature_login">"分支名称（例如 feature/login）"</string>

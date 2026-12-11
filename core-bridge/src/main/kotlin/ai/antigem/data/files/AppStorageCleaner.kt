@@ -3,6 +3,7 @@ package ai.antigem.data.files
 import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.LinuxTerminalRuntime
+import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.domain.model.AgentKind
 import android.content.Context
@@ -464,10 +465,8 @@ object AppStorageCleaner {
         }
 
         // 3. Unused / non-selected Linux distro environments under filesDir/linux-runtimes/
-        val activeDistroContainer = runCatching {
-            val currentRuntime = RuntimeEnvironments.current(context)
-            RuntimeEnvironments.independentDistro(currentRuntime)?.container
-        }.getOrNull()
+        val currentRuntime = runCatching { RuntimeEnvironments.current(context) }.getOrNull()
+        val activeDistroContainer = currentRuntime?.let { RuntimeEnvironments.independentDistro(it)?.container }
 
         val runtimesDir = File(filesDir, "linux-runtimes")
         if (runtimesDir.isDirectory) {
@@ -488,6 +487,40 @@ object AppStorageCleaner {
                         targets = listOf(distroDir),
                     )
                 }
+            }
+        }
+
+        // 4. Legacy Termux filesDir/usr footprint when user is no longer running Termux
+        if (currentRuntime?.identity?.type != RuntimeEnvironmentType.TERMUX) {
+            val legacyUsr = File(filesDir, "usr")
+            if (legacyUsr.isDirectory && !isSymlink(legacyUsr)) {
+                val sz = safeDirSize(legacyUsr)
+                if (sz > 0L) {
+                    found += RedundantToolItem(
+                        id = "legacy-termux-usr",
+                        kind = RedundantToolKind.UNUSED_LINUX_DISTRO,
+                        title = "旧版 Termux 运行时残留 (files/usr)",
+                        subtitle = "当前未启用 Termux，删除可回收旧运行时空间（保留 home/projects 与登录数据）",
+                        bytes = sz,
+                        targets = listOf(legacyUsr),
+                    )
+                }
+            }
+        }
+
+        // 5. Legacy rooted Ubuntu chroot footprint (retired)
+        val legacyChroot = File(filesDir, "chroot")
+        if (legacyChroot.isDirectory && !isSymlink(legacyChroot)) {
+            val sz = safeDirSize(legacyChroot)
+            if (sz > 0L) {
+                found += RedundantToolItem(
+                    id = "legacy-ubuntu-chroot",
+                    kind = RedundantToolKind.UNUSED_LINUX_DISTRO,
+                    title = "旧版 Ubuntu chroot 残留 (files/chroot)",
+                    subtitle = "Ubuntu chroot 已退役，删除可回收旧目录空间",
+                    bytes = sz,
+                    targets = listOf(legacyChroot),
+                )
             }
         }
 

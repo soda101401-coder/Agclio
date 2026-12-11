@@ -31,7 +31,7 @@
     <string name="git_source_control_view_preserve_merges_merges">"Preserve merges (merges)"</string>
     <string name="git_source_control_view_remote_origin_url">"Remote Origin URL"</string>
     <string name="git_source_control_view_save_as_global_config_global">"Save as Global Config (--global)"</string>
-    <string name="git_source_control_view_applies_across_all_repositories_in_termux">"Applies across all repositories in Termux"</string>
+    <string name="git_source_control_view_applies_across_all_repositories_in_termux">"Applies across all repositories in the active environment"</string>
     <string name="git_source_control_view_save_continue">"Save &amp; Continue"</string>
     <string name="git_source_control_view_create_checkout_branch">"Create &amp; Checkout Branch"</string>
     <string name="git_source_control_view_branch_name_e_g_feature_login">"Branch name (e.g. feature/login)"</string>

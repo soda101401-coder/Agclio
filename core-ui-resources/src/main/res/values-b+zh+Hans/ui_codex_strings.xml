@@ -26,7 +26,7 @@
     <string name="codex_settings_screen_sign_in_to_codex_to_see_your">"登录 Codex 查看你的限制。"</string>
     <string name="codex_settings_screen_no_limits_reported_for_this_account">"该帐户没有报告限制。"</string>
     <string name="codex_settings_screen_server_install">"服务器和安装"</string>
-    <string name="codex_settings_screen_codex_is_not_installed_on_this_phone">"此手机上未安装 Codex。在此处安装它（Termux 软件包：pkg install codex）。"</string>
+    <string name="codex_settings_screen_codex_is_not_installed_on_this_phone">"此手机上未安装 Codex，可在此处直接安装。"</string>
     <string name="codex_settings_screen_codex_is_not_installed_on_the_server">服务器上未安装 Codex。请在此处安装：应用会将 OpenAI 官方 Linux 版本下载到 ~/.local/bin。</string>
     <string name="codex_settings_screen_install_codex">"安装 Codex"</string>
     <string name="codex_settings_screen_restart">"重启"</string>

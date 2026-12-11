@@ -210,14 +210,6 @@ fun AdbConnectScreen(cardBg: Color) {
                         onClick = AdbConnectManager::installAdb
                     )
                 }
-                !state.installing && AdbConnectManager.inChroot -> {
-                    // the Ubuntu chroot is the phone's runtime: its agents use Ubuntu's adb
-                    Hint("Ubuntu chroot 里还没装 adb。这里会安装 Ubuntu 的 adb 和 fastboot 包：以你的用户身份运行，不需要 sudo（USB / OTG 设备同样适用）。")
-                    DsButton(
-                        text = "安装 adb 和 fastboot",
-                        onClick = AdbConnectManager::installAdb
-                    )
-                }
                 !state.installing -> {
                     Hint(stringResource(R.string.adb_connect_screen_adb_isn_t_installed_in_the_terminal))
                     DsButton(

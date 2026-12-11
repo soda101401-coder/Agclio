@@ -412,7 +412,7 @@ fun CodexSettingsScreen(
                 ai.antigem.ui.designsystem.DsSettingsGroup(1) {
                     ai.antigem.ui.designsystem.DsSettingsRow(
                         title = "本地终端沙箱",
-                        subtitle = "默认关闭（避免 PRoot/Termux 下 bubblewrap 报错）；开启后允许本地 Codex 使用原生沙盒，新建或重连会话生效",
+                        subtitle = "默认关闭（避免 PRoot/容器环境下 bubblewrap 报错）；开启后允许本地 Codex 使用原生沙盒，新建或重连会话生效",
                         onClick = {
                             ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
                                 context,

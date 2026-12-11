@@ -290,45 +290,6 @@ class AppUpdateManager(private val context: Context) {
             userAgent = "Agclio-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}"
         )
 
-    /**
-     * The chroot build (Agclio-v<version>-chroot.apk) for an install of the normal build, which has no Ubuntu chroot:
-     * of the newest release when it has one, else of this app's version. Same app and signing key, so it installs over
-     * this one and keeps all data.
-     */
-    suspend fun findChrootBuild(versionJsonUrl: String = DEFAULT_VERSION_URL): Result<String> = withContext(Dispatchers.IO) {
-        try {
-            val latest = runCatching {
-                val request = Request.Builder()
-                    .url(versionJsonUrl)
-                    .header("User-Agent", "Agclio-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
-                    .header("Cache-Control", "no-cache")
-                    .build()
-                httpClient.newCall(request).execute().use { r ->
-                    if (!r.isSuccessful) null else JSONObject(r.body?.string().orEmpty()).let { json ->
-                        Triple(
-                            json.optInt("version_code", 0),
-                            json.optString("version_name", ""),
-                            json.optString("release_tag", "").trim()
-                        )
-                    }
-                }
-            }.getOrNull()
-            val candidates = buildList {
-                if (latest != null && latest.first >= ai.antigem.data.preferences.AppBuildConfig.versionCode && latest.second.isNotBlank()) {
-                    add(Triple(latest.second, latest.third, latest.first.takeIf { it > 0 }))
-                }
-                add(Triple(ai.antigem.data.preferences.AppBuildConfig.versionName, "", ai.antigem.data.preferences.AppBuildConfig.versionCode))
-            }.distinctBy { it.first to it.second }
-            val url = candidates
-                .map { (ver, tag, code) -> apkUrl(ver, "-chroot", preferredTag = tag, expectedVersionCode = code) }
-                .firstOrNull { it.isNotBlank() && isPublished(it) }
-            if (url != null) Result.success(url)
-            else Result.failure(Exception("The chroot build of Agclio ${candidates.first().first} is not on GitHub yet. Try again later, or open the releases page."))
-        } catch (e: Exception) {
-            Log.e(TAG, "Chroot build lookup failed: ${e.message}", e)
-            Result.failure(e)
-        }
-    }
 
     /**
      * Downloads the APK file to cache directory with live progress updates.

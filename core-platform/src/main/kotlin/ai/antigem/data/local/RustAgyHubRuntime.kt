@@ -37,7 +37,6 @@ internal object RustAgyHubRuntime {
         val runtimeLabel: String get() = when (val rt = environment) {
             is RuntimeEnvironment.Termux -> "Termux"
             is RuntimeEnvironment.IndependentLinux -> "${rt.distro.title} (${executor.ifBlank { "linux" }})"
-            is RuntimeEnvironment.Ubuntu -> "Ubuntu Chroot"
             is RuntimeEnvironment.Native -> "Android Native"
         }
 

@@ -171,7 +171,7 @@ private fun acpInstallGuide(agent: AgentKind, missingBinary: String?): AcpInstal
         bin.contains("opencode") || agent == AgentKind.OPENCODE -> AcpInstallGuide(
             binary = "opencode",
             title = "下载 / 安装 OpenCode CLI",
-            description = "打开官方文档安装 opencode 并确保位于 Termux PATH 中（https://opencode.ai/docs/cli/）",
+            description = "打开官方文档安装 opencode 并确保位于 Linux 环境 PATH 中（https://opencode.ai/docs/cli/）",
             url = "https://opencode.ai/docs/cli/",
         )
         bin.contains("agy") || agent == AgentKind.AGY -> AcpInstallGuide(

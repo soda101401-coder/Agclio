@@ -150,8 +150,12 @@ object GitHubManager {
         val distro = RuntimeEnvironments.independentDistro(current)
         return if (distro != null) Triple(current.id, distro.container, current)
         else {
-            val legacy = RuntimeEnvironments.appRuntime(appContext)
-            Triple(legacy.id, "Termux", legacy)
+            val label = when (current.identity.type) {
+                ai.antigem.data.local.RuntimeEnvironmentType.UBUNTU_CHROOT -> "Ubuntu chroot"
+                ai.antigem.data.local.RuntimeEnvironmentType.TERMUX -> "Termux"
+                else -> current.id
+            }
+            Triple(current.id, label, current)
         }
     }
 

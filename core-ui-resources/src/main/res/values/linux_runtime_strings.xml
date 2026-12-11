@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="linux_independent_title">Linux environments</string>
-    <string name="linux_independent_detail">Independent Linux uses a distribution base image and an available Crest, PRoot, or explicit experimental Burrow executor, with app-managed processes. It is managed separately from built-in Termux.</string>
+    <string name="linux_independent_detail">Independent Linux uses a distribution base image and an available Crest, PRoot, or explicit experimental Burrow executor, with app-managed processes.</string>
     <string name="linux_independent_unavailable">This APK does not contain the required ARM64 native executors.</string>
     <string name="linux_independent_open">Installed · Open terminal</string>
     <string name="linux_independent_install">Download and install</string>
@@ -96,9 +96,7 @@
     <string name="linux_guide_services">Manage Agent login, CLI installation and Agent-specific controls on the corresponding Agent page. Host execution records and native service status are observations, not additional Agent controls.</string>
     <string name="linux_guide_mode_title">Runtime mode</string>
     <string name="linux_guide_runtime_subtitle">Local environments, remote connections and environment switching</string>
-    <string name="linux_guide_termux">Built-in Agclio: app-owned Termux-compatible environment without root.</string>
     <string name="linux_guide_independent">Independent Linux: install a separate distribution without root using the available packaged executor. Each distribution has its own guest files and software.</string>
-    <string name="linux_guide_chroot">Ubuntu chroot: a root-required Ubuntu environment using chroot support on the device.</string>
     <string name="linux_guide_remote">Remote server: connect directly to an existing remote server through its configured service address.</string>
     <string name="linux_guide_tunnel">SSH tunnel: forward remote loopback service ports over SSH without exposing those ports publicly.</string>
     <string name="linux_guide_components">Install or update Agent CLIs through Components &amp; tools or the corresponding Agent settings. Use the terminal to run commands in the selected environment.</string>
@@ -113,7 +111,7 @@
     <string name="linux_guide_host_disconnected">Rust disconnected</string>
     <string name="linux_apply_default_runtime">Apply default runtime</string>
     <string name="linux_save_runtime_settings">Save runtime settings</string>
-    <string name="linux_guide_guest_cli">Independent Linux resolves CLIs in the selected distribution rather than using manual Termux or Ubuntu chroot paths.</string>
+    <string name="linux_guide_guest_cli">Independent Linux resolves CLIs directly inside the selected distribution without manual path configuration.</string>
     <string name="linux_settings_local_management">Local environment management</string>
     <string name="linux_settings_connection_group">Runtime connection &amp; configuration</string>
     <string name="linux_settings_package_history">Package transactions</string>
@@ -125,11 +123,9 @@
     <string name="linux_install_guide_zip">Local archive import can repair the system while retaining HOME. Complete restoration overwrites HOME; select it only when restoring a trusted backup.</string>
     <string name="linux_install_guide_logs">If installation fails, open the installation log to inspect the actual error before retrying.</string>
     <string name="linux_install_root_required">Root required</string>
-    <string name="linux_install_chroot_description">Install or adopt a root-enabled Ubuntu chroot in its own setup page.</string>
     <string name="linux_catalog_installed">Installed</string>
     <string name="linux_catalog_available">Available to download</string>
     <string name="linux_catalog_current">Current runtime</string>
-    <string name="linux_catalog_builtin">Built-in Termux</string>
     <string name="linux_catalog_unsupported">ARM64 is required to install this distribution</string>
     <string name="linux_executor_title">Linux executor</string>
     <string name="linux_executor_burrow_experimental">Burrow (experimental)</string>

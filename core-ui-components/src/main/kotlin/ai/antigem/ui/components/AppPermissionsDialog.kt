@@ -9,7 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import ai.antigem.data.local.TermuxStorageSetupManager
+import ai.antigem.data.local.AppStoragePermissionManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,7 +55,7 @@ object PermissionUtils {
     }
 
     fun hasStoragePermission(context: Context): Boolean =
-        TermuxStorageSetupManager.hasStoragePermission(context)
+        AppStoragePermissionManager.hasStoragePermission(context)
 
     fun hasAudioPermission(context: Context): Boolean {
         return ContextCompat.checkSelfPermission(
@@ -68,9 +68,9 @@ object PermissionUtils {
 @Composable
 fun rememberStoragePermission(): State<Boolean> {
     val context = LocalContext.current
-    val granted = remember(context) { mutableStateOf(TermuxStorageSetupManager.hasStoragePermission(context)) }
+    val granted = remember(context) { mutableStateOf(AppStoragePermissionManager.hasStoragePermission(context)) }
     LifecycleResumeEffect(context) {
-        granted.value = TermuxStorageSetupManager.hasStoragePermission(context)
+        granted.value = AppStoragePermissionManager.hasStoragePermission(context)
         onPauseOrDispose {}
     }
     return granted
@@ -127,7 +127,7 @@ fun AppPermissionsDialog(
 
     fun requestStorage() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            TermuxStorageSetupManager.requestStoragePermission(context)
+            AppStoragePermissionManager.requestStoragePermission(context)
         } else {
             storageLegacyLauncher.launch(
                 arrayOf(

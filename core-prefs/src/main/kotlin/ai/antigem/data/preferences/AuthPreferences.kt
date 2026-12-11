@@ -92,8 +92,9 @@ class AuthPreferences(context: Context) {
         val HAS_SEEN_TERMINAL_LAUNCHER_ONBOARDING = androidx.datastore.preferences.core.booleanPreferencesKey("has_seen_terminal_launcher_onboarding")
         val TERMINAL_LAUNCHER_STYLE = stringPreferencesKey("terminal_launcher_style") // "ANTITERM" or "TERMUX"
         val IS_TERMINAL_LAUNCHER_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_terminal_launcher_enabled")
-        val ENVIRONMENT_TYPE = stringPreferencesKey("environment_type") // "TERMUX" or "UBUNTU_CHROOT"
-        val CHROOT_USERNAME = stringPreferencesKey("chroot_username")
+        val ENVIRONMENT_TYPE = stringPreferencesKey("environment_type") // "linux:<distro>", "TERMUX", or "UBUNTU_CHROOT"
+        const val DEFAULT_FRESH_ENVIRONMENT_TYPE = "linux:debian"
+        const val LEGACY_TERMUX_ENVIRONMENT_TYPE = "TERMUX"
 
         const val DEFAULT_AGY_BINARY_PATH = "~/.local/bin/agy"
         /** The app's Claude Code launcher (glibc loader); Claude's updater never touches it. */
@@ -515,9 +516,18 @@ class AuthPreferences(context: Context) {
 
     fun isRemoteModeSync(): Boolean = currentRemoteMode
 
-    fun getEnvironmentTypeSync(): String = syncPrefs.getString("environment_type", "TERMUX") ?: "TERMUX"
+    fun hasSavedEnvironmentTypeSync(): Boolean = syncPrefs.contains("environment_type")
 
-    fun isChrootModeSync(): Boolean = getEnvironmentTypeSync() == "UBUNTU_CHROOT"
+    fun saveEnvironmentTypeSync(type: String) {
+        syncPrefs.edit().putString("environment_type", type).apply()
+    }
+
+    fun getEnvironmentTypeSync(): String {
+        val saved = syncPrefs.getString("environment_type", null)?.takeIf { it.isNotBlank() }
+        return if (saved == null || saved == LEGACY_TERMUX_ENVIRONMENT_TYPE || saved == "UBUNTU_CHROOT") DEFAULT_FRESH_ENVIRONMENT_TYPE else saved
+    }
+
+    fun isChrootModeSync(): Boolean = false
 
     fun observeEnvironmentType(): Flow<String> = observeSyncPreference("environment_type", ::getEnvironmentTypeSync)
 
@@ -559,15 +569,6 @@ class AuthPreferences(context: Context) {
         commitSyncPrefs { putString("environment_type", type) }
         context.dataStore.edit { prefs ->
             prefs[ENVIRONMENT_TYPE] = type
-        }
-    }
-
-    fun getChrootUsernameSync(): String = syncPrefs.getString("chroot_username", "ubuntu") ?: "ubuntu"
-
-    suspend fun setChrootUsername(username: String) {
-        commitSyncPrefs { putString("chroot_username", username) }
-        context.dataStore.edit { prefs ->
-            prefs[CHROOT_USERNAME] = username
         }
     }
 
@@ -639,23 +640,6 @@ class AuthPreferences(context: Context) {
     }
 
     /** Paths ON THE SERVER (blank = automatic: the bridge the app installs, `agy`/`claude` found by the bridge). */
-    /** The Ubuntu chroot's agent paths, inside the chroot ("" = the default: where each agent's own installer puts it). */
-    fun getChrootBridgeBinSync(): String = syncPrefs.getString("chroot_bridge_bin", "") ?: ""
-    fun getChrootAgyBinSync(): String = syncPrefs.getString("chroot_agy_bin", "") ?: ""
-    fun getChrootClaudeBinSync(): String = syncPrefs.getString("chroot_claude_bin", "") ?: ""
-    fun getChrootOpenCodeBinSync(): String = syncPrefs.getString("chroot_opencode_bin", "") ?: ""
-    fun getChrootCodexBinSync(): String = syncPrefs.getString("chroot_codex_bin", "") ?: ""
-
-    fun saveChrootBinariesSync(bridge: String, agy: String, claude: String, openCode: String, codex: String) {
-        syncPrefs.edit()
-            .putString("chroot_bridge_bin", bridge.trim())
-            .putString("chroot_agy_bin", agy.trim())
-            .putString("chroot_claude_bin", claude.trim())
-            .putString("chroot_opencode_bin", openCode.trim())
-            .putString("chroot_codex_bin", codex.trim())
-            .apply()
-    }
-
     fun getRemoteBridgeBinSync(): String = syncPrefs.getString("remote_bridge_bin", "") ?: ""
     fun getRemoteAgyBinSync(): String = syncPrefs.getString("remote_agy_bin", "") ?: ""
     fun getRemoteClaudeBinSync(): String = syncPrefs.getString("remote_claude_bin", "") ?: ""

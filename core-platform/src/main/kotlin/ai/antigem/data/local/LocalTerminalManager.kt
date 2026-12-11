@@ -1668,6 +1668,19 @@ object LocalTerminalManager {
         if (ssh == null) {
             val app = context.applicationContext
             val runtime = RuntimeEnvironments.current(app)
+            if (runtime is RuntimeEnvironment.IndependentLinux && !runtime.isInstalled) {
+                return withContext(Dispatchers.Main.immediate) {
+                    if (_sessions.value.isNotEmpty()) return@withContext _sessions.value
+                    if (hostedRecords.isNotEmpty()) {
+                        val hosted = hostedTabs()
+                        _sessions.value = hosted
+                        _activeSessionId.value = hosted.first().id
+                    } else {
+                        _restoreStatus.value = "${runtime.distro.title} 尚未安装，请先在「设置 > 服务器与运行环境」中安装独立 Linux 环境"
+                    }
+                    _sessions.value
+                }
+            }
             // A clean installation can open a terminal without touching any Termux files.
             if (runtime is RuntimeEnvironment.Termux && !runtime.isInstalled) {
                 return withContext(Dispatchers.Main.immediate) {

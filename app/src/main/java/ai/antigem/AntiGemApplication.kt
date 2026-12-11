@@ -78,7 +78,6 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
             remoteRestart = { ctx -> ai.antigem.data.remote.RemoteServerManager.restart(ctx) }
             remoteStopCompletely = { ai.antigem.data.remote.RemoteServerManager.stopCompletely() }
             friendlyError = { err -> ai.antigem.data.remote.RemoteServerManager.friendly(err) }
-            termuxApiBuiltInMethods = { ai.antigem.data.receiver.TermuxApiReceiver.BUILT_IN_METHODS }
         }
         // loads the saved server addresses, Remote mode and the SSH key into memory before anything connects
         ai.antigem.data.preferences.AuthPreferences.getInstance(this)
@@ -151,7 +150,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         runStartupStep("UpdateCheckWorker") { UpdateCheckWorker.schedule(this) }
         // Reconnects adb when Wireless debugging turns back on (it gets a new port every time)
         runStartupStep("AdbConnectManager") { AdbConnectManager.init(this) }
-        // the rooted Ubuntu chroot runtime: its installs and which one is in use (no root call here)
+        // Initialize local independent Linux runtime selection and network observers
         runStartupStep("RuntimeEnvironments") { ai.antigem.data.local.RuntimeEnvironments.initialize(this) }
         runStartupStep("SshSessionFactory") { ai.antigem.data.ssh.SshSessionFactory.init(this) }
         // the cloud project new Antigravity chats start in (Remote Agents), before the first chat is created

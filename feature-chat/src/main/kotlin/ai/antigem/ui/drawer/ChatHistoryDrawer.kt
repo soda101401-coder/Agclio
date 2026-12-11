@@ -276,9 +276,6 @@ fun ChatHistoryDrawer(
         isInitialGracePeriod = false
     }
     val context = LocalContext.current
-    val exitRuntime = remember(context, showExitConfirmDialog) { ai.antigem.data.local.RuntimeEnvironments.current(context) }
-    val chrootInUse = exitRuntime.offersExitPolicy
-    var stopChrootOnExit by remember(exitRuntime) { mutableStateOf(exitRuntime.stopsOnAppExit) }
     // pinned chats (app level, by conversation id) sit at the top of the list
     remember { ai.antigem.data.preferences.PinnedChats.init(context) }
     val pinnedIds by ai.antigem.data.preferences.PinnedChats.ids.collectAsState()
@@ -536,7 +533,6 @@ fun ChatHistoryDrawer(
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
                 onDismissExit()
-                if (chrootInUse) exitRuntime.setStopOnNextExit(stopChrootOnExit)
                 try {
                     ai.antigem.data.remote.DataUiBridge.stopForegroundService?.invoke(context)
                 } catch (e: Exception) {
@@ -560,30 +556,8 @@ fun ChatHistoryDrawer(
                 }
             },
             onDismiss = { onDismissExit() },
-            message = stringResource(
-                if (chrootInUse) R.string.chat_history_drawer_exit_keeps_chroot_running
-                else R.string.chat_history_drawer_do_you_want_to_exit_the_app
-            ),
-            destructive = true,
-            content = if (chrootInUse) {
-                {
-                    // the Ubuntu chroot runs outside the app: keep it working, or stop it too (this exit only)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { stopChrootOnExit = !stopChrootOnExit }
-                    ) {
-                        DsCheckbox(checked = stopChrootOnExit, onCheckedChange = { stopChrootOnExit = it })
-                        Text(
-                            stringResource(
-                                if (stopChrootOnExit) R.string.chat_history_drawer_also_stop_chroot
-                                else R.string.chat_history_drawer_keep_chroot_running
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            } else null
+            message = stringResource(R.string.chat_history_drawer_do_you_want_to_exit_the_app),
+            destructive = true
         )
     }
 

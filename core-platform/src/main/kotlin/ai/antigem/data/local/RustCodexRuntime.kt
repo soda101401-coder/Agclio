@@ -103,9 +103,7 @@ object RustCodexRuntime {
         val guestPath = RuntimeEnvironments.projectPathForRuntime(context, runtime, requested)
         val projectsMount = LinuxEnvironmentManager.GUEST_PROJECTS
         if (guestPath == projectsMount || guestPath.startsWith("$projectsMount/")) {
-            val hostPath = RuntimeEnvironments.projectPathForRuntime(
-                context, RuntimeEnvironments.appRuntime(context), guestPath
-            )
+            val hostPath = RuntimeEnvironments.hostProjectPath(context, guestPath)
             val hostProjects = LocalEnvironmentManager.getProjectsDir(context).canonicalFile
             val host = java.io.File(hostPath).canonicalFile
             require(host.toPath().startsWith(hostProjects.toPath()) && host.isDirectory && host.canExecute()) {

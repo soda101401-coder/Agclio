@@ -536,7 +536,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            ai.antigem.data.local.TermuxStorageSetupManager.refreshStorageMappings(applicationContext)
+            ai.antigem.data.local.AppStoragePermissionManager.refreshStorageMappings(applicationContext)
         }
         val hostStatus = ai.antigem.data.local.LocalServerManager.rustHostStatus.value
         if (hostStatus !is ai.antigem.data.local.LocalServerStatus.Running &&

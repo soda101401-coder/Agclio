@@ -19,9 +19,9 @@ import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import ai.antigem.core.platform.R
 import ai.antigem.data.local.LocalCommandResult
+import ai.antigem.data.local.LinuxSystemManagement
+import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
-import ai.antigem.data.local.chroot.ChrootInstall
-import ai.antigem.data.local.chroot.ChrootSetup
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
@@ -181,19 +181,13 @@ object AdbConnectManager {
     /** In server mode adb means the SERVER's adb: everything here runs there, over the app's SSH connection. */
     private val remote get() = AuthPreferences.currentRemoteMode
 
-    /**
-     * When the Ubuntu chroot is this phone's runtime, adb means the chroot's adb (Ubuntu's adb and fastboot): the agents
-     * there use it, so it runs as the chroot's user and its pairing keys live in their ~/.android. Null otherwise.
-     */
-    private val chroot: ChrootInstall? get() = ChrootSetup.install()
-
-    /** Whether adb lives in the Ubuntu chroot (for the screen's wording). */
-    val inChroot: Boolean get() = chroot != null
-
     private suspend fun shell(command: String, timeoutSeconds: Long = 30, onLine: ((String) -> Unit)? = null): LocalCommandResult {
         if (remote) return serverShell(command, timeoutSeconds, onLine)
-        chroot?.let { return chrootShell(it, command, timeoutSeconds, onLine) }
-        return RuntimeEnvironments.appRuntime(appContext).executeCommand(
+        val runtime = RuntimeEnvironments.current(appContext)
+        if (runtime is RuntimeEnvironment.IndependentLinux && !runtime.isInstalled) {
+            return LocalCommandResult(127, "当前独立 Linux 环境（${runtime.distro.title}）尚未安装，无法运行 ADB。", 0L)
+        }
+        return runtime.executeCommand(
             "( $command ) < /dev/null", timeoutSeconds = timeoutSeconds,
             customEnv = mapOf("DEBIAN_FRONTEND" to "noninteractive"), onOutputLine = onLine
         )
@@ -206,13 +200,6 @@ object AdbConnectManager {
         LocalCommandResult(code, out, System.currentTimeMillis() - started)
     }
 
-    private suspend fun chrootShell(install: ChrootInstall, command: String, timeoutSeconds: Long, onLine: ((String) -> Unit)?): LocalCommandResult {
-        val started = System.currentTimeMillis()
-        val r = ChrootSetup.asUser(appContext, install, "( $command ) < /dev/null 2>&1", timeoutMs = (timeoutSeconds + 15) * 1000, onLine = onLine)
-        // chrootctl's own errors (no root, chroot not there) come on stderr
-        val output = r.out.joinToString("\n").ifBlank { if (r.ok) "" else r.message() }
-        return LocalCommandResult(r.exitCode, output, System.currentTimeMillis() - started)
-    }
 
     // `timeout` keeps a stuck adb from blocking the output reader forever
     private suspend fun adb(args: String, seconds: Int = 20) = shell("timeout $seconds adb $args", seconds + 5L)
@@ -274,28 +261,31 @@ object AdbConnectManager {
                 _state.update { it.copy(installing = false, installError = r.exceptionOrNull()?.message) }
                 return@launch
             }
-            chroot?.let { install ->
-                // Ubuntu's own adb and fastboot: they run as the user without sudo (the user is in Android's usb group)
-                appendInstallLog("Installing adb and fastboot in the Ubuntu chroot (Ubuntu's packages)…")
-                val keep = "-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
-                val command = "export DEBIAN_FRONTEND=noninteractive; dpkg --configure -a >/dev/null 2>&1; " +
-                    "apt-get update -q && apt-get install -y -q --no-install-recommends $keep adb fastboot"
-                appendInstallLog("$ apt-get install adb fastboot")
-                val r = ChrootSetup.asRoot(appContext, install, "( $command ) 2>&1", timeoutMs = 900_000L) { line -> if (line.isNotBlank()) appendInstallLog(line) }
-                refreshNow()
-                val ok = _state.value.adbInstalled == true
-                _state.update {
-                    it.copy(installing = false, installError = if (ok) null else "Install failed (exit ${r.exitCode}). Check the log above.")
+            val currentRuntime = RuntimeEnvironments.current(appContext)
+            val command = if (currentRuntime is RuntimeEnvironment.IndependentLinux) {
+                if (!currentRuntime.isInstalled) {
+                    val missingMsg = "当前独立 Linux 环境（${currentRuntime.distro.title}）尚未安装，请先在「设置 > 服务器与运行环境」中安装。"
+                    appendInstallLog(missingMsg)
+                    _state.update { it.copy(installing = false, installError = missingMsg) }
+                    return@launch
                 }
-                if (ok) appendInstallLog("✓ ${_state.value.adbVersion ?: "adb installed"} (and fastboot)")
-                return@launch
+                val keep = "-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+                when (LinuxSystemManagement.family(currentRuntime.distro)) {
+                    LinuxSystemManagement.PackageFamily.APT ->
+                        "export DEBIAN_FRONTEND=noninteractive; dpkg --configure -a >/dev/null 2>&1; " +
+                        "apt-get update -q && apt-get install -y -q --no-install-recommends $keep adb fastboot"
+                    LinuxSystemManagement.PackageFamily.APK ->
+                        "apk add --no-cache android-tools"
+                    LinuxSystemManagement.PackageFamily.DNF ->
+                        "dnf install -y android-tools"
+                }
+            } else {
+                // Legacy Termux compatibility: refresh package lists and direct dependencies of android-tools
+                val keepConfigs = "-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+                val pkg = "android-tools"
+                "apt-get update && apt-get install -y $keepConfigs $pkg && " +
+                    "apt-get install -y $keepConfigs ${'$'}(apt-cache depends $pkg | awk '/Depends:/ && ${'$'}2 !~ /^</ {print ${'$'}2}')"
             }
-            // Termux is rolling-release: installing only android-tools can leave older libraries (libprotobuf…) that the new
-            // adb can't link against, so refresh the package lists and bring its direct dependencies up to date too
-            val keepConfigs = "-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
-            val pkg = "android-tools"
-            val command = "apt-get update && apt-get install -y $keepConfigs $pkg && " +
-                "apt-get install -y $keepConfigs ${'$'}(apt-cache depends $pkg | awk '/Depends:/ && ${'$'}2 !~ /^</ {print ${'$'}2}')"
             appendInstallLog("$ $command")
             val result = shell(command, 900) { line -> if (line.isNotBlank()) appendInstallLog(line) }
             refreshNow()

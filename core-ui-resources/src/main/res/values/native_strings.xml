@@ -41,13 +41,10 @@
     <string name="notification_app_update_tap">Tap to update Agclio</string>
     <string name="notification_storage_symlinks_ready">Storage symlinks setup in ~/storage</string>
     <string name="notification_storage_symlinks_failed">Failed setting up storage symlinks</string>
-    <string name="notification_termux_api_default_title">Termux Notification</string>
-    <string name="notification_termux_api_channel">Termux API Notifications</string>
     <string name="notification_terminal_open_link">Open Link</string>
     <string name="notification_terminal_open_file">Open File: %1$s</string>
     <string name="notification_unreadable_file">File not found or unreadable: %1$s</string>
     <string name="notification_activity_not_found">No application found to handle this request</string>
-    <string name="notification_terminal_open_channel">Termux Open</string>
     <string name="notification_terminal_open_channel_description">Terminal open requests</string>
     <string name="native_open_file_with">Open \"%1$s\" with</string>
     <string name="native_share_file">Share %1$s</string>

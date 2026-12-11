@@ -1214,7 +1214,7 @@ fun FileExplorer(
                 ) {
                     DsButton(
                         text = stringResource(R.string.app_permissions_dialog_allow),
-                        onClick = { ai.antigem.data.local.TermuxStorageSetupManager.requestStoragePermission(context) }
+                        onClick = { ai.antigem.data.local.AppStoragePermissionManager.requestStoragePermission(context) }
                     )
                 }
                 !loaded && loadError == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

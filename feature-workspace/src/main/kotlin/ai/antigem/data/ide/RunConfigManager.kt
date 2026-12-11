@@ -149,11 +149,13 @@ object RunConfigManager {
     suspend fun saveProject(projectPath: String, configs: List<RunConfiguration>): Boolean =
         writeText("$projectPath/$PROJECT_FILE", encodeConfigurations(configs))
 
+    private fun appHomeDir(context: android.content.Context) = File(context.filesDir, "home")
+
     private fun globalFile(context: android.content.Context) =
-        File(ai.antigem.data.local.RuntimeEnvironments.appRuntime(context).homePath, GLOBAL_FILE)
+        File(appHomeDir(context), GLOBAL_FILE)
 
     suspend fun loadGlobal(context: android.content.Context): List<RunConfiguration> = withContext(Dispatchers.IO) {
-        val home = ai.antigem.data.local.RuntimeEnvironments.appRuntime(context).homePath
+        val home = appHomeDir(context)
         val file = listOf(File(home, GLOBAL_FILE), File(home, LEGACY_ANTIGEM_GLOBAL_FILE)).firstOrNull { it.isFile }
             ?: return@withContext emptyList()
         runCatching { parseConfigurations(file.readText()) }.getOrDefault(emptyList())

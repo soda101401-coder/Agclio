@@ -41,13 +41,10 @@
     <string name="notification_app_update_tap">点按更新 Agclio</string>
     <string name="notification_storage_symlinks_ready">已在 ~/storage 中创建存储链接</string>
     <string name="notification_storage_symlinks_failed">无法创建存储链接</string>
-    <string name="notification_termux_api_default_title">Termux 通知</string>
-    <string name="notification_termux_api_channel">Termux API 通知</string>
     <string name="notification_terminal_open_link">打开链接</string>
     <string name="notification_terminal_open_file">打开文件：%1$s</string>
     <string name="notification_unreadable_file">找不到文件或无法读取：%1$s</string>
     <string name="notification_activity_not_found">没有可处理此请求的应用</string>
-    <string name="notification_terminal_open_channel">Termux 打开请求</string>
     <string name="notification_terminal_open_channel_description">来自终端的打开请求</string>
     <string name="native_open_file_with">选择用于打开“%1$s”的应用</string>
     <string name="native_share_file">分享 %1$s</string>

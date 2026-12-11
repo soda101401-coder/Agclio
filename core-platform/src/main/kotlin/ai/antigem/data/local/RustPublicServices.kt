@@ -129,7 +129,7 @@ object RustPublicServices {
     private fun projectPath(context: Context, input: String, allowRoot: Boolean): String {
         val root = File(context.filesDir.canonicalFile, "home/projects")
         if (root.canonicalFile != root) throw IOException("共享项目目录已被重定向。")
-        val mapped = RuntimeEnvironments.projectPathForRuntime(context, RuntimeEnvironments.appRuntime(context), input)
+        val mapped = RuntimeEnvironments.hostProjectPath(context, input)
         val file = File(mapped)
         if (!file.isAbsolute || file.toPath().normalize() != file.toPath()) {
             throw IOException("请选择共享项目目录内的绝对路径。")
@@ -217,19 +217,25 @@ object RustPublicServices {
     /** Archives replace user data, so use the same exclusive native
      * persistence worker as checkpoint restore, without a shared child lease.
      * A restore is not reported cancelled while the worker can still write. */
+    private fun hostHomeIdentity(context: Context): String {
+        val home = File(context.filesDir.canonicalFile, "home")
+        if (!home.exists()) home.mkdirs()
+        if (home.canonicalFile != home || !home.isDirectory) throw IOException("无法确认本地数据存储目录。")
+        val stat = android.system.Os.stat(home.absolutePath)
+        return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
+    }
+
     suspend fun restoreArchive(context: Context, kind: String, args: List<String>): LocalCommandResult =
         kotlinx.coroutines.withContext(Dispatchers.IO) {
             require(kind == "project" || kind == "chat")
-            check(!AuthPreferences.isRemoteEndpoint()) { "Switch to a local connection before restoring Termux data." }
-            val runtime = RuntimeEnvironments.appRuntime(context)
-            check(runtime.isInstalled) { "Termux is not installed." }
-            val identity = persistenceHomeIdentity(context, runtime)
+            check(!AuthPreferences.isRemoteEndpoint()) { "请先切换到本地连接再恢复备份数据。" }
+            val identity = hostHomeIdentity(context)
             val started = System.nanoTime()
             val session = LocalServerManager.ensureRustHost(context)
             check("archive-restore-idle-v1" in session.capabilities) { "Rust host lacks exclusive archive restore." }
             LinuxEnvironmentLease.prepareSharedRestore(context)
             check(!AuthPreferences.isRemoteEndpoint() &&
-                persistenceHomeIdentity(context, runtime) == identity) { "Termux HOME changed; reopen restore settings." }
+                hostHomeIdentity(context) == identity) { "本地数据目录已变更，请重新打开恢复设置。" }
             val result = session.call("/api/local/archive/restore",
                 JSONObject().put("kind", kind).put("args", JSONArray(args)),
                 timeoutSeconds = 0L, headers = mapOf(
@@ -420,7 +426,7 @@ object RustPublicServices {
         if (isAbsolutePrivateTermuxPath(context, path)) return true
         return runCatching {
             val candidate = File(path).toPath()
-            val mapped = RuntimeEnvironments.projectPathForRuntime(context, RuntimeEnvironments.appRuntime(context), path)
+            val mapped = RuntimeEnvironments.hostProjectPath(context, path)
             val mappedPath = File(mapped).toPath()
             val projects = LocalEnvironmentManager.getProjectsDir(context).absoluteFile.toPath()
             val canonical = projects.toFile().canonicalFile.toPath()
@@ -741,7 +747,7 @@ object RustPublicServices {
         val runtime = RuntimeEnvironments.byId(context, runtimeId)
             ?: throw IOException("会话所属运行环境不可用。")
         if (!runtime.isInstalled) throw IOException("会话所属运行环境尚未安装。")
-        val mapped = RuntimeEnvironments.projectPathForRuntime(context, RuntimeEnvironments.appRuntime(context), path)
+        val mapped = RuntimeEnvironments.hostProjectPath(context, path)
         val projectRoot = LocalEnvironmentManager.getProjectsDir(context).absoluteFile.toPath()
         val canonicalProjectRoot = projectRoot.toFile().canonicalFile.toPath()
         val candidate = File(mapped).toPath()

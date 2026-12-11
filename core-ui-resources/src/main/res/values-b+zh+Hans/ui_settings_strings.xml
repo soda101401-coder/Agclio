@@ -266,7 +266,6 @@
     <string name="servers_settings_screen_server_log_empty">尚未读到服务器输出。</string>
     <string name="servers_settings_screen_server_log_cached">SSH 未连接，仅显示上次读取的输出。</string>
     <string name="servers_settings_screen_server_log">"服务器日志"</string>
-    <string name="settings_dialog_the_app_isn_t_installed_termux_commands">"该应用未安装：在你安装它或选择“内置”之前，termux-* 命令都会如此提示。"</string>
     <string name="settings_dialog_live_preview">"实时预览"</string>
     <string name="settings_dialog_how_does_antigem_connect_to_agy_hub">检查项目结构。</string>
     <string name="settings_dialog_antigem_connects_via_grpc_web_to_stream">项目包含公共设计系统及独立的功能模块。</string>
@@ -309,7 +308,7 @@
     <string name="settings_dialog_cursor_style">"光标样式"</string>
     <string name="settings_dialog_scrollback_buffer">"回滚缓冲区"</string>
     <string name="settings_dialog_delete_all_factory_reset_2">"全部删除并恢复出厂设置？"</string>
-    <string name="settings_dialog_warning_this_will_perform_an_android_os">"将永久清除内置运行环境、已安装的软件包、主目录、聊天记录和应用设置。独立安装的 Ubuntu chroot 环境将保留。\n\n应用将关闭，并在下次启动时重新初始化。"</string>
+    <string name="settings_dialog_warning_this_will_perform_an_android_os">"将永久清除内置运行环境、已安装的软件包、主目录、聊天记录和应用设置。\n\n应用将关闭，并在下次启动时重新初始化。"</string>
     <string name="settings_dialog_yes_continue">"是的，继续"</string>
     <string name="settings_dialog_confirm_full_app_wipe">"确认完整应用程序擦除"</string>
     <string name="settings_dialog_to_confirm_and_permanently_wipe_all_app">"要确认并永久擦除所有应用程序数据和本地 rootfs，请准确输入如下所示的确认短语："</string>
@@ -643,7 +642,7 @@
     <string name="agclio_paseo_ui_open_web">打开 Paseo 网页控制台</string>
     <string name="agclio_paseo_ui_disconnected">请先连接 Paseo 服务</string>
     <string name="agclio_paseo_ui_sandbox">本地终端沙箱</string>
-    <string name="agclio_paseo_ui_sandbox_hint">默认关闭，以避免 PRoot 或 Termux 中的 bubblewrap 错误。更改对新会话生效。</string>
+    <string name="agclio_paseo_ui_sandbox_hint">默认关闭，以避免 PRoot 中的 bubblewrap 错误。更改对新会话生效。</string>
     <string name="agclio_paseo_ui_hosts">连接与远程主机</string>
     <string name="agclio_paseo_ui_models_disconnected">连接 Paseo 服务后才能读取模型列表。</string>
     <string name="agclio_paseo_ui_models_empty">未发现可用的模型 CLI。可以刷新列表，或在网页控制台管理提供方。</string>

@@ -263,7 +263,7 @@ internal fun ManageSpaceScreen(
                     )
                     1 -> DsSettingsRow(
                         title = "Linux 运行环境",
-                        subtitle = "已安装的独立 Linux 发行版、Termux 与用户主目录",
+                        subtitle = "已安装的独立 Linux 发行版与用户主目录",
                         icon = DsRoundedIcons.Terminal,
                         trailingText = if (isCalculating) null else Formatter.formatFileSize(context, report.linuxRuntimesBytes)
                     )
@@ -345,7 +345,7 @@ internal fun ManageSpaceScreen(
                         trailingText = if (isCalculating) null else Formatter.formatFileSize(context, sc.linuxImageCacheBytes)
                     )
                     3 -> DsSettingsRow(
-                        title = "Linux / Termux 包管理缓存",
+                        title = "Linux 包管理缓存",
                         subtitle = "apt / npm / pip / uv / yarn / pnpm / cargo 缓存与过期 tmp",
                         icon = DsRoundedIcons.Storage,
                         trailingText = if (isCalculating) null else Formatter.formatFileSize(context, sc.linuxPackageCacheBytes)

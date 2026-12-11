@@ -19,7 +19,6 @@
     <string name="notification_rootfs_verifying">正在验证安装（95%）</string>
     <string name="notification_rootfs_verifying_shell">正在测试 Shell 环境…</string>
     <string name="notification_rootfs_installed">安装完成</string>
-    <string name="notification_rootfs_installed_description">Termux Linux 环境已通过验证，可以使用。</string>
     <string name="notification_rootfs_error">安装出错</string>
     <string name="notification_rootfs_finding_package">正在查找安装包…</string>
     <string name="notification_rootfs_importing_file">正在导入文件…</string>
@@ -33,7 +32,6 @@
     <string name="notification_rootfs_download_empty_response">下载失败：响应正文为空。</string>
     <string name="notification_rootfs_configuring_shell">正在配置 Shell 配置文件、路径和环境变量…</string>
     <string name="notification_rootfs_verifying_execution">正在验证 Linux 环境和 Shell 运行情况…</string>
-    <string name="notification_rootfs_installed_state">Termux Linux 环境安装成功，并已通过验证。</string>
     <string name="notification_rootfs_connecting">正在连接…</string>
     <string name="notification_rootfs_connecting_direct">正在连接下载直链…</string>
     <string name="notification_rootfs_preparing_dirs">正在准备目录结构…</string>
@@ -48,9 +46,6 @@
     <string name="notification_rootfs_extracting_progress">正在解压根文件系统（%1$d%%）</string>
     <string name="notification_rootfs_unpacking_package">正在解包：%1$s</string>
     <string name="notification_rootfs_unpacking_progress">正在解包 %1$s（%2$d/%3$d）</string>
-    <string name="notification_rootfs_adapting_paths">正在为 %1$s 重写 com.termux 路径…</string>
-    <string name="notification_rootfs_adapting_files">正在为 %1$s 适配 Termux 文件…</string>
-    <string name="notification_rootfs_adapting_files_progress">正在为 %1$s 适配 Termux 文件（已检查 %2$d 个）…</string>
     <string name="notification_rootfs_download_http_error">下载失败：发布服务器返回 HTTP %1$d。</string>
     <string name="notification_rootfs_download_exception">下载失败：%1$s</string>
     <string name="notification_rootfs_download_url_http_error">服务器返回 HTTP %1$d：%2$s</string>
@@ -63,7 +58,6 @@
     <string name="notification_rootfs_verify_shell_failed">Shell 验证测试失败：%1$s</string>
     <string name="notification_rootfs_failed_with_reason">安装失败：%1$s</string>
     <string name="notification_rootfs_repairing_packages">正在修复 %1$d 个不完整的软件包…</string>
-    <string name="notification_rootfs_installing_termux_api">正在安装 termux-api…</string>
     <string name="notification_rootfs_completing">正在完成 Linux 环境安装</string>
     <string name="notification_rootfs_installing_packages">正在安装 %1$s</string>
 </resources>

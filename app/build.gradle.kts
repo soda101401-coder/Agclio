@@ -371,32 +371,6 @@ abstract class PackagedAssetsTask : Sync() {
   }
 }
 
-/**
- * am.apk: the Java code of the Linux system's `am` command (termux-am), built from the termux-am submodule
- * (termux/TermuxAm, see termux-am-build/build.gradle.kts) so that it sends intents as ai.antigem. Termux's own one says
- * com.termux, which Android refuses for this app; TermuxRelocation puts ours in place of it. Each app variant gets the
- * same build type of it (debug app: debug am.apk, release app: release am.apk) as assets/bin/am.apk, from its own
- * generated folder so variants built together can't mix them up.
- */
-@CacheableTask
-abstract class TermuxAmAssetTask : DefaultTask() {
-    @get:InputDirectory
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val apkDir: DirectoryProperty
-
-    @get:OutputDirectory
-    abstract val outputDir: DirectoryProperty
-
-    @TaskAction
-    fun copy() {
-        val apk = apkDir.get().asFile.listFiles { f -> f.extension == "apk" }?.singleOrNull()
-            ?: throw GradleException("termux-am: no single .apk in ${apkDir.get().asFile}")
-        val bin = outputDir.get().asFile.resolve("bin")
-        bin.deleteRecursively()
-        bin.mkdirs()
-        apk.copyTo(File(bin, "am.apk"), overwrite = true)
-    }
-}
 
 abstract class ChangelogHistory : ValueSource<String, ChangelogHistory.Parameters> {
     interface Parameters : ValueSourceParameters {
@@ -545,12 +519,6 @@ androidComponents {
             variant.applicationId.set(if (isolatedRuntimePreview) "ai.antexec" else "ai.antidev")
         }
 
-        val amBuildType = if (variant.buildType == "release") "release" else "debug"
-        val termuxAm = tasks.register<TermuxAmAssetTask>("termuxAm${variant.name.replaceFirstChar { it.uppercase() }}") {
-            dependsOn(":termux-am:assemble${amBuildType.replaceFirstChar { it.uppercase() }}")
-            apkDir.set(project(":termux-am").layout.buildDirectory.dir("outputs/apk/$amBuildType"))
-        }
-        variant.sources.assets?.addGeneratedSourceDirectory(termuxAm, TermuxAmAssetTask::outputDir)
 
 
     }

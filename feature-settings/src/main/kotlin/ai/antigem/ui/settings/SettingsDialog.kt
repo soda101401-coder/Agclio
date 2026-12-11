@@ -81,15 +81,12 @@ enum class SettingsSection(
     APPEARANCE("Appearance", "Theme, colors and chat text size", R.string.settings_section_appearance_title, R.string.settings_section_appearance_subtitle),
     CHAT("Chat", "Chat message display, workspace grouping, notifications & rendering", R.string.settings_section_chat_title, R.string.settings_section_chat_subtitle),
     STEM_RENDERING("STEM & diagrams", "Chemistry, graphs, geometry, simulations, circuits and offline Mermaid in chats", R.string.settings_section_stem_rendering_title, R.string.settings_section_stem_rendering_subtitle),
-    SERVERS("Where agents run", "This phone (built-in environment or Ubuntu chroot) or your server, and how the app reaches it", R.string.settings_section_servers_title, R.string.settings_section_servers_subtitle),
+    SERVERS("Where agents run", "This phone (independent Linux) or your server, and how the app reaches it", R.string.settings_section_servers_title, R.string.settings_section_servers_subtitle),
     EXTENSIONS("Shared extensions", "Shared MCP servers & skills assigned across agents (per-agent configs stay separate)", R.string.settings_section_extensions_title, R.string.settings_section_extensions_subtitle),
     SLASH_COMMANDS("Slash Commands", "Your own / commands and what they expand to", R.string.settings_section_slash_commands_title, R.string.settings_section_slash_commands_subtitle),
     MCP("MCP Servers", "Model Context Protocol tools & integrations", R.string.settings_section_mcp_title, R.string.settings_section_mcp_subtitle),
     SKILLS_PLUGINS("Skills & Plugins", "Agent capabilities, Google plugins, and extensions", R.string.settings_section_skills_plugins_title, R.string.settings_section_skills_plugins_subtitle),
     TERMINAL("Terminal", "Font, cursor and colors, and SSH for terminal tabs", R.string.settings_section_terminal_title, R.string.settings_section_terminal_subtitle),
-    UBUNTU_CHROOT("Ubuntu chroot", "Status, mounts, shared folders, storage, packages and settings of the rooted Ubuntu", R.string.settings_section_ubuntu_chroot_title, R.string.settings_section_ubuntu_chroot_subtitle),
-    /** Not a page: shown in place of a Termux-only page while the Ubuntu chroot is the phone's runtime. */
-    TERMUX_ONLY("Termux only", "Works with the Termux environment", R.string.settings_section_termux_only_title, R.string.settings_section_termux_only_subtitle),
     DATA_SECURITY("Data & Security", "Backups, project checkpoints, legacy chat archive & data protection", R.string.settings_section_data_security_title, R.string.settings_section_data_security_subtitle),
     BACKUPS("Backups & Restore", "Backup rootfs environment and AGY chat histories", R.string.settings_section_backups_title, R.string.settings_section_backups_subtitle),
     DATA_PROTECTION("Data Loss Protection", "Uninstall shield & App Info clear data protection", R.string.settings_section_data_protection_title, R.string.settings_section_data_protection_subtitle),
@@ -120,7 +117,6 @@ enum class SettingsSection(
     GITHUB("GitHub", "Sign in with the GitHub CLI, your repositories and git credentials", R.string.settings_section_github_title, R.string.settings_section_github_subtitle),
     ADB_CONNECT("ADB Connect", "Connect the terminal's adb to this phone over Wireless debugging", R.string.settings_section_adb_connect_title, R.string.settings_section_adb_connect_subtitle),
     ANDROID_AUTOMATION("Android Automation", "Let AI agents see and control this phone", R.string.settings_section_android_automation_title, R.string.settings_section_android_automation_subtitle),
-    TERMUX_API("Termux:API", "How termux-api commands are handled", R.string.settings_section_termux_api_title, R.string.settings_section_termux_api_subtitle),
     ABOUT("About", "App version, updates & repository", R.string.settings_section_about_title, R.string.settings_section_about_subtitle);
 
     /** Where Back goes from this section. */
@@ -132,22 +128,10 @@ enum class SettingsSection(
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX
         DSH_PAGE -> DSH
-        UBUNTU_CHROOT -> SERVERS
         BACKUPS, PROJECT_CHECKPOINTS, DATA_PROTECTION, STORAGE_MANAGEMENT, AGENT_HISTORY -> DATA_SECURITY
         else -> MAIN
     }
 }
-
-/**
- * Pages that require the Termux environment's own tools.
- */
-private val TERMUX_ONLY_SECTIONS = setOf(
-    SettingsSection.TERMUX_API, SettingsSection.BACKUPS, SettingsSection.GITHUB
-)
-
-/** The Ubuntu chroot is this phone's runtime (not server mode): Termux-only pages show a notice instead. */
-internal fun chrootRunsPhone(): Boolean =
-    !AuthPreferences.currentRemoteMode && ai.antigem.data.local.chroot.ChrootManager.isActiveNow()
 
 /**
  * Shared application-lifetime sequential write scope for persisting settings so consecutive writes
@@ -216,8 +200,6 @@ fun SettingsDialog(
     }
     var currentSection by rememberSaveable { mutableStateOf(entrySection) }
     var runtimeBackRequest by remember { mutableStateOf(0) }
-    // The chroot being edited can differ from the one currently in use.
-    var chrootManagePath by rememberSaveable { mutableStateOf<String?>(null) }
     var claudePage by rememberSaveable { mutableStateOf(initialClaudePage ?: ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
     var openCodePage by rememberSaveable { mutableStateOf(initialOpenCodePage ?: ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER) }
     var codexPage by rememberSaveable { mutableStateOf(initialCodexPage ?: ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT) }
@@ -320,7 +302,7 @@ fun SettingsDialog(
                         else -> stringResource(section.titleRes)
                     }
                     val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
-                        (section == SettingsSection.GITHUB && !chrootRunsPhone())
+                        section == SettingsSection.GITHUB
                     if (!hasOwnHeader) {
                         val brandAgent = when (section) {
                             SettingsSection.ANTIGRAVITY, SettingsSection.AGY_CLI, SettingsSection.AGY_CLOUD,
@@ -358,34 +340,7 @@ fun SettingsDialog(
     
                     DsMaterialHost {
                     Box(Modifier.fillMaxWidth().weight(1f)) {
-                    // pages that use the Termux environment's tools: a notice while the Ubuntu chroot runs this phone
-                    val termuxOnly = section in TERMUX_ONLY_SECTIONS && chrootRunsPhone()
-                    when (if (termuxOnly) SettingsSection.TERMUX_ONLY else section) {
-                        SettingsSection.TERMUX_ONLY -> ai.antigem.ui.settings.chroot.TermuxOnlyNotice(
-                            stringResource(section.titleRes),
-                            cardBg,
-                            cardBorder,
-                            note = if (section == SettingsSection.BACKUPS) {
-                                "Ubuntu chroot 有自己的备份：智能体运行在哪里 → Ubuntu chroot → 管理 → 备份与还原。"
-                            } else null
-                        ) {
-                            currentSection = SettingsSection.SERVERS
-                        }
-
-                        SettingsSection.UBUNTU_CHROOT -> ai.antigem.ui.settings.chroot.ChrootManageScreen(
-                            path = chrootManagePath,
-                            cardBg = cardBg,
-                            cardBorder = cardBorder,
-                            onOpenTerminal = {
-                                onOpenLocalTerminal()
-                                onDismiss()
-                            },
-                            onDeleted = {
-                                chrootManagePath = null
-                                currentSection = SettingsSection.SERVERS
-                            }
-                        )
-
+                    when (section) {
                         SettingsSection.MAIN -> Box(Modifier.fillMaxSize().dsMaterialSource(isActive)) {
                             MainSettingsMenuScreen(
                                 authPrefs = authPreferences,
@@ -444,14 +399,9 @@ fun SettingsDialog(
                             agyBackend = agyBackend,
                             cardBg = cardBg,
                             cardBorder = cardBorder,
-                            onInstallTermux = onInstallLocalTools,
                             onOpenLocalTerminal = onOpenLocalTerminal,
                             backRequest = runtimeBackRequest,
-                            onNavigateBack = { if (currentSection == SettingsSection.SERVERS) currentSection = SettingsSection.SERVERS.parent },
-                            onManageChroot = { path ->
-                                chrootManagePath = path
-                                currentSection = SettingsSection.UBUNTU_CHROOT
-                            }
+                            onNavigateBack = { if (currentSection == SettingsSection.SERVERS) currentSection = SettingsSection.SERVERS.parent }
                         )
 
                         SettingsSection.SLASH_COMMANDS -> CustomSlashCommandsScreen()
@@ -758,11 +708,6 @@ fun SettingsDialog(
                             cardBg = cardBg,
                             cardBorder = cardBorder,
                             onOpenAdbConnect = { currentSection = SettingsSection.ADB_CONNECT }
-                        )
-
-                        SettingsSection.TERMUX_API -> TermuxApiSubScreen(
-                            cardBg = cardBg,
-                            cardBorder = cardBorder
                         )
 
                         SettingsSection.ABOUT -> AboutSubScreen(cardBg = cardBg)

@@ -41,7 +41,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.LinuxInstallStatus
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.ui.components.LinuxDistroBrandLogo
@@ -73,18 +72,13 @@ private enum class LinuxDetailPage { OVERVIEW, NETWORK, BACKUP, MAINTENANCE }
 @Composable
 internal fun IndependentLinuxSettings(
     cardBg: Color,
-    onOpenTerminal: () -> Unit,
-    onInstallTermux: () -> Unit
+    onOpenTerminal: () -> Unit
 ) {
     val context = LocalContext.current
     val states by LinuxEnvironmentManager.states.collectAsState()
-    val builtinState by LocalEnvironmentManager.installerState.collectAsState()
     var detail by remember { mutableStateOf<Pair<LinuxTerminalRuntime, Boolean>?>(null) }
     val currentRuntime = RuntimeEnvironments.current(context)
     val currentDistro = RuntimeEnvironments.independentDistro(currentRuntime)
-    val builtinInstalled = remember(context, builtinState, detail) {
-        LocalEnvironmentManager.isTermuxInstalled(context)
-    }
     val installed = remember(context, states, detail) {
         LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installedImage(context, it) != null }
     }
@@ -94,53 +88,36 @@ internal fun IndependentLinuxSettings(
     val currentLabel = stringResource(R.string.linux_catalog_current)
     val downloadLabel = stringResource(R.string.linux_independent_install)
 
-    if (installed.isNotEmpty() || builtinInstalled) {
+    if (installed.isNotEmpty()) {
         DsSectionHeader(installedLabel)
-        DsSettingsGroup(installed.size + if (builtinInstalled) 1 else 0, containerColor = cardBg) { index ->
-            if (index == installed.size) {
-                DsSettingsRow(
-                    title = stringResource(R.string.linux_catalog_builtin),
-                    subtitle = if (currentRuntime.identity.type == RuntimeEnvironmentType.TERMUX) currentLabel else installedLabel,
-                    icon = DsRoundedIcons.Terminal, onClick = onInstallTermux
-                )
-            } else {
-                val distro = installed[index]
-                DsSettingsRow(
-                    title = distro.title,
-                    subtitle = linuxInstallLabel(states[distro],
-                        if (distro == currentDistro) currentLabel else installedLabel),
-                    leading = { LinuxDistroBrandLogo(distro.name) },
-                    onClick = { detail = distro to false }
-                )
-            }
+        DsSettingsGroup(installed.size, containerColor = cardBg) { index ->
+            val distro = installed[index]
+            DsSettingsRow(
+                title = distro.title,
+                subtitle = linuxInstallLabel(states[distro],
+                    if (distro == currentDistro) currentLabel else installedLabel),
+                leading = { LinuxDistroBrandLogo(distro.name) },
+                onClick = { detail = distro to false }
+            )
         }
     }
-    if (available.isNotEmpty() || !builtinInstalled) {
+    if (available.isNotEmpty()) {
         DsSectionHeader(stringResource(R.string.linux_catalog_available))
-        DsSettingsGroup(available.size + if (builtinInstalled) 0 else 1, containerColor = cardBg) { index ->
-            if (index == available.size) {
-                DsSettingsRow(
-                    title = stringResource(R.string.linux_catalog_builtin),
-                    subtitle = downloadLabel, icon = DsRoundedIcons.Terminal,
-                    trailing = { DsIconButton(icon = DsRoundedIcons.Download, label = downloadLabel,
-                        onClick = onInstallTermux) }, onClick = onInstallTermux
-                )
-            } else {
-                val distro = available[index]
-                val state = states[distro]
-                val busy = state?.phase?.busy == true
-                val fallback = if (canInstall) downloadLabel else stringResource(R.string.linux_catalog_unsupported)
-                DsSettingsRow(
-                    title = distro.title,
-                    subtitle = linuxInstallLabel(state, fallback),
-                    leading = { LinuxDistroBrandLogo(distro.name) },
-                                        trailing = if (canInstall && !busy) {
-                        { DsIconButton(icon = DsRoundedIcons.Download, label = downloadLabel,
-                            onClick = { detail = distro to true }) }
-                    } else null,
-                    onClick = { detail = distro to false }
-                )
-            }
+        DsSettingsGroup(available.size, containerColor = cardBg) { index ->
+            val distro = available[index]
+            val state = states[distro]
+            val busy = state?.phase?.busy == true
+            val fallback = if (canInstall) downloadLabel else stringResource(R.string.linux_catalog_unsupported)
+            DsSettingsRow(
+                title = distro.title,
+                subtitle = linuxInstallLabel(state, fallback),
+                leading = { LinuxDistroBrandLogo(distro.name) },
+                trailing = if (canInstall && !busy) {
+                    { DsIconButton(icon = DsRoundedIcons.Download, label = downloadLabel,
+                        onClick = { detail = distro to true }) }
+                } else null,
+                onClick = { detail = distro to false }
+            )
         }
     }
     detail?.let { (distro, installRequested) ->

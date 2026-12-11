@@ -1,8 +1,5 @@
 package ai.antigem.data.local
 
-import ai.antigem.data.local.chroot.ChrootExitBehavior
-import ai.antigem.data.local.chroot.ChrootInstall
-import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import android.os.Build
@@ -444,45 +441,6 @@ sealed class RuntimeEnvironment {
         ): LocalCommandResult = TermuxProcessEnvironment.executeCommandLive(context, command, onOutput)
     }
 
-    internal class Ubuntu(val context: Context, val install: ChrootInstall?) : RuntimeEnvironment() {
-        override val identity = RuntimeEnvironmentIdentity(
-            "app:chroot:${install?.path.orEmpty()}", RuntimeEnvironmentType.UBUNTU_CHROOT
-        )
-        override val isInstalled get() = install != null
-        override val homePath get() = "/home/${install?.user ?: AuthPreferences.getInstance(context).getChrootUsernameSync()}"
-        override val temporaryPath = "/tmp"
-        override val projectsPath get() = "$homePath/projects"
-        override val capabilities = RuntimeCapabilities(
-            abi = install?.arch,
-            libc = RuntimeLibc.GLIBC,
-            packageManager = "apt".takeIf { install != null },
-            requiresRootForLaunch = true,
-            canOpenHostFiles = false,
-            supportsPty = install != null,
-            // The controller cannot yet clean up a per-launch stdio process tree.
-            supportsStdio = false
-        )
-
-        override val offersExitPolicy get() = install != null
-        override val stopsOnAppExit get() = ChrootManager.exitBehavior(context) != ChrootExitBehavior.KEEP_RUNNING
-
-        override fun setStopOnNextExit(stop: Boolean) {
-            val configured = ChrootManager.exitBehavior(context)
-            ChrootManager.exitOverride = when {
-                !stop -> ChrootExitBehavior.KEEP_RUNNING
-                configured != ChrootExitBehavior.KEEP_RUNNING -> configured
-                else -> ChrootExitBehavior.STOP_ALL
-            }
-        }
-
-        override fun onAppExit() = ChrootManager.onAppExit(context)
-
-        override suspend fun health(): RuntimeEnvironmentHealth {
-            val selected = install ?: return RuntimeEnvironmentHealth.Missing
-            val status = ChrootManager.refreshStatus(context, selected)
-            return status?.error?.let { RuntimeEnvironmentHealth.Unavailable(it) } ?: RuntimeEnvironmentHealth.Available
-        }
-    }
 }
 
 sealed interface RuntimeEnvironmentHealth {
@@ -492,11 +450,23 @@ sealed interface RuntimeEnvironmentHealth {
 }
 
 object RuntimeEnvironments {
+    const val LEGACY_TERMUX_RUNTIME_ID = "app:termux"
     private val receiptObserverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun initialize(context: Context) {
-        ChrootManager.init(context.applicationContext)
-        LinuxEnvironmentManager.observeSelectedNetwork(context)
+        val app = context.applicationContext
+        ensureInitialEnvironmentSelection(app)
+        LinuxEnvironmentManager.observeSelectedNetwork(app)
+    }
+
+    private fun ensureInitialEnvironmentSelection(app: Context) {
+        val prefs = AuthPreferences.getInstance(app)
+        if (prefs.hasSavedEnvironmentTypeSync()) return
+        val initial = LinuxTerminalRuntime.entries
+            .firstOrNull { LinuxEnvironmentManager.installed(app, it) }
+            ?.let(::independentSelection)
+            ?: independentSelection(LinuxTerminalRuntime.DEBIAN)
+        prefs.saveEnvironmentTypeSync(initial)
     }
 
     fun onAppExit(context: Context) {
@@ -517,7 +487,7 @@ object RuntimeEnvironments {
     fun current(context: Context): RuntimeEnvironment {
         val app = context.applicationContext
         val type = AuthPreferences.getInstance(app).getEnvironmentTypeSync()
-        return selected(app, type) { ChrootManager.activeInstall(app) }
+        return selected(app, type)
     }
 
     fun independentSelection(distro: LinuxTerminalRuntime): String = "linux:${distro.container}"
@@ -564,18 +534,13 @@ object RuntimeEnvironments {
         return when (id) {
             "app:android" -> native(context)
             "app:termux" -> appRuntime(context)
-            else -> if (id.startsWith("app:chroot:")) {
-                ChrootManager.init(context)
-                ChrootManager.installs.value.firstOrNull { "app:chroot:${it.path}" == id }
-                    ?.let { RuntimeEnvironment.Ubuntu(context.applicationContext, it) }
-            } else LinuxTerminalRuntime.entries.firstOrNull { id == "app:linux:${it.container}" }
+            else -> LinuxTerminalRuntime.entries.firstOrNull { id == "app:linux:${it.container}" }
                 ?.let { independentLinux(context, it) }
         }
     }
 
-    private fun selected(app: Context, type: String, chroot: () -> ChrootInstall?): RuntimeEnvironment =
-        if (type == "UBUNTU_CHROOT") RuntimeEnvironment.Ubuntu(app, chroot())
-        else independentDistro(type)?.let { independentLinux(app, it) } ?: appRuntime(app)
+    private fun selected(app: Context, type: String): RuntimeEnvironment =
+        independentDistro(type)?.let { independentLinux(app, it) } ?: independentLinux(app, LinuxTerminalRuntime.DEBIAN)
 
     /** Explicit Rust-only stdio binding for a caller; preserves the selected environment and HOME.
      * No change to the global engine preference and no fallback to the legacy Termux launcher.
@@ -788,7 +753,11 @@ object RuntimeEnvironments {
         return RuntimeProjectPaths.translate(path, root, toGuest = true, canonicalHostRoot = canonical)
     }
 
-    /** App-owned environment for sidecars and persisted files that remain associated with the app UID. */
+    /** Maps a shared-project path (guest or host) to the app-owned host `files/home/projects` path. */
+    fun hostProjectPath(context: Context, path: String): String =
+        RuntimeProjectPaths.translate(path, LocalEnvironmentManager.getProjectsDir(context).absolutePath, toGuest = false)
+
+    /** App-owned legacy Termux environment for compatibility paths (legacy backups, unattributed ACP sessions). */
     fun appRuntime(context: Context): RuntimeEnvironment = RuntimeEnvironment.Termux(context.applicationContext)
 
     fun native(context: Context): RuntimeEnvironment = RuntimeEnvironment.Native(context.applicationContext)
@@ -814,15 +783,12 @@ object RuntimeEnvironments {
 
     fun observeCurrent(context: Context): Flow<RuntimeEnvironment> {
         val app = context.applicationContext
-        ChrootManager.init(app)
         return combine(
             AuthPreferences.getInstance(app).observeEnvironmentType(),
-            ChrootManager.installs,
-            ChrootManager.activePath,
             LocalEnvironmentManager.installerState,
             combine(LinuxEnvironmentManager.states, LinuxEnvironmentManager.executorChanges) { _, _ -> Unit }
-        ) { type, installs, activePath, _, _ ->
-            selected(app, type) { installs.firstOrNull { it.path == activePath } }
+        ) { type, _, _ ->
+            selected(app, type)
         }.flowOn(Dispatchers.IO)
     }
 

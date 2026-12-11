@@ -14,7 +14,7 @@ import ai.antigem.ui.designsystem.DsIndeterminateTrack
 
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
-import ai.antigem.data.local.TermuxStorageSetupManager
+import ai.antigem.data.local.AppStoragePermissionManager
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -72,7 +72,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.theme.*
 import kotlinx.coroutines.Dispatchers
@@ -96,144 +95,6 @@ import ai.antigem.theme.AntiGemDesign
 
 
  
-/**
- * "Delete all app data": a warning, the typed confirmation, a countdown, then Android wipes AntiGem's data (the app
- * closes). [show] opens it; [onShown] resets the caller's flag.
- */
-@Composable
-internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
-    val context = LocalContext.current
-    var showResetWarningDialog by remember { mutableStateOf(false) }
-    var showResetPasswordDialog by remember { mutableStateOf(false) }
-    var resetPasswordInput by remember { mutableStateOf("") }
-    var showShutdownCountdownDialog by remember { mutableStateOf(false) }
-    var countdownSeconds by remember { mutableIntStateOf(5) }
-    LaunchedEffect(show) {
-        if (show) {
-            showResetWarningDialog = true
-            onShown()
-        }
-    }
-
-    if (showResetWarningDialog) {
-        DsConfirmDialog(
-            title = stringResource(R.string.settings_dialog_delete_all_factory_reset_2),
-            message = stringResource(R.string.settings_dialog_warning_this_will_perform_an_android_os),
-            confirmLabel = stringResource(R.string.settings_dialog_yes_continue),
-            dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            onConfirm = {
-                showResetWarningDialog = false
-                resetPasswordInput = ""
-                showResetPasswordDialog = true
-            },
-            onDismiss = { showResetWarningDialog = false },
-            destructive = true
-        )
-    }
-
-    if (showResetPasswordDialog) {
-        val isMatch = resetPasswordInput.trim() == "iknowwhatiamdoing"
-        DsConfirmDialog(
-            title = stringResource(R.string.settings_dialog_confirm_full_app_wipe),
-            message = stringResource(R.string.settings_dialog_to_confirm_and_permanently_wipe_all_app),
-            confirmLabel = stringResource(R.string.settings_dialog_delete_all_data),
-            dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            onConfirm = {
-                if (isMatch) {
-                    showResetPasswordDialog = false
-                    countdownSeconds = 5
-                    showShutdownCountdownDialog = true
-                }
-            },
-            onDismiss = { showResetPasswordDialog = false },
-            destructive = true,
-            confirmEnabled = isMatch
-        ) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(AntiGemDesign.radii.xs)
-            ) {
-                Text(
-                    text = "iknowwhatiamdoing",
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
-            DsTextField(
-                value = resetPasswordInput,
-                onValueChange = { resetPasswordInput = it },
-                placeholder = "iknowwhatiamdoing",
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                isError = resetPasswordInput.isNotEmpty() && !isMatch
-            )
-        }
-    }
-
-    if (showShutdownCountdownDialog) {
-        LaunchedEffect(Unit) {
-            for (i in 5 downTo 1) {
-                countdownSeconds = i
-                delay(1000)
-            }
-            countdownSeconds = 0
-            delay(300)
-            LocalEnvironmentManager.clearAppDataAndReset(context)
-        }
-
-        DsContentDialog(
-            onDismiss = {},
-            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-            modifier = Modifier.fillMaxWidth(0.92f)
-        ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "${countdownSeconds}s",
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.error,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-
-                    Text(
-                        text = stringResource(R.string.settings_dialog_factory_reset_in_progress),
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-
-                    Text(
-                        text = stringResource(R.string.settings_dialog_antigem_is_wiping_all_local_app_data, countdownSeconds.toString()),
-                        fontSize = 13.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        lineHeight = 19.sp
-                    )
-
-                    DsActivityIndicator(
-                        diameter = 28.dp,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-        }
-    }
-}
-
 // ==========================================
 // SUB-SCREEN: BACKUPS & RESTORE
 // ==========================================
@@ -260,9 +121,6 @@ internal fun BackupsSettingsScreen(
     var showStopServerDialog by remember { mutableStateOf(false) }
 
     var showBackupChatsPasswordDialog by remember { mutableStateOf(false) }
-    // Linux environment backup: asks whether SSH keys and sign-ins go in too (off unless the user ticks it)
-    var showEnvBackupDialog by remember { mutableStateOf(false) }
-    var envBackupIncludeSecrets by remember { mutableStateOf(false) }
     var backupChatsPassword by remember { mutableStateOf("") }
 
     var showRestoreChatsDialog by remember { mutableStateOf(false) }
@@ -295,8 +153,8 @@ internal fun BackupsSettingsScreen(
 
     val requestStoragePermission = { onGranted: () -> Unit ->
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (!TermuxStorageSetupManager.hasStoragePermission(context)) {
-                TermuxStorageSetupManager.requestStoragePermission(context)
+            if (!AppStoragePermissionManager.hasStoragePermission(context)) {
+                AppStoragePermissionManager.requestStoragePermission(context)
             } else {
                 onGranted()
             }
@@ -341,22 +199,9 @@ internal fun BackupsSettingsScreen(
             )
         }
 
-        DsSettingsGroup(3, containerColor = cardBg) { index ->
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
             when (index) {
                 0 -> DsSettingsRow(
-                    title = stringResource(R.string.settings_dialog_back_up_environment),
-                    icon = DsRoundedIcons.Package,
-                    showChevron = true,
-                    onClick = {
-                        if (isAnyServerRunning) {
-                            showServerRunningAlert = context.getString(R.string.settings_backup_rootfs_action)
-                        } else {
-                            envBackupIncludeSecrets = false
-                            showEnvBackupDialog = true
-                        }
-                    }
-                )
-                1 -> DsSettingsRow(
                     title = stringResource(R.string.agclio_ui_backup_chats_title),
                     icon = DsRoundedIcons.Chat,
                     showChevron = true,
@@ -368,7 +213,7 @@ internal fun BackupsSettingsScreen(
                         }
                     }
                 )
-                2 -> DsSettingsRow(
+                1 -> DsSettingsRow(
                     title = stringResource(R.string.agclio_ui_backup_restore_chats_title),
                     icon = DsRoundedIcons.BackupRestore,
                     showChevron = true,
@@ -456,44 +301,6 @@ internal fun BackupsSettingsScreen(
                 hideDescription = stringResource(R.string.settings_dialog_encryption_password_optional),
                 modifier = Modifier.fillMaxWidth()
             )
-        }
-    }
-
-    if (showEnvBackupDialog) {
-        DsConfirmDialog(
-            title = stringResource(R.string.settings_dialog_back_up_environment),
-            message = stringResource(R.string.agclio_ui_backup_linux_summary),
-            confirmLabel = stringResource(R.string.settings_dialog_start_backup),
-            dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            onConfirm = {
-                val includeSecrets = envBackupIncludeSecrets
-                showEnvBackupDialog = false
-                requestStoragePermission {
-                    activeScriptExecution = ScriptExecutionInfo(
-                        title = context.getString(R.string.settings_rootfs_backup_script),
-                        scriptName = "backup_bootstrap",
-                        args = if (includeSecrets) listOf("--include-secrets") else emptyList()
-                    )
-                }
-            },
-            onDismiss = { showEnvBackupDialog = false }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
-            ) {
-                Text(
-                    stringResource(R.string.agclio_ui_backup_include_secrets),
-                    modifier = Modifier.weight(1f),
-                    style = AntiGemDesign.typography.rowTitle,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                DsSwitch(envBackupIncludeSecrets, { envBackupIncludeSecrets = it })
-            }
-            if (envBackupIncludeSecrets) {
-                BackupNote(stringResource(R.string.review_ui_backup_secrets_warning))
-            }
         }
     }
 
@@ -616,7 +423,7 @@ private fun ProjectsBackupRestorePage(
     // Projects list from IdeDaemonManager
     val allProjects by IdeDaemonManager.projects.collectAsState()
     var loadingProjects by remember { mutableStateOf(true) }
-    val homeDir = remember { RuntimeEnvironments.appRuntime(context).homePath.trimEnd('/') }
+    val homeDir = remember { File(context.filesDir, "home").absolutePath.trimEnd('/') }
 
     fun normalizeProjectPath(p: String, home: String): String {
         var clean = p.trim().removePrefix("file://").trim()
@@ -1229,7 +1036,6 @@ private fun ScriptExecutionDialog(
             }
             val result = try {
                 val command = when (info.scriptName) {
-                    "backup_bootstrap" -> "bootstrap-backup"
                     "backup_projects" -> "project-backup"
                     "restore_projects" -> "project-restore"
                     "backup_chats" -> "chat-backup"
@@ -1243,13 +1049,13 @@ private fun ScriptExecutionDialog(
                         restored.output.lineSequence().filter { it.isNotBlank() }.forEach(onLine)
                     }
                 } else if (command != null) {
-                    val runtime = RuntimeEnvironments.appRuntime(context)
+                    val runtime = RuntimeEnvironments.native(context)
                     runtime.executeArgvLive(
                         listOf(ai.antigem.data.local.RustLocalBridge.componentExecutable(context).absolutePath,
                             command) + info.args,
                         onLine = { line -> kotlinx.coroutines.withContext(Dispatchers.Main.immediate) { onLine(line) } },
                     )
-                } else RuntimeEnvironments.appRuntime(context).executeScriptLive(info.scriptName, info.args, onLine)
+                } else RuntimeEnvironments.current(context).executeScriptLive(info.scriptName, info.args, onLine)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -1281,75 +1087,6 @@ private fun ScriptExecutionDialog(
         logs = logs,
         onDismiss = onDismiss,
         canStop = info.scriptName !in setOf("restore_projects", "restore_chats"),
-        onStop = {
-            executionJob?.cancel()
-            isRunning = false
-            exitCode = 130
-            logs.add("Execution cancelled by user.")
-        }
-    )
-}
-
-@Composable
-internal fun CommandExecutionDialog(
-    title: String,
-    command: String,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val logs = remember { mutableStateListOf<String>() }
-    var isRunning by remember { mutableStateOf(true) }
-    var exitCode by remember { mutableStateOf<Int?>(null) }
-    var durationMs by remember { mutableStateOf(0L) }
-    var executionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-
-    val activity = (context as? android.app.Activity) ?: ((context as? android.content.ContextWrapper)?.baseContext as? android.app.Activity)
-    DisposableEffect(isRunning) {
-        val window = activity?.window
-        if (isRunning) {
-            window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-        onDispose {
-            window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-    }
-
-    LaunchedEffect(command) {
-        executionJob?.cancel()
-        executionJob = scope.launch {
-            isRunning = true
-            logs.clear()
-            logs.add("Running: $command...")
-            val result = RuntimeEnvironments.appRuntime(context).executeCommandLive(
-                command = command
-            ) { line ->
-                val trimmed = line.trim()
-                val isProgressBar = (trimmed.startsWith("[") || trimmed.contains("%")) && trimmed.contains("/")
-                val prevIsProgressBar = logs.isNotEmpty() && logs.last().let { (it.trim().startsWith("[") || it.contains("%")) && it.contains("/") }
-                if (isProgressBar && prevIsProgressBar) {
-                    logs[logs.size - 1] = line
-                } else {
-                    logs.add(line)
-                }
-            }
-            exitCode = result.exitCode
-            durationMs = result.durationMs
-            isRunning = false
-        }
-    }
-
-    ExecutionStatusDialog(
-        title = title,
-        status = if (isRunning) stringResource(R.string.settings_dialog_executing_in_terminal_environment)
-            else if (exitCode == 0) stringResource(R.string.settings_dialog_completed_successfully_in_s, ((durationMs / 1000.0)).toString())
-            else stringResource(R.string.settings_dialog_finished_with_exit_code, exitCode.toString()),
-        isRunning = isRunning,
-        exitCode = exitCode,
-        logs = logs,
-        onDismiss = onDismiss,
         onStop = {
             executionJob?.cancel()
             isRunning = false

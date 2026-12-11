@@ -516,10 +516,8 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
         output = null
         scope.launch {
             val input = source.trim()
-            val runtimeType = RuntimeEnvironments.current(context).identity.type
-            val result = if (AuthPreferences.isRemoteEndpoint() ||
-                runtimeType == RuntimeEnvironmentType.UBUNTU_CHROOT) {
-                // Existing rooted chroot and remote Go remain compatible.
+            val result = if (AuthPreferences.isRemoteEndpoint()) {
+                // Remote Go backend remains compatible.
                 // Never retry a native request through another backend after dispatch.
                 AgentSkillsClient.installAgyPlugin(input)
             } else {

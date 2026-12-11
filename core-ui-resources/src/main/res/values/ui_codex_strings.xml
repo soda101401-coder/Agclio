@@ -26,7 +26,7 @@
     <string name="codex_settings_screen_sign_in_to_codex_to_see_your">"Sign in to Codex to see your limits."</string>
     <string name="codex_settings_screen_no_limits_reported_for_this_account">"No limits reported for this account."</string>
     <string name="codex_settings_screen_server_install">"Server &amp; install"</string>
-    <string name="codex_settings_screen_codex_is_not_installed_on_this_phone">"Codex is not installed on this phone. Install it here (the Termux package: pkg install codex)."</string>
+    <string name="codex_settings_screen_codex_is_not_installed_on_this_phone">"Codex is not installed on this phone. Install it directly here."</string>
     <string name="codex_settings_screen_codex_is_not_installed_on_the_server">"Codex is not installed on the server. Install it here: the app downloads OpenAI's official Linux build into ~/.local/bin."</string>
     <string name="codex_settings_screen_install_codex">"Install Codex"</string>
     <string name="codex_settings_screen_restart">"Restart"</string>

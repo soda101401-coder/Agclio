@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="linux_independent_title">Linux 运行环境</string>
-    <string name="linux_independent_detail">独立 Linux 环境使用各发行版的基础镜像，由可用的 Crest、PRoot 或需显式选择的实验性 Burrow 执行器运行，应用管理进程。与内置 Termux 环境分开管理。</string>
+    <string name="linux_independent_detail">独立 Linux 环境使用各发行版的基础镜像，由可用的 Crest、PRoot 或需显式选择的实验性 Burrow 执行器运行，并由应用统一管理进程。</string>
     <string name="linux_independent_unavailable">此 APK 缺少所需的 ARM64 原生执行器。</string>
     <string name="linux_independent_open">已安装 · 打开终端</string>
     <string name="linux_independent_install">下载并安装</string>
@@ -96,9 +96,7 @@
     <string name="linux_guide_services">Agent 登录、CLI 安装及专属控制在各 Agent 页面完成。宿主执行记录和原生服务状态用于观察，不是另一套 Agent 管理入口。</string>
     <string name="linux_guide_mode_title">运行方式</string>
     <string name="linux_guide_runtime_subtitle">本机环境、远程连接与环境切换说明</string>
-    <string name="linux_guide_termux">Agclio 内置环境：应用自带的 Termux 兼容环境，无需 Root。</string>
     <string name="linux_guide_independent">独立 Linux：通过可用的内置执行器安装独立发行版，无需 Root。每个发行版拥有自己的 Guest 文件和软件。</string>
-    <string name="linux_guide_chroot">Ubuntu chroot：利用设备的 chroot 支持运行 Ubuntu，需要 Root。</string>
     <string name="linux_guide_remote">远程服务器：通过配置的服务地址直接连接已有远程服务器。</string>
     <string name="linux_guide_tunnel">SSH 隧道：通过 SSH 转发远程回环地址上的服务端口，无需将这些端口暴露到公网。</string>
     <string name="linux_guide_components">通过组件与工具或对应 Agent 设置安装、更新 CLI，在所选环境的终端中执行命令。</string>
@@ -113,7 +111,7 @@
     <string name="linux_guide_host_disconnected">Rust 未连接</string>
     <string name="linux_apply_default_runtime">应用默认运行环境</string>
     <string name="linux_save_runtime_settings">保存运行环境配置</string>
-    <string name="linux_guide_guest_cli">独立 Linux 从所选发行版解析 CLI，不使用 Termux 或 Ubuntu chroot 的手动路径设置。</string>
+    <string name="linux_guide_guest_cli">独立 Linux 直接从所选发行版解析 CLI，无需手动配置路径。</string>
     <string name="linux_settings_local_management">本机环境管理</string>
     <string name="linux_settings_connection_group">连接与运行配置</string>
     <string name="linux_settings_package_history">软件包事务记录</string>
@@ -125,11 +123,9 @@
     <string name="linux_install_guide_zip">本地归档可用于修复系统并保留 HOME；完整恢复会覆盖 HOME，仅在恢复可信备份时选择。</string>
     <string name="linux_install_guide_logs">安装失败时先查看安装日志中的实际错误，再决定如何重试。</string>
     <string name="linux_install_root_required">需要 Root</string>
-    <string name="linux_install_chroot_description">在独立安装页面安装或接管需要 Root 的 Ubuntu chroot。</string>
     <string name="linux_catalog_installed">已安装</string>
     <string name="linux_catalog_available">可下载环境</string>
     <string name="linux_catalog_current">当前运行环境</string>
-    <string name="linux_catalog_builtin">Termux · 内置环境</string>
     <string name="linux_catalog_unsupported">此发行版需要 ARM64 设备才能安装</string>
     <string name="linux_executor_title">Linux 执行器</string>
     <string name="linux_executor_burrow_experimental">Burrow（实验性）</string>

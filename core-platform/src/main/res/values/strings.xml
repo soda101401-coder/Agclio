@@ -19,7 +19,6 @@
     <string name="notification_rootfs_verifying">Verifying Installation (95%)</string>
     <string name="notification_rootfs_verifying_shell">Testing shell environment...</string>
     <string name="notification_rootfs_installed">Installation Complete</string>
-    <string name="notification_rootfs_installed_description">Termux Linux environment is verified and ready!</string>
     <string name="notification_rootfs_error">Installation error</string>
     <string name="notification_rootfs_finding_package">Finding package...</string>
     <string name="notification_rootfs_importing_file">Importing file...</string>
@@ -33,7 +32,6 @@
     <string name="notification_rootfs_download_empty_response">Download failed: Empty response body.</string>
     <string name="notification_rootfs_configuring_shell">Configuring shell profiles, paths, and environment...</string>
     <string name="notification_rootfs_verifying_execution">Verifying Linux environment and shell execution...</string>
-    <string name="notification_rootfs_installed_state">Termux Linux environment verified and installed successfully!</string>
     <string name="notification_rootfs_connecting">Connecting...</string>
     <string name="notification_rootfs_connecting_direct">Connecting direct URL...</string>
     <string name="notification_rootfs_preparing_dirs">Preparing directory structure...</string>
@@ -48,9 +46,6 @@
     <string name="notification_rootfs_extracting_progress">Extracting Rootfs (%1$d%%)</string>
     <string name="notification_rootfs_unpacking_package">Unpacking package: %1$s</string>
     <string name="notification_rootfs_unpacking_progress">Unpacking %1$s (%2$d/%3$d)</string>
-    <string name="notification_rootfs_adapting_paths">Rewriting com.termux paths for %1$s...</string>
-    <string name="notification_rootfs_adapting_files">Adapting Termux files for %1$s...</string>
-    <string name="notification_rootfs_adapting_files_progress">Adapting Termux files for %1$s (%2$d files checked)...</string>
     <string name="notification_rootfs_download_http_error">Download failed: HTTP %1$d from release server.</string>
     <string name="notification_rootfs_download_exception">Download failed: %1$s</string>
     <string name="notification_rootfs_download_url_http_error">Server returned HTTP %1$d for: %2$s</string>
@@ -63,7 +58,6 @@
     <string name="notification_rootfs_verify_shell_failed">Shell verification test failed: %1$s</string>
     <string name="notification_rootfs_failed_with_reason">Installation failed: %1$s</string>
     <string name="notification_rootfs_repairing_packages">Repairing %1$d incomplete package(s)...</string>
-    <string name="notification_rootfs_installing_termux_api">Installing termux-api...</string>
     <string name="notification_rootfs_completing">Completing Linux Environment</string>
     <string name="notification_rootfs_installing_packages">Installing %1$s</string>
 </resources>

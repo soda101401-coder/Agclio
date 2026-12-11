@@ -39,20 +39,4 @@ val RuntimeEnvironment.promptFacts: RuntimePromptFacts
                 - Root: the phone may provide `su`. Ask the user before using any root access.
             """.trimIndent(),
         )
-        is RuntimeEnvironment.Ubuntu -> RuntimePromptFacts(
-            displayName = "Ubuntu chroot",
-            canReadAppFiles = false,
-            executionNotes = if (install == null) {
-                "- Ubuntu chroot is selected on this phone. Its environment has not been installed."
-            } else {
-                val os = install.os.takeIf { it.isNotBlank() } ?: "Ubuntu"
-                val username = install.user
-                """
-                    - Android phone, inside a rooted Ubuntu chroot ($os), with glibc, apt, /tmp, /usr and /etc. It shares Android's kernel and lacks systemd. Start services yourself.
-                    - You run as `$username` (home $homePath). Sudo gives root of the whole phone. Ask the user before using root access, including `sudo apt install <name>`.
-                    - Phone storage is /sdcard and USB drives are under /storage when shared into the chroot. Changes to shared folders affect the phone's files.
-                    - Android's own tools (`termux-*`, `am`, `pm`) are unavailable here.
-                """.trimIndent()
-            },
-        )
     }

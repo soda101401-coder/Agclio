@@ -266,7 +266,6 @@
     <string name="servers_settings_screen_server_log_empty">No output has been read yet.</string>
     <string name="servers_settings_screen_server_log_cached">SSH is disconnected. Only previously read output is shown.</string>
     <string name="servers_settings_screen_server_log">"Server log"</string>
-    <string name="settings_dialog_the_app_isn_t_installed_termux_commands">"The app isn't installed: termux-* commands say so until you install it or choose Built-in."</string>
     <string name="settings_dialog_live_preview">"Live Preview"</string>
     <string name="settings_dialog_how_does_antigem_connect_to_agy_hub">Check the project structure.</string>
     <string name="settings_dialog_antigem_connects_via_grpc_web_to_stream">The project contains a shared design system and independent feature modules.</string>
@@ -309,7 +308,7 @@
     <string name="settings_dialog_cursor_style">"Cursor Style"</string>
     <string name="settings_dialog_scrollback_buffer">"Scrollback Buffer"</string>
     <string name="settings_dialog_delete_all_factory_reset_2">"Delete All &amp; Factory Reset?"</string>
-    <string name="settings_dialog_warning_this_will_perform_an_android_os">"All app data, including the built-in environment, installed packages, home directory, chats and settings, will be permanently erased. Separately installed Ubuntu chroot environments are retained.\n\nThe app will close and start fresh next time."</string>
+    <string name="settings_dialog_warning_this_will_perform_an_android_os">"All app data, including the built-in environment, installed packages, home directory, chats and settings, will be permanently erased.\n\nThe app will close and start fresh next time."</string>
     <string name="settings_dialog_yes_continue">"Yes, Continue"</string>
     <string name="settings_dialog_confirm_full_app_wipe">"Confirm Full App Wipe"</string>
     <string name="settings_dialog_to_confirm_and_permanently_wipe_all_app">"To confirm and permanently wipe all app data and local rootfs, type the confirmation phrase exactly as shown below:"</string>
@@ -643,7 +642,7 @@
     <string name="agclio_paseo_ui_open_web">Open Paseo web console</string>
     <string name="agclio_paseo_ui_disconnected">Connect to Paseo first</string>
     <string name="agclio_paseo_ui_sandbox">Local terminal sandbox</string>
-    <string name="agclio_paseo_ui_sandbox_hint">Off by default to avoid bubblewrap errors in PRoot or Termux. Changes apply to new sessions.</string>
+    <string name="agclio_paseo_ui_sandbox_hint">Off by default to avoid bubblewrap errors in PRoot. Changes apply to new sessions.</string>
     <string name="agclio_paseo_ui_hosts">Connection and remote hosts</string>
     <string name="agclio_paseo_ui_models_disconnected">Connect to Paseo to load the model list.</string>
     <string name="agclio_paseo_ui_models_empty">No model CLI is available. Refresh the list or manage providers in the web console.</string>
