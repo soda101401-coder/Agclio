@@ -633,9 +633,10 @@ class DshChatBackend(
         if (store != null && atts.isNotEmpty()) {
             store.attachments.value = emptyList()
         }
-        val firstTokenPreview = text.substringBefore(' ').substringBefore('\n')
-        val isLikelyHostSlash = atts.isEmpty() && firstTokenPreview.startsWith("/") &&
-            service.slashCommands.value.any { it.type == "command" && it.command.equals(firstTokenPreview, ignoreCase = true) }
+        val firstToken = text.substringBefore(' ').substringBefore('\n')
+        fun isKnownHostSlash() = firstToken.startsWith("/") &&
+            service.slashCommands.value.any { it.type == "command" && it.command.equals(firstToken, ignoreCase = true) }
+        val isLikelyHostSlash = atts.isEmpty() && isKnownHostSlash()
         val optimisticId = if (!isLikelyHostSlash && !service.isStreaming.value) {
             service.stageOptimisticUserMessage(
                 sessionId = targetConversationId,
@@ -656,6 +657,12 @@ class DshChatBackend(
                 val conn = service.connectLocal(autoInstallIfMissing = false)
                 if (conn.isFailure) {
                     failSend(conn.exceptionOrNull()?.message ?: "DSH 本地引擎未连接")
+                    return@launch
+                }
+            }
+            if (atts.isEmpty() && isKnownHostSlash()) {
+                service.slashCommandUnavailableReason(text)?.let { reason ->
+                    failSend(reason)
                     return@launch
                 }
             }
@@ -687,9 +694,8 @@ class DshChatBackend(
             val refs = ai.antigem.data.files.AttachedFiles.refsOf(atts)
             val wireText = if (refs.isEmpty()) text else listOf(text, ai.antigem.data.files.AttachedFiles.block(refs))
                 .filter { it.isNotBlank() }.joinToString("\n\n")
-            val firstToken = text.substringBefore(' ').substringBefore('\n')
-            val isHostSlashCommand = images.isEmpty() && fileReceiptIds.isEmpty() && refs.isEmpty() && firstToken.startsWith("/") &&
-                service.slashCommands.value.any { it.type == "command" && it.command.equals(firstToken, ignoreCase = true) }
+            val isHostSlashCommand = images.isEmpty() && fileReceiptIds.isEmpty() && refs.isEmpty() &&
+                isKnownHostSlash()
             if (!isHostSlashCommand) {
                 val conv = service.currentConversation.value
                 val workspaceUri = conv?.workspaceUri

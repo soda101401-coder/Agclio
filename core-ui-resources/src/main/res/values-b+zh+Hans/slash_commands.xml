@@ -2,6 +2,7 @@
 <resources>
     <string name="slash_compact_label">压缩上下文</string>
     <string name="slash_compact_description">总结历史对话，释放上下文空间</string>
+    <string name="slash_compact_empty_history">当前对话还没有消息，无法压缩上下文</string>
     <string name="slash_plan_label">计划模式</string>
     <string name="slash_plan_description">先制定执行方案，再进行修改</string>
     <string name="slash_review_label">代码审查</string>

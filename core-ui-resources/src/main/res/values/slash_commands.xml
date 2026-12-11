@@ -2,6 +2,7 @@
 <resources>
     <string name="slash_compact_label">Compress context</string>
     <string name="slash_compact_description">Summarize conversation history to free context space</string>
+    <string name="slash_compact_empty_history">There are no messages to compress in this conversation.</string>
     <string name="slash_plan_label">Plan mode</string>
     <string name="slash_plan_description">Plan the work before making changes</string>
     <string name="slash_review_label">Code review</string>

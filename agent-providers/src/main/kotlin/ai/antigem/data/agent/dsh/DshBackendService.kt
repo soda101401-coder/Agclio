@@ -1623,17 +1623,18 @@ class DshBackendService(
         _slashCommands.value = items
     }
 
+    internal fun slashCommandUnavailableReason(commandLine: String): String? {
+        val command = commandLine.trim().substringBefore(' ').substringBefore('\n')
+        if (!command.equals("/compact", ignoreCase = true)) return null
+        if (!_currentConversation.value?.sessionId.isNullOrBlank() && _messages.value.isNotEmpty()) return null
+        return context.getString(ai.antigem.core.resources.R.string.slash_compact_empty_history)
+    }
+
     suspend fun executeSlashCommand(commandLine: String): Result<JsonElement> = withRpc { client ->
         _error.value = null
-        val currentSessionId = _currentConversation.value?.sessionId?.takeIf { it.isNotBlank() }
-        // /compact 需要已有历史：草稿对话没有 sessionId，先建会话再压缩只会得到
-        // 「会话没有消息」，并留下一个被选中的空会话，看起来像新建对话坏了。
-        if (commandLine.trim().substringBefore(' ').equals("/compact", ignoreCase = true) &&
-            (currentSessionId == null || _messages.value.isEmpty())
-        ) {
-            throw IllegalStateException("当前对话还没有消息，无法压缩上下文")
-        }
-        val sid = currentSessionId ?: createAndSelectSession().getOrThrow()
+        slashCommandUnavailableReason(commandLine)?.let { throw IllegalStateException(it) }
+        val sid = _currentConversation.value?.sessionId?.takeIf { it.isNotBlank() }
+            ?: createAndSelectSession().getOrThrow()
         client.executeCommand(sid, commandLine)
     }
 
