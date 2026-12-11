@@ -20,7 +20,7 @@ class CodexMessagePhaseTest {
         for (round in 0..1) {
             val blocks = text(thread)
             assertTrue(blocks[0].isIntermediate)
-            assertTrue(blocks[0].foldAsProcess)
+            assertFalse(blocks[0].foldAsProcess)
             assertTrue(blocks[1].isFinal)
             if (round == 0) thread.loadHistory(listOf(stored), false)
         }
@@ -33,7 +33,7 @@ class CodexMessagePhaseTest {
         thread.loadHistory(listOf(obj("""{"id":"turn","status":"completed","items":[{"id":"note","type":"agentMessage","phase":"commentary","text":"Checking context.$answer"},{"id":"answer","type":"agentMessage","phase":"final_answer","text":"$answer"}]}""")), false)
         val blocks = text(thread)
         assertEquals(listOf("Checking context.", answer), blocks.map { it.markdown })
-        assertTrue(blocks[0].foldAsProcess)
+        assertFalse(blocks[0].foldAsProcess)
     }
 
     @Test

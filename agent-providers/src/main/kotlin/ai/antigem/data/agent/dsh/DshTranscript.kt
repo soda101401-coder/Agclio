@@ -557,6 +557,8 @@ class DshTranscript(
                             conversationId = conversationId,
                             role = MessageRole.SYSTEM,
                             content = formatted,
+                            structuredBlocks = listOf(StructuredBlock.ErrorDetail("dsh-err-$seq",
+                                title = code?.let { "执行失败（$it）" } ?: "执行失败", userMessage = msg)),
                             createdAt = ts,
                             sequence = seq
                         )
@@ -566,6 +568,8 @@ class DshTranscript(
                             conversationId = conversationId,
                             role = MessageRole.SYSTEM,
                             content = "本轮输出已达到最大 Token 上限。",
+                            structuredBlocks = listOf(StructuredBlock.ErrorDetail("dsh-max-$seq",
+                                title = "输出已中断", userMessage = "本轮输出已达到最大 Token 上限。")),
                             createdAt = ts,
                             sequence = seq
                         )
@@ -649,6 +653,8 @@ class DshTranscript(
                         conversationId = conversationId,
                         role = MessageRole.SYSTEM,
                         content = "**执行失败：** $msg",
+                        structuredBlocks = listOf(StructuredBlock.ErrorDetail("dsh-err-$seq",
+                            title = "执行失败", userMessage = msg)),
                         createdAt = ts,
                         sequence = seq
                     )
@@ -716,6 +722,33 @@ class DshTranscript(
                     sequence = cursorSeq.coerceAtLeast(0)
                 )
             }
+        }
+        // The renderer consumes structured blocks exclusively once a plan, artifact
+        // or child activity is present. Project the other parts of that same message too.
+        for (index in result.indices) {
+            val message = result[index]
+            if (message.role != MessageRole.ASSISTANT) continue
+            val sequence = message.sequence ?: 0
+            val time = message.createdAt
+            val state = if (message.isStreaming) ExecutionState.RUNNING else ExecutionState.SUCCESS
+            val blocks = buildList<StructuredBlock> {
+                message.thoughtText?.takeIf { it.isNotBlank() }?.let {
+                    add(StructuredBlock.Thinking("${message.id}-thought", sequence, time, state,
+                        text = it, isStreaming = message.isStreaming))
+                }
+                if (message.content.isNotBlank()) {
+                    add(StructuredBlock.Text("${message.id}-text", sequence, time, state,
+                        markdown = message.content, isIntermediate = message.toolCalls.isNotEmpty(),
+                        isStreaming = message.isStreaming))
+                }
+                for (tool in message.toolCalls) {
+                    if (message.structuredBlocks.any { it is StructuredBlock.SubagentActivity && it.id == tool.id }) continue
+                    add(StructuredBlock.ToolExecution(tool.id, sequence, time,
+                        ExecutionState.fromLegacyStatus(tool.status), toolCallId = tool.id, toolCall = tool))
+                }
+                addAll(message.structuredBlocks)
+            }
+            result[index] = message.copy(structuredBlocks = blocks)
         }
         return result
     }

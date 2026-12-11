@@ -160,16 +160,20 @@ private inline fun forEachFoldRun(
     items: List<ChatFeedItem>,
     minimum: Int,
     onPlain: (List<ChatFeedItem>) -> Unit,
-    onGroup: (List<ChatFeedItem>) -> Unit
+    onGroup: (String, List<ChatFeedItem>) -> Unit
 ) {
     var start = 0
     while (start < items.size) {
+        val anchor = (items.getOrNull(start - 1) as? ChatFeedItem.User)?.key
         var end = start
+        var firstStep = -1
         val records = mutableListOf<ChatFeedItem>()
         while (end < items.size) {
             val item = items[end]
-            if (item.isExecutionStep()) records.add(item)
-            else if (item.isExecutionBoundary()) break
+            if (item.isExecutionStep()) {
+                if (firstStep < 0) firstStep = end
+                records.add(item)
+            } else if (item.isExecutionBoundary()) break
             end++
         }
         if (records.isNotEmpty() && (records.size >= minimum || records.any { it.isLiveProcess() || it.isSystemNotice() })) {
@@ -178,7 +182,7 @@ private inline fun forEachFoldRun(
                 val item = items[index]
                 if (!item.isExecutionStep()) continue
                 if (plainStart < index) onPlain(items.subList(plainStart, index))
-                if (item === records.first()) onGroup(records)
+                if (index == firstStep) onGroup(anchor ?: item.key, records)
                 plainStart = index + 1
             }
             start = plainStart
@@ -201,7 +205,7 @@ private fun ChatFeedItem.isExecutionBoundary(): Boolean = when (this) {
 /** Collects all foldable group keys so "Expand All" / "Collapse All" can toggle every group cleanly. */
 internal fun collectFoldableGroupKeys(items: List<ChatFeedItem>, minimum: Int = 1): Set<String> =
     buildSet {
-        forEachFoldRun(items, minimum, onPlain = {}, onGroup = { add(it.first().key) })
+        forEachFoldRun(items, minimum, onPlain = {}, onGroup = { key, _ -> add(key) })
     }
 
 /** Retain the original event records in the disclosure, including while collapsed. */
@@ -210,8 +214,7 @@ internal fun foldCompletedTools(
     expandedKeys: Set<String>,
     minimum: Int
 ): List<ChatFeedItem> = buildList {
-    forEachFoldRun(items, minimum, onPlain = { addAll(it) }) { slice ->
-        val firstKey = slice.first().key
+    forEachFoldRun(items, minimum, onPlain = { addAll(it) }) { firstKey, slice ->
         val group = ChatFeedItem.CompletedTools(
             firstBlockKey = firstKey,
             count = slice.size,
@@ -542,6 +545,11 @@ object ChatFeedCache {
     private fun parseMessageItems(msg: ChatMessage, isStreaming: Boolean): List<ChatFeedItem> {
         val msgItems = mutableListOf<ChatFeedItem>()
         when (msg.role) {
+            MessageRole.SYSTEM -> {
+                // Only explicitly projected errors are user-facing. Never expose system prompts.
+                val errors = msg.structuredBlocks.filterIsInstance<StructuredBlock.ErrorDetail>()
+                if (errors.isNotEmpty()) emitStructuredBlocks(msg.copy(structuredBlocks = errors), false, msgItems)
+            }
             MessageRole.SUMMARY -> {
                 msgItems.add(ChatFeedItem.Summary(msg))
             }
@@ -557,7 +565,8 @@ object ChatFeedCache {
                 } else {
                     emitLegacyMarkdownBlocks(msg, isStreaming, msgItems)
                 }
-                if (!isStreaming && (msg.content.isNotEmpty() || msg.structuredBlocks.isNotEmpty())) {
+                if (!isStreaming && msgItems.any { !it.isExecutionStep() } &&
+                    (msg.content.isNotEmpty() || msg.structuredBlocks.isNotEmpty())) {
                     val diagnostic = msgItems.mapNotNull { item ->
                         when (item) {
                             is ChatFeedItem.AssistantBlock -> (item.block as? MarkdownBlock.AgentError)?.diagnosticText()
@@ -867,8 +876,11 @@ object ChatFeedCache {
                 val parsed = parser?.getOrParse(msg) ?: getOrParse(msg)
                 // A reply segment before an injected instruction is not a separate completed answer.
                 val nextIsSupplement = messages.getOrNull(index + 1)?.let { it.role == MessageRole.USER && it.isSupplement } == true
+                val continuesWithAssistant = msg.toolCalls.isNotEmpty() && msg.replyDurationMs == null &&
+                    messages.getOrNull(index + 1)?.role == MessageRole.ASSISTANT
                 for (item in parsed) {
-                    if (nextIsSupplement && item is ChatFeedItem.AssistantFooter) continue
+                    if (item is ChatFeedItem.AssistantFooter &&
+                        (nextIsSupplement || (continuesWithAssistant && item.diagnosticText == null))) continue
                     addItem(item)
                 }
             } else {

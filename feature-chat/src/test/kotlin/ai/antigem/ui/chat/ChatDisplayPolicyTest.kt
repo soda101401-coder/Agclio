@@ -91,12 +91,13 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
-    fun protocolCommentaryFoldsWithToolsButNotWithTheFinalAnswer() {
-        val notice = tool(1).copy(block = MarkdownBlock.Paragraph("Checking context"), isIntermediate = true, foldAsProcess = true)
+    fun protocolCommentaryStaysInConversationOutsideToolRecords() {
+        val notice = tool(1).copy(block = MarkdownBlock.Paragraph("Checking context"), isIntermediate = true)
         val answer = tool(2).copy(block = MarkdownBlock.Paragraph("Final answer"))
         val input = listOf(tool(0), notice, answer)
         val standard = display(input, ChatDisplayMode.STANDARD)
-        assertEquals(listOf(tool(0), notice), (standard.first() as ChatFeedItem.CompletedTools).records)
+        assertEquals(listOf(tool(0)), (standard.first() as ChatFeedItem.CompletedTools).records)
+        assertEquals(notice, standard[1])
         assertEquals(answer, standard.last())
         assertEquals(input, display(input, ChatDisplayMode.DETAILED))
     }

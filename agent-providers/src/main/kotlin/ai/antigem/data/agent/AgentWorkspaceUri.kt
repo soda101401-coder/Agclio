@@ -1,7 +1,7 @@
 package ai.antigem.data.agent
 
 import ai.antigem.data.daemon.IdeDaemonManager
-import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.Conversation
@@ -18,12 +18,12 @@ internal fun nativeDraftWorkspace(context: Context, runtimeId: String? = null): 
     if (AuthPreferences.currentRemoteMode) return activeWorkspaceUri()
     val runtime = if (runtimeId == null) RuntimeEnvironments.current(context)
         else RuntimeEnvironments.byId(context, runtimeId) ?: return ""
-    if (runtime !is RuntimeEnvironment.IndependentLinux) return activeWorkspaceUri()
+    if (runtime.identity.type != RuntimeEnvironmentType.INDEPENDENT_LINUX) return activeWorkspaceUri()
     val selected = IdeDaemonManager.selectedLocalProjectPath() ?: return ""
     return workspaceUri(RuntimeEnvironments.projectPathForRuntime(context, runtime, selected))
 }
 
 internal fun Conversation.withDraftWorkspace(path: String): Conversation {
     val directory = path.removePrefix("file://").trimEnd('/').takeIf { it.isNotBlank() }
-    return copy(workspaceUri = workspaceUri(directory.orEmpty()), workingDirectory = directory)
+    return copy(workspaceUri = ai.antigem.data.agent.workspaceUri(directory.orEmpty()), workingDirectory = directory)
 }
