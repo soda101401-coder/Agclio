@@ -1244,7 +1244,7 @@ private fun rememberChatLinkHandlers(
             }
         }
     )
-    val linkWorkspace = currentConv?.workingDirectory ?: currentConv?.workspaceUri
+    val linkWorkspace = currentConv?.workingDirectory?.takeIf { it.isNotBlank() } ?: currentConv?.workspaceUri
     val linkRuntimeId = currentConv?.let { conversation ->
         if (conversation.paseo) viewModel.paseoBackend.fileRuntimeId(conversation.id)
         else viewModel.workspaceRuntimeId(conversation)
@@ -1330,7 +1330,7 @@ private fun rememberChatLinkHandlers(
             }
         }
     }
-    val commitWorkspace = currentConv?.takeUnless { it.isCloud }?.workspaceUri
+    val commitWorkspace = currentConv?.takeUnless { it.isCloud }?.let { it.workspaceUri.ifBlank { linkWorkspace.orEmpty() } }
         ?.removePrefix("file://")?.takeIf { it.startsWith("/") }
     val gitLinkScope = ai.antigem.data.local.RustPublicServices.gitConnectionScope()
     val fileLinkHandler = remember(scope, conversations, currentConv?.id, linkWorkspace, linkRuntimeId, localFileLinks, commitWorkspace, gitLinkScope, listState, feedSize, isAtBottom) {

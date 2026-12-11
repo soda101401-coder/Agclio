@@ -1369,14 +1369,14 @@ class CodexChatBackend(
     fun canChangeWorkingDirectory(): Boolean =
         !AuthPreferences.currentRemoteMode
 
-    fun updateWorkspace(path: String) {
-        val conversation = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
+    fun updateWorkspace(path: String): String? {
+        val conversation = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return application.getString(R.string.agent_working_directory_unavailable)
         val normalized = path.removePrefix("file://").trimEnd('/')
         val updated = conversation.copy(
             workspaceUri = if (normalized.isBlank()) "" else ai.antigem.data.agent.workspaceUri(normalized),
             workingDirectory = normalized.takeIf { it.isNotBlank() },
         )
-        if (updated.workingDirectory != null && validateExecutionDirectory(updated) != null) return
+        if (updated.workingDirectory != null) validateExecutionDirectory(updated)?.let { return it }
         store.currentConversation.value = updated
         restorePermissionChoice(updated)
         if (updated.workingDirectory != null) {
@@ -1387,6 +1387,7 @@ class CodexChatBackend(
                 .remove("workspace:${updated.id}")
                 .apply()
         }
+        return null
     }
 
     fun changeWorkingDirectory(id: String, directory: String): String? {

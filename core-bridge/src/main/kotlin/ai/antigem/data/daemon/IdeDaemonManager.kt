@@ -118,12 +118,32 @@ object IdeDaemonManager {
         }
         val context = appContext
         val runtime = context?.takeUnless { AuthPreferences.currentRemoteMode }?.let(RuntimeEnvironments::current)
-        val merged = mergeProjects(conversations, daemonList, _activeProject.value) { path ->
-            if (context != null && runtime != null) RuntimeEnvironments.projectPathForRuntime(context, runtime, path) else path
+        val active = _activeProject.value
+        var sharedPrefix: String? = null
+        val merged = if (context == null || runtime == null) {
+            mergeProjects(conversations, daemonList, active)
+        } else {
+            // A renamed project can outlive its directory in both history and preferences.
+            val root = ai.antigem.data.local.LocalEnvironmentManager.getProjectsDir(context)
+            sharedPrefix = RuntimeEnvironments.projectPathForRuntime(context, runtime, root.absolutePath) + "/"
+            val discovered = root.listFiles().orEmpty().filter {
+                !it.isHidden && it.isDirectory && !java.nio.file.Files.isSymbolicLink(it.toPath())
+            }.sortedBy { it.name }.map { ProjectItem(it.name, it.absolutePath) }
+            mergeProjects(conversations, daemonList + discovered, active) { raw ->
+                runCatching {
+                    val path = RuntimeEnvironments.projectPathForRuntime(context, runtime, raw)
+                    val dir = RuntimeEnvironments.guestHostFile(context, runtime, path)
+                    if (path.startsWith("/") && dir != null && dir.isDirectory && dir.canExecute()) path else ""
+                }.getOrDefault("")
+            }
         }
         _projects.value = merged
-        if (_activeProject.value == null && merged.isNotEmpty()) {
-            _activeProject.value = merged.first()
+        // A conversation HOME is not a default Git repository.
+        if (active == null) {
+            _activeProject.compareAndSet(null, merged.firstOrNull { it.path.startsWith(sharedPrefix.orEmpty()) })
+        } else if (context != null && runtime != null) {
+            val selected = RuntimeEnvironments.projectPathForRuntime(context, runtime, active.path)
+            _activeProject.compareAndSet(active, merged.firstOrNull { it.path == selected })
         }
         merged
     }

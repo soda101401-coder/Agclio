@@ -13,6 +13,18 @@ class ChatReferenceNavigationTest {
         assertFalse(PROJECT_REFERENCE.matches("https://example.org/"))
     }
 
+    @Test fun absoluteProjectPathsKeepTheirLeafAndDirectoryIcon() {
+        val project = "/opt/agclio/projects/Agclio-latest"
+        assertTrue(PROJECT_REFERENCE.matches(project))
+        assertTrue(isDirectoryReference(project))
+        assertEquals("…/Agclio-latest", compactFileLabel(project))
+        assertEquals("…/AGENTS.md", compactFileLabel("$project/AGENTS.md"))
+        assertFalse(isDirectoryReference("$project/AGENTS.md"))
+        assertFalse(isDirectoryReference("$project/Makefile"))
+        assertTrue(PROJECT_REFERENCE.matches(".git"))
+        assertFalse(PROJECT_REFERENCE.matches("hello"))
+    }
+
     @Test fun recognizesCompilerUrisAndGitHashes() {
         assertTrue(FILE_URI_REFERENCE.matches("file:///workspace/src/Main.kt:128:24"))
         assertTrue(FILE_URI_REFERENCE.matches("file:///workspace/My%20Project/build.yml"))

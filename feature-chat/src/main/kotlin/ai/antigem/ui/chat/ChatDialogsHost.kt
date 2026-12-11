@@ -756,7 +756,7 @@ private fun WorkingDirectoryEditor(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val configuredPath = conversation.workingDirectory ?: conversation.workspaceUri.removePrefix("file://")
-    val defaultPath = if (conversation.acpProvider != null) {
+    val defaultPath = if (conversation.acpProvider != null || conversation.agent == ai.antigem.domain.model.AgentKind.CODEX) {
         ai.antigem.data.local.RuntimeEnvironments.current(context).homePath
     } else {
         ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context).absolutePath

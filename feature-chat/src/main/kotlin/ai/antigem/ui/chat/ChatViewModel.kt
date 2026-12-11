@@ -945,7 +945,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     /** Change only the selected chat, using its owner's existing workspace semantics. */
-    private fun applyChatWorkspace(projectPath: String): Boolean {
+    private fun applyChatWorkspace(projectPath: String, onError: (String) -> Unit = {}): Boolean {
         val conversation = store.currentConversation.value ?: return false
         val desired = projectPath.removePrefix("file://").trimEnd('/')
         fun matches(): Boolean = store.currentConversation.value?.let {
@@ -957,8 +957,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             AgentBackendRegistry.Owner.PASEO -> paseoBackend.setDraftProject(projectPath)
             AgentBackendRegistry.Owner.NATIVE -> when (conversation.agent) {
                 AgentKind.AGY -> agyBackend.onProjectChanged(projectPath)
-                AgentKind.CODEX -> if (codexBackend.canChangeWorkingDirectory()) codexBackend.updateWorkspace(projectPath)
-                    else codexBackend.setWorkspaceOfNewChat(projectPath)
+                AgentKind.CODEX -> if (codexBackend.canChangeWorkingDirectory()) {
+                    codexBackend.updateWorkspace(projectPath)?.let {
+                        onError(it)
+                        return false
+                    }
+                } else codexBackend.setWorkspaceOfNewChat(projectPath)
                 AgentKind.CLAUDE -> claudeBackend.setWorkspaceOfNewChat(projectPath)
                 AgentKind.OPENCODE -> openCodeBackend.setWorkspaceOfNewChat(projectPath)
                 AgentKind.DSH -> dshBackend.setWorkspaceOfNewChat(projectPath)
@@ -977,8 +981,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (conversation?.paseo != true && conversation?.acpProvider == null && conversation?.agent == AgentKind.AGY) {
             agyBackend.setNewChatCloudProject(null)
         }
-        if (!applyChatWorkspace(project?.path.orEmpty())) {
-            agentUiHooks.onErrorMessage("当前会话的工作区无法切换，请新建会话或使用原生工作目录设置。")
+        var failure: String? = null
+        if (!applyChatWorkspace(project?.path.orEmpty()) { failure = it }) {
+            agentUiHooks.onErrorMessage(failure ?: "当前会话的工作区无法切换，请新建会话或使用原生工作目录设置。")
             return false
         }
         ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(project)

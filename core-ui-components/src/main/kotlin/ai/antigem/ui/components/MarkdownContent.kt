@@ -1994,8 +1994,8 @@ private val BR_REGEX = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
 internal val WEB_LINK = Regex("""(?i)(?<![\w@])(?:(?:https?://|www\.)[^\s<>"`\u3000，。；：！？、（）【】《》]+|(?:localhost|127\.0\.0\.1):\d{1,5}(?:[/?#][^\s<>"`\u3000，。；：！？、（）【】《》]*)?)(?![\w])""")
 internal val ARTIFACT_PATH = Regex("""(?<![\w:/@.-])(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)*[\w.%~+@-]+\.(?:md|markdown|mdx|pdf|apk|apks|xapk|zip|tar|gz|7z|docx|xlsx|pptx|txt|log|json|jsonl|xml|yaml|yml|toml|ini|cfg|conf|properties|csv|kt|kts|rs|py|js|ts|tsx|html|css|java|sh|png|jpg|jpeg|webp|gif|svg|mp4|mp3|wav|diff|patch)(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)?(?![\w./-])""", RegexOption.IGNORE_CASE)
 
-// Directories with a trailing slash and well-known extensionless project files.
-internal val PROJECT_REFERENCE = Regex("""(?<![\w:/@.-])(?:(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)+(?![\w./-\u4E00-\u9FFF])|(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)*(?:Dockerfile|Makefile|Jenkinsfile|README|LICENSE|\.gitignore|\.gitattributes|\.editorconfig|\.env|\.npmrc|\.bashrc)(?![\w./-]))""", RegexOption.IGNORE_CASE)
+// Absolute paths, relative directories and well-known project files.
+internal val PROJECT_REFERENCE = Regex("""(?<![\w:/@.-])(?:~?/(?:[\w.%~+@-]+/)*[\w.%~+@-]+/?(?![\w./-])|(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)+(?![\w./-\u4E00-\u9FFF])|(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)*(?:Dockerfile|Makefile|Jenkinsfile|README|LICENSE|\.gitignore|\.gitattributes|\.editorconfig|\.env|\.npmrc|\.bashrc|\.git|\.cargo|\.github)(?![\w./-]))""", RegexOption.IGNORE_CASE)
 internal val FILE_URI_REFERENCE = Regex("""(?i)file:///[^\s<>"`,;，。；：！？、（）【】《》]+""")
 internal val GIT_HASH = Regex("""(?i)(?<![\w#])(?=[a-f0-9]{7,40}(?![\w]))(?=[a-f0-9]*[0-9])(?=[a-f0-9]*[a-f])[a-f0-9]{7,40}(?![\w])""")
 private val OUTPUT_REFERENCE = Regex(
@@ -2270,12 +2270,25 @@ private fun appendPlainTextWithSemanticIcons(
     }
 }
 
+internal fun compactFileLabel(label: String): String {
+    val singleLine = label.replace('\n', ' ')
+    if (estimateFilePillWidthSp(singleLine) <= 236f) return singleLine
+    val leaf = singleLine.trimEnd('/').substringAfterLast('/')
+    return if ('/' in singleLine && leaf.isNotEmpty()) "…/$leaf" else singleLine
+}
+
+internal fun isDirectoryReference(path: String): Boolean {
+    val leaf = path.substringAfterLast('/')
+    return leaf.isEmpty() || leaf in setOf(".git", ".cargo", ".github") ||
+        ('/' in path && '.' !in leaf && !PROJECT_REFERENCE.matches(leaf))
+}
+
 private fun estimateFilePillWidthSp(label: String): Float {
     var textSp = 0f
     for (ch in label) {
         textSp += if (ch.code < 128) 8.05f else 13.5f
     }
-    return (textSp + 40f).coerceIn(64f, 320f)
+    return (textSp + 40f).coerceIn(64f, 248f)
 }
 
 private fun fileTypeIconColor(targetPath: String, isDir: Boolean, isDark: Boolean, fallback: Color): Color {
@@ -2299,7 +2312,7 @@ private fun fileTypeIconColor(targetPath: String, isDir: Boolean, isDark: Boolea
  * Renders a clickable local file/directory reference as a unified neutral full-capsule pill
  * (`AgclioDesign.radii.pill` + `AgclioDesign.borders.hairline`) with a file-type-colored
  * Phosphor Duotone icon, cleanly separating interactive file links from plain inline code.
- * Very long paths (> 36 chars) fall back to a wrapping neutral monospace span so they never clip.
+ * Compact labels retain the original target and copy text.
  */
 private fun appendFilePathPill(
     builder: AnnotatedString.Builder,
@@ -2311,87 +2324,63 @@ private fun appendFilePathPill(
     fileLinkHandler: FileLinkHandler?,
     inlineContentMap: MutableMap<String, InlineTextContent>
 ) {
-    val trimmed = displayLabel.trim()
-    if (trimmed.isEmpty()) return
-    val isDir = targetPath.trimEnd().endsWith("/")
-    if (trimmed.length <= 36 && !trimmed.contains('\n')) {
-        val pillId = "file_pill_${inlineContentMap.size}"
-        val widthSp = estimateFilePillWidthSp(trimmed)
-        builder.appendInlineContent(pillId, alternateText = trimmed)
-        inlineContentMap[pillId] = InlineTextContent(
-            placeholder = Placeholder(
-                width = widthSp.sp,
-                height = 24.sp,
-                placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
-            )
+    val original = displayLabel.trim()
+    if (original.isEmpty()) return
+    val trimmed = compactFileLabel(original)
+    val isDir = isDirectoryReference(targetPath)
+    val pillId = "file_pill_${inlineContentMap.size}_${targetPath}_${original}"
+    val widthSp = estimateFilePillWidthSp(trimmed)
+    builder.appendInlineContent(pillId, alternateText = original)
+    inlineContentMap[pillId] = InlineTextContent(
+        placeholder = Placeholder(
+            width = widthSp.sp,
+            height = 24.sp,
+            placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
+        )
+    ) {
+        val scheme = MaterialTheme.colorScheme
+        val pillShape = RoundedCornerShape(50)
+        val bg = scheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.052f)
+        val borderColor = scheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.45f)
+        val fg = if (muted) scheme.onSurface.copy(alpha = 0.72f) else scheme.onSurface
+        val baseIconTint = fileTypeIconColor(targetPath, isDir, isDark, scheme.onSurfaceVariant)
+        val iconTint = if (muted) baseIconTint.copy(alpha = 0.65f) else baseIconTint
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.CenterStart
         ) {
-            val scheme = MaterialTheme.colorScheme
-            val pillShape = RoundedCornerShape(9.dp)
-            val bg = scheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.052f)
-            val borderColor = scheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.45f)
-            val fg = if (muted) scheme.onSurface.copy(alpha = 0.72f) else scheme.onSurface
-            val baseIconTint = fileTypeIconColor(targetPath, isDir, isDark, scheme.onSurfaceVariant)
-            val iconTint = if (muted) baseIconTint.copy(alpha = 0.65f) else baseIconTint
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.CenterStart
+            Row(
+                modifier = Modifier
+                    .clip(pillShape)
+                    .background(bg)
+                    .border(AgclioDesign.borders.hairline, borderColor, pillShape)
+                    .clickable {
+                        val handler = fileLinkHandler ?: ActiveFileLinkHandlerHolder.current
+                        handler?.onOpenFile?.invoke(targetPath)
+                    }
+                    .padding(horizontal = 8.5.dp, vertical = 2.5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .clip(pillShape)
-                        .background(bg)
-                        .border(AgclioDesign.borders.hairline, borderColor, pillShape)
-                        .clickable {
-                            val handler = fileLinkHandler ?: ActiveFileLinkHandlerHolder.current
-                            handler?.onOpenFile?.invoke(targetPath)
-                        }
-                        .padding(horizontal = 8.5.dp, vertical = 2.5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isDir) PhosphorDuotoneIcons.Folder else PhosphorDuotoneIcons.FileText,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(14.5.dp)
-                    )
-                    Text(
-                        text = trimmed,
-                        color = fg,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 12.8.sp,
-                        lineHeight = 16.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Icon(
+                    imageVector = if (isDir) PhosphorDuotoneIcons.Folder else PhosphorDuotoneIcons.FileText,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(14.5.dp)
+                )
+                Text(
+                    text = trimmed,
+                    color = fg,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.8.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
-    } else {
-        val bg = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.052f)
-        builder.pushLink(
-            LinkAnnotation.Clickable(
-                tag = targetPath,
-                linkInteractionListener = {
-                    val handler = fileLinkHandler ?: ActiveFileLinkHandlerHolder.current
-                    handler?.onOpenFile?.invoke(targetPath)
-                }
-            )
-        )
-        builder.pushStyle(
-            SpanStyle(
-                color = palette.reference(muted),
-                fontWeight = FontWeight.Medium,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 0.90.em,
-                background = bg
-            )
-        )
-        builder.append(" $trimmed ")
-        builder.pop()
-        builder.pop()
     }
 }
 
@@ -2655,7 +2644,8 @@ private fun buildRichAnnotatedString(
             val codeContent = if (fullMatch.startsWith("`")) fullMatch.removeSurrounding("`") else fullMatch.replace(Regex("<[^>]+>"), "")
             val parsedColor = parseHexOrRgbColor(codeContent)
             val fileCandidate = codeContent.trim()
-            val isFileReference = ARTIFACT_PATH.matches(fileCandidate) || PROJECT_REFERENCE.matches(fileCandidate) ||
+            val isFileReference = (fileCandidate.startsWith("/") && !fileCandidate.startsWith("//") &&
+                fileCandidate.length > 1 && !fileCandidate.contains('\n')) || ARTIFACT_PATH.matches(fileCandidate) || PROJECT_REFERENCE.matches(fileCandidate) ||
                 FILE_URI_REFERENCE.matches(fileCandidate)
             if (WEB_LINK.matches(fileCandidate)) {
                 builder.appendWebLink(fileCandidate, fileCandidate, palette.reference(muted))
