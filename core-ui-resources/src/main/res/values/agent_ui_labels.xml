@@ -7,6 +7,8 @@
     <string name="agent_settings_custom_providers">"Custom providers"</string>
     <string name="agent_settings_openrouter_kimi_and_other_anthropic_compatible_apis">"OpenRouter, Kimi and other Anthropic-compatible APIs"</string>
     <string name="agent_settings_permission_rules">"Permission rules"</string>
+    <string name="agent_settings_native_instructions">"Native instructions"</string>
+    <string name="agent_settings_native_instructions_subtitle">"This engine's own instruction files, read by the engine itself"</string>
     <string name="agent_settings_what_claude_may_do_without_asking">"What Claude may do without asking"</string>
     <string name="agent_settings_mcp_servers">"MCP servers"</string>
     <string name="agent_settings_installed_plugins_catalog_and_marketplaces">"Installed plugins, catalog and marketplaces"</string>

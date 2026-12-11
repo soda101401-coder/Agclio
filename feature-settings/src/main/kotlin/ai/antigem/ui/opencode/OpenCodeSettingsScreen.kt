@@ -126,7 +126,8 @@ enum class OpenCodeSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     DEFAULTS(R.string.app_permissions_dialog_permissions, R.string.agent_settings_what_opencode_asks_before_acting_and_the_agent_of_new_chats),
     PROVIDERS(R.string.agent_settings_custom_providers, R.string.agent_settings_sign_in_or_add_an_api_key_or_add_any_openai_or_anthropic_com),
     MCP(R.string.agent_settings_mcp_servers, R.string.agent_settings_tools_opencode_can_call_presets_and_your_own_servers),
-    SKILLS(R.string.settings_section_skills_plugins_title, R.string.agent_settings_add_skills_from_github_update_or_remove_them)
+    SKILLS(R.string.settings_section_skills_plugins_title, R.string.agent_settings_add_skills_from_github_update_or_remove_them),
+    INSTRUCTIONS(R.string.agent_settings_native_instructions, R.string.agent_settings_native_instructions_subtitle)
 }
 
 /** Settings → OpenCode: one row per page, each with its current state. */
@@ -169,7 +170,8 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, header: (
             listOf(
                 row(OpenCodeSettingsPage.DEFAULTS, DsRoundedIcons.Settings),
                 row(OpenCodeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
-                row(OpenCodeSettingsPage.SKILLS, DsRoundedIcons.Skills)
+                row(OpenCodeSettingsPage.SKILLS, DsRoundedIcons.Skills),
+                row(OpenCodeSettingsPage.INSTRUCTIONS, DsRoundedIcons.File)
             )
         )
     )
@@ -457,6 +459,12 @@ fun OpenCodeSettingsScreen(
                     }
                 }
             }
+        }
+        if (page == OpenCodeSettingsPage.INSTRUCTIONS) {
+            ai.antigem.ui.settings.NativeInstructionsSection(
+                agent = ai.antigem.domain.model.AgentKind.OPENCODE,
+                workspace = activeProject?.path,
+            )
         }
         if (page == OpenCodeSettingsPage.MCP) OpenCodeMcpPage(backend, mcpConversation, permissionDirectory)
         Spacer(Modifier.height(24.dp))
