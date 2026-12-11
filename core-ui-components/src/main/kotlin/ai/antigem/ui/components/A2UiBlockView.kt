@@ -3145,100 +3145,121 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int) {
         }
     }
 
+    val palette = chartPalette()
+    val horizontalPadDp = 12.dp
+    val colGapDp = 14.dp
+
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val availableWidthDp = maxWidth.value
+        val outerWidthDp = maxWidth.value
         val hasBounded = maxWidth != androidx.compose.ui.unit.Dp.Infinity &&
             maxWidth != androidx.compose.ui.unit.Dp.Unspecified &&
-            availableWidthDp > 0f
+            outerWidthDp > 0f
+        val chromeWidthDp = horizontalPadDp.value * 2f + colGapDp.value * (columnCount - 1).coerceAtLeast(0)
+        val innerAvailableDp = (outerWidthDp - chromeWidthDp).coerceAtLeast(0f)
         val fitToViewport = hasBounded && columnCount <= 3
-        val finalWidths = remember(colSpecs, availableWidthDp, fitToViewport, hasBounded) {
+        val finalWidths = remember(colSpecs, innerAvailableDp, fitToViewport, hasBounded) {
             computeResponsiveColumnWidths(
                 naturalWidths = colSpecs.map { it.first },
                 minWidths = colSpecs.map { it.second },
-                availableWidthDp = if (hasBounded) availableWidthDp else 0f,
+                availableWidthDp = if (hasBounded) innerAvailableDp else 0f,
                 fitToViewport = fitToViewport
             ).map { it.dp }
         }
         val needsHorizontalScroll = !fitToViewport &&
             hasBounded &&
-            finalWidths.sumOf { it.value.toDouble() } > availableWidthDp + 1.0
+            finalWidths.sumOf { it.value.toDouble() } > innerAvailableDp + 1.0
         val tableMod = if (needsHorizontalScroll) {
             Modifier.horizontalScroll(rememberScrollState())
         } else {
             Modifier.fillMaxWidth()
         }
 
-        Column(modifier = tableMod) {
-            if (node.columns.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    for (c in 0 until columnCount) {
-                        val title = node.columns.getOrNull(c).orEmpty()
-                        val right = colRightAligned[c]
-                        val sortMark = when {
-                            !node.sortable -> ""
-                            sortCol == c && sortAsc -> " ▲"
-                            sortCol == c && !sortAsc -> " ▼"
-                            else -> " ⇅"
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(finalWidths[c])
-                                .let { m ->
-                                    if (node.sortable) {
-                                        m.clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {
-                                            if (sortCol == c) sortAsc = !sortAsc
-                                            else {
-                                                sortCol = c
-                                                sortAsc = false
+        Surface(
+            shape = RoundedCornerShape(AgclioDesign.radii.md),
+            color = Color.Transparent,
+            border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.30f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = tableMod) {
+                if (node.columns.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .background(scheme.surfaceVariant.copy(alpha = 0.42f))
+                            .padding(horizontal = horizontalPadDp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(colGapDp)
+                    ) {
+                        for (c in 0 until columnCount) {
+                            val title = node.columns.getOrNull(c).orEmpty()
+                            val right = colRightAligned[c]
+                            val sortMark = when {
+                                !node.sortable -> ""
+                                sortCol == c && sortAsc -> " ▲"
+                                sortCol == c && !sortAsc -> " ▼"
+                                else -> " ⇅"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(finalWidths[c])
+                                    .let { m ->
+                                        if (node.sortable) {
+                                            m.clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) {
+                                                if (sortCol == c) sortAsc = !sortAsc
+                                                else {
+                                                    sortCol = c
+                                                    sortAsc = false
+                                                }
                                             }
-                                        }
-                                    } else m
-                                }
-                                .padding(
-                                    start = if (c == 0) 0.dp else 8.dp,
-                                    end = if (c == columnCount - 1) 0.dp else 8.dp
-                                ),
-                            contentAlignment = if (right) Alignment.CenterEnd else Alignment.CenterStart
-                        ) {
-                            Text(
-                                text = title + sortMark,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (sortCol == c) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                                        } else m
+                                    },
+                                contentAlignment = if (right) Alignment.CenterEnd else Alignment.CenterStart
+                            ) {
+                                Text(
+                                    text = title + sortMark,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (sortCol == c) scheme.primary else scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
+                    DsHairlineDivider()
                 }
-                DsHairlineDivider()
-            }
 
-            displayRows.forEachIndexed { rIdx, row ->
-                if (rIdx > 0) DsHairlineDivider()
-                Row(
-                    modifier = Modifier.padding(vertical = 9.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    for (c in 0 until columnCount) {
-                        val cell = row.getOrNull(c) ?: A2UiTableCell("")
-                        val right = colRightAligned[c] || cell.numeric
-                        Box(
-                            modifier = Modifier
-                                .width(finalWidths[c])
-                                .padding(
-                                    start = if (c == 0) 0.dp else 8.dp,
-                                    end = if (c == columnCount - 1) 0.dp else 8.dp
-                                ),
-                            contentAlignment = if (right) Alignment.CenterEnd else Alignment.CenterStart
-                        ) {
-                            A2UiRichTableCellView(cell = cell, firstCol = c == 0, rightAligned = right)
+                displayRows.forEachIndexed { rIdx, row ->
+                    if (rIdx > 0) DsHairlineDivider()
+                    val rowBg = if (rIdx % 2 == 1) {
+                        scheme.surfaceVariant.copy(alpha = 0.22f)
+                    } else {
+                        Color.Transparent
+                    }
+                    val dotColor = palette[rIdx % palette.size].copy(alpha = 0.88f)
+                    Row(
+                        modifier = Modifier
+                            .background(rowBg)
+                            .padding(horizontal = horizontalPadDp, vertical = 12.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(colGapDp)
+                    ) {
+                        for (c in 0 until columnCount) {
+                            val cell = row.getOrNull(c) ?: A2UiTableCell("")
+                            val right = colRightAligned[c] || cell.numeric
+                            Box(
+                                modifier = Modifier.width(finalWidths[c]),
+                                contentAlignment = if (right) Alignment.CenterEnd else Alignment.CenterStart
+                            ) {
+                                A2UiRichTableCellView(
+                                    cell = cell,
+                                    firstCol = c == 0,
+                                    rightAligned = right,
+                                    accentDotColor = if (c == 0 && !right) dotColor else null
+                                )
+                            }
                         }
                     }
                 }
@@ -3248,7 +3269,12 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int) {
 }
 
 @Composable
-private fun A2UiRichTableCellView(cell: A2UiTableCell, firstCol: Boolean, rightAligned: Boolean = false) {
+private fun A2UiRichTableCellView(
+    cell: A2UiTableCell,
+    firstCol: Boolean,
+    rightAligned: Boolean = false,
+    accentDotColor: Color? = null
+) {
     val scheme = MaterialTheme.colorScheme
     when {
         cell.sparkline.size >= 2 -> {
@@ -3318,16 +3344,25 @@ private fun A2UiRichTableCellView(cell: A2UiTableCell, firstCol: Boolean, rightA
         }
         else -> {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                verticalAlignment = if (accentDotColor != null) Alignment.Top else Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
+                if (accentDotColor != null) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(accentDotColor)
+                    )
+                }
                 Text(
                     text = cell.text,
                     style = MaterialTheme.typography.bodySmall.copy(
                         lineHeight = 19.sp,
                         fontFeatureSettings = if (cell.numeric) "tnum" else null
                     ),
-                    fontWeight = if (firstCol) FontWeight.Medium else FontWeight.Normal,
+                    fontWeight = if (firstCol) FontWeight.SemiBold else FontWeight.Normal,
                     color = when {
                         cell.tone != A2UiTone.DEFAULT -> toneForegroundColor(cell.tone)
                         firstCol -> scheme.onSurface
