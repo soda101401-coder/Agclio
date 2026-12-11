@@ -1029,7 +1029,7 @@ fun ChatHistoryDrawer(
                                 }
                                 val animatedOffsetPx by animateFloatAsState(
                                     targetValue = targetOffsetPx,
-                                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f),
+                                    animationSpec = AppMotion.Springs.gentle(AntiGemDesign.reducedMotion),
                                     label = "ws_swipe_offset"
                                 )
                                 Box(

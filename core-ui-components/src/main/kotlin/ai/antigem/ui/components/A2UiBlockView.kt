@@ -1,8 +1,6 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.render.A2UiRendererMode
-import ai.antigem.data.render.RenderBundle
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.isAppInDarkTheme
@@ -31,6 +29,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -45,7 +44,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,7 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,6 +72,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -82,8 +81,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1002,6 +1004,9 @@ private fun resolveLiveText(
 // Native Compose Rendering (Agclio Design System + Modern Interactive Charts)
 // ================================================================================================
 
+/** Optional host callback for A2UI v1.0 action payloads fired from [A2UiBlockView]. */
+val LocalA2UiActionHandler = compositionLocalOf<((String) -> Unit)?> { null }
+
 /** App-owned frame; protocol content and its layout stay in the renderer. */
 @Composable
 internal fun A2UiAppCard(modifier: Modifier, content: @Composable () -> Unit) {
@@ -1025,16 +1030,6 @@ fun A2UiBlockView(
                 DsLoadingRow(label = stringResource(R.string.a2ui_loading))
             }
         }
-        return
-    }
-
-    val rendererMode by RenderBundle.a2uiRendererMode.collectAsState()
-    val compact = remember(json) {
-        runCatching { a2uiJson.parseToJsonElement(json.trim()) as? JsonObject }.getOrNull()
-            ?.let(::unwrapA2UiEnvelope)?.containsKey("blocks") == true
-    }
-    if (rendererMode == A2UiRendererMode.WEBUI && !compact) {
-        A2UiWebSurfaceCard(json = json, modifier = modifier)
         return
     }
 
@@ -1128,7 +1123,10 @@ fun A2UiBlockView(
             if (showRaw) {
                 CodeBlock(code = json, language = "json", modifier = Modifier.fillMaxWidth())
             } else {
-                document.blocks.forEach { node ->
+                document.blocks.forEachIndexed { idx, node ->
+                    if (idx > 0 && node.isMajorVisualSection() && document.blocks[idx - 1].isMajorVisualSection()) {
+                        DsHairlineDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    }
                     A2UiNodeView(
                         node = node,
                         initialDataModel = document.initialDataModel,
@@ -1482,6 +1480,13 @@ private fun A2UiNodeView(
     }
 }
 
+private fun A2UiNode.isMajorVisualSection(): Boolean =
+    this is A2UiNode.Metrics ||
+        this is A2UiNode.BarChart ||
+        this is A2UiNode.ProgressList ||
+        this is A2UiNode.StatusList ||
+        this is A2UiNode.KeyValue
+
 @Composable
 private fun A2UiMetricsRow(items: List<MetricItem>) {
     val scheme = MaterialTheme.colorScheme
@@ -1490,13 +1495,18 @@ private fun A2UiMetricsRow(items: List<MetricItem>) {
         val gap = AntiGemDesign.spacing.lg
         val columns = a2UiMetricColumns(items.size, maxWidth.value, density.fontScale, gap.value)
         val rows = remember(items, columns) { items.chunked(columns) }
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             rows.forEach { rowItems ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(gap)
                 ) {
                     rowItems.forEach { item ->
+                        val hasCaption = !item.caption.isNullOrBlank()
+                        val hasSemanticTone = item.tone != A2UiTone.DEFAULT
+                        // Keep primary KPI numbers calm near-black; surface semantic color on the delta/caption
+                        val valueColor = if (!hasCaption && hasSemanticTone) toneForegroundColor(item.tone) else scheme.onSurface
+                        val captionColor = if (hasSemanticTone) toneForegroundColor(item.tone) else scheme.onSurfaceVariant.copy(alpha = 0.78f)
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1506,20 +1516,29 @@ private fun A2UiMetricsRow(items: List<MetricItem>) {
                                 fontSize = 12.5.sp,
                                 color = scheme.onSurfaceVariant
                             )
+                            val valueLen = item.value.length
+                            val valueFontSp = when {
+                                valueLen > 10 -> if (columns == 2) 17.sp else 15.sp
+                                valueLen > 6 -> if (columns == 2) 21.sp else 18.sp
+                                else -> if (columns == 2) 26.sp else 22.sp
+                            }
                             Text(
                                 text = item.value,
-                                fontSize = if (columns == 2) 28.sp else 23.sp,
-                                lineHeight = if (columns == 2) 33.sp else 28.sp,
-                                letterSpacing = (-0.5).sp,
+                                fontSize = valueFontSp,
+                                lineHeight = (valueFontSp.value + 5f).sp,
+                                letterSpacing = (-0.4).sp,
                                 fontWeight = FontWeight.Bold,
-                                color = toneForegroundColor(item.tone),
+                                color = valueColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum")
                             )
-                            if (!item.caption.isNullOrBlank()) {
+                            if (hasCaption) {
                                 Text(
-                                    text = item.caption,
-                                    fontSize = 11.5.sp,
-                                    color = scheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                    text = item.caption.orEmpty(),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (hasSemanticTone) FontWeight.Medium else FontWeight.Normal,
+                                    color = captionColor
                                 )
                             }
                         }
@@ -1534,33 +1553,62 @@ private fun A2UiMetricsRow(items: List<MetricItem>) {
 private fun A2UiProgressListView(items: List<ProgressItem>) {
     val scheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
+    val palette = chartPalette()
+    val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.bodyMedium.copy(
         fontSize = 13.5.sp,
         fontWeight = FontWeight.Medium,
         color = scheme.onSurface,
     )
     val valueStyle = MaterialTheme.typography.bodySmall.copy(
-        fontSize = 13.sp,
+        fontSize = 12.5.sp,
         color = scheme.onSurfaceVariant,
         fontFeatureSettings = "tnum",
     )
+    val displayValues = remember(items) {
+        items.map { it.displayText ?: formatFraction(it.value, it.max) }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val stack = maxWidth < 240.dp || density.fontScale > 1.15f
         val compactInline = !stack && maxWidth >= 300.dp && items.all { it.label.length <= 14 }
+        // Measure uniform label/value columns so every inline progress track aligns vertically
+        val (fixedLabelWidth, fixedValueWidth) = remember(items, displayValues, labelStyle, valueStyle, density, compactInline) {
+            if (!compactInline || items.isEmpty()) {
+                0.dp to 0.dp
+            } else {
+                val maxLabelPx = items.maxOf { measurer.measure(it.label, labelStyle).size.width }
+                val maxValPx = displayValues.maxOf { measurer.measure(it, valueStyle).size.width }
+                val labelDp = with(density) { maxLabelPx.toDp() }.coerceIn(64.dp, 118.dp)
+                val valDp = with(density) { maxValPx.toDp() }.coerceIn(44.dp, 96.dp)
+                labelDp to valDp
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
-            items.forEach { item ->
+            items.forEachIndexed { idx, item ->
                 val ratio = (item.value / item.max).toFloat().coerceIn(0f, 1f)
-                val value = item.displayText ?: formatFraction(item.value, item.max)
-                val color = toneAccentColor(item.tone)
+                val value = displayValues[idx]
+                val color = chartSeriesColor(item.tone, 0, palette)
                 if (compactInline) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
                     ) {
-                        Text(item.label, Modifier.widthIn(min = 68.dp, max = 112.dp), style = labelStyle)
+                        Text(
+                            text = item.label,
+                            modifier = Modifier.width(fixedLabelWidth),
+                            style = labelStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         DsProgress(ratio, Modifier.weight(1f), color = color)
-                        Text(value, Modifier.widthIn(min = 38.dp, max = 96.dp), style = valueStyle, textAlign = TextAlign.End)
+                        Text(
+                            text = value,
+                            modifier = Modifier.width(fixedValueWidth),
+                            style = valueStyle,
+                            textAlign = TextAlign.End,
+                            maxLines = 1
+                        )
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
@@ -1587,20 +1635,21 @@ private fun A2UiProgressListView(items: List<ProgressItem>) {
 @Composable
 private fun A2UiStatusListView(items: List<StatusItem>) {
     val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items.forEach { item ->
             val fg = toneAccentColor(item.status)
             val bg = toneContainerColor(item.status)
+            val hasDetail = !item.detail.isNullOrBlank()
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = if (hasDetail) Alignment.Top else Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
             ) {
                 Icon(
                     imageVector = toneIcon(item.status),
                     contentDescription = null,
                     tint = fg,
-                    modifier = Modifier.padding(top = 2.dp).size(18.dp)
+                    modifier = Modifier.padding(top = if (hasDetail) 2.dp else 0.dp).size(18.dp)
                 )
                 Column(
                     modifier = Modifier.weight(1f),
@@ -1635,9 +1684,9 @@ private fun A2UiStatusListView(items: List<StatusItem>) {
                             }
                         }
                     }
-                    if (!item.detail.isNullOrBlank()) {
+                    if (hasDetail) {
                         Text(
-                            text = item.detail,
+                            text = item.detail.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -1685,6 +1734,13 @@ private fun A2UiChartView(chart: A2UiNode.BarChart) {
     }
 }
 
+private fun chartSeriesColor(tone: A2UiTone?, index: Int, palette: List<Color>): Color = when (tone) {
+    A2UiTone.SUCCESS -> palette[1]
+    A2UiTone.WARNING -> palette[3]
+    A2UiTone.ERROR -> palette[4]
+    null, A2UiTone.DEFAULT, A2UiTone.INFO -> palette[index % palette.size]
+}
+
 @Composable
 private fun A2UiCartesianChartView(
     chart: A2UiNode.BarChart,
@@ -1692,15 +1748,22 @@ private fun A2UiCartesianChartView(
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = chartPalette()
+    val textMeasurer = rememberTextMeasurer()
     val seriesColors = chart.series.mapIndexed { idx, s ->
-        s.tone?.let { toneAccentColor(it) } ?: palette[idx % palette.size]
+        chartSeriesColor(s.tone, idx, palette)
     }
     val rawMax = chart.series.asSequence().flatMap { it.values.asSequence() }.filter { it.isFinite() }.maxOrNull() ?: 1.0
     val niceMax = computeNiceCeiling(max(rawMax, 1.0))
-    val gridColor = scheme.outlineVariant.copy(alpha = 0.28f)
+    val gridColor = scheme.outlineVariant.copy(alpha = 0.26f)
+    val baselineColor = scheme.outlineVariant.copy(alpha = 0.65f)
     val crosshairColor = scheme.onSurface.copy(alpha = 0.24f)
     val surfaceBg = scheme.surface
-    val highlightBandColor = scheme.onSurface.copy(alpha = 0.05f)
+    val barValueLabelStyle = TextStyle(
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Medium,
+        color = scheme.onSurface,
+        fontFeatureSettings = "tnum"
+    )
     val catCount = chart.categories.size.coerceAtLeast(1)
     val showLegend = chart.series.size > 1 && chart.series.any { it.name.isNotBlank() }
 
@@ -1853,48 +1916,43 @@ private fun A2UiCartesianChartView(
                     }
             ) {
                 Canvas(modifier = Modifier.matchParentSize()) {
-                    val topPad = 8.dp.toPx()
+                    val showBarTopLabels = !isLineOrArea && chart.series.size == 1 && catCount <= 8
+                    val topPad = if (showBarTopLabels) 20.dp.toPx() else 8.dp.toPx()
                     val plotH = (size.height - topPad).coerceAtLeast(1f)
                     val steps = 2
+                    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()), 0f)
                     for (s in 0..steps) {
                         val y = topPad + plotH * (s.toFloat() / steps)
+                        val isBaseline = s == steps
                         drawLine(
-                            color = gridColor,
+                            color = if (isBaseline) baselineColor else gridColor,
                             start = Offset(0f, y),
                             end = Offset(size.width, y),
-                            strokeWidth = 0.75.dp.toPx()
+                            strokeWidth = if (isBaseline) 1.dp.toPx() else 0.75.dp.toPx(),
+                            pathEffect = if (isBaseline) null else dashEffect
                         )
                     }
 
                     val groupWidth = size.width / catCount
-                    if (selectedIndex in 0 until catCount) {
-                        if (isLineOrArea) {
-                            val cx = selectedIndex * groupWidth + groupWidth / 2f
-                            drawLine(
-                                color = crosshairColor,
-                                start = Offset(cx, topPad),
-                                end = Offset(cx, topPad + plotH),
-                                strokeWidth = 1.dp.toPx()
-                            )
-                        } else {
-                            val bandLeft = selectedIndex * groupWidth
-                            drawRoundRect(
-                                color = highlightBandColor,
-                                topLeft = Offset(bandLeft + 2.dp.toPx(), topPad),
-                                size = Size((groupWidth - 4.dp.toPx()).coerceAtLeast(4f), plotH),
-                                cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
-                            )
-                        }
+                    if (isLineOrArea && selectedIndex in 0 until catCount) {
+                        val cx = selectedIndex * groupWidth + groupWidth / 2f
+                        drawLine(
+                            color = crosshairColor,
+                            start = Offset(cx, topPad),
+                            end = Offset(cx, topPad + plotH),
+                            strokeWidth = 1.dp.toPx()
+                        )
                     }
 
                     if (!isLineOrArea) {
                         val serCount = chart.series.size.coerceAtLeast(1)
-                        val innerPadding = groupWidth * 0.2f
+                        val innerPadding = groupWidth * 0.16f
                         val usableGroup = (groupWidth - innerPadding * 2f).coerceAtLeast(8f)
                         val barGap = if (serCount > 1) 4.dp.toPx() else 0f
-                        val barWidth = ((usableGroup - barGap * (serCount - 1)) / serCount).coerceIn(8.dp.toPx(), 34.dp.toPx())
+                        val maxBarW = if (serCount == 1 && catCount <= 5) 44.dp.toPx() else 34.dp.toPx()
+                        val barWidth = ((usableGroup - barGap * (serCount - 1)) / serCount).coerceIn(8.dp.toPx(), maxBarW)
                         val totalBarsWidth = barWidth * serCount + barGap * (serCount - 1)
-                        val cornerR = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                        val cornerR = CornerRadius(7.dp.toPx(), 7.dp.toPx())
 
                         for (c in 0 until catCount) {
                             val groupStart = c * groupWidth + (groupWidth - totalBarsWidth) / 2f
@@ -1919,6 +1977,21 @@ private fun A2UiCartesianChartView(
                                     )
                                 }
                                 drawPath(path = barPath, color = baseColor)
+                                if (showBarTopLabels) {
+                                    val labelLayout = textMeasurer.measure(
+                                        text = formatNumber(v),
+                                        style = barValueLabelStyle.copy(
+                                            color = barValueLabelStyle.color.copy(alpha = if (dimmed) 0.38f else 0.92f)
+                                        )
+                                    )
+                                    val labelX = (left + (barWidth - labelLayout.size.width) / 2f)
+                                        .coerceIn(0f, (size.width - labelLayout.size.width).coerceAtLeast(0f))
+                                    val labelY = (top - labelLayout.size.height - 4.dp.toPx()).coerceAtLeast(0f)
+                                    drawText(
+                                        textLayoutResult = labelLayout,
+                                        topLeft = Offset(labelX, labelY)
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -1934,15 +2007,7 @@ private fun A2UiCartesianChartView(
                             }
                             if (pts.isEmpty()) return@forEachIndexed
 
-                            val linePath = Path().apply {
-                                moveTo(pts.first().second.x, pts.first().second.y)
-                                for (i in 1 until pts.size) {
-                                    val prev = pts[i - 1].second
-                                    val curr = pts[i].second
-                                    val midX = (prev.x + curr.x) / 2f
-                                    cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
-                                }
-                            }
+                            val linePath = buildMonotoneSplinePath(pts.map { it.second }, topPad, topPad + plotH)
 
                             if (pts.size >= 2) {
                                 if (isArea) {
@@ -2000,7 +2065,12 @@ private fun A2UiCartesianChartView(
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .clickable { selectedIndex = if (selectedIndex == idx) -1 else idx }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            selectedIndex = if (!isLineOrArea && selectedIndex == idx) -1 else idx
+                        }
                 )
             }
         }
@@ -2113,8 +2183,11 @@ private fun A2UiPieDonutChartView(chart: A2UiNode.BarChart) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
-                            .background(if (isSel) scheme.surfaceVariant.copy(alpha = 0.65f) else Color.Transparent)
-                            .clickable { selectedIdx = if (selectedIdx == idx) -1 else idx }
+                            .background(if (isSel) scheme.surfaceVariant.copy(alpha = 0.35f) else Color.Transparent)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { selectedIdx = if (selectedIdx == idx) -1 else idx }
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -2153,9 +2226,24 @@ private fun A2UiPieDonutChartView(chart: A2UiNode.BarChart) {
     }
 }
 
+private val LIGHTWEIGHT_CALLOUT_TITLES = setOf("说明", "备注", "注", "提示", "note", "notes", "caption", "disclaimer")
+
 @Composable
 private fun A2UiCalloutView(callout: A2UiNode.Callout) {
     val scheme = MaterialTheme.colorScheme
+    val normalizedTitle = callout.title?.trim().orEmpty()
+    val isLightweightFootnote = (callout.tone == A2UiTone.DEFAULT || callout.tone == A2UiTone.INFO) &&
+        (normalizedTitle.isEmpty() || normalizedTitle.lowercase() in LIGHTWEIGHT_CALLOUT_TITLES)
+    if (isLightweightFootnote) {
+        Text(
+            text = callout.text,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
+        )
+        return
+    }
     val fg = toneAccentColor(callout.tone)
     val bg = toneContainerColor(callout.tone)
     Row(
@@ -2177,9 +2265,9 @@ private fun A2UiCalloutView(callout: A2UiNode.Callout) {
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            if (!callout.title.isNullOrBlank()) {
+            if (normalizedTitle.isNotEmpty()) {
                 Text(
-                    text = callout.title,
+                    text = normalizedTitle,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface
@@ -2384,4 +2472,51 @@ private fun computeNiceCeiling(raw: Double): Double {
         else -> 10.0
     }
     return nice * base
+}
+
+/** Fritsch-Carlson monotone cubic spline for smooth, overshoot-free line/area charts. */
+private fun buildMonotoneSplinePath(pts: List<Offset>, minY: Float, maxY: Float): Path {
+    val path = Path()
+    if (pts.isEmpty()) return path
+    path.moveTo(pts.first().x, pts.first().y)
+    val n = pts.size
+    if (n == 2) {
+        path.lineTo(pts[1].x, pts[1].y)
+        return path
+    }
+    val dx = FloatArray(n - 1) { i -> (pts[i + 1].x - pts[i].x).coerceAtLeast(1e-3f) }
+    val slope = FloatArray(n - 1) { i -> (pts[i + 1].y - pts[i].y) / dx[i] }
+    val tangent = FloatArray(n)
+    tangent[0] = slope[0]
+    tangent[n - 1] = slope[n - 2]
+    for (i in 1 until n - 1) {
+        val sPrev = slope[i - 1]
+        val sNext = slope[i]
+        tangent[i] = if (sPrev * sNext <= 0f) 0f else (sPrev + sNext) * 0.5f
+    }
+    for (i in 0 until n - 1) {
+        val m = slope[i]
+        if (kotlin.math.abs(m) < 1e-6f) {
+            tangent[i] = 0f
+            tangent[i + 1] = 0f
+        } else {
+            val a = tangent[i] / m
+            val b = tangent[i + 1] / m
+            val h = kotlin.math.hypot(a.toDouble(), b.toDouble()).toFloat()
+            if (h > 3f) {
+                val scale = 3f / h
+                tangent[i] = scale * a * m
+                tangent[i + 1] = scale * b * m
+            }
+        }
+    }
+    for (i in 0 until n - 1) {
+        val p0 = pts[i]
+        val p1 = pts[i + 1]
+        val step = dx[i] / 3f
+        val c1y = (p0.y + tangent[i] * step).coerceIn(minY, maxY)
+        val c2y = (p1.y - tangent[i + 1] * step).coerceIn(minY, maxY)
+        path.cubicTo(p0.x + step, c1y, p1.x - step, c2y, p1.x, p1.y)
+    }
+    return path
 }

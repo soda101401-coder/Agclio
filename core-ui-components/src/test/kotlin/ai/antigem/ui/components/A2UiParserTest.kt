@@ -214,39 +214,6 @@ class A2UiParserTest {
     }
 
     @Test
-    fun hybridRoutingKeepsCompactCardsNativeAndRoutesInteractiveA2UiV1ToWebUi() {
-        val compactCard = """
-            {"title":"概览","blocks":[{"type":"metrics","items":[{"label":"总数","value":"10"}]}]}
-        """.trimIndent()
-        assertEquals(false, requiresA2UiWebRenderer(compactCard))
-
-        val readOnlyComponents = """
-            [
-            {"createSurface":{"surfaceId":"s1","title":"只读"}},
-            {"updateComponents":{"surfaceId":"s1","components":[
-              {"id":"root","component":"Column","children":["m1"]},
-              {"id":"m1","component":"Metric","label":"完成","value":"8"}
-            ]}}
-            ]
-        """.trimIndent()
-        assertEquals(false, requiresA2UiWebRenderer(readOnlyComponents))
-
-        val interactiveV1 = """
-            [
-            {"agent_to_renderer":{"createSurface":{"surfaceId":"form1","title":"参数配置"}}},
-            {"agent_to_renderer":{"updateDataModel":{"surfaceId":"form1","path":"/cfg","value":{"model":"gpt","temp":0.7}}}},
-            {"agent_to_renderer":{"updateComponents":{"surfaceId":"form1","components":[
-              {"id":"root","component":"Column","children":["f1","s1","b1"]},
-              {"id":"f1","component":"TextField","label":"模型名称","value":{"@path":"/cfg/model"}},
-              {"id":"s1","component":"Slider","label":"温度","min":0,"max":1,"step":0.1,"value":{"@path":"/cfg/temp"}},
-              {"id":"b1","component":"Button","label":"保存配置","primary":true,"action":{"name":"save_config"}}
-            ]}}}
-            ]
-        """.trimIndent()
-        assertEquals(true, requiresA2UiWebRenderer(interactiveV1))
-    }
-
-    @Test
     fun parsesOfficialA2UiV1BasicCatalogForNativeCompose() {
         val raw = """
             [

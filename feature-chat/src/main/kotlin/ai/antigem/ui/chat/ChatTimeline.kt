@@ -64,7 +64,9 @@ import ai.antigem.ui.components.AssistantMessageFooter
 import ai.antigem.ui.components.ThinkingAccordion
 import ai.antigem.ui.components.LocalFileLinkHandler
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.ScrollState
@@ -474,20 +476,52 @@ internal fun ChatTimeline(
                                         // progress shows in the working row under the reply (the working animation is always on)
                                         is ChatFeedItem.AssistantTyping -> Unit
                                         is ChatFeedItem.AssistantFooter -> {
-                                            AssistantMessageFooter(
-                                                message = feedItem.message,
-                                                // fades in where the working row fades out (no pop-in at the end of a turn)
-                                                modifier = dsObjectItemMotion(appearanceOnly = true),
-                                                canRetry = !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null && !it.paseo } != false),
-                                                diagnosticText = feedItem.diagnosticText.takeIf { feedItem.message.id in diagnosticFooterIds },
-                                                onRetry = { targetMsg ->
-                                                    viewModel.retryMessage(targetMsg)
-                                                    callbacks.onUserSentMessage()
-                                                },
-                                                onViewRawPayload = callbacks.onShowRawPayload,
-                                                onShowArtifacts = callbacks.onOpenArtifactsDrawer,
-                                                artifactsCount = artifacts.size
-                                            )
+                                            val autoPreviewWorkspace = state.currentConv?.workingDirectory ?: state.currentConv?.workspaceUri
+                                            val autoPreview by produceState<AutoLivePreviewMatch?>(
+                                                initialValue = null,
+                                                feedItem.message.id,
+                                                feedItem.message.structuredBlocks.size,
+                                                feedItem.message.toolCalls.size,
+                                                autoPreviewWorkspace
+                                            ) {
+                                                value = withContext(Dispatchers.IO) {
+                                                    resolveAutoLivePreview(feedItem.message, autoPreviewWorkspace)
+                                                }
+                                            }
+                                            Column(modifier = Modifier.fillMaxWidth()) {
+                                                autoPreview?.let { match ->
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 2.dp)
+                                                    ) {
+                                                        CompositionLocalProvider(
+                                                            ai.antigem.ui.components.LocalWebViewSlot provides "${feedItem.key}:auto_preview"
+                                                        ) {
+                                                            ai.antigem.ui.components.InteractiveUiView(
+                                                                htmlCode = "",
+                                                                title = match.title,
+                                                                complete = true,
+                                                                filePath = match.htmlFilePath
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                AssistantMessageFooter(
+                                                    message = feedItem.message,
+                                                    // fades in where the working row fades out (no pop-in at the end of a turn)
+                                                    modifier = dsObjectItemMotion(appearanceOnly = true),
+                                                    canRetry = !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null && !it.paseo } != false),
+                                                    diagnosticText = feedItem.diagnosticText.takeIf { feedItem.message.id in diagnosticFooterIds },
+                                                    onRetry = { targetMsg ->
+                                                        viewModel.retryMessage(targetMsg)
+                                                        callbacks.onUserSentMessage()
+                                                    },
+                                                    onViewRawPayload = callbacks.onShowRawPayload,
+                                                    onShowArtifacts = callbacks.onOpenArtifactsDrawer,
+                                                    artifactsCount = artifacts.size
+                                                )
+                                            }
                                         }
                                         is ChatFeedItem.StreamingMessage -> {
                                             MessageBubble(

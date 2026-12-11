@@ -722,13 +722,13 @@ internal fun ChatTopBar(
                                         targetState = activeAgent to activeAgentLabel,
                                         transitionSpec = {
                                             if (reducedMotion) {
-                                                fadeIn(tween(90)) togetherWith fadeOut(tween(90))
+                                                fadeIn(tween(AppMotion.Durations.MICRO)) togetherWith fadeOut(tween(AppMotion.Durations.MICRO))
                                             } else {
                                                 val dir = lastSwipeDir
-                                                (slideInHorizontally(tween(220)) { w -> (w * 0.45f * dir).toInt() } +
-                                                    fadeIn(tween(200))) togetherWith
-                                                    (slideOutHorizontally(tween(180)) { w -> (-w * 0.45f * dir).toInt() } +
-                                                        fadeOut(tween(150)))
+                                                (slideInHorizontally(tween(AppMotion.Durations.NORMAL)) { w -> (w * 0.45f * dir).toInt() } +
+                                                    fadeIn(tween(AppMotion.Durations.NORMAL))) togetherWith
+                                                    (slideOutHorizontally(tween(AppMotion.Durations.FAST)) { w -> (-w * 0.45f * dir).toInt() } +
+                                                        fadeOut(tween(AppMotion.Durations.FAST)))
                                             }
                                         },
                                         label = "swipe_capsule_agent_label"
@@ -1285,8 +1285,17 @@ private fun nativeAgentForCustomAcp(provider: ai.antigem.data.agent.acp.AcpProvi
 
 internal fun agentAmbientGlowColor(agent: ai.antigem.domain.model.AgentKind): Color = when (agent) {
     ai.antigem.domain.model.AgentKind.AGY -> Color(0xFF2DD4BF)
-    ai.antigem.domain.model.AgentKind.CODEX -> Color(0xFF6366F1)
-    ai.antigem.domain.model.AgentKind.CLAUDE -> Color(0xFFF59E0B)
-    ai.antigem.domain.model.AgentKind.OPENCODE -> Color(0xFFA855F7)
-    ai.antigem.domain.model.AgentKind.DSH -> Color(0xFF4D6BFE)
+    ai.antigem.domain.model.AgentKind.CODEX -> Color(0xFF767EFF)
+    ai.antigem.domain.model.AgentKind.CLAUDE -> Color(0xFFF5A623)
+    ai.antigem.domain.model.AgentKind.OPENCODE -> Color(0xFFB86CFF)
+    ai.antigem.domain.model.AgentKind.DSH -> Color(0xFF5C85FF)
+}
+
+/** Perceptual luminance compensation so cooler blue/violet glows feel as luminous as teal/amber in dark mode. */
+internal fun agentAmbientGlowGain(agent: ai.antigem.domain.model.AgentKind): Float = when (agent) {
+    ai.antigem.domain.model.AgentKind.DSH -> 1.22f
+    ai.antigem.domain.model.AgentKind.CODEX -> 1.18f
+    ai.antigem.domain.model.AgentKind.OPENCODE -> 1.15f
+    ai.antigem.domain.model.AgentKind.CLAUDE -> 1.00f
+    ai.antigem.domain.model.AgentKind.AGY -> 0.96f
 }

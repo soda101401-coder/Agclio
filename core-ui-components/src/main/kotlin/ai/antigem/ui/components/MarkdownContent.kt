@@ -142,7 +142,7 @@ sealed class MarkdownBlock {
     @androidx.compose.runtime.Immutable
     data class A2Ui(val json: String, val complete: Boolean) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
-    data class InteractiveUi(val htmlCode: String, val title: String = "交互式应用") : MarkdownBlock()
+    data class InteractiveUi(val htmlCode: String, val title: String = "交互式应用", val complete: Boolean = true, val filePath: String? = null) : MarkdownBlock()
     /** An ```agclio-memory block (Agent memory): shown as a chip; [complete] once its closing fence arrived. */
     @androidx.compose.runtime.Immutable
     data class MemoryChip(val body: String, val complete: Boolean) : MarkdownBlock()
@@ -205,7 +205,13 @@ fun MarkdownBlockView(
             A2UiBlockView(json = block.json, complete = block.complete, modifier = modifier)
         }
         is MarkdownBlock.InteractiveUi -> {
-            InteractiveUiView(htmlCode = block.htmlCode, title = block.title, modifier = modifier)
+            InteractiveUiView(
+                htmlCode = block.htmlCode,
+                title = block.title,
+                modifier = modifier,
+                complete = block.complete,
+                filePath = block.filePath
+            )
         }
         is MarkdownBlock.Math -> {
             NativeMathView(latex = block.latex, isDisplay = block.isDisplay, modifier = modifier)
@@ -2144,6 +2150,215 @@ fun FormattedInlineText(
     )
 }
 
+
+private enum class SemanticEmojiTone { SUCCESS, DANGER, WARNING, ACCENT, MUTED }
+
+private data class SemanticEmojiSpec(
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val tone: SemanticEmojiTone
+)
+
+private val SEMANTIC_EMOJI_REGEX = Regex(
+    "(?:\u2705|\u2611\uFE0F?|\u2714\uFE0F?|\u274C|\u2716\uFE0F?|\u26A0\uFE0F?|\u2139\uFE0F?|\uD83D\uDCA1|\u2728|\uD83D\uDCCC|\uD83D\uDCCD|\uD83D\uDD12|\uD83D\uDD10|\uD83D\uDD13|\uD83D\uDD0D|\uD83D\uDD0E)"
+)
+
+private fun resolveSemanticEmoji(raw: String): SemanticEmojiSpec? = when (raw.replace("\uFE0F", "")) {
+    "\u2705", "\u2611" -> SemanticEmojiSpec(PhosphorDuotoneIcons.CheckCircle, SemanticEmojiTone.SUCCESS)
+    "\u2714" -> SemanticEmojiSpec(PhosphorDuotoneIcons.Check, SemanticEmojiTone.SUCCESS)
+    "\u274C", "\u2716" -> SemanticEmojiSpec(PhosphorDuotoneIcons.XCircle, SemanticEmojiTone.DANGER)
+    "\u26A0" -> SemanticEmojiSpec(PhosphorDuotoneIcons.Warning, SemanticEmojiTone.WARNING)
+    "\u2139" -> SemanticEmojiSpec(PhosphorDuotoneIcons.Info, SemanticEmojiTone.ACCENT)
+    "\uD83D\uDCA1" -> SemanticEmojiSpec(PhosphorDuotoneIcons.Lightbulb, SemanticEmojiTone.WARNING)
+    "\u2728" -> SemanticEmojiSpec(PhosphorDuotoneIcons.Sparkle, SemanticEmojiTone.ACCENT)
+    "\uD83D\uDCCC", "\uD83D\uDCCD" -> SemanticEmojiSpec(PhosphorDuotoneIcons.PushPin, SemanticEmojiTone.MUTED)
+    "\uD83D\uDD12", "\uD83D\uDD10" -> SemanticEmojiSpec(PhosphorDuotoneIcons.LockSimple, SemanticEmojiTone.MUTED)
+    "\uD83D\uDD13" -> SemanticEmojiSpec(PhosphorDuotoneIcons.LockSimpleOpen, SemanticEmojiTone.MUTED)
+    "\uD83D\uDD0D", "\uD83D\uDD0E" -> SemanticEmojiSpec(PhosphorDuotoneIcons.MagnifyingGlass, SemanticEmojiTone.MUTED)
+    else -> null
+}
+
+/**
+ * Appends plain Markdown text (outside code spans/blocks), replacing common status/cue
+ * emojis with theme-consistent [DsRoundedIcons] vector glyphs via [InlineTextContent]
+ * while preserving the original characters in `alternateText` for copy/accessibility.
+ */
+private fun appendPlainTextWithSemanticIcons(
+    builder: AnnotatedString.Builder,
+    text: String,
+    inlineContentMap: MutableMap<String, InlineTextContent>,
+    muted: Boolean
+) {
+    if (text.isEmpty()) return
+    var cursor = 0
+    for (match in SEMANTIC_EMOJI_REGEX.findAll(text)) {
+        val start = match.range.first
+        if (start > cursor) {
+            builder.append(text.substring(cursor, start))
+        }
+        val raw = match.value
+        val spec = resolveSemanticEmoji(raw)
+        if (spec != null) {
+            val iconId = "sem_emoji_${inlineContentMap.size}"
+            builder.appendInlineContent(iconId, alternateText = raw)
+            inlineContentMap[iconId] = InlineTextContent(
+                placeholder = Placeholder(
+                    width = 17.sp,
+                    height = 17.sp,
+                    placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
+                )
+            ) {
+                val baseTint = when (spec.tone) {
+                    SemanticEmojiTone.SUCCESS -> AppColors.success
+                    SemanticEmojiTone.DANGER -> AppColors.danger
+                    SemanticEmojiTone.WARNING -> AppColors.warning
+                    SemanticEmojiTone.ACCENT -> MaterialTheme.colorScheme.primary
+                    SemanticEmojiTone.MUTED -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val tint = if (muted) baseTint.copy(alpha = 0.65f) else baseTint
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = spec.icon,
+                        contentDescription = raw,
+                        tint = tint,
+                        modifier = Modifier.size(15.5.dp)
+                    )
+                }
+            }
+        } else {
+            builder.append(raw)
+        }
+        cursor = match.range.last + 1
+    }
+    if (cursor < text.length) {
+        builder.append(text.substring(cursor))
+    }
+}
+
+private fun estimateFilePillWidthSp(label: String): Float {
+    var textSp = 0f
+    for (ch in label) {
+        textSp += if (ch.code < 128) 7.55f else 12.8f
+    }
+    return (textSp + 36f).coerceIn(58f, 300f)
+}
+
+private fun fileTypeIconColor(targetPath: String, isDir: Boolean, isDark: Boolean, fallback: Color): Color {
+    if (isDir) return if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+    val clean = targetPath.substringBefore('#').substringBefore('?').trimEnd('/')
+    val ext = clean.substringAfterLast('.', "").lowercase()
+    return when (ext) {
+        "kt", "kts" -> if (isDark) Color(0xFFA78BFA) else Color(0xFF7C3AED)
+        "md", "markdown", "txt", "rst" -> if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
+        "html", "htm", "xml", "svg" -> if (isDark) Color(0xFFFB923C) else Color(0xFFEA580C)
+        "css", "scss", "sass", "less" -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+        "js", "mjs", "cjs", "jsx", "ts", "tsx" -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+        "json", "yaml", "yml", "toml", "gradle", "properties" -> if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+        "py", "sh", "bash", "zsh", "rs", "go", "java", "c", "cpp", "h" -> if (isDark) Color(0xFF2DD4BF) else Color(0xFF0D9488)
+        "png", "jpg", "jpeg", "webp", "gif" -> if (isDark) Color(0xFFF472B6) else Color(0xFFDB2777)
+        else -> fallback
+    }
+}
+
+/**
+ * Renders a clickable local file/directory reference as a unified neutral full-capsule pill
+ * (`AntiGemDesign.radii.pill` + `AntiGemDesign.borders.hairline`) with a file-type-colored
+ * Phosphor Duotone icon, cleanly separating interactive file links from plain inline code.
+ * Very long paths (> 36 chars) fall back to a wrapping neutral monospace span so they never clip.
+ */
+private fun appendFilePathPill(
+    builder: AnnotatedString.Builder,
+    displayLabel: String,
+    targetPath: String,
+    isDark: Boolean,
+    muted: Boolean,
+    palette: ChatVisualPalette,
+    fileLinkHandler: FileLinkHandler?,
+    inlineContentMap: MutableMap<String, InlineTextContent>
+) {
+    val trimmed = displayLabel.trim()
+    if (trimmed.isEmpty()) return
+    val isDir = targetPath.trimEnd().endsWith("/")
+    if (trimmed.length <= 36 && !trimmed.contains('\n')) {
+        val pillId = "file_pill_${inlineContentMap.size}"
+        val widthSp = estimateFilePillWidthSp(trimmed)
+        builder.appendInlineContent(pillId, alternateText = trimmed)
+        inlineContentMap[pillId] = InlineTextContent(
+            placeholder = Placeholder(
+                width = widthSp.sp,
+                height = 20.5.sp,
+                placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
+            )
+        ) {
+            val scheme = MaterialTheme.colorScheme
+            val pillShape = RoundedCornerShape(8.dp)
+            val bg = scheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.052f)
+            val borderColor = scheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.45f)
+            val fg = if (muted) scheme.onSurface.copy(alpha = 0.72f) else scheme.onSurface
+            val baseIconTint = fileTypeIconColor(targetPath, isDir, isDark, scheme.onSurfaceVariant)
+            val iconTint = if (muted) baseIconTint.copy(alpha = 0.65f) else baseIconTint
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(pillShape)
+                        .background(bg)
+                        .border(AntiGemDesign.borders.hairline, borderColor, pillShape)
+                        .clickable {
+                            val handler = fileLinkHandler ?: ActiveFileLinkHandlerHolder.current
+                            handler?.onOpenFile?.invoke(targetPath)
+                        }
+                        .padding(horizontal = 7.dp, vertical = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.5.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isDir) PhosphorDuotoneIcons.Folder else PhosphorDuotoneIcons.FileText,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = trimmed,
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        lineHeight = 14.5.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    } else {
+        val bg = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.052f)
+        builder.pushLink(
+            LinkAnnotation.Clickable(
+                tag = targetPath,
+                linkInteractionListener = {
+                    val handler = fileLinkHandler ?: ActiveFileLinkHandlerHolder.current
+                    handler?.onOpenFile?.invoke(targetPath)
+                }
+            )
+        )
+        builder.pushStyle(
+            SpanStyle(
+                color = palette.reference(muted),
+                fontWeight = FontWeight.Medium,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 0.90.em,
+                background = bg
+            )
+        )
+        builder.append(" $trimmed ")
+        builder.pop()
+        builder.pop()
+    }
+}
+
 private fun appendFormattedContent(
     builder: AnnotatedString.Builder,
     content: String,
@@ -2207,7 +2422,7 @@ private fun buildRichAnnotatedString(
         val end = matcher.end()
 
         if (start > lastEnd) {
-            builder.append(cleanText.substring(lastEnd, start))
+            appendPlainTextWithSemanticIcons(builder, cleanText.substring(lastEnd, start), inlineContentMap, muted)
         }
 
         val fullMatch = matcher.group()
@@ -2257,27 +2472,16 @@ private fun buildRichAnnotatedString(
                     linkTitle
                 }
 
-                builder.pushLink(
-                    LinkAnnotation.Clickable(
-                        tag = linkUrl,
-                        linkInteractionListener = {
-                            val handler = fileLinkHandler ?: ActiveFileLinkHandlerHolder.current
-                            handler?.onOpenFile?.invoke(linkUrl)
-                        }
-                    )
+                appendFilePathPill(
+                    builder = builder,
+                    displayLabel = displayLabel,
+                    targetPath = linkUrl,
+                    isDark = isDark,
+                    muted = muted,
+                    palette = palette,
+                    fileLinkHandler = fileLinkHandler,
+                    inlineContentMap = inlineContentMap
                 )
-                builder.pushStyle(
-                    SpanStyle(
-                        color = palette.reference(muted),
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 0.92.em,
-                        textDecoration = TextDecoration.Underline
-                    )
-                )
-                builder.append(displayLabel)
-                builder.pop()
-                builder.pop()
             } else {
                 builder.pushLink(LinkAnnotation.Url(url = linkUrl))
                 builder.pushStyle(
@@ -2329,27 +2533,16 @@ private fun buildRichAnnotatedString(
                 val cleanPath = linkUrl.removePrefix("file://").substringBefore("#")
                 val fileName = java.io.File(cleanPath).name.ifBlank { cleanPath }
                 val displayLabel = if (linkTitle.isBlank() || linkTitle.startsWith("file://", ignoreCase = true) || linkTitle.startsWith("/")) fileName else linkTitle
-                builder.pushLink(
-                    LinkAnnotation.Clickable(
-                        tag = linkUrl,
-                        linkInteractionListener = {
-                            val handler = fileLinkHandler ?: ActiveFileLinkHandlerHolder.current
-                            handler?.onOpenFile?.invoke(linkUrl)
-                        }
-                    )
+                appendFilePathPill(
+                    builder = builder,
+                    displayLabel = displayLabel,
+                    targetPath = linkUrl,
+                    isDark = isDark,
+                    muted = muted,
+                    palette = palette,
+                    fileLinkHandler = fileLinkHandler,
+                    inlineContentMap = inlineContentMap
                 )
-                builder.pushStyle(
-                    SpanStyle(
-                        color = palette.reference(muted),
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 0.92.em,
-                        textDecoration = TextDecoration.Underline
-                    )
-                )
-                builder.append(displayLabel)
-                builder.pop()
-                builder.pop()
             } else {
                 builder.pushLink(LinkAnnotation.Url(url = linkUrl))
                 builder.pushStyle(
@@ -2409,27 +2602,16 @@ private fun buildRichAnnotatedString(
         } else if (FILE_URI_REFERENCE.matches(fullMatch) || ARTIFACT_PATH.matches(fullMatch) || PROJECT_REFERENCE.matches(fullMatch)) {
             // Bare file link
             val reference = if (FILE_URI_REFERENCE.matches(fullMatch)) trimBareWebLink(fullMatch) else fullMatch
-            builder.pushLink(
-                LinkAnnotation.Clickable(
-                    tag = reference,
-                    linkInteractionListener = {
-                        val handler = fileLinkHandler ?: ActiveFileLinkHandlerHolder.current
-                        handler?.onOpenFile?.invoke(reference)
-                    }
-                )
+            appendFilePathPill(
+                builder = builder,
+                displayLabel = reference,
+                targetPath = reference,
+                isDark = isDark,
+                muted = muted,
+                palette = palette,
+                fileLinkHandler = fileLinkHandler,
+                inlineContentMap = inlineContentMap
             )
-            builder.pushStyle(
-                SpanStyle(
-                    color = palette.reference(muted),
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 0.92.em,
-                        textDecoration = TextDecoration.Underline
-                )
-            )
-            builder.append(reference)
-            builder.pop()
-            builder.pop()
             builder.append(fullMatch.substring(reference.length))
         } else if ((fullMatch.startsWith("`") && fullMatch.endsWith("`")) || fullMatch.startsWith("<code", ignoreCase = true)) {
             // Inline code `...` or <code>...</code> with Color Swatch preview support
@@ -2448,14 +2630,16 @@ private fun buildRichAnnotatedString(
                 builder.pop()
                 builder.pop()
             } else if (isFileReference) {
-                builder.pushLink(LinkAnnotation.Clickable(tag = fileCandidate, linkInteractionListener = {
-                    (fileLinkHandler ?: ActiveFileLinkHandlerHolder.current)?.onOpenFile?.invoke(fileCandidate)
-                }))
-                builder.pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = palette.reference(muted),
-                    textDecoration = TextDecoration.Underline))
-                builder.append(fileCandidate)
-                builder.pop()
-                builder.pop()
+                appendFilePathPill(
+                    builder = builder,
+                    displayLabel = fileCandidate,
+                    targetPath = fileCandidate,
+                    isDark = isDark,
+                    muted = muted,
+                    palette = palette,
+                    fileLinkHandler = fileLinkHandler,
+                    inlineContentMap = inlineContentMap
+                )
             } else if (parsedColor != null) {
                 val swatchId = "color_swatch_${inlineContentMap.size}"
                 builder.appendInlineContent(swatchId, alternateText = "● ")
@@ -2646,7 +2830,7 @@ private fun buildRichAnnotatedString(
     }
 
     if (lastEnd < cleanText.length) {
-        builder.append(cleanText.substring(lastEnd))
+        appendPlainTextWithSemanticIcons(builder, cleanText.substring(lastEnd), inlineContentMap, muted)
     }
 
     if (globalStrikethrough) {
@@ -3066,8 +3250,8 @@ fun parseMarkdownBlocks(
             } else if (StemKind.fromLang(lang) != null && i < lines.size) {
                 // only once the closing ``` arrived: a block still streaming in stays code (no TeX run per token)
                 addSpecial(MarkdownBlock.Stem(kind = StemKind.fromLang(lang)!!, code = codeLines.joinToString("\n").trim()))
-            } else if (lang.equals("interactive_ui", ignoreCase = true) || lang.equals("interactive_app", ignoreCase = true) || lang.equals("html_app", ignoreCase = true) || lang.equals("canvas_app", ignoreCase = true) || lang.equals("widget", ignoreCase = true) || lang.equals("ui", ignoreCase = true) || lang.equals("mini_app", ignoreCase = true)) {
-                addSpecial(MarkdownBlock.InteractiveUi(htmlCode = codeLines.joinToString("\n").trim()))
+            } else if (lang.equals("interactive_ui", ignoreCase = true) || lang.equals("interactive_app", ignoreCase = true) || lang.equals("html_app", ignoreCase = true) || lang.equals("canvas_app", ignoreCase = true) || lang.equals("live_preview", ignoreCase = true) || lang.equals("html_preview", ignoreCase = true) || lang.equals("widget", ignoreCase = true) || lang.equals("ui", ignoreCase = true) || lang.equals("mini_app", ignoreCase = true)) {
+                addSpecial(MarkdownBlock.InteractiveUi(htmlCode = codeLines.joinToString("\n").trim(), complete = i < lines.size))
             } else {
                 addSpecial(MarkdownBlock.Code(language = lang, code = codeLines.joinToString("\n")))
             }

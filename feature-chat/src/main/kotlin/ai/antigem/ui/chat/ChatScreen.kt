@@ -2508,8 +2508,13 @@ fun ChatScreen(
                 )
                 val topAmbientGlowColor by animateColorAsState(
                     targetValue = agentAmbientGlowColor(topBarActiveAgent),
-                    animationSpec = if (AntiGemDesign.reducedMotion) androidx.compose.animation.core.snap() else tween(420),
+                    animationSpec = if (AntiGemDesign.reducedMotion) androidx.compose.animation.core.snap() else tween(AppMotion.Durations.SLOW),
                     label = "chat_top_ambient_glow"
+                )
+                val topAmbientGlowGain by animateFloatAsState(
+                    targetValue = agentAmbientGlowGain(topBarActiveAgent),
+                    animationSpec = if (AntiGemDesign.reducedMotion) androidx.compose.animation.core.snap() else tween(AppMotion.Durations.SLOW),
+                    label = "chat_top_ambient_glow_gain"
                 )
                 DsMaterialHost {
                     Box(
@@ -2525,21 +2530,12 @@ fun ChatScreen(
                                     .align(Alignment.TopCenter)
                             ) {
                                 val cx = size.width * 0.5f + smoothTopCapsuleDragPx * 0.65f
-                                val radius = minOf(size.width * 0.68f, size.height * 0.92f).coerceAtLeast(1f)
-                                val peakAlpha = if (isDarkTheme) 0.16f else 0.10f
-                                val midAlpha = if (isDarkTheme) 0.06f else 0.035f
-                                val tailAlpha = if (isDarkTheme) 0.015f else 0.008f
-                                drawRect(
-                                    brush = Brush.radialGradient(
-                                        colorStops = arrayOf(
-                                            0.0f to topAmbientGlowColor.copy(alpha = peakAlpha),
-                                            0.38f to topAmbientGlowColor.copy(alpha = midAlpha),
-                                            0.72f to topAmbientGlowColor.copy(alpha = tailAlpha),
-                                            1.0f to Color.Transparent
-                                        ),
-                                        center = Offset(cx, 0f),
-                                        radius = radius
-                                    )
+                                drawTopAmbientGlow(
+                                    glowColor = topAmbientGlowColor,
+                                    lumaGain = topAmbientGlowGain,
+                                    isDarkTheme = isDarkTheme,
+                                    cx = cx,
+                                    glowHeightPx = size.height
                                 )
                             }
                         }
@@ -2558,22 +2554,12 @@ fun ChatScreen(
                                             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                                     ) {
                                         val cx = size.width * 0.5f + smoothTopCapsuleDragPx * 0.65f
-                                        val glowHeightPx = 320.dp.toPx()
-                                        val radius = minOf(size.width * 0.68f, glowHeightPx * 0.92f).coerceAtLeast(1f)
-                                        val peakAlpha = if (isDarkTheme) 0.16f else 0.10f
-                                        val midAlpha = if (isDarkTheme) 0.06f else 0.035f
-                                        val tailAlpha = if (isDarkTheme) 0.015f else 0.008f
-                                        drawRect(
-                                            brush = Brush.radialGradient(
-                                                colorStops = arrayOf(
-                                                    0.0f to topAmbientGlowColor.copy(alpha = peakAlpha),
-                                                    0.38f to topAmbientGlowColor.copy(alpha = midAlpha),
-                                                    0.72f to topAmbientGlowColor.copy(alpha = tailAlpha),
-                                                    1.0f to Color.Transparent
-                                                ),
-                                                center = Offset(cx, 0f),
-                                                radius = radius
-                                            )
+                                        drawTopAmbientGlow(
+                                            glowColor = topAmbientGlowColor,
+                                            lumaGain = topAmbientGlowGain,
+                                            isDarkTheme = isDarkTheme,
+                                            cx = cx,
+                                            glowHeightPx = 320.dp.toPx()
                                         )
                                         drawRect(
                                             brush = Brush.verticalGradient(
@@ -3064,3 +3050,46 @@ internal fun resolveChatFileLink(path: String, workspaceUri: String?, home: Stri
     return "/" + parts.joinToString("/")
 }
 
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTopAmbientGlow(
+    glowColor: Color,
+    lumaGain: Float,
+    isDarkTheme: Boolean,
+    cx: Float,
+    glowHeightPx: Float
+) {
+    val gain = if (isDarkTheme) lumaGain else 1f
+    val cy = 18.dp.toPx()
+    val radius = minOf(size.width * 0.68f, glowHeightPx * 0.92f).coerceAtLeast(1f)
+    val peakAlpha = ((if (isDarkTheme) 0.26f else 0.15f) * gain).coerceAtMost(1f)
+    val midAlpha = ((if (isDarkTheme) 0.11f else 0.06f) * gain).coerceAtMost(1f)
+    val tailAlpha = ((if (isDarkTheme) 0.025f else 0.012f) * gain).coerceAtMost(1f)
+    drawRect(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.0f to glowColor.copy(alpha = peakAlpha),
+                0.38f to glowColor.copy(alpha = midAlpha),
+                0.72f to glowColor.copy(alpha = tailAlpha),
+                1.0f to Color.Transparent
+            ),
+            center = Offset(cx, cy),
+            radius = radius
+        )
+    )
+    // Inner optical core highlight tucked behind the top capsule for crisp luminosity without muting body contrast.
+    val coreColor = androidx.compose.ui.graphics.lerp(glowColor, Color.White, 0.22f)
+    val coreGain = if (isDarkTheme) lumaGain.coerceAtMost(1.15f) else 1f
+    val coreAlpha = ((if (isDarkTheme) 0.15f else 0.08f) * coreGain).coerceAtMost(1f)
+    val coreRadius = (radius * 0.45f).coerceAtLeast(1f)
+    val coreCy = cy + 6.dp.toPx()
+    drawRect(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.0f to coreColor.copy(alpha = coreAlpha),
+                0.55f to coreColor.copy(alpha = coreAlpha * 0.28f),
+                1.0f to Color.Transparent
+            ),
+            center = Offset(cx, coreCy),
+            radius = coreRadius
+        )
+    )
+}

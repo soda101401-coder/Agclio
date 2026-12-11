@@ -765,7 +765,4 @@
     <string name="project_context_path_copied">已复制</string>
     <string name="workspace_folder_create_agents_md">同时创建项目指令（AGENTS.md）</string>
     <string name="workspace_folder_agents_md_placeholder">可选：输入该项目的初始指令（留空生成基础模板）…</string>
-    <string name="agclio_a2ui_renderer_title">A2UI 渲染引擎</string>
-    <string name="agclio_a2ui_renderer_native">原生</string>
-    <string name="agclio_a2ui_renderer_web">网页</string>
 </resources>

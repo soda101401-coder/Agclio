@@ -119,6 +119,10 @@
     <string name="git_clone_dialog_no_repositories">"没有仓库。"</string>
     <string name="git_clone_dialog_no_repository_matches">"没有仓库匹配“%1$s”。"</string>
     <string name="interactive_ui_view_app">"应用程序"</string>
+    <string name="interactive_ui_view_live_badge">"实时"</string>
+    <string name="interactive_ui_view_waiting_local_file">"等待本地文件：%1$s"</string>
+    <string name="interactive_ui_view_copy_error">"复制报错"</string>
+    <string name="interactive_ui_view_copied_error">"已复制报错信息"</string>
     <string name="interactive_ui_view_restart_app">"重新启动应用程序"</string>
     <string name="interactive_ui_view_open_fullscreen">"打开全屏"</string>
     <string name="interactive_ui_view_exit_fullscreen">"退出全屏"</string>

@@ -119,6 +119,10 @@
     <string name="git_clone_dialog_no_repositories">"No repositories."</string>
     <string name="git_clone_dialog_no_repository_matches">"No repository matches \"%1$s\"."</string>
     <string name="interactive_ui_view_app">"App"</string>
+    <string name="interactive_ui_view_live_badge">"Live"</string>
+    <string name="interactive_ui_view_waiting_local_file">"Waiting for local file: %1$s"</string>
+    <string name="interactive_ui_view_copy_error">"Copy error"</string>
+    <string name="interactive_ui_view_copied_error">"Error copied"</string>
     <string name="interactive_ui_view_restart_app">"Restart App"</string>
     <string name="interactive_ui_view_open_fullscreen">"Open Fullscreen"</string>
     <string name="interactive_ui_view_exit_fullscreen">"Exit Fullscreen"</string>

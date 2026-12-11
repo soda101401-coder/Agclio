@@ -1,63 +1,285 @@
 package ai.antigem.ui.components
 
-import ai.antigem.ui.designsystem.DsIconButton
-
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
-import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsButtonSize
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.dsHighContrastFill
+import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import android.os.FileObserver
+import android.os.Handler
+import android.os.Looper
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
-import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import ai.antigem.theme.isAppInDarkTheme
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
 
-class InteractiveUiJsBridge(
+internal data class InteractiveUiSpec(
+    val htmlCode: String,
+    val title: String,
+    val filePath: String? = null
+)
+
+private val interactiveSpecJson = Json { ignoreUnknownKeys = true; isLenient = true }
+private val htmlTitleRegex = Regex("<title>\\s*([^<]{1,80})\\s*</title>", RegexOption.IGNORE_CASE)
+private val watchedAssetExts = setOf("html", "htm", "css", "js", "mjs", "svg", "json")
+
+/**
+ * Parses either raw inline HTML or a local file-binding directive (`file: /path/to/index.html`
+ * or `{"file": "/path/to/index.html", "title": "..."}`) and extracts a clean display title.
+ */
+internal fun parseInteractiveUiSpec(raw: String, fallbackTitle: String = "交互式应用"): InteractiveUiSpec {
+    val trimmed = raw.trim()
+    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+        val obj = runCatching { interactiveSpecJson.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
+        val file = obj?.get("file")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            ?: obj?.get("path")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        if (file != null) {
+            val customTitle = obj["title"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            return InteractiveUiSpec(
+                htmlCode = "",
+                title = customTitle ?: File(file).name.ifBlank { fallbackTitle },
+                filePath = file
+            )
+        }
+    }
+    val lines = trimmed.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    if (lines.size in 1..2 && lines.first().startsWith("file:", ignoreCase = true)) {
+        val path = lines.first().substringAfter(':').trim().trim('"', '\'')
+        val customTitle = lines.getOrNull(1)
+            ?.takeIf { it.startsWith("title:", ignoreCase = true) }
+            ?.substringAfter(':')?.trim()?.trim('"', '\'')
+        if (path.isNotEmpty()) {
+            return InteractiveUiSpec(
+                htmlCode = "",
+                title = customTitle ?: File(path).name.ifBlank { fallbackTitle },
+                filePath = path
+            )
+        }
+    }
+    val extractedTitle = if (fallbackTitle == "交互式应用") {
+        htmlTitleRegex.find(trimmed)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackTitle
+    } else {
+        fallbackTitle
+    }
+    return InteractiveUiSpec(htmlCode = raw, title = extractedTitle, filePath = null)
+}
+
+internal class InteractiveUiJsBridge(
     private val context: Context,
     private val onToast: (String) -> Unit
 ) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    var onHeight: ((Int) -> Unit)? = null
+    var onError: ((String) -> Unit)? = null
+
     @JavascriptInterface
     fun showToast(message: String) {
-        onToast(message)
+        mainHandler.post { onToast(message) }
     }
 
     @JavascriptInterface
     fun copyToClipboard(text: String) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = ClipData.newPlainText("Interactive UI", text)
-        clipboard.setPrimaryClip(clip)
-        onToast("已复制到剪贴板")
+        mainHandler.post {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = ClipData.newPlainText("Interactive UI", text)
+            clipboard.setPrimaryClip(clip)
+            onToast("已复制到剪贴板")
+        }
     }
+
+    @JavascriptInterface
+    fun onHeight(px: Int) {
+        if (px > 0) {
+            mainHandler.post { onHeight?.invoke(px) }
+        }
+    }
+
+    @JavascriptInterface
+    fun onError(message: String) {
+        val clean = message.trim()
+        if (clean.isNotEmpty()) {
+            mainHandler.post { onError?.invoke(clean) }
+        }
+    }
+}
+
+private class InteractiveWebPageView(
+    context: Context,
+    onToast: (String) -> Unit
+) : WebView(context) {
+    val bridge = InteractiveUiJsBridge(context, onToast)
+}
+
+/**
+ * Injects a lightweight ResizeObserver + runtime error bridge into both full HTML documents
+ * and HTML fragments so inline cards size cleanly to content without nested scroll fighting.
+ */
+internal fun buildInteractiveDocument(htmlCode: String, isDark: Boolean): String {
+    val primaryHex = if (isDark) "#60A5FA" else "#2563EB"
+    val bgHex = if (isDark) "#18181B" else "#FFFFFF"
+    val textHex = if (isDark) "#F4F4F5" else "#111827"
+    val cardBgHex = if (isDark) "#232328" else "#F8FAFC"
+    val borderHex = if (isDark) "#2E2E35" else "#E5E7EB"
+
+    val bridgeScript = """
+        <script>
+        (function(){
+          var lastH = 0;
+          function report(){
+            try {
+              var b = document.body, e = document.documentElement;
+              var h = Math.max(b ? b.scrollHeight : 0, b ? b.offsetHeight : 0, e ? e.scrollHeight : 0);
+              if (h > 0 && Math.abs(h - lastH) >= 2 && window.antiGemini && window.antiGemini.onHeight) {
+                lastH = h;
+                window.antiGemini.onHeight(Math.ceil(h));
+              }
+            } catch(_) {}
+          }
+          window.__agclioReportHeight = report;
+          window.addEventListener('error', function(ev){
+            try { if (window.antiGemini && window.antiGemini.onError) window.antiGemini.onError(ev.message || 'Script error'); } catch(_) {}
+          });
+          window.addEventListener('unhandledrejection', function(ev){
+            try {
+              var r = ev.reason;
+              var msg = (r && r.message) ? r.message : String(r || 'Promise rejection');
+              if (window.antiGemini && window.antiGemini.onError) window.antiGemini.onError(msg);
+            } catch(_) {}
+          });
+          window.addEventListener('load', function(){ report(); setTimeout(report, 120); setTimeout(report, 400); });
+          document.addEventListener('DOMContentLoaded', function(){
+            report();
+            if (typeof ResizeObserver !== 'undefined' && document.body) {
+              new ResizeObserver(function(){ report(); }).observe(document.body);
+            }
+            if (typeof MutationObserver !== 'undefined' && document.body) {
+              new MutationObserver(function(){ report(); }).observe(document.body, { childList: true, subtree: true, attributes: true });
+            }
+          });
+        })();
+        </script>
+    """.trimIndent()
+
+    val trimmed = htmlCode.trimStart()
+    val isFullDoc = trimmed.startsWith("<!DOCTYPE", ignoreCase = true) ||
+        trimmed.startsWith("<html", ignoreCase = true)
+
+    if (isFullDoc) {
+        val headCloseIdx = htmlCode.indexOf("</head>", ignoreCase = true)
+        return if (headCloseIdx >= 0) {
+            htmlCode.substring(0, headCloseIdx) + "\n$bridgeScript\n" + htmlCode.substring(headCloseIdx)
+        } else {
+            "$bridgeScript\n$htmlCode"
+        }
+    }
+
+    return """
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes">
+            <style>
+                :root {
+                    --primary: $primaryHex;
+                    --bg: $bgHex;
+                    --text: $textHex;
+                    --card-bg: $cardBgHex;
+                    --border: $borderHex;
+                }
+                * { box-sizing: border-box; margin: 0; padding: 0; }
+                html, body {
+                    background-color: var(--bg);
+                    color: var(--text);
+                    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+                    width: 100%;
+                    overflow-x: hidden;
+                }
+                body { padding: 14px; }
+                button, input, select, textarea { font-family: inherit; }
+            </style>
+            $bridgeScript
+        </head>
+        <body>
+            $htmlCode
+        </body>
+        </html>
+    """.trimIndent()
+}
+
+private fun computeDirectorySignature(target: File): Long {
+    var sig = if (target.isFile) target.lastModified() xor (target.length() shl 16) else -1L
+    val parent = target.parentFile ?: return sig
+    val siblings = parent.listFiles() ?: return sig
+    for (f in siblings) {
+        if (f.isFile && f.extension.lowercase() in watchedAssetExts) {
+            sig = sig * 31L + (f.lastModified() xor f.length())
+        }
+    }
+    return sig
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -65,266 +287,332 @@ class InteractiveUiJsBridge(
 fun InteractiveUiView(
     htmlCode: String,
     title: String = "交互式应用",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    complete: Boolean = true,
+    filePath: String? = null
 ) {
+    if (!complete) {
+        A2UiAppCard(modifier) {
+            Box(Modifier.padding(AntiGemDesign.spacing.md)) {
+                DsLoadingRow(label = stringResource(R.string.a2ui_loading))
+            }
+        }
+        return
+    }
+
+    val spec = remember(htmlCode, title, filePath) {
+        if (!filePath.isNullOrBlank()) {
+            InteractiveUiSpec(htmlCode = htmlCode, title = title, filePath = filePath)
+        } else {
+            parseInteractiveUiSpec(htmlCode, title)
+        }
+    }
+
     val context = LocalContext.current
     val isDark = isAppInDarkTheme()
+    val scheme = MaterialTheme.colorScheme
     var isFullscreen by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableStateOf(0) } // 0 = App, 1 = Code
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Preview, 1 = Code
     var reloadKey by remember { mutableIntStateOf(0) }
-    var isCopied by remember { mutableStateOf(false) }
+    var runtimeError by remember(spec.filePath, htmlCode) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(isCopied) {
-        if (isCopied) {
-            delay(2000)
-            isCopied = false
+    // Zero-token local file watcher (FileObserver + mtime fallback for FUSE/PRoot mounts)
+    var watchedHtml by remember(spec.filePath) { mutableStateOf<String?>(null) }
+    var fileMissing by remember(spec.filePath) { mutableStateOf(false) }
+    var fileTick by remember(spec.filePath) { mutableIntStateOf(0) }
+
+    val watchedFile = remember(spec.filePath) { spec.filePath?.let(::File) }
+    if (watchedFile != null) {
+        DisposableEffect(watchedFile.absolutePath) {
+            val parent = watchedFile.parentFile
+            val observer: FileObserver? = if (parent != null && parent.isDirectory) {
+                val mask = FileObserver.CLOSE_WRITE or FileObserver.MODIFY or FileObserver.MOVED_TO or FileObserver.CREATE
+                val onFsEvent: (String?) -> Unit = { name ->
+                    val ext = name?.substringAfterLast('.', "")?.lowercase().orEmpty()
+                    if (name == null || name == watchedFile.name || ext in watchedAssetExts) {
+                        Handler(Looper.getMainLooper()).post { fileTick++ }
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    object : FileObserver(parent, mask) {
+                        override fun onEvent(event: Int, path: String?) = onFsEvent(path)
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    object : FileObserver(parent.absolutePath, mask) {
+                        override fun onEvent(event: Int, path: String?) = onFsEvent(path)
+                    }
+                }.apply { runCatching { startWatching() } }
+            } else null
+
+            onDispose {
+                runCatching { observer?.stopWatching() }
+            }
+        }
+
+        // Periodic mtime fallback (1.2s) for bind-mounted Linux/PRoot workspaces where inotify may not cross mounts
+        LaunchedEffect(watchedFile.absolutePath) {
+            var lastSig = withContext(Dispatchers.IO) { computeDirectorySignature(watchedFile) }
+            while (true) {
+                delay(1200)
+                val sig = withContext(Dispatchers.IO) { computeDirectorySignature(watchedFile) }
+                if (sig != lastSig) {
+                    lastSig = sig
+                    fileTick++
+                }
+            }
+        }
+
+        LaunchedEffect(watchedFile.absolutePath, fileTick, reloadKey) {
+            if (fileTick > 0) delay(180) // debounce rapid multi-file saves
+            val loaded = withContext(Dispatchers.IO) {
+                if (watchedFile.isFile && watchedFile.canRead()) {
+                    runCatching { watchedFile.readText(Charsets.UTF_8) }.getOrNull()
+                } else null
+            }
+            if (loaded != null) {
+                fileMissing = false
+                watchedHtml = loaded
+                runtimeError = null
+            } else {
+                fileMissing = true
+            }
         }
     }
 
-    val primaryHex = if (isDark) "#E07A5F" else "#D97757"
-    val bgHex = if (isDark) "#1E1E1E" else "#F7F7F8"
-    val textHex = if (isDark) "#ECECF1" else "#1A1A1A"
-    val cardBgHex = if (isDark) "#2A2A2A" else "#FFFFFF"
-    val borderHex = if (isDark) "#3A3A3A" else "#E5E5E5"
-
-    val fullHtml = remember(htmlCode, isDark, reloadKey) {
-        if (htmlCode.trimStart().startsWith("<!DOCTYPE", ignoreCase = true) ||
-            htmlCode.trimStart().startsWith("<html", ignoreCase = true)
-        ) {
-            htmlCode
-        } else {
-            """
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <meta charset="UTF-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes">
-                <style>
-                    :root {
-                        --primary: $primaryHex;
-                        --bg: $bgHex;
-                        --text: $textHex;
-                        --card-bg: $cardBgHex;
-                        --border: $borderHex;
-                    }
-                    * { box-sizing: border-box; margin: 0; padding: 0; }
-                    body {
-                        background-color: var(--bg);
-                        color: var(--text);
-                        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-                        padding: 12px;
-                        display: flex;
-                        flex-direction: column;
-                        align-items: center;
-                        justify-content: center;
-                        min-height: 100vh;
-                    }
-                    button, input, select, textarea {
-                        font-family: inherit;
-                    }
-                </style>
-            </head>
-            <body>
-                $htmlCode
-            </body>
-            </html>
-            """.trimIndent()
-        }
+    val effectiveRawHtml = watchedHtml ?: spec.htmlCode
+    val baseUrl = remember(watchedFile) {
+        val dir = watchedFile?.parentFile
+        if (dir != null) "file://${dir.absolutePath}/" else "https://antigravity.local/"
+    }
+    val allowLocalFileAccess = watchedFile != null
+    val fullHtml = remember(effectiveRawHtml, isDark) {
+        if (effectiveRawHtml.isBlank()) "" else buildInteractiveDocument(effectiveRawHtml, isDark)
     }
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-    ) {
+    A2UiAppCard(modifier) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Header Bar
+            // Clean minimal header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Icon(
                         imageVector = DsRoundedIcons.Touch,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(17.dp)
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = spec.title,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Tab Selector: App vs Code
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .padding(2.dp)
-                    ) {
-                        Box(
+                    if (watchedFile != null && !fileMissing) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (selectedTab == 0) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
-                                .clickable { selectedTab = 0 }
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                                .background(AppColors.successContainer)
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
-                            Text(
-                                text = stringResource(R.string.interactive_ui_view_app),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selectedTab == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(AppColors.success)
                             )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (selectedTab == 1) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
-                                .clickable { selectedTab = 1 }
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
                             Text(
-                                text = stringResource(R.string.code_block_code),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selectedTab == 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                text = stringResource(R.string.interactive_ui_view_live_badge),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = AppColors.success
                             )
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.width(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    // Compact segmented toggle: App vs Code (no noisy press ripple)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                            .background(scheme.surfaceVariant.copy(alpha = 0.6f))
+                            .padding(2.dp)
+                    ) {
+                        listOf(
+                            stringResource(R.string.interactive_ui_view_app),
+                            stringResource(R.string.code_block_code)
+                        ).forEachIndexed { idx, label ->
+                            val active = selectedTab == idx
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                                    .background(if (active) dsHighContrastFill() else Color.Transparent)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { selectedTab = idx }
+                                    .padding(horizontal = 9.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (active) dsOnHighContrastFill() else scheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
 
-                    // Reload Button
                     DsIconButton(
                         icon = DsRoundedIcons.Refresh,
                         label = stringResource(R.string.interactive_ui_view_restart_app),
-                        onClick = { reloadKey++ },
+                        onClick = {
+                            runtimeError = null
+                            reloadKey++
+                        },
                         modifier = Modifier.size(28.dp),
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                        tint = scheme.onSurfaceVariant,
                         iconSize = 15.dp
                     )
 
-                    // Fullscreen / Expand Button
                     DsIconButton(
                         icon = DsRoundedIcons.Fullscreen,
                         label = stringResource(R.string.interactive_ui_view_open_fullscreen),
                         onClick = { isFullscreen = true },
                         modifier = Modifier.size(28.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        iconSize = 18.dp
+                        tint = scheme.onSurfaceVariant,
+                        iconSize = 17.dp
                     )
                 }
             }
 
-            // Body Area
-            if (selectedTab == 0) {
-                // Interactive Web App Canvas
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 220.dp, max = 420.dp)
-                ) {
-                    key(reloadKey, isDark) {
-                        // kept alive while the chat is open (ChatWebViewCache): scrolling back keeps the app's state
-                        KeptWebView(
-                            part = "app",
-                            factory = { ctx ->
-                                WebView(ctx).apply {
-                                    setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-                                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                                    settings.apply {
-                                        javaScriptEnabled = true
-                                        domStorageEnabled = true
-                                        loadWithOverviewMode = true
-                                        useWideViewPort = true
-                                        builtInZoomControls = false
-                                        displayZoomControls = false
-                                        cacheMode = WebSettings.LOAD_NO_CACHE
-                                    }
-                                    webChromeClient = WebChromeClient()
-                                    webViewClient = object : WebViewClient() {
-                                        // a dead renderer would otherwise crash the app
-                                        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                                            ChatWebViewCache.onRendererGone(view)
-                                            return true
-                                        }
-                                    }
-                                    addJavascriptInterface(
-                                        InteractiveUiJsBridge(ctx) { msg ->
-                                            AppToastHelper.showToast(msg)
-                                        },
-                                        "antiGemini"
-                                    )
-                                }
-                            },
-                            update = { view ->
-                                // load only when the page changed (a kept view comes back with its page running)
-                                val pageKey = "$reloadKey:$isDark:${fullHtml.hashCode()}:${fullHtml.length}"
-                                if (view.tag != pageKey) {
-                                    view.tag = pageKey
-                                    view.loadDataWithBaseURL("https://antigravity.local/", fullHtml, "text/html", "UTF-8", null)
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
+            DsHairlineDivider()
+
+            if (fileMissing && watchedFile != null) {
+                Text(
+                    text = stringResource(R.string.interactive_ui_view_waiting_local_file, watchedFile.name),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp)
+                )
+            } else if (selectedTab == 0) {
+                if (fullHtml.isBlank()) {
+                    Box(Modifier.padding(AntiGemDesign.spacing.md)) {
+                        DsLoadingRow(label = stringResource(R.string.a2ui_loading))
                     }
+                } else {
+                    InteractiveWebCanvas(
+                        html = fullHtml,
+                        baseUrl = baseUrl,
+                        allowFileAccess = allowLocalFileAccess,
+                        reloadKey = reloadKey * 31 + fileTick,
+                        isDark = isDark,
+                        fill = false,
+                        onError = { runtimeError = it }
+                    )
                 }
             } else {
-                // Source Code Inspector
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    CodeBlock(code = htmlCode, language = "html")
+                Box(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                    CodeBlock(code = effectiveRawHtml, language = "html")
+                }
+            }
+
+            runtimeError?.let { err ->
+                DsHairlineDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(AppColors.dangerContainer.copy(alpha = 0.65f))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = DsRoundedIcons.Error,
+                        contentDescription = null,
+                        tint = AppColors.danger,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = err,
+                        fontSize = 12.sp,
+                        color = AppColors.danger,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DsButton(
+                        text = stringResource(R.string.interactive_ui_view_copy_error),
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Preview Error", err))
+                            AppToastHelper.showToast(context.getString(R.string.interactive_ui_view_copied_error))
+                        },
+                        kind = DsButtonKind.TEXT,
+                        size = DsButtonSize.COMPACT
+                    )
                 }
             }
         }
     }
 
-    // Fullscreen Immersive Dialog for Games & Large Apps
-    if (isFullscreen) {
-        // ui-native: full-screen immersive interactive app modal window
+    // Fullscreen Canvas Dialog (shares live file-watch reloads and avoids spurious reloads on recomposition)
+    if (isFullscreen && fullHtml.isNotBlank()) {
+        // ui-native: full-screen immersive interactive preview window
         Dialog(
             onDismissRequest = { isFullscreen = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
-                color = MaterialTheme.colorScheme.background
+                color = scheme.background
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Fullscreen Top Bar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .background(scheme.surface)
                             .statusBarsPadding()
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Icon(
                                 imageVector = DsRoundedIcons.Touch,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = title,
+                                text = spec.title,
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
@@ -332,55 +620,107 @@ fun InteractiveUiView(
                             DsIconButton(
                                 icon = DsRoundedIcons.Refresh,
                                 label = stringResource(R.string.interactive_ui_view_restart_app),
-                                onClick = { reloadKey++ },
-                                tint = MaterialTheme.colorScheme.onSurface
+                                onClick = {
+                                    runtimeError = null
+                                    reloadKey++
+                                },
+                                tint = scheme.onSurface
                             )
                             DsIconButton(
                                 icon = DsRoundedIcons.FullscreenExit,
                                 label = stringResource(R.string.interactive_ui_view_exit_fullscreen),
                                 onClick = { isFullscreen = false },
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = scheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    // Fullscreen WebView Canvas
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        key(reloadKey, isDark) {
-                            AndroidView(
-                                factory = { ctx ->
-                                    WebView(ctx).apply {
-                                        setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-                                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                                        settings.apply {
-                                            javaScriptEnabled = true
-                                            domStorageEnabled = true
-                                            loadWithOverviewMode = true
-                                            useWideViewPort = true
-                                            builtInZoomControls = true
-                                            displayZoomControls = false
-                                            cacheMode = WebSettings.LOAD_NO_CACHE
-                                        }
-                                        webChromeClient = WebChromeClient()
-                                        webViewClient = WebViewClient()
-                                        addJavascriptInterface(
-                                            InteractiveUiJsBridge(ctx) { msg ->
-                                                AppToastHelper.showToast(msg)
-                                            },
-                                            "antiGemini"
-                                        )
-                                        loadDataWithBaseURL("https://antigravity.local/", fullHtml, "text/html", "UTF-8", null)
-                                    }
-                                },
-                                update = { view ->
-                                    view.loadDataWithBaseURL("https://antigravity.local/", fullHtml, "text/html", "UTF-8", null)
-                                },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
+                    DsHairlineDivider()
+
+                    InteractiveWebCanvas(
+                        html = fullHtml,
+                        baseUrl = baseUrl,
+                        allowFileAccess = allowLocalFileAccess,
+                        reloadKey = reloadKey * 31 + fileTick,
+                        isDark = isDark,
+                        fill = true,
+                        onError = { runtimeError = it },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun InteractiveWebCanvas(
+    html: String,
+    baseUrl: String,
+    allowFileAccess: Boolean,
+    reloadKey: Int,
+    isDark: Boolean,
+    fill: Boolean,
+    onError: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val kept = !fill
+    val cache = LocalChatWebViewCache.current
+    val slot = if (kept) keptWebViewSlot("interactive_ui") else null
+    var heightDp by remember(slot) { mutableIntStateOf(slot?.let { cache?.height(it) } ?: 240) }
+    val onHeight: (Int) -> Unit = { px ->
+        heightDp = px.coerceIn(140, 520)
+        if (slot != null) cache?.setHeight(slot, heightDp)
+    }
+
+    key(isDark) {
+        KeptWebView(
+            part = "interactive_ui",
+            keep = kept,
+            factory = { ctx ->
+                InteractiveWebPageView(ctx) { msg ->
+                    AppToastHelper.showToast(msg)
+                }.apply {
+                    setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    isVerticalScrollBarEnabled = fill
+                    isHorizontalScrollBarEnabled = false
+                    settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        loadWithOverviewMode = true
+                        useWideViewPort = true
+                        builtInZoomControls = fill
+                        displayZoomControls = false
+                        cacheMode = WebSettings.LOAD_NO_CACHE
+                        this.allowFileAccess = allowFileAccess
+                        allowContentAccess = false
+                    }
+                    webChromeClient = WebChromeClient()
+                    webViewClient = object : WebViewClient() {
+                        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                            ChatWebViewCache.onRendererGone(view)
+                            return true
+                        }
+                    }
+                    addJavascriptInterface(this.bridge, "antiGemini")
+                }
+            },
+            update = { view ->
+                (view as? InteractiveWebPageView)?.bridge?.let {
+                    it.onHeight = onHeight
+                    it.onError = onError
+                }
+                val pageKey = "$reloadKey:$isDark:$baseUrl:${html.hashCode()}:${html.length}"
+                if (view.tag != pageKey) {
+                    view.tag = pageKey
+                    view.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
+                } else if (!fill) {
+                    view.evaluateJavascript("try{window.__agclioReportHeight&&window.__agclioReportHeight();}catch(e){}", null)
+                }
+            },
+            modifier = if (fill) modifier.fillMaxSize() else modifier.fillMaxWidth().height(heightDp.dp)
+        )
     }
 }

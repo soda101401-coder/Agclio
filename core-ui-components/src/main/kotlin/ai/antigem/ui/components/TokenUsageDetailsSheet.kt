@@ -83,7 +83,7 @@ internal fun ReplyUsageLink(
             imageVector = DsRoundedIcons.Usage,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(DsRoundedIcons.messageSize)
         )
         Text(
             text = duration.ifBlank { stringResource(R.string.reply_usage_short) },

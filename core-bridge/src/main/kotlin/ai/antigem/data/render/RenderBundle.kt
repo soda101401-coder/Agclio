@@ -40,7 +40,7 @@ enum class RenderComponent(
     val version: String,
     val fromBundle: Boolean
 ) {
-    A2UI("a2ui", "A2UI v1.0", "```a2ui blocks: official A2UI v1.0 protocol (switchable between Native Compose and WebUI)", "A2UI v1.0", "1.0", false),
+    A2UI("a2ui", "A2UI v1.0", "```a2ui blocks: official A2UI v1.0 protocol (rendered natively in Jetpack Compose)", "A2UI v1.0", "1.0", false),
     CHEM("chem", "Chemical equations", "\\ce{…} reactions and formulas inside \$…\$, drawn natively", "mhchem syntax", "built in", false),
     SMILES("smiles", "Molecule structures", "```smiles blocks: 2D structures from SMILES strings", "SmilesDrawer", "2.4.1", true),
     FUNCTION_PLOT("functionplot", "Function plots", "```functionplot blocks: graphs, derivatives, tangents, areas", "function-plot", "1.26.0", true),
@@ -54,18 +54,6 @@ enum class RenderComponent(
  * Settings → STEM & diagrams: one zip from the app's GitHub release (like the bootstrap), extracted into the app's
  * private storage, and served offline to the chat's WebViews on https://appassets.androidplatform.net/render/.
  */
-/** Selectable renderer engine for official A2UI v1.0 blocks (for side-by-side comparison). */
-enum class A2UiRendererMode(val id: String) {
-    /** Official A2UI v1.0 rendered natively in Jetpack Compose. */
-    NATIVE("native"),
-    /** Official A2UI v1.0 rendered in the app’s offline WebView. */
-    WEBUI("webui");
-
-    companion object {
-        fun fromId(id: String?): A2UiRendererMode = entries.firstOrNull { it.id == id } ?: NATIVE
-    }
-}
-
 object RenderBundle {
 
     // ------------------------------------------------------------------ the pinned bundle
@@ -120,10 +108,6 @@ object RenderBundle {
     /** Tell agents in the first message which of these blocks this chat renders. */
     val tellAgents: StateFlow<Boolean> = _tellAgents.asStateFlow()
 
-    private val _a2uiRendererMode = MutableStateFlow(A2UiRendererMode.NATIVE)
-    /** Active renderer for `a2ui` blocks: Native Compose or WebUI (both follow official A2UI v1.0). */
-    val a2uiRendererMode: StateFlow<A2UiRendererMode> = _a2uiRendererMode.asStateFlow()
-
     fun init(context: Context) {
         if (sp != null) return
         val app = context.applicationContext
@@ -132,7 +116,6 @@ object RenderBundle {
         // everything starts off: the user switches on what they want (bundle parts only once it's downloaded)
         _enabled.value = RenderComponent.entries.filter { p.getBoolean("on_${it.id}", false) }.toSet()
         _tellAgents.value = p.getBoolean("tell_agents", true)
-        _a2uiRendererMode.value = A2UiRendererMode.fromId(p.getString("a2ui_renderer_mode", A2UiRendererMode.NATIVE.id))
         _installed.value = File(bundleDir(), ".complete").isFile
         sp = p
         recompute()
@@ -151,11 +134,6 @@ object RenderBundle {
     fun setTellAgents(on: Boolean) {
         _tellAgents.value = on
         sp?.edit()?.putBoolean("tell_agents", on)?.apply()
-    }
-
-    fun setA2UiRendererMode(mode: A2UiRendererMode) {
-        _a2uiRendererMode.value = mode
-        sp?.edit()?.putString("a2ui_renderer_mode", mode.id)?.apply()
     }
 
     private fun recompute() {
@@ -357,10 +335,14 @@ object RenderBundle {
         if (on.isEmpty()) return null
         val lines = mutableListOf<String>()
         if (RenderComponent.A2UI in on) lines += """
-            - ```a2ui: Structured native UI cards (supports both compact dashboard JSON and official A2UI v1.0 `agent_to_renderer` JSONL/array).
-              For visual summaries, dashboards, comparisons, and status cards, prefer concise compact JSON (`{"title":"...","subtitle":"...","blocks":[...]}`) using rich blocks:
-              `metrics` (`items:[{label,value,caption?,tone?}]`), `chart` (`chartType`: `line|area|bar|pie|donut`, `title`, `categories`, `series:[{name,values,tone?}]`), `progress` (`items:[{label,value,max,displayText?,tone?}]`), `status` (`items:[{title,badge?,detail?,status}]`), `keyValue` (`items:[{key,value}]`), `callout` (`title?`, `text`, `tone`), `divider`.
-              For interactive forms/controls, use official A2UI v1.0 (`createSurface`, `updateDataModel`, `updateComponents`) with `Column`, `Row` (auto equal-width 2-3 col grid), `Card`, `Text`, `Icon`, `Divider`, `Button`, `TextField`, `Switch`, `CheckBox`, `ChoicePicker`, `Slider`, `Tabs`, `Chart`. Keep cards clean with clear visual hierarchy (KPIs -> chart/visual -> status/action).
+            - ```a2ui: Scannable native UI cards (compact dashboard JSON `{"title","subtitle?","blocks":[...]}` or official A2UI v1.0 `agent_to_renderer`).
+              Blocks: `metrics` (`items:[{label,value,caption?,tone?}]`), `chart` (`chartType`: `line|area|bar|pie|donut`, `title`, `categories`, `series:[{name,values,tone?}]`), `progress` (`items:[{label,value,max,displayText?,tone?}]`), `status` (`items:[{title,badge?,detail?,status}]`), `keyValue` (`items:[{key,value}]`), `callout` (`title?`, `text`, `tone`), `divider`.
+              Strict density rules (one card = one glanceable takeaway, never a wall of info):
+              1) Max 2 blocks and 4-6 items per card. Never stack `metrics` + `status` + `keyValue` + `callout` into one giant card; split distinct topics or keep details in plain Markdown outside the card.
+              2) Keep `metrics` to 2-4 items with ultra-short `value` (<= 8 chars, e.g. `root`, `200 OK`, `84%`) and short `caption` (<= 12 chars) so values never truncate.
+              3) Never put multi-sentence paragraphs or conclusions inside a card `callout`; write prose in normal Markdown. Keep `chart` cards focused (<= 8 categories) and omit series `tone` unless highlighting a warning/error.
+              For interactive forms/controls, use official A2UI v1.0 (`createSurface`, `updateDataModel`, `updateComponents`) with `Column`, `Row`, `Card`, `Text`, `Icon`, `Divider`, `Button`, `TextField`, `Switch`, `CheckBox`, `ChoicePicker`, `Slider`, `Tabs`, `Chart`.
+            - ```interactive_ui / ```live_preview: Inline auto-sized interactive HTML/JS cards (with fullscreen toggle) for calculators, multi-filter dashboards, or UI prototypes. Editing a local `.html`/`.css`/`.js` file automatically attaches a zero-token live-reloading preview card in chat; use ```live_preview with `file: /path/to/index.html` only when binding an unedited file.
         """.trimIndent()
         if (RenderComponent.CHEM in on) lines += "- Chemistry: `\\ce{...}` (mhchem syntax) inside `\$...\$` or `\$\$...\$\$`, e.g. `\$\\ce{N2 + 3H2 <=>[Fe][450 °C] 2NH3}\$`, `\$\\ce{SO4^2-}\$`, `\$\\ce{CuSO4*5H2O}\$`; units: `\\pu{25 kJ/mol}`"
         if (RenderComponent.SMILES in on) lines += "- ```smiles: one molecule per line: a SMILES string, then an optional caption (SmilesDrawer ${RenderComponent.SMILES.version})"
