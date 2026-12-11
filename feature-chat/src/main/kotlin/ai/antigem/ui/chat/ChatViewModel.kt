@@ -986,6 +986,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     /** Publish the active project only after the selected chat accepts it. */
     fun selectChatWorkspace(project: ai.antigem.data.daemon.ProjectItem?): Boolean {
+        if (store.currentConversation.value == null) startNewChat()
         val conversation = store.currentConversation.value
         if (conversation?.acpProvider != null && project == null) {
             agentUiHooks.onErrorMessage("当前 ACP 会话的工作区已绑定，无法切换。")

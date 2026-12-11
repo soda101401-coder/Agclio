@@ -912,8 +912,7 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
                             markdown = txt,
                             isIntermediate = isIntermediate,
                             isFinal = isFinal,
-                            isStreaming = item.streaming && running,
-                            foldAsProcess = msgPhase == "commentary"
+                            isStreaming = item.streaming && running
                         )
                     )
                 }

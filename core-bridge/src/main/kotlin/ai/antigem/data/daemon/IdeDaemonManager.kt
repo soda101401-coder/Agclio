@@ -215,6 +215,24 @@ object IdeDaemonManager {
         }
     }
 
+    /** Only an explicit local choice can seed a new chat. The IDE may preview the
+     * first discovered project before the user has chosen one. */
+    fun selectedLocalProjectPath(): String? {
+        if (AuthPreferences.currentRemoteMode) return null
+        val context = appContext ?: return null
+        val saved = prefs?.getString("active_proj_path", null)?.removePrefix("file://") ?: return null
+        val host = java.io.File(RuntimeEnvironments.hostProjectPath(context, saved))
+        val root = ai.antigem.data.local.LocalEnvironmentManager.getProjectsDir(context)
+        return runCatching {
+            val canonical = host.canonicalFile
+            val parent = root.canonicalFile
+            canonical.path.takeIf {
+                canonical != parent && canonical.toPath().startsWith(parent.toPath()) &&
+                    canonical.isDirectory && canonical.canExecute()
+            }
+        }.getOrNull()
+    }
+
     fun setActiveProject(project: ProjectItem?) {
         val normalized = project?.let { item ->
             val path = appContext?.let { RuntimeEnvironments.projectPathForCurrent(it, item.path) } ?: item.path

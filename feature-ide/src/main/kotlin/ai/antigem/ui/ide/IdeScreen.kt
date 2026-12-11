@@ -268,11 +268,7 @@ fun IdeScreen(
 
     fun refreshProjects() {
         coroutineScope.launch {
-            val projs = IdeDaemonManager.loadProjects(conversationList)
-            val current = IdeDaemonManager.activeProject.value
-            if (current == null && projs.isNotEmpty()) {
-                IdeDaemonManager.setActiveProject(projs.first())
-            }
+            IdeDaemonManager.loadProjects(conversationList)
         }
     }
 

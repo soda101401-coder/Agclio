@@ -395,8 +395,12 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             method == "POST" || method == "PUT" || method == "PATCH" -> "{}".toRequestBody(jsonType)
             else -> null
         }
+        // Ordinary first messages have no slash-command location. Scope creation
+        // to the same directory as the session body before the server picks its instance.
+        val createDirectory = if (method == "POST" && path == "/session")
+            (body as? JsonObject)?.o("location").str("directory") else null
         val target = (location?.base?.let { "$it/api/opencode/x$path" } ?: url("/x$path")).toHttpUrl()
-            .newBuilder().apply { location?.directory?.let { addQueryParameter("location[directory]", it) } }.build()
+            .newBuilder().apply { (createDirectory ?: location?.directory)?.let { addQueryParameter("location[directory]", it) } }.build()
         val native = location?.native ?: usesRustRuntime()
         val segments = target.pathSegments
         val sessionId = segments.getOrNull(4)?.takeIf { segments.getOrNull(3) == "session" }

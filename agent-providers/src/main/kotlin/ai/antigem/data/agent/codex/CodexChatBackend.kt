@@ -1,6 +1,5 @@
 package ai.antigem.data.agent.codex
 
-import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.core.resources.R
@@ -9,6 +8,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
+import ai.antigem.data.agent.withDraftWorkspace
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
@@ -1337,10 +1337,11 @@ class CodexChatBackend(
         _effort.value = prefs.effort.value
             .takeIf { _selectedModelId.value.isNotBlank() && !isCodexPersistentEffort(it) }.orEmpty()
         syncEfforts()
+        val workspace = ai.antigem.data.agent.nativeDraftWorkspace(application, client.runtimeIdForThread(id))
         val draftConv = Conversation(
             id = id, title = "New Chat", modelId = _selectedModelId.value, sessionId = id,
-            workspaceUri = defaultWorkspaceUri(), agent = AgentKind.CODEX
-        )
+            agent = AgentKind.CODEX
+        ).withDraftWorkspace(workspace)
         val savedPermission = prefs.permissionMode.value
         val restoredPermission = if (savedPermission in CodexPreferences.MODES || CodexPreferences.nativeProfileId(savedPermission) != null) {
             runCatching { permissionScope(draftConv) }.getOrNull()?.let { scope ->
@@ -1373,8 +1374,8 @@ class CodexChatBackend(
     /** The folder of the fresh chat (nothing sent yet). */
     fun setWorkspaceOfNewChat(path: String) {
         val conv = store.currentConversation.value ?: return
-        if (conv.agent != AgentKind.CODEX || conv.id in created || path.isBlank()) return
-        store.currentConversation.value = conv.copy(workspaceUri = ai.antigem.data.agent.workspaceUri(path))
+        if (conv.agent != AgentKind.CODEX || conv.id in created) return
+        store.currentConversation.value = conv.withDraftWorkspace(path)
     }
 
     fun canChangeWorkingDirectory(): Boolean =
@@ -1382,11 +1383,7 @@ class CodexChatBackend(
 
     fun updateWorkspace(path: String): String? {
         val conversation = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return application.getString(R.string.agent_working_directory_unavailable)
-        val normalized = path.removePrefix("file://").trimEnd('/')
-        val updated = conversation.copy(
-            workspaceUri = if (normalized.isBlank()) "" else ai.antigem.data.agent.workspaceUri(normalized),
-            workingDirectory = normalized.takeIf { it.isNotBlank() },
-        )
+        val updated = conversation.withDraftWorkspace(path)
         if (updated.workingDirectory != null) validateExecutionDirectory(updated)?.let { return it }
         store.currentConversation.value = updated
         restorePermissionChoice(updated)
@@ -4799,12 +4796,6 @@ class CodexChatBackend(
 
     private fun textInput(text: String) = buildJsonObject {
         put("type", "text"); put("text", text); put("text_elements", JsonArray(emptyList()))
-    }
-
-    private fun defaultWorkspaceUri(): String {
-        if (RustCodexRuntime.runtimeForPaths(application)?.identity?.type ==
-            RuntimeEnvironmentType.INDEPENDENT_LINUX) return ""
-        return ai.antigem.data.agent.activeWorkspaceUri()
     }
 
     private fun workspacePath(conv: Conversation): String? = conv.workspaceUri.removePrefix("file://").takeIf { it.startsWith("/") }

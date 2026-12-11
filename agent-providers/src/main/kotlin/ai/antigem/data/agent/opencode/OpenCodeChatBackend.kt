@@ -6,6 +6,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
+import ai.antigem.data.agent.withDraftWorkspace
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
@@ -829,8 +830,8 @@ class OpenCodeChatBackend(
     private suspend fun slashLocation(conv: Conversation?): OpenCodeBridgeClient.McpLocation {
         val sessionId = conv?.id?.takeIf { it in created }
         val binding = client.catalogLocation(sessionId)
-        val dir = conv?.let { workspacePath(it) }
-            ?: ai.antigem.data.agent.activeWorkspaceUri().removePrefix("file://").takeIf { it.startsWith("/") }
+        val dir = if (conv != null) workspacePath(conv)
+            else ai.antigem.data.agent.activeWorkspaceUri().removePrefix("file://").takeIf { it.startsWith("/") }
         return OpenCodeBridgeClient.McpLocation(dir, binding.base, binding.native, binding.runtimeId, binding.connection)
     }
 
@@ -1746,9 +1747,8 @@ class OpenCodeChatBackend(
             title = "New Chat",
             modelId = _selectedModelId.value,
             sessionId = id,
-            workspaceUri = ai.antigem.data.agent.activeWorkspaceUri(),
             agent = AgentKind.OPENCODE
-        )
+        ).withDraftWorkspace(ai.antigem.data.agent.nativeDraftWorkspace(application))
         _selectedModelId.value = prefs.model.value.takeIf { p -> _availableModels.value.any { it.id == p } }
             ?: defaultModelId?.takeIf { d -> _availableModels.value.any { it.id == d } }
             ?: _availableModels.value.firstOrNull()?.id.orEmpty()
@@ -1786,8 +1786,8 @@ class OpenCodeChatBackend(
     /** The folder of the fresh chat (nothing sent yet). */
     fun setWorkspaceOfNewChat(path: String) {
         val conv = store.currentConversation.value ?: return
-        if (conv.agent != AgentKind.OPENCODE || conv.id in created || path.isBlank()) return
-        store.currentConversation.value = conv.copy(workspaceUri = ai.antigem.data.agent.workspaceUri(path))
+        if (conv.agent != AgentKind.OPENCODE || conv.id in created) return
+        store.currentConversation.value = conv.withDraftWorkspace(path)
     }
 
     override fun selectConversation(id: String) {
@@ -3306,7 +3306,7 @@ class OpenCodeChatBackend(
 
 
     private fun workspacePath(conv: Conversation): String? {
-        val path = (conv.workingDirectory ?: conv.workspaceUri.removePrefix("file://")).takeIf { it.startsWith("/") }
+        val path = (conv.workingDirectory?.takeIf { it.isNotBlank() } ?: conv.workspaceUri.removePrefix("file://")).takeIf { it.startsWith("/") }
             ?: return null
         val environments = ai.antigem.data.local.RuntimeEnvironments
         val runtimeId = client.sessionRuntimeId(conv.id)

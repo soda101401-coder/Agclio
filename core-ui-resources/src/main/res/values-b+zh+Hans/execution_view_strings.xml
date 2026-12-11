@@ -39,7 +39,7 @@
     <string name="agclio_execution_phase_searching">搜索代码</string>
     <string name="agclio_execution_phase_editing">编辑文件</string>
     <string name="agclio_execution_phase_calling_mcp">调用 MCP 工具</string>
-    <string name="agclio_execution_phase_testing_building">测试 / 构建</string>
+    <string name="agclio_execution_phase_testing_building">运行测试</string>
     <string name="agclio_execution_phase_delegating">子智能体执行中</string>
     <string name="agclio_execution_phase_waiting_input">等待你的回复</string>
     <string name="agclio_execution_phase_compacting">正在压缩上下文</string>

@@ -70,12 +70,8 @@ fun ToolType.toSemanticCategory(toolName: String = "", command: String = ""): To
         return ToolSemanticCategory.PLAN
     }
     if (this == ToolType.BASH) {
-        val isTestOrBuild = lowerCmd.contains("gradle") || lowerCmd.contains("pytest") ||
-            lowerCmd.contains("npm test") || lowerCmd.contains("pnpm test") ||
-            lowerCmd.contains("cargo test") || lowerCmd.contains("go test") ||
-            lowerCmd.contains("jest") || lowerCmd.contains("vitest") ||
-            lowerCmd.contains("cargo build") || lowerCmd.contains("tsc")
-        if (isTestOrBuild) return ToolSemanticCategory.TEST_BUILD
+        // 一条 shell 命令可能同时编译、测试、装依赖；按关键字猜「测试/构建」会把普通命令
+        // 标成另一类动作。统一显示为「执行命令」，具体内容交给命令本身。
         return ToolSemanticCategory.RUN_COMMAND
     }
     return when (this) {
@@ -150,7 +146,7 @@ sealed interface StructuredBlock {
         val isIntermediate: Boolean = false,
         val isFinal: Boolean = false,
         val isStreaming: Boolean = false,
-        /** Explicitly identified protocol commentary may be folded into execution records. */
+        /** Legacy serialized flag. Narration is always rendered outside execution records. */
         val foldAsProcess: Boolean = false
     ) : StructuredBlock
 

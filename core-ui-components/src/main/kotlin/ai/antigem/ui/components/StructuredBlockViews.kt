@@ -85,7 +85,7 @@ private fun formatCategoryCounts(counts: List<OperationSummaryCount>): String = 
             ToolSemanticCategory.SEARCH -> "搜"
             ToolSemanticCategory.EDIT_FILE -> "改"
             ToolSemanticCategory.RUN_COMMAND -> "命令"
-            ToolSemanticCategory.TEST_BUILD -> "测/构"
+            ToolSemanticCategory.TEST_BUILD -> "测试"
             ToolSemanticCategory.MCP -> "MCP"
             ToolSemanticCategory.WEB -> "联网"
             ToolSemanticCategory.SUBAGENT -> "子任务"

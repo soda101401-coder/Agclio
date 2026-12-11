@@ -40,8 +40,7 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
         val block: MarkdownBlock,
         val isFirst: Boolean,
         val isLast: Boolean,
-        val isIntermediate: Boolean = false,
-        val foldAsProcess: Boolean = false
+        val isIntermediate: Boolean = false
     ) : ChatFeedItem("block_${messageId}_$blockIndex", block.javaClass.simpleName)
     @Immutable
     data class Structured(
@@ -154,28 +153,49 @@ internal fun applyDisplayPolicyAndFolding(
     return foldCompletedTools(filtered, expandedKeys, if (concise) 1 else foldMinimum.coerceAtLeast(1))
 }
 
-/** Walk the same contiguous process groups for both disclosure keys and rendering. */
+/** Provider message IDs are fragments, not turns. Keep narration in order and
+ * put a single disclosure at the first step. Never move steps across a prompt,
+ * an approval, a question or an error that needs attention. */
 private inline fun forEachFoldRun(
     items: List<ChatFeedItem>,
     minimum: Int,
     onPlain: (List<ChatFeedItem>) -> Unit,
     onGroup: (List<ChatFeedItem>) -> Unit
 ) {
-    var index = 0
-    while (index < items.size) {
-        val msgId = foldableMessageId(items[index])
-        var end = index + 1
-        if (msgId != null) {
-            while (end < items.size && foldableMessageId(items[end]) == msgId) end++
+    var start = 0
+    while (start < items.size) {
+        var end = start
+        val records = mutableListOf<ChatFeedItem>()
+        while (end < items.size) {
+            val item = items[end]
+            if (item.isExecutionStep()) records.add(item)
+            else if (item.isExecutionBoundary()) break
+            end++
         }
-        val slice = items.subList(index, end)
-        if (msgId != null && (slice.size >= minimum || slice.any { it.isLiveProcess() || it.isSystemNotice() })) {
-            onGroup(slice)
-        } else {
-            onPlain(slice)
+        if (records.isNotEmpty() && (records.size >= minimum || records.any { it.isLiveProcess() || it.isSystemNotice() })) {
+            var plainStart = start
+            for (index in start until end) {
+                val item = items[index]
+                if (!item.isExecutionStep()) continue
+                if (plainStart < index) onPlain(items.subList(plainStart, index))
+                if (item === records.first()) onGroup(records)
+                plainStart = index + 1
+            }
+            start = plainStart
         }
-        index = end
+        if (end < items.size) end++
+        if (start < end) onPlain(items.subList(start, end))
+        start = end
     }
+}
+
+private fun ChatFeedItem.isExecutionBoundary(): Boolean = when (this) {
+    is ChatFeedItem.User -> !message.isSupplement
+    is ChatFeedItem.Summary, is ChatFeedItem.Divider -> true
+    is ChatFeedItem.AssistantBlock -> block is MarkdownBlock.AgentTool || block is MarkdownBlock.AgentError
+    is ChatFeedItem.Structured -> block.status == ExecutionState.WAITING_APPROVAL ||
+        block.status == ExecutionState.WAITING_INPUT || block.status == ExecutionState.FAILED
+    else -> false
 }
 
 /** Collects all foldable group keys so "Expand All" / "Collapse All" can toggle every group cleanly. */
@@ -207,15 +227,12 @@ internal fun foldCompletedTools(
     }
 }
 
-private fun foldableMessageId(item: ChatFeedItem): String? = when (item) {
-    is ChatFeedItem.AssistantThinking -> item.messageId
-    is ChatFeedItem.AssistantBlock -> {
-        if (item.block is MarkdownBlock.AgentThought ||
-            (item.foldAsProcess && item.block is MarkdownBlock.Paragraph) ||
-            (item.block as? MarkdownBlock.AgentTool)?.toolCall?.isGroupableProcess() == true) item.messageId else null
-    }
-    is ChatFeedItem.Structured -> if (item.isFoldableStep()) item.messageId else null
-    else -> null
+private fun ChatFeedItem.isExecutionStep(): Boolean = when (this) {
+    is ChatFeedItem.AssistantThinking -> true
+    is ChatFeedItem.AssistantBlock -> block is MarkdownBlock.AgentThought ||
+        (block as? MarkdownBlock.AgentTool)?.toolCall?.isGroupableProcess() == true
+    is ChatFeedItem.Structured -> isFoldableStep()
+    else -> false
 }
 
 private fun summarizeCategories(items: List<ChatFeedItem>): List<OperationSummaryCount> {
@@ -390,7 +407,7 @@ internal fun currentExecutionRecords(items: List<ChatFeedItem>): List<ChatFeedIt
         when {
             item is ChatFeedItem.Structured && item.block is StructuredBlock.PlanProgress -> emptyList()
             item is ChatFeedItem.CompletedTools -> item.records
-            foldableMessageId(item) != null || item.isFailedExecutionRecord() ||
+            item.isExecutionStep() || item.isFailedExecutionRecord() ||
                 (item is ChatFeedItem.AssistantBlock && item.block is MarkdownBlock.AgentError) -> listOf(item)
             else -> emptyList()
         }
@@ -596,8 +613,7 @@ object ChatFeedCache {
                                     block = parsed[i],
                                     isFirst = blockIdx == 1,
                                     isLast = false,
-                                    isIntermediate = sb.isIntermediate,
-                                    foldAsProcess = sb.foldAsProcess && !sb.isStreaming && !sb.isFinal
+                                    isIntermediate = sb.isIntermediate && !sb.isFinal
                                 )
                             )
                         }

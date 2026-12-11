@@ -462,7 +462,7 @@ internal fun ChatTimeline(
                                                     else -> false
                                                 }
                                                 val replyStyle = ai.antigem.ui.components.LocalChatVisualStyle.current
-                                                val isProcess = feedItem.isIntermediate || isTool ||
+                                                val isProcess = isTool ||
                                                     isThought || feedItem.block is MarkdownBlock.AgentError
                                                 CompositionLocalProvider(
                                                     ai.antigem.ui.components.LocalWebViewSlot provides feedItem.key,
