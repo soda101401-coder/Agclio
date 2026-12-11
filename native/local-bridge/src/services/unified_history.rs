@@ -1,0 +1,724 @@
+//! Cross-environment, engine-agnostic unified conversation mirror & cross-engine handoff store.
+//!
+//! Layout under Android app-owned persistent storage (decoupled from Linux rootfs & individual CLIs):
+//! `<filesDir>/agent-data/profiles/<profile>/conversations/`
+//!   - `index.json`             — compact summary index for fast list/search without launching any CLI
+//!   - `threads/<key>.json`     — normalized full transcript + `engine_bindings` (engine -> native session ID)
+//!
+//! Each CLI retains its own native session for Prompt Caching and native tool state, while this store
+//! provides a single App-owned source for offline viewing, cross-engine handoff ("continue in another
+//! model/CLI"), and cross-thread context references (`@thread`).
+
+use super::mcp_memory::SharedStoreState;
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs, io,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+
+const ENV_HEADER: &str = "x-agclio-persistence-environment";
+const DEFAULT_PROFILE: &str = "default";
+const MAX_STORED_MESSAGES: usize = 400;
+const MAX_MESSAGE_CHARS: usize = 24_000;
+const DEFAULT_HANDOFF_MESSAGES: usize = 12;
+const DEFAULT_HANDOFF_CHARS: usize = 12_000;
+
+static STORE_LOCK: Mutex<()> = Mutex::new(());
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UnifiedMessage {
+    pub id: String,
+    pub role: String,
+    pub content: String,
+    #[serde(default)]
+    pub agent: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UnifiedThread {
+    pub id: String,
+    pub title: String,
+    pub primary_agent: String,
+    #[serde(default)]
+    pub workspace_uri: String,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub updated_at: i64,
+    #[serde(default)]
+    pub engine_bindings: BTreeMap<String, String>,
+    #[serde(default)]
+    pub messages: Vec<UnifiedMessage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UnifiedThreadSummary {
+    pub id: String,
+    pub title: String,
+    pub primary_agent: String,
+    #[serde(default)]
+    pub workspace_uri: String,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub updated_at: i64,
+    #[serde(default)]
+    pub message_count: usize,
+    #[serde(default)]
+    pub preview: String,
+    #[serde(default)]
+    pub engines: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct ThreadIndex {
+    threads: Vec<UnifiedThreadSummary>,
+}
+
+#[derive(Debug, Deserialize)]
+struct UpsertRequest {
+    id: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    primary_agent: String,
+    #[serde(default)]
+    workspace_uri: String,
+    #[serde(default)]
+    created_at: i64,
+    #[serde(default)]
+    updated_at: i64,
+    #[serde(default)]
+    engine_bindings: BTreeMap<String, String>,
+    #[serde(default)]
+    messages: Vec<UnifiedMessage>,
+}
+
+#[derive(Debug, Deserialize)]
+struct HandoffRequest {
+    id: String,
+    #[serde(default)]
+    target_agent: String,
+    #[serde(default)]
+    mode: String,
+    #[serde(default)]
+    max_messages: Option<usize>,
+    #[serde(default)]
+    max_chars: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DeleteRequest {
+    id: String,
+}
+
+pub(super) fn routes<S: Clone + Send + Sync + 'static>(state: SharedStoreState) -> Router<S> {
+    Router::new()
+        .route("/api/conversations/list", get(list_threads))
+        .route("/api/conversations/get", get(get_thread))
+        .route(
+            "/api/conversations/upsert",
+            post(upsert_thread).layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route("/api/conversations/handoff", post(handoff_thread))
+        .route("/api/conversations/delete", post(delete_thread))
+        .with_state(state)
+}
+
+fn valid_profile(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 48
+        && matches!(value.as_bytes()[0], b'a'..=b'z' | b'0'..=b'9')
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+fn resolve_conversations_root(base: &Path, headers: &HeaderMap) -> io::Result<PathBuf> {
+    let profile = match headers.get(ENV_HEADER).and_then(|v| v.to_str().ok()) {
+        Some(raw) => {
+            let candidate = raw.strip_prefix("shared:").unwrap_or(raw);
+            if valid_profile(candidate) {
+                candidate
+            } else {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "invalid shared conversations profile",
+                ));
+            }
+        }
+        None => DEFAULT_PROFILE,
+    };
+    let root = base
+        .canonicalize()
+        .unwrap_or_else(|_| base.to_path_buf())
+        .join("agent-data")
+        .join("profiles")
+        .join(profile)
+        .join("conversations");
+    fs::create_dir_all(root.join("threads"))?;
+    Ok(root)
+}
+
+/// Deterministic, filesystem-safe key for arbitrary thread IDs (UUIDs, colons, paths, etc.).
+fn thread_file_key(id: &str) -> io::Result<String> {
+    let trimmed = id.trim();
+    if trimmed.is_empty() || trimmed.len() > 256 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid conversation id",
+        ));
+    }
+    // FNV-1a 64-bit hash + readable sanitized prefix so filenames are collision-resistant & safe.
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in trimmed.as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    let prefix: String = trimmed
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(24)
+        .collect();
+    let safe_prefix = if prefix.is_empty() { "thread" } else { prefix.as_str() };
+    Ok(format!("{safe_prefix}-{hash:016x}.json"))
+}
+
+fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let bytes = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+fn read_index(root: &Path) -> io::Result<ThreadIndex> {
+    let path = root.join("index.json");
+    match fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(ThreadIndex::default()),
+        Err(e) => Err(e),
+    }
+}
+
+fn read_thread_file(root: &Path, id: &str) -> io::Result<Option<UnifiedThread>> {
+    let path = root.join("threads").join(thread_file_key(id)?);
+    match fs::read(&path) {
+        Ok(bytes) => {
+            let thread: UnifiedThread = serde_json::from_slice(&bytes)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+            Ok(Some(thread))
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    for (idx, ch) in text.chars().enumerate() {
+        if idx >= max_chars {
+            out.push('…');
+            break;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn summarize_thread(thread: &UnifiedThread) -> UnifiedThreadSummary {
+    let preview = thread
+        .messages
+        .iter()
+        .rev()
+        .find(|m| !m.content.trim().is_empty())
+        .map(|m| {
+            let single_line = m
+                .content
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            truncate_chars(&single_line, 160)
+        })
+        .unwrap_or_default();
+
+    let mut engines: Vec<String> = thread.engine_bindings.keys().cloned().collect();
+    if !thread.primary_agent.is_empty() && !engines.iter().any(|e| e == &thread.primary_agent) {
+        engines.insert(0, thread.primary_agent.clone());
+    }
+
+    UnifiedThreadSummary {
+        id: thread.id.clone(),
+        title: thread.title.clone(),
+        primary_agent: thread.primary_agent.clone(),
+        workspace_uri: thread.workspace_uri.clone(),
+        created_at: thread.created_at,
+        updated_at: thread.updated_at,
+        message_count: thread.messages.len(),
+        preview,
+        engines,
+    }
+}
+
+fn upsert_thread_in_root(root: &Path, req: UpsertRequest) -> io::Result<UnifiedThreadSummary> {
+    let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let id = req.id.trim().to_owned();
+    let file_path = root.join("threads").join(thread_file_key(&id)?);
+    let existing = read_thread_file(root, &id)?;
+
+    let mut merged_bindings = existing
+        .as_ref()
+        .map(|t| t.engine_bindings.clone())
+        .unwrap_or_default();
+    for (k, v) in req.engine_bindings {
+        let key = k.trim().to_lowercase();
+        let val = v.trim().to_owned();
+        if !key.is_empty() && !val.is_empty() {
+            merged_bindings.insert(key, val);
+        }
+    }
+
+    let created_at = match (existing.as_ref().map(|t| t.created_at), req.created_at) {
+        (Some(prev), _) if prev > 0 => prev,
+        (_, cur) if cur > 0 => cur,
+        _ => req.updated_at,
+    };
+    let updated_at = req
+        .updated_at
+        .max(existing.as_ref().map(|t| t.updated_at).unwrap_or(0));
+
+    let primary_agent = if !req.primary_agent.trim().is_empty() {
+        req.primary_agent.trim().to_lowercase()
+    } else {
+        existing
+            .as_ref()
+            .map(|t| t.primary_agent.clone())
+            .unwrap_or_default()
+    };
+
+    let title = if !req.title.trim().is_empty() {
+        truncate_chars(req.title.trim(), 160)
+    } else {
+        existing
+            .as_ref()
+            .map(|t| t.title.clone())
+            .unwrap_or_else(|| "New Chat".to_owned())
+    };
+
+    let workspace_uri = if !req.workspace_uri.trim().is_empty() {
+        req.workspace_uri.trim().to_owned()
+    } else {
+        existing
+            .as_ref()
+            .map(|t| t.workspace_uri.clone())
+            .unwrap_or_default()
+    };
+
+    let messages = if req.messages.is_empty() {
+        existing.map(|t| t.messages).unwrap_or_default()
+    } else {
+        let skip = req.messages.len().saturating_sub(MAX_STORED_MESSAGES);
+        req.messages
+            .into_iter()
+            .skip(skip)
+            .map(|mut m| {
+                m.content = truncate_chars(&m.content, MAX_MESSAGE_CHARS);
+                m.role = m.role.trim().to_lowercase();
+                m.agent = m.agent.trim().to_lowercase();
+                m
+            })
+            .collect()
+    };
+
+    let thread = UnifiedThread {
+        id: id.clone(),
+        title,
+        primary_agent,
+        workspace_uri,
+        created_at,
+        updated_at,
+        engine_bindings: merged_bindings,
+        messages,
+    };
+    write_json_atomic(&file_path, &thread)?;
+
+    let summary = summarize_thread(&thread);
+    let mut index = read_index(root)?;
+    index.threads.retain(|t| t.id != id);
+    index.threads.push(summary.clone());
+    index
+        .threads
+        .sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| a.id.cmp(&b.id)));
+    write_json_atomic(&root.join("index.json"), &index)?;
+
+    Ok(summary)
+}
+
+fn build_handoff_context(thread: &UnifiedThread, req: &HandoffRequest) -> String {
+    let max_messages = req
+        .max_messages
+        .unwrap_or(DEFAULT_HANDOFF_MESSAGES)
+        .clamp(2, 40);
+    let max_chars = req
+        .max_chars
+        .unwrap_or(DEFAULT_HANDOFF_CHARS)
+        .clamp(1_000, 32_000);
+    let is_reference = req.mode.trim().eq_ignore_ascii_case("reference");
+
+    let mut out = String::new();
+    if is_reference {
+        out.push_str(&format!(
+            "[Referenced Agclio conversation: \"{}\" (id: {}, source agent: {})]\n",
+            thread.title, thread.id, thread.primary_agent
+        ));
+    } else {
+        let target = if req.target_agent.trim().is_empty() {
+            "current agent"
+        } else {
+            req.target_agent.trim()
+        };
+        out.push_str(&format!(
+            "[Agclio cross-engine conversation handoff from {} to {}: \"{}\"]\n",
+            thread.primary_agent, target, thread.title
+        ));
+        out.push_str(
+            "Continue this conversation naturally from the prior context below without asking the user to repeat themselves.\n",
+        );
+    }
+    if !thread.workspace_uri.is_empty() {
+        out.push_str(&format!("Workspace: {}\n", thread.workspace_uri));
+    }
+
+    let total = thread.messages.len();
+    let start = total.saturating_sub(max_messages);
+    if start > 0 {
+        out.push_str(&format!(
+            "\nEarlier turns omitted: {} message(s). Key earlier user topics:\n",
+            start
+        ));
+        for m in thread
+            .messages
+            .iter()
+            .take(start)
+            .filter(|m| m.role == "user" && !m.content.trim().is_empty())
+            .take(6)
+        {
+            let line = m.content.split_whitespace().collect::<Vec<_>>().join(" ");
+            out.push_str(&format!("- {}\n", truncate_chars(&line, 120)));
+        }
+    }
+
+    out.push_str("\nRecent conversation transcript:\n");
+    let per_msg_budget = (max_chars / max_messages.max(1)).clamp(300, 2_000);
+    for m in thread.messages.iter().skip(start) {
+        if out.len() >= max_chars {
+            break;
+        }
+        let speaker = if m.role == "assistant" && !m.agent.is_empty() {
+            format!("assistant({})", m.agent)
+        } else {
+            m.role.clone()
+        };
+        let snippet = truncate_chars(m.content.trim(), per_msg_budget);
+        if snippet.is_empty() {
+            continue;
+        }
+        out.push_str(&format!("\n### {speaker}\n{snippet}\n"));
+    }
+
+    truncate_chars(&out, max_chars)
+}
+
+fn reply_err(err: io::Error) -> Response {
+    let status = match err.kind() {
+        io::ErrorKind::InvalidInput => StatusCode::BAD_REQUEST,
+        io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    (status, Json(json!({ "success": false, "error": err.to_string() }))).into_response()
+}
+
+async fn list_threads(
+    State(state): State<SharedStoreState>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let outcome = tokio::task::spawn_blocking(move || -> io::Result<Value> {
+        let root = resolve_conversations_root(&state.home_dir, &headers)?;
+        let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let index = read_index(&root)?;
+        let q = query
+            .get("query")
+            .map(|s| s.trim().to_lowercase())
+            .unwrap_or_default();
+        let agent_filter = query
+            .get("agent")
+            .map(|s| s.trim().to_lowercase())
+            .unwrap_or_default();
+        let workspace_filter = query
+            .get("workspace")
+            .map(|s| s.trim().to_lowercase())
+            .unwrap_or_default();
+        let limit = query
+            .get("limit")
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or(100)
+            .clamp(1, 500);
+
+        let filtered: Vec<UnifiedThreadSummary> = index
+            .threads
+            .into_iter()
+            .filter(|t| {
+                if !agent_filter.is_empty()
+                    && t.primary_agent.to_lowercase() != agent_filter
+                    && !t.engines.iter().any(|e| e.to_lowercase() == agent_filter)
+                {
+                    return false;
+                }
+                if !workspace_filter.is_empty()
+                    && t.workspace_uri.to_lowercase() != workspace_filter
+                {
+                    return false;
+                }
+                if q.is_empty() {
+                    return true;
+                }
+                let hay = format!(
+                    "{}\n{}\n{}\n{}",
+                    t.title, t.preview, t.primary_agent, t.workspace_uri
+                )
+                .to_lowercase();
+                hay.contains(&q)
+            })
+            .take(limit)
+            .collect();
+
+        Ok(json!({ "success": true, "threads": filtered }))
+    })
+    .await
+    .unwrap_or_else(|e| Err(io::Error::other(e)));
+
+    match outcome {
+        Ok(val) => (StatusCode::OK, Json(val)).into_response(),
+        Err(err) => reply_err(err),
+    }
+}
+
+async fn get_thread(
+    State(state): State<SharedStoreState>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let outcome = tokio::task::spawn_blocking(move || -> io::Result<Value> {
+        let id = query
+            .get("id")
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "id is required"))?;
+        let root = resolve_conversations_root(&state.home_dir, &headers)?;
+        let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let thread = read_thread_file(&root, &id)?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "conversation not found"))?;
+        Ok(json!({ "success": true, "thread": thread }))
+    })
+    .await
+    .unwrap_or_else(|e| Err(io::Error::other(e)));
+
+    match outcome {
+        Ok(val) => (StatusCode::OK, Json(val)).into_response(),
+        Err(err) => reply_err(err),
+    }
+}
+
+async fn upsert_thread(
+    State(state): State<SharedStoreState>,
+    headers: HeaderMap,
+    Json(req): Json<UpsertRequest>,
+) -> Response {
+    let outcome = tokio::task::spawn_blocking(move || -> io::Result<Value> {
+        let root = resolve_conversations_root(&state.home_dir, &headers)?;
+        let summary = upsert_thread_in_root(&root, req)?;
+        Ok(json!({ "success": true, "summary": summary }))
+    })
+    .await
+    .unwrap_or_else(|e| Err(io::Error::other(e)));
+
+    match outcome {
+        Ok(val) => (StatusCode::OK, Json(val)).into_response(),
+        Err(err) => reply_err(err),
+    }
+}
+
+async fn handoff_thread(
+    State(state): State<SharedStoreState>,
+    headers: HeaderMap,
+    Json(req): Json<HandoffRequest>,
+) -> Response {
+    let outcome = tokio::task::spawn_blocking(move || -> io::Result<Value> {
+        let root = resolve_conversations_root(&state.home_dir, &headers)?;
+        let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let thread = read_thread_file(&root, &req.id)?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "conversation not found"))?;
+        let context = build_handoff_context(&thread, &req);
+        Ok(json!({
+            "success": true,
+            "thread_id": thread.id,
+            "title": thread.title,
+            "source_agent": thread.primary_agent,
+            "context": context,
+        }))
+    })
+    .await
+    .unwrap_or_else(|e| Err(io::Error::other(e)));
+
+    match outcome {
+        Ok(val) => (StatusCode::OK, Json(val)).into_response(),
+        Err(err) => reply_err(err),
+    }
+}
+
+async fn delete_thread(
+    State(state): State<SharedStoreState>,
+    headers: HeaderMap,
+    Json(req): Json<DeleteRequest>,
+) -> Response {
+    let outcome = tokio::task::spawn_blocking(move || -> io::Result<Value> {
+        let root = resolve_conversations_root(&state.home_dir, &headers)?;
+        let _guard = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let id = req.id.trim().to_owned();
+        let file_path = root.join("threads").join(thread_file_key(&id)?);
+        let _ = fs::remove_file(&file_path);
+        let mut index = read_index(&root)?;
+        index.threads.retain(|t| t.id != id);
+        write_json_atomic(&root.join("index.json"), &index)?;
+        Ok(json!({ "success": true }))
+    })
+    .await
+    .unwrap_or_else(|e| Err(io::Error::other(e)));
+
+    match outcome {
+        Ok(val) => (StatusCode::OK, Json(val)).into_response(),
+        Err(err) => reply_err(err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upserts_merges_engine_bindings_and_builds_cross_engine_handoff() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(ENV_HEADER, "shared:default".parse().unwrap());
+        let root = resolve_conversations_root(tmp.path(), &headers).unwrap();
+
+        let summary = upsert_thread_in_root(
+            &root,
+            UpsertRequest {
+                id: "chat-1".into(),
+                title: "Refactor memory layer".into(),
+                primary_agent: "claude".into(),
+                workspace_uri: "/projects/Agclio".into(),
+                created_at: 100,
+                updated_at: 200,
+                engine_bindings: BTreeMap::from([("claude".into(), "claude-sess-1".into())]),
+                messages: vec![
+                    UnifiedMessage {
+                        id: "m1".into(),
+                        role: "user".into(),
+                        content: "Let's decouple memory storage from Linux rootfs.".into(),
+                        agent: "claude".into(),
+                        model: "claude-sonnet".into(),
+                        created_at: 100,
+                    },
+                    UnifiedMessage {
+                        id: "m2".into(),
+                        role: "assistant".into(),
+                        content: "Done: moved to agent-data/profiles/default/memory.".into(),
+                        agent: "claude".into(),
+                        model: "claude-sonnet".into(),
+                        created_at: 200,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        assert_eq!(summary.message_count, 2);
+        assert_eq!(summary.engines, vec!["claude"]);
+
+        // Second upsert from Codex preserves Claude's binding while adding Codex's binding
+        let updated = upsert_thread_in_root(
+            &root,
+            UpsertRequest {
+                id: "chat-1".into(),
+                title: "".into(),
+                primary_agent: "codex".into(),
+                workspace_uri: "".into(),
+                created_at: 0,
+                updated_at: 300,
+                engine_bindings: BTreeMap::from([("codex".into(), "codex-thread-9".into())]),
+                messages: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.engines, vec!["claude", "codex"]);
+
+        let loaded = read_thread_file(&root, "chat-1").unwrap().unwrap();
+        assert_eq!(loaded.engine_bindings.get("claude").map(String::as_str), Some("claude-sess-1"));
+        assert_eq!(loaded.engine_bindings.get("codex").map(String::as_str), Some("codex-thread-9"));
+
+        let handoff = build_handoff_context(
+            &loaded,
+            &HandoffRequest {
+                id: "chat-1".into(),
+                target_agent: "opencode".into(),
+                mode: "continue".into(),
+                max_messages: Some(10),
+                max_chars: Some(4000),
+            },
+        );
+        assert!(handoff.contains("cross-engine conversation handoff"));
+        assert!(handoff.contains("Refactor memory layer"));
+        assert!(handoff.contains("decouple memory storage"));
+
+        let reference = build_handoff_context(
+            &loaded,
+            &HandoffRequest {
+                id: "chat-1".into(),
+                target_agent: "".into(),
+                mode: "reference".into(),
+                max_messages: Some(10),
+                max_chars: Some(4000),
+            },
+        );
+        assert!(reference.contains("Referenced Agclio conversation"));
+    }
+
+    #[test]
+    fn rejects_invalid_profile_and_empty_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(ENV_HEADER, "shared:../escape".parse().unwrap());
+        assert!(resolve_conversations_root(tmp.path(), &headers).is_err());
+        assert!(thread_file_key("   ").is_err());
+    }
+}

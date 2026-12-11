@@ -39,6 +39,7 @@ object RustPublicServices {
     }
     object ExplorerRequest
     data class MemoryRequest(val scope: String)
+    data class ConversationRequest(val scope: String)
     data class CheckpointRequest(val scope: String)
     data class MemoryMcpEndpoint(
         val url: String,
@@ -274,6 +275,30 @@ object RustPublicServices {
             .header("X-Agclio-Persistence-Home-Identity", homeIdentity).build()
     }
 
+    private fun sharedConversationsRoute(context: Context, request: Request, tag: ConversationRequest): Request? {
+        if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("历史存储配置已切换，请重试。")
+        if (AuthPreferences.isRemoteEndpoint()) return null
+        if (!LocalServerManager.rustHostAvailable(context))
+            throw IOException("当前 Rust 持久化服务不可用，请检查本地运行服务。")
+        val operation = request.url.encodedPath.removePrefix("/api/conversations/")
+        val reads = setOf("list", "get")
+        val writes = setOf("upsert", "handoff", "delete")
+        if (!(request.method == "GET" && operation in reads || request.method == "POST" && operation in writes))
+            throw IOException("不支持此统一历史操作。")
+        val profile = AgentPersistentStorage.activeProfile(context)
+        AgentPersistentStorage.hostConversationsDir(context, profile)
+        val session = host(context)
+        if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("历史存储配置已切换，请重试。")
+        val address = session.baseUrl.toHttpUrl()
+        val target = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
+        return request.newBuilder().url(target.build())
+            .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
+            .removeHeader("Authorization").removeHeader("Cookie")
+            .header(session.authHeaderName, "1")
+            .header("X-Agclio-Persistence-Environment", "shared:$profile")
+            .build()
+    }
+
     private fun memoryRoute(context: Context, request: Request, tag: MemoryRequest, checkpoint: Boolean = false): Request? {
         if (!checkpoint) return sharedMemoryRoute(context, request, tag)
         if (!isPersistenceScopeCurrent(tag.scope)) throw IOException("历史存储环境已切换，请重新打开页面。")
@@ -457,11 +482,22 @@ object RustPublicServices {
             request.url.encodedPath.startsWith("/artifacts/"))
         val rawFile = fileRead && request.url.encodedPath == "/api/fs/raw"
         val cp = request.tag(CheckpointRequest::class.java)
+        val conversation = request.tag(ConversationRequest::class.java)
         val memory = request.tag(MemoryRequest::class.java) ?: cp?.let { MemoryRequest(it.scope) }
-        if (!ide && !git && !explorer && !attachment && !publicFile && !rawFile && memory == null) return null
-        val context = app ?: if (memory != null || request.header("X-Agclio-Home-Mutation") != null ||
+        if (!ide && !git && !explorer && !attachment && !publicFile && !rawFile && memory == null && conversation == null) return null
+        val context = app ?: if (memory != null || conversation != null || request.header("X-Agclio-Home-Mutation") != null ||
             (request.tag(EditorRequest::class.java) != null && !AuthPreferences.isRemoteEndpoint()))
             throw IOException("本地存储尚未初始化。") else return null
+        if (conversation != null) {
+            if (!isPersistenceScopeCurrent(conversation.scope)) throw IOException("历史存储配置已切换，请重试。")
+            val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
+                ?: throw IOException("无效历史连接。")
+            val url = request.url
+            if (configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port)
+                throw IOException("历史请求连接已切换。")
+            if (!url.encodedPath.startsWith("/api/conversations/")) throw IOException("无效历史存储请求。")
+            return sharedConversationsRoute(context, request, conversation)
+        }
         if (memory != null) {
             if (!isPersistenceScopeCurrent(memory.scope)) throw IOException("历史存储环境已切换，请重新打开页面。")
             val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()

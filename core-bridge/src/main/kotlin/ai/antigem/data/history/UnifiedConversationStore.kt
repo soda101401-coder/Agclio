@@ -1,0 +1,243 @@
+package ai.antigem.data.history
+
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.PromptExpansion
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+/**
+ * Client for Agclio's cross-environment, engine-agnostic unified conversation mirror
+ * (`/api/conversations/*`), stored under `<filesDir>/agent-data/profiles/<profile>/conversations/`.
+ *
+ * Each CLI keeps its own native session for Prompt Caching and native tool state while this store
+ * enables offline unified browsing, cross-engine handoff, and `@thread` cross-conversation references.
+ */
+object UnifiedConversationStore {
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            val req = chain.request()
+            val routed = RustPublicServices.route(req)
+            if (routed != null) {
+                chain.proceed(routed)
+            } else {
+                val b = req.newBuilder()
+                val header = AuthPreferences.currentFramedHeader
+                if (header.isNotBlank()) b.header(header, "1")
+                chain.proceed(b.build())
+            }
+        }
+        .build()
+
+    @Serializable
+    data class UnifiedMessage(
+        val id: String = "",
+        val role: String = "",
+        val content: String = "",
+        val agent: String = "",
+        val model: String = "",
+        @SerialName("created_at") val createdAt: Long = 0L,
+    )
+
+    @Serializable
+    data class UnifiedThread(
+        val id: String = "",
+        val title: String = "",
+        @SerialName("primary_agent") val primaryAgent: String = "",
+        @SerialName("workspace_uri") val workspaceUri: String = "",
+        @SerialName("created_at") val createdAt: Long = 0L,
+        @SerialName("updated_at") val updatedAt: Long = 0L,
+        @SerialName("engine_bindings") val engineBindings: Map<String, String> = emptyMap(),
+        val messages: List<UnifiedMessage> = emptyList(),
+    )
+
+    @Serializable
+    data class UnifiedThreadSummary(
+        val id: String = "",
+        val title: String = "",
+        @SerialName("primary_agent") val primaryAgent: String = "",
+        @SerialName("workspace_uri") val workspaceUri: String = "",
+        @SerialName("created_at") val createdAt: Long = 0L,
+        @SerialName("updated_at") val updatedAt: Long = 0L,
+        @SerialName("message_count") val messageCount: Int = 0,
+        val preview: String = "",
+        val engines: List<String> = emptyList(),
+    )
+
+    data class HandoffContext(
+        val threadId: String,
+        val title: String,
+        val sourceAgent: String,
+        val context: String,
+    )
+
+    fun storageScope(): String = RustPublicServices.sharedMemoryScope()
+
+    private val baseUrl: String
+        get() = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/conversations"
+
+    private fun requestBuilder(path: String, scope: String): Request.Builder =
+        Request.Builder()
+            .url(baseUrl + path)
+            .tag(RustPublicServices.ConversationRequest::class.java, RustPublicServices.ConversationRequest(scope))
+
+    private suspend fun call(req: Request): Result<JsonObject> = withContext(Dispatchers.IO) {
+        runCatching {
+            client.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (text.isBlank()) error("HTTP ${resp.code}")
+                val obj = json.parseToJsonElement(text).jsonObject
+                if (!resp.isSuccessful || obj["success"]?.jsonPrimitive?.booleanOrNull != true) {
+                    error(obj["error"]?.jsonPrimitive?.contentOrNull ?: "HTTP ${resp.code}")
+                }
+                obj
+            }
+        }
+    }
+
+    private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    suspend fun list(
+        query: String = "",
+        agent: String = "",
+        workspace: String = "",
+        limit: Int = 100,
+        scope: String = storageScope(),
+    ): Result<List<UnifiedThreadSummary>> {
+        val qs = buildList {
+            if (query.isNotBlank()) add("query=${enc(query.trim())}")
+            if (agent.isNotBlank()) add("agent=${enc(agent.trim())}")
+            if (workspace.isNotBlank()) add("workspace=${enc(workspace.trim())}")
+            add("limit=${limit.coerceIn(1, 500)}")
+        }.joinToString("&")
+        return call(requestBuilder("/list?$qs", scope).get().build()).mapCatching { obj ->
+            obj["threads"]?.let { json.decodeFromJsonElement<List<UnifiedThreadSummary>>(it) }.orEmpty()
+        }
+    }
+
+    suspend fun get(
+        id: String,
+        scope: String = storageScope(),
+    ): Result<UnifiedThread> =
+        call(requestBuilder("/get?id=${enc(id)}", scope).get().build()).mapCatching { obj ->
+            val el = obj["thread"] ?: error("Missing thread payload")
+            json.decodeFromJsonElement(el)
+        }
+
+    suspend fun upsert(
+        id: String,
+        title: String,
+        primaryAgent: String,
+        workspaceUri: String,
+        createdAt: Long,
+        updatedAt: Long,
+        engineBindings: Map<String, String>,
+        messages: List<UnifiedMessage>,
+        scope: String = storageScope(),
+    ): Result<UnifiedThreadSummary> {
+        val bindingsObj = JSONObject()
+        engineBindings.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank()) bindingsObj.put(k, v)
+        }
+        val messagesArr = JSONArray()
+        for (m in messages) {
+            messagesArr.put(
+                JSONObject()
+                    .put("id", m.id)
+                    .put("role", m.role)
+                    .put("content", m.content)
+                    .put("agent", m.agent)
+                    .put("model", m.model)
+                    .put("created_at", m.createdAt)
+            )
+        }
+        val body = JSONObject()
+            .put("id", id)
+            .put("title", title)
+            .put("primary_agent", primaryAgent)
+            .put("workspace_uri", workspaceUri)
+            .put("created_at", createdAt)
+            .put("updated_at", updatedAt)
+            .put("engine_bindings", bindingsObj)
+            .put("messages", messagesArr)
+        return call(
+            requestBuilder("/upsert", scope)
+                .post(body.toString().toRequestBody(jsonType))
+                .build()
+        ).mapCatching { obj ->
+            val el = obj["summary"] ?: error("Missing summary payload")
+            json.decodeFromJsonElement(el)
+        }
+    }
+
+    /**
+     * Builds a bounded cross-engine handoff context (`mode = "continue"`) or cross-thread reference
+     * (`mode = "reference"`) from any mirrored conversation.
+     */
+    suspend fun handoff(
+        id: String,
+        targetAgent: String = "",
+        mode: String = "continue",
+        maxMessages: Int = 12,
+        maxChars: Int = 12_000,
+        scope: String = storageScope(),
+    ): Result<HandoffContext> {
+        val body = JSONObject()
+            .put("id", id)
+            .put("target_agent", targetAgent)
+            .put("mode", mode)
+            .put("max_messages", maxMessages)
+            .put("max_chars", maxChars)
+        return call(
+            requestBuilder("/handoff", scope)
+                .post(body.toString().toRequestBody(jsonType))
+                .build()
+        ).mapCatching { obj ->
+            HandoffContext(
+                threadId = obj["thread_id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                sourceAgent = obj["source_agent"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                context = obj["context"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            )
+        }
+    }
+
+    suspend fun delete(
+        id: String,
+        scope: String = storageScope(),
+    ): Result<Unit> {
+        val body = JSONObject().put("id", id)
+        return call(
+            requestBuilder("/delete", scope)
+                .post(body.toString().toRequestBody(jsonType))
+                .build()
+        ).map { Unit }
+    }
+
+    /** Wraps a handoff or `@thread` reference block so the receiving model sees it while the chat UI hides it. */
+    fun formatHiddenHandoffBlock(handoff: HandoffContext): String? =
+        handoff.context.trim().takeIf { it.isNotEmpty() }?.let { PromptExpansion.hidden(it) }
+}

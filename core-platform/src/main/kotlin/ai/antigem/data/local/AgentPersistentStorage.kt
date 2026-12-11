@@ -65,6 +65,7 @@ object AgentPersistentStorage {
         QWEN("qwen"),
         KIMI("kimi"),
         MEMORY("memory"),
+        CONVERSATIONS("conversations"),
     }
 
     data class MigrationReceipt(
@@ -158,6 +159,10 @@ object AgentPersistentStorage {
     /** App-owned persistent HOME root for cross-environment shared memory (`~/.antigem/memory` & bridge state). */
     fun hostMemoryHome(context: Context, profile: String = activeProfile(context)): File =
         hostAgentDir(context, AgentScope.MEMORY, profile)
+
+    /** App-owned persistent directory for cross-environment unified conversation mirror & handoff. */
+    fun hostConversationsDir(context: Context, profile: String = activeProfile(context)): File =
+        hostAgentDir(context, AgentScope.CONVERSATIONS, profile)
 
     fun hostMemoryRoot(context: Context, profile: String = activeProfile(context)): File =
         ensurePrivateDir(File(ensurePrivateDir(File(hostMemoryHome(context, profile), ".antigem")), "memory"))
@@ -523,6 +528,7 @@ object AgentPersistentStorage {
             )
             r0?.verified != false && r1?.verified != false && r2?.verified != false
         }
+        AgentScope.CONVERSATIONS -> true
     }
 
     /**
