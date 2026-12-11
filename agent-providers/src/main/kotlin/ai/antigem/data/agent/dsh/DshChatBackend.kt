@@ -60,6 +60,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -150,6 +151,7 @@ class DshChatBackend(
     override val runState: StateFlow<AgentRunSnapshot> get() = service.runState
     override val contextState: StateFlow<ContextWindowState> get() = service.contextState
     override val sessionUsage: StateFlow<SessionUsageSummary> get() = service.sessionUsage
+    val toasts: SharedFlow<String> get() = service.toasts
 
     fun start(autoInstallIfMissing: Boolean = false) {
         scope.launch {

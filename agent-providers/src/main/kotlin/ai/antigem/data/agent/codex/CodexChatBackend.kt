@@ -2097,13 +2097,31 @@ class CodexChatBackend(
 
     // ------------------------------------------------------------------ chat controls
 
+    private fun effortDisplayLabel(effort: String): String = when (effort.lowercase()) {
+        "none", "off" -> "关闭"
+        "minimal" -> "极低"
+        "low" -> "低"
+        "medium" -> "中"
+        "high" -> "高"
+        "xhigh", "max" -> "极高"
+        else -> effort
+    }
+
     override fun selectModel(modelId: String) {
         modelSelectionRevision.incrementAndGet()
+        val previousEffort = _effort.value
         if (_selectedModelId.value != modelId) _nativeServiceTierChoice.value = null
         _selectedModelId.value = modelId
         val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
         if (current == null || current.id !in created) prefs.setModel(modelId)
         syncEfforts()
+        val supportedEfforts = _efforts.value
+        val activeEffort = _effort.value
+        if (previousEffort.isNotBlank() && supportedEfforts.isNotEmpty() && previousEffort !in supportedEfforts && activeEffort.isNotBlank() && activeEffort != previousEffort) {
+            _toasts.tryEmit(
+                "当前模型不支持「${effortDisplayLabel(previousEffort)}」推理档位，已切换为「${effortDisplayLabel(activeEffort)}」"
+            )
+        }
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
         store.currentConversation.value = conv.copy(modelId = modelId)
     }

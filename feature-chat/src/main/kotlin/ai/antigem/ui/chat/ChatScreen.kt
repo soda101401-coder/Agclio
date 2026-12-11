@@ -1469,6 +1469,13 @@ private fun ChatScreenGlobalEffects(
         }
     }
     LaunchedEffect(Unit) {
+        viewModel.dshBackend.toasts.collect {
+            if (ai.antigem.domain.model.AgentKind.DSH in viewModel.enabledAgents.value) {
+                AppToastHelper.showToast(it, ChatToastType.INFO)
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
         ai.antigem.ui.opencode.OpenCodeUiEvents.openProviders.collect { onOpenOpenCodeProviders() }
     }
     LaunchedEffect(enabledAgents) {

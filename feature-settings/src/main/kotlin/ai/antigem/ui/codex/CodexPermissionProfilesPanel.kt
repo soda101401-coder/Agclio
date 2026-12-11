@@ -59,6 +59,7 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
     LaunchedEffect(backend, active.id, active.workingDirectory) { profiles = null; legacyModes = emptyList(); reload() }
 
     val allowedProfiles = remember(profiles) { profiles.orEmpty().filter { it.allowed } }
+    val disallowedProfiles = remember(profiles) { profiles.orEmpty().filterNot { it.allowed } }
     val needsReview = selected != null && (reviewRequired || backend.nativePermissionNeedsReview())
     val actual = effective?.takeIf { it.threadId == active.id }
 
@@ -94,6 +95,14 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
             DsHintBanner(
                 text = "已切换为「${codexNativeProfileLabel(selected)}」，将在发送下一条消息时生效。",
                 tone = DsStatusTone.NEUTRAL
+            )
+        }
+
+        if (disallowedProfiles.isNotEmpty()) {
+            val restrictedNames = disallowedProfiles.joinToString("、") { codexNativeProfileLabel(it.id) }
+            DsHintBanner(
+                text = "受当前项目或宿主策略限制，以下权限档位不可切换：$restrictedNames",
+                tone = DsStatusTone.WARNING
             )
         }
 

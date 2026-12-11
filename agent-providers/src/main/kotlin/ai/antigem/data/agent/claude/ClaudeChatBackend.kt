@@ -445,6 +445,8 @@ class ClaudeChatBackend(
     @Volatile private var chatDefaults = ChatDefaults()
     // the mode new chats start in: the bridge's default (Auto unless the user set one in settings.json)
     @Volatile private var defaultPermissionMode = prefs.cachedDefaultMode()
+    // true once the user explicitly selects a permission mode in-app so new chats & panel stay aligned
+    @Volatile private var userSelectedDefaultMode = false
     private val localConversations = LinkedHashMap<String, Conversation>()
     // controls of chats opened in this app session (model / effort / thinking), by chat id
     private val chatControls = HashMap<String, ChatControls>()
@@ -1138,7 +1140,13 @@ class ClaudeChatBackend(
                 live = ClaudeControlRequestBody(subtype = "set_permission_mode", mode = validatedMode),
                 spawn = BridgeConfigFrame(permission_mode = validatedMode),
                 what = "模式",
-                commit = { modeTouched = true; _permissionMode.value = validatedMode }
+                commit = {
+                    modeTouched = true
+                    userSelectedDefaultMode = true
+                    _permissionMode.value = validatedMode
+                    defaultPermissionMode = validatedMode
+                    prefs.saveDefaultMode(validatedMode)
+                }
             )
         }
     }
@@ -1473,9 +1481,11 @@ class ClaudeChatBackend(
                         if (scope.sessionId == null) prefs.saveInfo(info)
                         _modelsError.value = null
                         resp.default_mode?.let { mode ->
-                            defaultPermissionMode = mode
-                            if (scope.sessionId == null) prefs.saveDefaultMode(mode)
-                            if (!processLive && !modeTouched) _permissionMode.value = mode
+                            if (!userSelectedDefaultMode) {
+                                defaultPermissionMode = mode
+                                if (scope.sessionId == null) prefs.saveDefaultMode(mode)
+                            }
+                            if (!processLive && !modeTouched) _permissionMode.value = defaultPermissionMode
                         }
                     } else {
                         _slashCommands.value = emptyList()
@@ -1970,7 +1980,7 @@ class ClaudeChatBackend(
             cwd = cwd,
             // always explicit, so the process runs exactly what the controls show ("default" clears an older choice)
             model = _selectedModelId.value.ifBlank { "default" },
-            permission_mode = _permissionMode.value.takeIf { modeTouched },
+            permission_mode = _permissionMode.value.takeIf { it.isNotBlank() && (modeTouched || userSelectedDefaultMode) },
             effort = _effort.value ?: "default",
             thinking = if (_thinkingEnabled.value) "on" else "off"
         )

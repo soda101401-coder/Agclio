@@ -74,8 +74,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -147,6 +150,9 @@ class DshBackendService(
 
     val reasoningEffort: StateFlow<String> get() = preferences.reasoningEffort
 
+    private val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val toasts: SharedFlow<String> = _toasts.asSharedFlow()
+
     private val _runState = MutableStateFlow(AgentRunSnapshot.IDLE)
     val runState: StateFlow<AgentRunSnapshot> = _runState.asStateFlow()
 
@@ -184,6 +190,54 @@ class DshBackendService(
     private val _activePermissionPreset = MutableStateFlow(preferences.defaultPermissionPreset.value)
     val activePermissionPreset: StateFlow<String> = _activePermissionPreset.asStateFlow()
     @Volatile private var catalogDefaultPermissionPreset: String = ""
+
+    private fun reasoningEffortLabel(effort: String): String = when (effort.lowercase()) {
+        "off" -> "关闭"
+        "low" -> "低"
+        "medium" -> "中"
+        "high" -> "高"
+        "xhigh", "max" -> "极高"
+        else -> effort
+    }
+
+    private fun permissionPresetDisplayLabel(id: String): String = when (id.lowercase()) {
+        "read-only" -> "只读"
+        "workspace-write" -> "工作区可写"
+        "auto" -> "自动允许"
+        "danger-full-access" -> "完全访问"
+        else -> _permissionPresets.value.firstOrNull { it.id == id }?.label?.takeIf { it.isNotBlank() } ?: id
+    }
+
+    private fun resolveValidatedReasoningEffort(
+        compositeModelId: String,
+        requestedEffort: String?,
+        notifyOnAdjust: Boolean
+    ): String? {
+        val candidate = requestedEffort?.trim()?.takeIf { it.isNotEmpty() }
+        val allModels = _modelCatalog.value.providers.asSequence().flatMap { it.models.asSequence() }
+        val spec = allModels.firstOrNull { it.compositeId.equals(compositeModelId, ignoreCase = true) }
+            ?: allModels.firstOrNull { it.modelId.equals(compositeModelId, ignoreCase = true) }
+            ?: return candidate
+        val supported = spec.reasoningEfforts
+        if (supported.isEmpty()) {
+            if (candidate != null) {
+                preferences.setReasoningEffort("")
+                if (notifyOnAdjust) {
+                    _toasts.tryEmit("当前模型不支持推理档位调节，已按模型默认能力运行")
+                }
+            }
+            return null
+        }
+        if (candidate != null && candidate in supported) return candidate
+        val fallback = spec.defaultReasoningEffort?.takeIf { it in supported } ?: supported.first()
+        preferences.setReasoningEffort(fallback)
+        if (notifyOnAdjust && candidate != null && candidate != fallback) {
+            _toasts.tryEmit(
+                "当前模型不支持「${reasoningEffortLabel(candidate)}」推理档位，已切换为「${reasoningEffortLabel(fallback)}」"
+            )
+        }
+        return fallback
+    }
 
     private fun resolvePreferredPermissionPreset(
         presets: List<DshPermissionPreset> = _permissionPresets.value
@@ -661,7 +715,11 @@ class DshBackendService(
         val desiredModel = _selectedModelId.value
         if (desiredModel.contains(':')) {
             val (provider, model) = desiredModel.split(':', limit = 2)
-            val effort = preferences.reasoningEffort.value.takeIf { it.isNotBlank() }
+            val effort = resolveValidatedReasoningEffort(
+                compositeModelId = desiredModel,
+                requestedEffort = preferences.reasoningEffort.value.takeIf { it.isNotBlank() },
+                notifyOnAdjust = true
+            )
             runCatching {
                 client.selectModel(created.sessionId, provider = provider, model = model, reasoningEffort = effort)
             }.onFailure { Log.w(TAG, "apply initial model $desiredModel failed: ${it.message}") }
@@ -849,9 +907,15 @@ class DshBackendService(
                     val effective = client.setPermissionPreset(activeSid, trimmed)
                     _activePermissionPreset.value = effective
                     activeTranscript?.setLocalPermissionPreset(effective)
+                    if (effective != trimmed) {
+                        preferences.setDefaultPermissionPreset(effective)
+                        _toasts.tryEmit("受当前项目或宿主策略限制，权限已调整为「${permissionPresetDisplayLabel(effective)}」")
+                    }
                 }
             }
             Unit
+        }.onFailure { err ->
+            _toasts.tryEmit("更新默认权限失败：${err.message ?: "未知错误"}")
         }
     }
 
@@ -872,12 +936,15 @@ class DshBackendService(
             _activePermissionPreset.value = effective
             if (effective != trimmed) {
                 preferences.setDefaultPermissionPreset(effective)
+                _toasts.tryEmit("受当前项目或宿主策略限制，权限已调整为「${permissionPresetDisplayLabel(effective)}」")
             }
             if (_currentConversation.value?.id == sessionId) {
                 activeTranscript?.setLocalPermissionPreset(effective)
             }
             syncHostDefaultPermissionPreset(client, effective)
             Unit
+        }.onFailure { err ->
+            _toasts.tryEmit("切换权限失败：${err.message ?: "未知错误"}")
         }
     }
 
@@ -887,6 +954,8 @@ class DshBackendService(
         client.selectAgentPreset(trimmed)
         _activeAgentPreset.value = trimmed
         refreshPresets()
+    }.onFailure { err ->
+        _toasts.tryEmit("切换预设失败：${err.message ?: "未知错误"}")
     }
 
     /** Leaves DSH plan mode via the official `/plan off` host command. */
@@ -979,13 +1048,22 @@ class DshBackendService(
         val parts = compositeModelId.split(':', limit = 2)
         require(parts.size == 2) { "模型 ID 格式应为 provider:model" }
         val (provider, model) = parts
+        val requestedEffort = reasoningEffort ?: preferences.reasoningEffort.value.takeIf { it.isNotBlank() }
+        val effectiveEffort = resolveValidatedReasoningEffort(
+            compositeModelId = compositeModelId,
+            requestedEffort = requestedEffort,
+            notifyOnAdjust = true
+        )
         preferences.setSelectedModel(compositeModelId)
-        reasoningEffort?.let { preferences.setReasoningEffort(it) }
+        if (effectiveEffort != null) {
+            preferences.setReasoningEffort(effectiveEffort)
+        }
         _selectedModelId.value = compositeModelId
 
         val sessionId = _currentConversation.value?.id ?: return@withRpc
-        val effectiveEffort = reasoningEffort ?: preferences.reasoningEffort.value.takeIf { it.isNotBlank() }
         client.selectModel(sessionId, provider = provider, model = model, reasoningEffort = effectiveEffort)
+    }.onFailure { err ->
+        _toasts.tryEmit("切换模型或推理档位失败：${err.message ?: "未知错误"}")
     }
 
     suspend fun setReasoningEffort(effort: String): Result<Unit> {

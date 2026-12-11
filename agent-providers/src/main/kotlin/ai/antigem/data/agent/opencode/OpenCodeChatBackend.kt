@@ -289,9 +289,25 @@ class OpenCodeChatBackend(
         }
 
     fun selectDefaultChatOption(optionId: String, choiceId: String) {
+        val draft = store.currentConversation.value?.takeIf {
+            it.agent == AgentKind.OPENCODE && it.acpProvider == null && !it.paseo && it.id !in created
+        }
         when (optionId) {
-            "mode" -> if (agents.value.any { it.id == choiceId }) prefs.setAgent(choiceId)
-            "permission" -> if (defaultPermissionChoice(choiceId) != null) prefs.setPermissionMode(choiceId)
+            "mode" -> if (agents.value.any { it.id == choiceId }) {
+                prefs.setAgent(choiceId)
+                if (draft != null) {
+                    _agent.value = choiceId
+                    if (draftVariantChoice.value == "inherit-model-variant") {
+                        _variant.value = rememberedVariant(_selectedModelId.value)
+                    }
+                }
+            }
+            "permission" -> if (defaultPermissionChoice(choiceId) != null) {
+                prefs.setPermissionMode(choiceId)
+                if (draft != null) {
+                    effectivePermissionMode.value = choiceId
+                }
+            }
         }
     }
 

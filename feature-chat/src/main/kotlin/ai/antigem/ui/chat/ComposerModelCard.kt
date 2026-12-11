@@ -454,6 +454,14 @@ private fun ControlBlock(
         }
         return
     }
+    val hasSelection = options.any { it.selected }
+    val hintText = when {
+        !hasSelection && title.contains("自定义") -> "当前会话使用自定义规则，点击上方预设可切换"
+        !hasSelection && title.contains("待同步") -> "正在同步当前会话配置，稍后将显示实际生效项"
+        !hasSelection && options.isNotEmpty() -> "当前未匹配预设档位，可能受项目或宿主策略限制"
+        title.contains("下一轮") -> "已记录新配置，将在发送下一条消息时生效"
+        else -> null
+    }
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -467,6 +475,16 @@ private fun ControlBlock(
             modifier = Modifier.padding(start = 2.dp)
         )
         ControlSelector(options, Modifier.fillMaxWidth(), compactPermissionLabels)
+        hintText?.let { hint ->
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant.copy(alpha = 0.85f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 2.dp)
+            )
+        }
     }
 }
 
