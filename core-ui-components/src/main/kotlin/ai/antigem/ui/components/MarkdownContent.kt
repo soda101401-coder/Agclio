@@ -2377,7 +2377,8 @@ private fun appendFormattedContent(
         !content.contains('$') && !content.contains('*') && !content.contains('_') &&
         !content.contains("conversation://", ignoreCase = true) && !content.contains("file://", ignoreCase = true) &&
         !WEB_LINK.containsMatchIn(content) && !ARTIFACT_PATH.containsMatchIn(content) &&
-        !PROJECT_REFERENCE.containsMatchIn(content) && !GIT_HASH.containsMatchIn(content))) {
+        !PROJECT_REFERENCE.containsMatchIn(content) && !GIT_HASH.containsMatchIn(content) &&
+        !SEMANTIC_EMOJI_REGEX.containsMatchIn(content))) {
         builder.append(content)
         return
     }
