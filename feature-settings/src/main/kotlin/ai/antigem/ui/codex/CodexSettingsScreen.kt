@@ -343,7 +343,11 @@ fun CodexSettingsScreen(
                 }
                 state == CodexState.READY && account != null -> {
                     Spacer(Modifier.height(8.dp))
-                    AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), DsRoundedIcons.Logout, destructive = true) { backend.logout() }
+                    ai.antigem.ui.designsystem.DsDangerRow(
+                        label = stringResource(R.string.accounts_ui_sign_out),
+                        detail = "需确认",
+                        onClick = { backend.logout() },
+                    )
                 }
                 state == CodexState.NOT_INSTALLED -> {
                     Spacer(Modifier.height(8.dp))

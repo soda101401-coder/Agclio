@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsIconButton
 
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -54,8 +55,11 @@ fun CustomSlashCommandsScreen() {
         }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             DsSectionHeader(stringResource(R.string.agclio_chat_commands), modifier = Modifier.weight(1f))
-            DsButton(text = stringResource(R.string.custom_slash_commands_screen_add_command),
-                onClick = { creating = true }, kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.Add)
+            DsIconButton(
+                icon = DsRoundedIcons.Add,
+                label = stringResource(R.string.custom_slash_commands_screen_add_command),
+                onClick = { creating = true },
+            )
         }
         if (CustomSlashCommands.commands.isEmpty()) {
             DsEmptyState(icon = DsRoundedIcons.Command,

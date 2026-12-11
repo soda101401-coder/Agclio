@@ -49,6 +49,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsChoiceRow
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -124,9 +125,11 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             DsSectionHeader(stringResource(R.string.agclio_chat_custom_context), modifier = Modifier.weight(1f))
-            DsButton(text = stringResource(R.string.browser_screen_add),
+            DsIconButton(
+                icon = DsRoundedIcons.Add,
+                label = stringResource(R.string.browser_screen_add),
                 onClick = { editing = GlobalContext.Entry(title = "", text = "") },
-                kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.Add)
+            )
         }
         Text(
             "工作区原生指令由各 CLI 自己读取；引擎自己的全局指令在各引擎设置中编辑；这里只维护 App 对所有模型生效的全局上下文。",
