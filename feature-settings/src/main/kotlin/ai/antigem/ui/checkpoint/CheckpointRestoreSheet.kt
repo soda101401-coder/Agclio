@@ -3,7 +3,6 @@ package ai.antigem.ui.checkpoint
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsIndeterminateTrack
 
 import ai.antigem.theme.AgclioDesign
 
@@ -388,7 +387,7 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
                 when {
                     f.binary -> Text(stringResource(R.string.checkpoint_restore_sheet_a_binary_file_it_is_put_back), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     diffError != null -> DsHintBanner(text = diffError.orEmpty(), tone = DsStatusTone.DANGER)
-                    diff == null -> DsLoadingRow("正在读取差异…")
+                    diff == null -> DsLoadingRow(stringResource(R.string.project_checkpoints_screen_loading))
                     else -> DiffBlock(diff!!)
                 }
             }

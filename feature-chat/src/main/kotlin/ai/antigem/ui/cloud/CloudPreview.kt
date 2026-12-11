@@ -1,6 +1,6 @@
 package ai.antigem.ui.cloud
 
-import ai.antigem.ui.designsystem.DsIndeterminateTrack
+import ai.antigem.ui.designsystem.DsLoadingRow
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -15,7 +15,6 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -225,7 +224,12 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
                         )
                     }
                 }
-                Box(Modifier.height(2.dp).fillMaxWidth()) { if (loading) ai.antigem.ui.designsystem.DsProgress(progress = 0f, modifier = Modifier.fillMaxWidth()) }
+                if (loading) {
+                    DsLoadingRow(
+                        label = stringResource(R.string.agy_cloud_ui_loading),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                    )
+                }
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->

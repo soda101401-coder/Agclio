@@ -7,7 +7,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsProgress
-import ai.antigem.ui.designsystem.DsIndeterminateTrack
 
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
@@ -1076,12 +1075,14 @@ fun FileExplorer(
                             onCopyPath = { copyText(context, path); snack(context.getString(R.string.workspace_file_path_copied)) }
                         )
                     }
-                    if (busy != null || loading || deepLoading) {
-                        val p = busyProgress
-                        if (p != null) DsProgress(progress = p, modifier = Modifier.fillMaxWidth())
-                        else ai.antigem.ui.designsystem.DsLoadingRow("加载中…", modifier = Modifier.fillMaxWidth())
-                    } else {
-                        DsHairlineDivider()
+                    val transferProgress = busyProgress.takeIf { busy != null }
+                    when {
+                        transferProgress != null -> DsProgress(progress = transferProgress, modifier = Modifier.fillMaxWidth())
+                        busy == null && (loading || deepLoading) -> DsLoadingRow(
+                            label = stringResource(R.string.explorer_dialogs_reading),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        else -> DsHairlineDivider()
                     }
                 }
             }

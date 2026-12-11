@@ -10,7 +10,6 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsContentDialog
-import ai.antigem.ui.designsystem.DsIndeterminateTrack
 
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
@@ -1118,15 +1117,15 @@ private fun ExecutionStatusDialog(
             ) {
                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center)
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    DsStatusPill(label = status, tone = when {
-                        isRunning -> DsStatusTone.NEUTRAL
-                        exitCode == 0 -> DsStatusTone.SUCCESS
-                        else -> DsStatusTone.DANGER
-                    })
-                }
                 if (isRunning) {
-                    DsLoadingRow("备份执行中…", modifier = Modifier.fillMaxWidth())
+                    DsLoadingRow(status, modifier = Modifier.fillMaxWidth())
+                } else {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        DsStatusPill(
+                            label = status,
+                            tone = if (exitCode == 0) DsStatusTone.SUCCESS else DsStatusTone.DANGER
+                        )
+                    }
                 }
                 DsSettingsRow(
                     title = stringResource(R.string.agclio_ui_backup_logs),
