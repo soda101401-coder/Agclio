@@ -3,6 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -25,7 +26,6 @@ import android.os.PersistableBundle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -2778,15 +2778,19 @@ private fun A2UiHeatmapView(node: A2UiNode.Heatmap) {
 private fun A2UiCardEnter(content: @Composable () -> Unit) {
     val reduced = AgclioDesign.reducedMotion
     val progress = remember { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(Unit) {
-        if (!reduced && progress.value < 1f) {
-            progress.animateTo(1f, animationSpec = tween(durationMillis = 220))
+    val rise = AgclioDesign.spacing.md
+    LaunchedEffect(reduced) {
+        if (reduced) {
+            progress.snapTo(1f)
+        } else if (progress.value < 1f) {
+            progress.animateTo(1f, animationSpec = AppMotion.standardTween())
         }
     }
     Box(
         Modifier.graphicsLayer {
-            alpha = progress.value
-            translationY = (1f - progress.value) * 12.dp.toPx()
+            val fraction = if (reduced) 1f else progress.value
+            alpha = fraction
+            translationY = (1f - fraction) * rise.toPx()
         }
     ) { content() }
 }
