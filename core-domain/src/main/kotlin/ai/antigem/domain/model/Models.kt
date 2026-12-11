@@ -3,6 +3,8 @@ package ai.antigem.domain.model
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
+enum class SupplementDelivery { SENDING, WAITING_FOR_AGENT, UNCONFIRMED }
+
 enum class MessageRole {
     USER,
     ASSISTANT,
@@ -135,7 +137,9 @@ data class ChatMessage(
     /** A provider-echoed in-flight instruction; not the beginning of a new chat turn. */
     val isSupplement: Boolean = false,
     /** Foreground reply duration, independent of token accounting. Null when unavailable. */
-    val responseDurationMs: Long? = null
+    val responseDurationMs: Long? = null,
+    /** Local display state; never persisted as a provider receipt. */
+    @kotlinx.serialization.Transient val supplementDelivery: SupplementDelivery? = null
 ) {
     val replyDurationMs: Long?
         get() = responseDurationMs?.takeIf { it > 0L }

@@ -2,6 +2,9 @@
 <resources>
     <string name="chat_supplement_instruction">Supplemental instruction</string>
     <string name="chat_supplement_received">Received</string>
+    <string name="chat_supplement_sending">Sending</string>
+    <string name="chat_supplement_waiting">Waiting for the agent</string>
+    <string name="chat_supplement_unconfirmed">Delivery unconfirmed</string>
     <string name="chat_screen_sign_in_with_browser">"Sign In with Browser"</string>
     <string name="chat_screen_antigravity_requires_google_authentication_to_access_g">"Antigravity requires Google authentication to access Gemini models."</string>
     <string name="chat_screen_do_you_want_to_open_your_browser">"Do you want to open your browser to log in now?"</string>

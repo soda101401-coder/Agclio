@@ -68,7 +68,20 @@ class AgyChatBackend(
     override val currentConversation: StateFlow<Conversation?> = _currentConversation.asStateFlow()
 
     private val _messages = store.messages
-    override val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
+    // A send-now belongs to the visible feed until the native trajectory echoes its exact id.
+    // Keep these local rows out of the shared transcript and its caches.
+    private val pendingSupplements = MutableStateFlow<Map<QueueKey, ChatMessage>>(emptyMap())
+    override val messages: StateFlow<List<ChatMessage>> = combine(
+        _messages, _currentConversation, pendingSupplements
+    ) { native, current, pending ->
+        if (current == null || current.agent != AgentKind.AGY || current.acpProvider != null || pending.isEmpty()) native
+        else {
+            val origin = conversationQueueOrigin(current.id)
+            withPendingAgySupplements(native, pending.filterKeys {
+                it.conversation == current.id && it.origin == origin
+            }.values.toList())
+        }
+    }.stateIn(backendScope, SharingStarted.Eagerly, emptyList())
 
     private val _conversationError = store.conversationError
     override val conversationError: StateFlow<String?> = _conversationError.asStateFlow()
@@ -1694,6 +1707,7 @@ class AgyChatBackend(
                                         Log.d("CHAT_OPEN_DEBUG", "✨ [ChatViewModel State Update] convId=$conversationId, turnsCount=${turns.size}, msgsCount=${msgs.size}, isRunning=$isRunning, isWaiting=$isWaiting")
 
                                         _messages.value = msgs
+                                        reconcileSupplements(conversationId, msgs)
                                         if (historyChunk) adoptChatModelFromHistory(conversationId, msgs)
                                     }
                                 }
@@ -2204,15 +2218,25 @@ class AgyChatBackend(
         val origin = conversationQueueOrigin(conv.id)
         val key = QueueKey(origin, conv.id, id)
         if (key in promotedOrUncertain || !queueActions.add(key)) return
-        if (promotedOrUncertain.size >= 512) {
+        if (promotedOrUncertain.size >= 512 || pendingSupplements.value.size >= 512) {
             queueActions.remove(key)
             return
         }
         val clientMessageId = UUID.randomUUID().toString()
         val tag = ai.antigem.data.remote.services.AgyChatService.clientMsgTag(clientMessageId)
+        pendingSupplements.update { it + (key to ChatMessage(
+            id = "agy_supplement_$clientMessageId",
+            conversationId = conv.id,
+            role = MessageRole.USER,
+            content = entry.text,
+            checkpointKey = clientMessageId,
+            isSupplement = true,
+            supplementDelivery = ai.antigem.domain.model.SupplementDelivery.SENDING
+        )) }
         refreshQueuedMessages(conv.id)
         backendScope.launch(Dispatchers.IO + pinned) {
             var notice: String? = null
+            var accepted = false
             try {
                 val modelEnum = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(selectedModelId)
                 val policy = securityManager.commandPolicy(conv)
@@ -2231,6 +2255,8 @@ class AgyChatBackend(
                     clientMessageId = clientMessageId, rawMedia = entry.media, cloud = conv.isCloud,
                     isSupplement = true
                 ).getOrThrow()
+                accepted = true
+                updateSupplementDelivery(key, ai.antigem.domain.model.SupplementDelivery.WAITING_FOR_AGENT)
                 if (conversationQueueOrigin(conv.id) != origin) {
                     notice = "发送已获确认，但账户或连接已变化；未删除旧队列项。"
                 } else {
@@ -2243,11 +2269,37 @@ class AgyChatBackend(
                     else "队列或连接已变化，未执行插入。"
             } finally {
                 queueActions.remove(key)
+                if (!accepted) {
+                    if (key in promotedOrUncertain) {
+                        updateSupplementDelivery(key, ai.antigem.domain.model.SupplementDelivery.UNCONFIRMED)
+                    } else pendingSupplements.update { it - key }
+                }
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
                     if (_optimisticSend.value?.tag == tag && notice != null) clearOptimisticSend()
                     refreshQueuedMessages(conv.id)
                     notice?.let { android.widget.Toast.makeText(application, it, android.widget.Toast.LENGTH_LONG).show() }
                 }
+            }
+        }
+    }
+
+    private fun updateSupplementDelivery(key: QueueKey, delivery: ai.antigem.domain.model.SupplementDelivery) {
+        pendingSupplements.update { drafts ->
+            val draft = drafts[key] ?: return@update drafts
+            drafts + (key to draft.copy(supplementDelivery = delivery))
+        }
+    }
+
+    private fun reconcileSupplements(conversationId: String, native: List<ChatMessage>) {
+        if (pendingSupplements.value.isEmpty()) return
+        val origin = conversationQueueOrigin(conversationId)
+        val receipts = native.asSequence()
+            .filter { it.conversationId == conversationId && it.role == MessageRole.USER }
+            .mapNotNull { it.checkpointKey }.toHashSet()
+        if (receipts.isEmpty()) return
+        pendingSupplements.update { drafts ->
+            drafts.filterNot { (key, draft) ->
+                key.conversation == conversationId && key.origin == origin && draft.checkpointKey in receipts
             }
         }
     }

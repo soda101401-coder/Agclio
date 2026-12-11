@@ -343,8 +343,19 @@ fun UserMessageBubble(
                         Text(stringResource(R.string.chat_supplement_instruction), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.weight(1f))
-                        Text(stringResource(R.string.chat_supplement_received), style = MaterialTheme.typography.labelSmall,
-                            color = chatContentColors().success)
+                        val delivery = message.supplementDelivery
+                        Text(
+                            stringResource(
+                                when (delivery) {
+                                    ai.antigem.domain.model.SupplementDelivery.SENDING -> R.string.chat_supplement_sending
+                                    ai.antigem.domain.model.SupplementDelivery.WAITING_FOR_AGENT -> R.string.chat_supplement_waiting
+                                    ai.antigem.domain.model.SupplementDelivery.UNCONFIRMED -> R.string.chat_supplement_unconfirmed
+                                    null -> R.string.chat_supplement_received
+                                }
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (delivery == null) chatContentColors().success else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
                 // 1. Audio attachments player
