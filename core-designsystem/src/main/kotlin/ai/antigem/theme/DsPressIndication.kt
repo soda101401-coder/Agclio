@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
  */
 class DsPressIndication(
     private val color: Color,
-    private val pressedAlpha: Float = 0.08f
+    private val pressedAlpha: Float = AppMotion.Press.HIGHLIGHT_ALPHA_DARK
 ) : IndicationNodeFactory {
 
     override fun create(interactionSource: InteractionSource): DelegatableNode =

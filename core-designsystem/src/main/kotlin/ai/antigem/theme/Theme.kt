@@ -37,7 +37,7 @@ val LocalDarkWorkspaceUi = compositionLocalOf { false }
 fun DarkWorkspaceTheme(content: @Composable () -> Unit) {
     val scheme = ThemeManager.schemeOf(ThemeManager.themeFor(true))
     val pressIndication = remember(scheme.onSurface) {
-        DsPressIndication(color = scheme.onSurface, pressedAlpha = 0.08f)
+        DsPressIndication(color = scheme.onSurface)
     }
     CompositionLocalProvider(
         LocalIsDarkTheme provides true,
@@ -154,7 +154,7 @@ fun GeminiTheme(
         val pressIndication = remember(colorScheme.onSurface, darkTheme) {
             DsPressIndication(
                 color = colorScheme.onSurface,
-                pressedAlpha = if (darkTheme) 0.08f else 0.06f
+                pressedAlpha = if (darkTheme) AppMotion.Press.HIGHLIGHT_ALPHA_DARK else AppMotion.Press.HIGHLIGHT_ALPHA_LIGHT
             )
         }
         MaterialTheme(

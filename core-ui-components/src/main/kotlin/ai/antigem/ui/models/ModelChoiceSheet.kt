@@ -254,7 +254,7 @@ fun ModelChoiceRow(
         Row(
             Modifier.fillMaxWidth()
                 .padding(vertical = 1.dp)
-                .pressScaleFeedback(interaction, pressedScale = 0.98f)
+                .pressScaleFeedback(interaction, pressedScale = ai.antigem.theme.AppMotion.Press.SURFACE_SCALE)
                 .clip(RoundedCornerShape(AntiGemDesign.radii.md))
                 .background(selectedFill)
                 .selectable(

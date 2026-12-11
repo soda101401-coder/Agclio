@@ -93,11 +93,25 @@ object BackTransitionStylePrefs {
 
 @Immutable
 object AppMotion {
+    object Press {
+        /** 悬浮胶囊、主按钮、圆形图标按钮等控制层的按压缩放。 */
+        const val CONTROL_SCALE = 0.95f
+        /** 大面积卡片/选择行等容器按压缩放（克制微缩，不晃眼）。 */
+        const val SURFACE_SCALE = 0.98f
+        /** 悬浮控制层按压时的轻透明度收敛（类 iOS 质感）。 */
+        const val CONTROL_ALPHA = 0.88f
+        /** 列表行与通用表面按下时的柔光高亮不透明度（深色 / 浅色，供 DsPressIndication 共享）。 */
+        const val HIGHLIGHT_ALPHA_DARK = 0.08f
+        const val HIGHLIGHT_ALPHA_LIGHT = 0.06f
+        /** 复合玻璃胶囊按下时的表面微高光不透明度。 */
+        const val CAPSULE_HIGHLIGHT_ALPHA = 0.055f
+    }
+
     object Durations {
         const val INSTANT = 0
         const val MICRO = 110
-        const val PRESS_HIGHLIGHT_IN = 60
-        const val PRESS_HIGHLIGHT_OUT = 140
+        const val PRESS_HIGHLIGHT_IN = 50
+        const val PRESS_HIGHLIGHT_OUT = 150
         const val FAST = 160
         const val NORMAL = 220
         const val EMPHASIZED = 300
@@ -492,8 +506,8 @@ fun rememberReducedMotion(): Boolean {
 /** 统一的轻触按压缩放与微透明反馈，支持系统减少动态效果降级。 */
 fun Modifier.pressScaleFeedback(
     interactionSource: InteractionSource,
-    pressedScale: Float = 0.95f,
-    pressedAlpha: Float = 0.88f
+    pressedScale: Float = AppMotion.Press.CONTROL_SCALE,
+    pressedAlpha: Float = AppMotion.Press.CONTROL_ALPHA
 ): Modifier = composed {
     val pressed by interactionSource.collectIsPressedAsState()
     pressScaleFeedback(
@@ -506,8 +520,8 @@ fun Modifier.pressScaleFeedback(
 /** 状态驱动的轻触按压缩放与微透明反馈，供自定义手势或复合胶囊复用同一手感。 */
 fun Modifier.pressScaleFeedback(
     pressed: Boolean,
-    pressedScale: Float = 0.95f,
-    pressedAlpha: Float = 0.88f
+    pressedScale: Float = AppMotion.Press.CONTROL_SCALE,
+    pressedAlpha: Float = AppMotion.Press.CONTROL_ALPHA
 ): Modifier = composed {
     val reduced = LocalReducedMotion.current
     val targetScale = if (pressed && !reduced) pressedScale else 1f
@@ -520,7 +534,7 @@ fun Modifier.pressScaleFeedback(
     val alpha by animateFloatAsState(
         targetValue = targetAlpha,
         animationSpec = if (reduced) snap() else AppMotion.standardTween(
-            durationMs = if (pressed) 60 else 140,
+            durationMs = if (pressed) AppMotion.Durations.PRESS_HIGHLIGHT_IN else AppMotion.Durations.PRESS_HIGHLIGHT_OUT,
             reducedMotion = false
         ),
         label = "press_alpha"

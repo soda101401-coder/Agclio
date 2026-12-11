@@ -624,9 +624,9 @@ internal fun ChatComposerArea(
                             val capsulePressed = dotPressed || namePressed
                             val reducedMotion = AntiGemDesign.reducedMotion
                             val capsuleOverlayAlpha by animateFloatAsState(
-                                targetValue = if (capsulePressed) 0.055f else 0f,
+                                targetValue = if (capsulePressed) AppMotion.Press.CAPSULE_HIGHLIGHT_ALPHA else 0f,
                                 animationSpec = AppMotion.standardTween(
-                                    durationMs = if (capsulePressed) 60 else 140,
+                                    durationMs = if (capsulePressed) AppMotion.Durations.PRESS_HIGHLIGHT_IN else AppMotion.Durations.PRESS_HIGHLIGHT_OUT,
                                     reducedMotion = reducedMotion
                                 ),
                                 label = "workspace_capsule_highlight"
@@ -1317,21 +1317,6 @@ private fun ExecutionPlanCapsule(
         else ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
     val pulseAlpha = ai.antigem.theme.AppMotion.statusPulseAlpha(active = active)
     val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val reducedMotion = AntiGemDesign.reducedMotion
-    val capsuleScale by animateFloatAsState(
-        targetValue = if (pressed && !reducedMotion) 0.98f else 1f,
-        animationSpec = if (reducedMotion) snap() else AppMotion.Springs.pressFeedback(),
-        label = "plan_capsule_scale"
-    )
-    val capsuleOverlayAlpha by animateFloatAsState(
-        targetValue = if (pressed) 0.055f else 0f,
-        animationSpec = AppMotion.standardTween(
-            durationMs = if (pressed) 60 else 140,
-            reducedMotion = reducedMotion
-        ),
-        label = "plan_capsule_highlight"
-    )
     val pillShape = RoundedCornerShape(AntiGemDesign.radii.pill)
     val pillBase = if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh
         else MaterialTheme.colorScheme.surfaceVariant
@@ -1345,22 +1330,17 @@ private fun ExecutionPlanCapsule(
         ),
         modifier = modifier
             .widthIn(max = 204.dp)
-            .graphicsLayer {
-                scaleX = capsuleScale
-                scaleY = capsuleScale
-            }
+            .pressScaleFeedback(interactionSource)
             .then(if (pillGlass) Modifier.dsMaterialBackdrop(pillShape, pillBase) else Modifier)
     ) {
         Row(
             modifier = Modifier
                 .heightIn(min = 32.dp)
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = capsuleOverlayAlpha))
                 .clickable(
                     interactionSource = interactionSource,
-                    indication = null,
+                    indication = androidx.compose.foundation.LocalIndication.current,
                     onClick = onClick
                 )
-                .graphicsLayer { alpha = if (pressed) 0.68f else 1f }
                 .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)

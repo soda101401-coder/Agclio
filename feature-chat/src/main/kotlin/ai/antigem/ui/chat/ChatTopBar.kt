@@ -438,7 +438,7 @@ internal fun ChatTopBar(
                                             .clip(CircleShape)
                                             .combinedClickable(
                                                 interactionSource = interaction,
-                                                indication = ripple(),
+                                                indication = LocalIndication.current,
                                                 role = Role.Button,
                                                 onLongClickLabel = stringResource(if (longPressOpensModel) R.string.agclio_capsule_action_model else R.string.agclio_context_long_press),
                                                 onLongClick = {
