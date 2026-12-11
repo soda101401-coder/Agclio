@@ -149,14 +149,10 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
     val uriHandler = LocalUriHandler.current
     val preferences = remember(context) { AcpPreferences.get(context) }
     val backend = remember(context) { AcpChatBackend.get(context.applicationContext as Application) }
-    val providers by preferences.providers.collectAsState()
     val builtIn = AcpPreferences.builtIn(agent)
     val options = buildList {
         add("" to "原生")
         if (builtIn != null) add("acp" to "ACP")
-        if (agent != AgentKind.AGY) providers.filter {
-            it.enabled && !it.usesAgyAccount
-        }.take(2).forEach { add(it.id to it.name) }
     }
     if (options.size <= 1) return
 
@@ -205,8 +201,7 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
                     if (agent == AgentKind.AGY && id == "acp") backend.prepareAgyConnection()
                 },
                 style = DsSlidingSelectorStyle.HighContrast,
-                modifier = Modifier.weight(1f),
-                equalWidth = true
+                equalWidth = false,
             )
         }
         if (selected == "acp" && builtInInstalled == false &&
@@ -407,9 +402,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     val options = buildList {
                         add("" to "原生")
                         if (builtIn != null) add("acp" to "ACP")
-                        if (agent != AgentKind.AGY) providers.filter {
-                            it.enabled && !it.usesAgyAccount
-                        }.take(2).forEach { add(it.id to it.name) }
                     }
 
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
@@ -454,7 +446,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                     )
                                 }
                             }
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(12.dp))
                             DsSlidingSelector(
                                 options = options.map { (id, label) -> DsSegmentOption(id, label) },
                                 selected = selected.takeIf { value -> options.any { it.first == value } } ?: "",
@@ -464,8 +456,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                                     if (agent == AgentKind.AGY && id == "acp") backend.prepareAgyConnection()
                                 },
                                 style = DsSlidingSelectorStyle.HighContrast,
-                                modifier = Modifier.weight(1f),
-                                equalWidth = true
+                                equalWidth = false,
                             )
                         }
 
