@@ -2887,6 +2887,7 @@ fun ChatScreen(
                     currentConv?.isCloud != true && (mode.isCodex || mode.isAcp)) {
                     { nativeLiveChildId = null; nativeChildrenConversation = currentConv?.id }
                 } else null,
+                allowCodexPersistentMode = canOpenCodexSessionActions,
                 onOpenCodexGoal = if (canOpenCodexSessionActions) {
                     { handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL) }
                 } else null,

@@ -5,6 +5,7 @@
     <string name="agclio_attachment_menu_file">File</string>
     <string name="agclio_attachment_menu_workspace">Workspace</string>
     <string name="agclio_attachment_menu_skills">Skills</string>
+    <string name="agclio_attachment_menu_codex_persistent">Persistent mode</string>
     <string name="agclio_attachment_menu_dsh_session_ref">Reference a session</string>
     <string name="agclio_attachment_menu_dsh_trajectory">Trajectory log</string>
     <string name="agclio_attachment_menu_dsh_goal">Goal</string>

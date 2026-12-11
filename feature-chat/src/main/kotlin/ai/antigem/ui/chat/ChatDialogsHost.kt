@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.collectAsState
 import ai.antigem.data.daemon.IdeApiClient
@@ -269,6 +270,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onOpenMcp: (() -> Unit)? = null,
     onOpenNativeCli: (() -> Unit)? = null,
     onOpenNativeChildren: (() -> Unit)? = null,
+    allowCodexPersistentMode: Boolean = false,
     onOpenCodexGoal: (() -> Unit)? = null,
     onOpenCodexBackgroundTerminals: (() -> Unit)? = null,
     paseoFoldLabel: String? = null,
@@ -368,6 +370,11 @@ internal fun BoxScope.ChatUtilityDialogsHost(
 
     // Attachment Selector Anchored Floating Popover
     if (showAttachmentSelector) {
+        val focusId = currentConv?.id
+        val codex = viewModel.codexBackend
+        val persistent = if (allowCodexPersistentMode && focusId != null) {
+            codex.persistentMode.collectAsStateWithLifecycle(initialValue = null).value
+        } else null
         AttachmentSelectorBottomSheet(
             onPickImage = { photoPickerLauncher.launch("image/*") },
             onTakePhoto = onTakePhotoClick,
@@ -380,6 +387,10 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onOpenMcp = onOpenMcp,
             onOpenNativeCli = onOpenNativeCli,
             onOpenNativeChildren = onOpenNativeChildren,
+            codexPersistentModeEnabled = persistent?.enabled,
+            onSetCodexPersistentMode = if (persistent != null && focusId != null) {
+                { enabled -> codex.setPersistentMode(focusId, persistent.modelId, enabled) }
+            } else null,
             onOpenCodexGoal = onOpenCodexGoal,
             onOpenCodexBackgroundTerminals = onOpenCodexBackgroundTerminals,
             paseoFoldLabel = paseoFoldLabel,

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import androidx.compose.foundation.layout.widthIn
@@ -55,6 +56,8 @@ fun AttachmentSelectorBottomSheet(
     onOpenNativeChildren: (() -> Unit)? = null,
     showCamera: Boolean = true,
     showWorkspace: Boolean = true,
+    codexPersistentModeEnabled: Boolean? = null,
+    onSetCodexPersistentMode: ((Boolean) -> Unit)? = null,
     onOpenCodexGoal: (() -> Unit)? = null,
     onOpenCodexBackgroundTerminals: (() -> Unit)? = null,
     paseoFoldLabel: String? = null,
@@ -93,6 +96,7 @@ fun AttachmentSelectorBottomSheet(
                     AttachmentAction(stringResource(R.string.agclio_attachment_menu_file), DsRoundedIcons.File, afterClose == null) { close { onPickFile() } }
                     if (showWorkspace) AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
                     if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null ||
+                        (codexPersistentModeEnabled != null && onSetCodexPersistentMode != null) ||
                         onOpenCodexGoal != null || onOpenCodexBackgroundTerminals != null ||
                         (paseoFoldLabel != null && onTogglePaseoFold != null) || onDelegatePaseoTask != null ||
                         onOpenDshSessionRef != null || onOpenDshTrajectory != null || onOpenDshGoal != null ||
@@ -104,6 +108,16 @@ fun AttachmentSelectorBottomSheet(
                     }
                     if (onOpenMcp != null) {
                         AttachmentAction("MCP", DsRoundedIcons.Mcp, afterClose == null) { close { onOpenMcp() } }
+                    }
+                    if (codexPersistentModeEnabled != null && onSetCodexPersistentMode != null) {
+                        DsActionItem(
+                            text = { Text(stringResource(R.string.agclio_attachment_menu_codex_persistent)) },
+                            leadingIcon = { Icon(DsRoundedIcons.Bolt, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) },
+                            trailingIcon = if (codexPersistentModeEnabled) { { DsSelectionCheck() } } else null,
+                            selected = codexPersistentModeEnabled,
+                            enabled = afterClose == null,
+                            onClick = { close { onSetCodexPersistentMode(!codexPersistentModeEnabled) } }
+                        )
                     }
                     if (onOpenCodexGoal != null) {
                         AttachmentAction("持续目标", DsRoundedIcons.Lightbulb, afterClose == null) { close { onOpenCodexGoal() } }

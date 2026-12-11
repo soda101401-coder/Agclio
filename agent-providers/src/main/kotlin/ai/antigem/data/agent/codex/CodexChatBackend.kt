@@ -207,7 +207,7 @@ class CodexChatBackend(
     private val _efforts = MutableStateFlow<List<String>>(emptyList())
     /** Reasoning efforts the selected model supports. */
     val efforts: StateFlow<List<String>> = _efforts.asStateFlow()
-    private val _effort = MutableStateFlow(prefs.effort.value)
+    private val _effort = MutableStateFlow(prefs.effort.value.takeUnless(::isCodexPersistentEffort).orEmpty())
     private val effortSelectionRevision = java.util.concurrent.atomic.AtomicLong()
     private val modelSelectionRevision = java.util.concurrent.atomic.AtomicLong()
     private val planSelectionRevision = java.util.concurrent.atomic.AtomicLong()
@@ -218,6 +218,17 @@ class CodexChatBackend(
     private var nativeControlsRevision = 0L
     /** Reasoning effort of the chat on screen. */
     val effort: StateFlow<String> = _effort.asStateFlow()
+
+    data class PersistentModeSelection(val modelId: String, val enabled: Boolean)
+
+    private data class PersistentRestore(val conversationId: String, val modelId: String, val effort: String)
+    @Volatile private var persistentRestore: PersistentRestore? = null
+
+    val persistentMode: Flow<PersistentModeSelection?> = combine(efforts, effort, selectedModelId) { _, current, modelId ->
+        CodexPersistentModeOptions(modelEfforts[modelId].orEmpty()).persistentEffort?.let {
+            PersistentModeSelection(modelId, isCodexPersistentEffort(current))
+        }
+    }.distinctUntilChanged()
     private val permissionSelectionRevision = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var validatingPermission: Pair<String, Long>? = null
     private val requestedPermission = MutableStateFlow("inherit")
@@ -306,13 +317,11 @@ class CodexChatBackend(
                 category = "mode")
         }
         val reasoning = combine(efforts, effort, selectedModelId) { choices, selected, activeModel ->
-            val advertised = choices.takeIf { activeModel == modelId }.orEmpty()
+            if (activeModel != modelId || isCodexPersistentEffort(selected)) return@combine null
+            val advertised = CodexPersistentModeOptions(choices)
             val descriptions = modelEffortDescriptions[modelId].orEmpty()
-            val resolvedEffort = selected.takeIf { it in advertised }
-                ?: prefs.effort.value.takeIf { it in advertised }
-                ?: modelDefaultEffort[modelId]?.takeIf { it in advertised }
-                ?: advertised.firstOrNull()
-            AgentControl("reasoning", "推理", resolvedEffort, advertised.map { e ->
+            val resolvedEffort = advertised.regularEffort(selected, prefs.effort.value, modelDefaultEffort[modelId])
+            AgentControl("reasoning", "推理", resolvedEffort, advertised.regularEfforts.map { e ->
                 AgentControlChoice(e, when {
                     e.equals("medium", true) -> "Med"
                     e.equals("xhigh", true) -> "XHigh"
@@ -407,7 +416,8 @@ class CodexChatBackend(
                     setPlanMode(nativeId == "plan")
                 }
             }
-            "reasoning" -> if (choiceId in efforts.value) selectEffort(choiceId)
+            "reasoning" -> if (choiceId in efforts.value && !isCodexPersistentEffort(choiceId) &&
+                !isCodexPersistentEffort(_effort.value)) selectEffort(choiceId)
             "speed" -> if (serviceTierOptions(nativeServiceTiers.value[modelId]).any { it.id == choiceId })
                 selectNativeServiceTier(choiceId.ifBlank { null })
             "permission" -> setPermissionMode(choiceId, conversationId)
@@ -1195,9 +1205,8 @@ class CodexChatBackend(
         val list = modelEfforts[model].orEmpty()
         _efforts.value = list
         if (model in modelEfforts && list.isNotEmpty() && (_effort.value.isBlank() || _effort.value !in list)) {
-            _effort.value = prefs.effort.value.takeIf { it in list }
-                ?: modelDefaultEffort[model]?.takeIf { it in list }
-                ?: list.first()
+            _effort.value = CodexPersistentModeOptions(list)
+                .regularEffort(prefs.effort.value, modelDefaultEffort[model]).orEmpty()
         }
     }
 
@@ -1317,6 +1326,7 @@ class CodexChatBackend(
     // ------------------------------------------------------------------ AgentChatBackend
 
     override fun startNewChat() {
+        persistentRestore = null
         _effectivePermission.value = null
         _nativeServiceTierChoice.value = null
         val id = "codex-new-" + UUID.randomUUID()
@@ -1324,7 +1334,8 @@ class CodexChatBackend(
         val draftCatalog = _availableModels.value.takeIf { modelCatalogOwner == (defaultAccountScope() to null) }.orEmpty()
         _selectedModelId.value = prefs.model.value.takeIf { p -> draftCatalog.any { it.id == p } }
             ?: draftCatalog.firstOrNull { it.isDefault }?.id.orEmpty()
-        _effort.value = prefs.effort.value.takeIf { _selectedModelId.value.isNotBlank() }.orEmpty()
+        _effort.value = prefs.effort.value
+            .takeIf { _selectedModelId.value.isNotBlank() && !isCodexPersistentEffort(it) }.orEmpty()
         syncEfforts()
         val draftConv = Conversation(
             id = id, title = "New Chat", modelId = _selectedModelId.value, sessionId = id,
@@ -1439,6 +1450,7 @@ class CodexChatBackend(
     }
 
     override fun selectConversation(id: String) {
+        persistentRestore = null
         _effectivePermission.value = null
         _nativeServiceTierChoice.value = null
         val conv = _conversations.value.find { it.id == id }
@@ -1889,6 +1901,9 @@ class CodexChatBackend(
             transcript.threadId = threadId
         }
         if (wantedId == tempId) wantedId = threadId
+        persistentRestore?.takeIf { it.conversationId == tempId }?.let {
+            persistentRestore = it.copy(conversationId = threadId)
+        }
         sessionPermissionChoices.remove(tempId)?.let {
             sessionPermissionChoices[threadId] = it.copy(scope = it.scope.copy(conversationId = threadId))
         }
@@ -2158,14 +2173,18 @@ class CodexChatBackend(
     override fun selectModel(modelId: String) {
         modelSelectionRevision.incrementAndGet()
         val previousEffort = _effort.value
-        if (_selectedModelId.value != modelId) _nativeServiceTierChoice.value = null
+        if (_selectedModelId.value != modelId) {
+            _nativeServiceTierChoice.value = null
+            persistentRestore = null
+            if (isCodexPersistentEffort(previousEffort)) _effort.value = ""
+        }
         _selectedModelId.value = modelId
         val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
         if (current == null || current.id !in created) prefs.setModel(modelId)
         syncEfforts()
         val supportedEfforts = _efforts.value
         val activeEffort = _effort.value
-        if (previousEffort.isNotBlank() && supportedEfforts.isNotEmpty() && previousEffort !in supportedEfforts && activeEffort.isNotBlank() && activeEffort != previousEffort) {
+        if (previousEffort.isNotBlank() && !isCodexPersistentEffort(previousEffort) && supportedEfforts.isNotEmpty() && previousEffort !in supportedEfforts && activeEffort.isNotBlank() && activeEffort != previousEffort) {
             _toasts.tryEmit(
                 "当前模型不支持「${effortDisplayLabel(previousEffort)}」推理档位，已切换为「${effortDisplayLabel(activeEffort)}」"
             )
@@ -2227,7 +2246,32 @@ class CodexChatBackend(
     suspend fun switchModelOf(threadId: String, modelId: String): Result<Unit> =
         client.rpc("thread/settings/update", buildJsonObject { put("threadId", threadId); put("model", modelId) }).map { }
 
-    fun selectEffort(effort: String) {
+    /**
+     * Stage a mode change for this focused chat. The normal turn/queue pipeline still sends
+     * the native effort value and keeps all existing permission checks.
+     */
+    fun setPersistentMode(conversationId: String, modelId: String, enabled: Boolean) {
+        val current = store.currentConversation.value ?: return
+        if (current.id != conversationId || !isFocusedNativeChat(current) || _selectedModelId.value != modelId) return
+        val options = CodexPersistentModeOptions(modelEfforts[modelId].orEmpty())
+        val nativeEffort = options.persistentEffort ?: return
+        val previous = _effort.value
+        if (enabled == isCodexPersistentEffort(previous)) return
+        val next: String
+        if (enabled) {
+            persistentRestore = previous.takeIf { it in options.regularEfforts }
+                ?.let { PersistentRestore(conversationId, modelId, it) }
+            next = nativeEffort
+        } else {
+            val restored = persistentRestore?.takeIf { it.conversationId == conversationId && it.modelId == modelId }?.effort
+            next = options.regularEffort(restored, prefs.effort.value, modelDefaultEffort[modelId]) ?: return
+            persistentRestore = null
+        }
+        effortSelectionRevision.incrementAndGet()
+        _effort.value = next
+    }
+
+    private fun selectEffort(effort: String) {
         effortSelectionRevision.incrementAndGet()
         _effort.value = effort
         prefs.setEffort(effort)
