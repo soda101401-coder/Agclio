@@ -3132,7 +3132,8 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int, fullBleedC
             }
         }
     }
-    val colSpecs = remember(node.columns, sourceRows, columnCount) {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val colSpecs = remember(node.columns, node.sortable, sourceRows, columnCount, fontScale) {
         List(columnCount) { c ->
             val headerW = estimateTableTextWidthDp(node.columns.getOrNull(c).orEmpty()) + if (node.sortable) 16f else 0f
             val hasSpark = sourceRows.any { (it.getOrNull(c)?.sparkline?.size ?: 0) >= 2 }
@@ -3159,7 +3160,7 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int, fullBleedC
                 hasBadge -> 66f
                 else -> (headerW + 16f).coerceIn(54f, 112f)
             }
-            natural to minW
+            (natural * fontScale) to (minW * fontScale)
         }
     }
 
@@ -3176,7 +3177,8 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int, fullBleedC
             outerWidthDp > 0f
         val chromeWidthDp = horizontalPadDp.value * 2f + colGapDp.value * (columnCount - 1).coerceAtLeast(0)
         val innerAvailableDp = (outerWidthDp - chromeWidthDp).coerceAtLeast(0f)
-        val fitToViewport = hasBounded && columnCount <= 3
+        val fitToViewport = hasBounded && columnCount <= 3 &&
+            colSpecs.sumOf { it.second.toDouble() } <= innerAvailableDp
         val finalWidths = remember(colSpecs, innerAvailableDp, fitToViewport, hasBounded) {
             computeResponsiveColumnWidths(
                 naturalWidths = colSpecs.map { it.first },
@@ -3187,7 +3189,7 @@ private fun A2UiRichTableView(node: A2UiNode.Table, columnCount: Int, fullBleedC
         }
         val needsHorizontalScroll = !fitToViewport &&
             hasBounded &&
-            finalWidths.sumOf { it.value.toDouble() } > innerAvailableDp + 1.0
+            (innerAvailableDp <= 0f || finalWidths.sumOf { it.value.toDouble() } > innerAvailableDp + 1.0)
         val tableMod = if (needsHorizontalScroll) {
             Modifier.horizontalScroll(rememberScrollState())
         } else {
