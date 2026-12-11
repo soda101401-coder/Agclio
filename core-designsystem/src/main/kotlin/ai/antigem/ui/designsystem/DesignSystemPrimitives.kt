@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -542,22 +543,41 @@ private fun DsTopBarLayout(
         AgclioDesign.borders.hairline,
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     )
-    val dividerAlpha by animateFloatAsState(
-        targetValue = if (scrolled) 0.55f else 0f,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
-        label = "top_bar_divider"
-    )
-    Column(modifier = modifier.background(canvas).fillMaxWidth()) {
-        Row(
+    // 顶部用共享渐隐代替实色分隔：内容滚到顶栏下方时自然淡出，不再出现硬边。
+    Column(modifier = modifier.dsTopEdgeMaterial(base = canvas, backdrop = false).fillMaxWidth()) {
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = AgclioDesign.sizes.listRow)
-                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)
         ) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 56.dp)
+                    .semantics { heading() },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+            ) {
+                titleLeading?.invoke()
+                AnimatedContent(
+                    targetState = title,
+                    transitionSpec = { AppMotion.Transitions.pageSwitch(reduced) },
+                    label = "top_bar_title"
+                ) { currentTitle ->
+                    Text(
+                        text = currentTitle,
+                        style = AgclioDesign.typography.pageTitle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
             IconButton(
                 onClick = onNavigateBack,
-                modifier = Modifier.size(AgclioDesign.sizes.touchTarget)
+                modifier = Modifier.align(Alignment.CenterStart).size(AgclioDesign.sizes.touchTarget)
             ) {
                 DsTopBarCapsuleSurface(
                     color = buttonFill,
@@ -575,33 +595,12 @@ private fun DsTopBarLayout(
                     }
                 }
             }
-            Spacer(Modifier.width(AgclioDesign.spacing.sm))
-            if (titleLeading != null) {
-                titleLeading()
-                Spacer(Modifier.width(AgclioDesign.spacing.sm))
-            }
-            AnimatedContent(
-                targetState = title,
-                modifier = Modifier.weight(1f).semantics { heading() },
-                transitionSpec = { AppMotion.Transitions.pageSwitch(reduced) },
-                label = "top_bar_title"
-            ) { currentTitle ->
-                Text(
-                    text = currentTitle,
-                    style = AgclioDesign.typography.pageTitle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
             Row(
+                modifier = Modifier.align(Alignment.CenterEnd),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                 content = actions
             )
-        }
-        if (dividerAlpha > 0.01f) {
-            DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = dividerAlpha))
         }
     }
 }
