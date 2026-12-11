@@ -19,7 +19,7 @@ class TerminalActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        ai.antigem.data.service.AntiGemService.start(this)
+        ai.antigem.data.service.AgclioService.start(this)
 
         setContent {
             val initialThemeMode = remember { authPreferences.getThemeModeSync() }

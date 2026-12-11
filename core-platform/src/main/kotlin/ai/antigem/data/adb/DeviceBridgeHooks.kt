@@ -3,7 +3,7 @@ package ai.antigem.data.adb
 import android.content.Context
 
 /**
- * App-layer ADB tunnel / remote SSH hooks registered in AntiGemApplication.onCreate(),
+ * App-layer ADB tunnel / remote SSH hooks registered in AgclioApplication.onCreate(),
  * decoupling :core-platform from :app's RemoteServerManager and AdbTunnel.
  */
 object DeviceBridgeHooks {

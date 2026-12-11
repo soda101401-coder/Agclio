@@ -103,7 +103,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import android.util.Log
-import ai.antigem.data.admin.AntiGemDeviceAdminReceiver
+import ai.antigem.data.admin.AgclioDeviceAdminReceiver
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

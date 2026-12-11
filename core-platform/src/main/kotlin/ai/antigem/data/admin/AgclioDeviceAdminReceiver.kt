@@ -8,7 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 
-class AntiGemDeviceAdminReceiver : DeviceAdminReceiver() {
+class AgclioDeviceAdminReceiver : DeviceAdminReceiver() {
 
     override fun onEnabled(context: Context, intent: Intent) {
         super.onEnabled(context, intent)
@@ -24,7 +24,7 @@ class AntiGemDeviceAdminReceiver : DeviceAdminReceiver() {
         private const val TAG = "AntiGemDeviceAdmin"
 
         fun getComponentName(context: Context): ComponentName {
-            return ComponentName(context, AntiGemDeviceAdminReceiver::class.java)
+            return ComponentName(context, AgclioDeviceAdminReceiver::class.java)
         }
 
         fun isAdminActive(context: Context): Boolean {

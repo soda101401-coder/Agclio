@@ -80,7 +80,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import ai.antigem.data.admin.AntiGemDeviceAdminReceiver
+import ai.antigem.data.admin.AgclioDeviceAdminReceiver
 import org.json.JSONObject
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.ui.designsystem.DsActionItem
@@ -148,7 +148,7 @@ internal fun DataProtectionSubScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var isAdminActive by remember { mutableStateOf(AntiGemDeviceAdminReceiver.isAdminActive(context)) }
+    var isAdminActive by remember { mutableStateOf(AgclioDeviceAdminReceiver.isAdminActive(context)) }
     var isShieldEnabled by remember { mutableStateOf(ManageSpaceActivity.isShieldEnabled(context)) }
     var showSpace by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
@@ -156,13 +156,13 @@ internal fun DataProtectionSubScreen(
     var showDeactivateAdminDialog by remember { mutableStateOf(false) }
     var activationError by remember { mutableStateOf<String?>(null) }
     val adminLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        isAdminActive = AntiGemDeviceAdminReceiver.isAdminActive(context)
+        isAdminActive = AgclioDeviceAdminReceiver.isAdminActive(context)
     }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                isAdminActive = AntiGemDeviceAdminReceiver.isAdminActive(context)
+                isAdminActive = AgclioDeviceAdminReceiver.isAdminActive(context)
                 isShieldEnabled = ManageSpaceActivity.isShieldEnabled(context)
             }
         }
@@ -200,7 +200,7 @@ internal fun DataProtectionSubScreen(
                         if (isAdminActive) showDeactivateAdminDialog = true
                         else {
                             activationError = null
-                            try { adminLauncher.launch(AntiGemDeviceAdminReceiver.createActivationIntent(context)) }
+                            try { adminLauncher.launch(AgclioDeviceAdminReceiver.createActivationIntent(context)) }
                             catch (e: Exception) {
                                 activationError = context.getString(R.string.settings_device_admin_failed, e.message)
                                 showHelp = true
@@ -253,9 +253,9 @@ internal fun DataProtectionSubScreen(
         dismissLabel = stringResource(R.string.accounts_ui_cancel),
         onConfirm = {
             showDeactivateAdminDialog = false
-            AntiGemDeviceAdminReceiver.deactivateAdmin(context)
-            isAdminActive = AntiGemDeviceAdminReceiver.isAdminActive(context)
-            scope.launch { delay(300); isAdminActive = AntiGemDeviceAdminReceiver.isAdminActive(context) }
+            AgclioDeviceAdminReceiver.deactivateAdmin(context)
+            isAdminActive = AgclioDeviceAdminReceiver.isAdminActive(context)
+            scope.launch { delay(300); isAdminActive = AgclioDeviceAdminReceiver.isAdminActive(context) }
         },
         onDismiss = { showDeactivateAdminDialog = false }, destructive = true
     )

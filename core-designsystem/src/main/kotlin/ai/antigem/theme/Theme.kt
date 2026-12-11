@@ -115,7 +115,7 @@ fun GeminiTheme(
     // the light or dark theme the user picked (Settings → Themes, or theme_mcp); see ThemeManager
     ThemeManager.setEffectiveDark(darkTheme)
     val colorScheme = ThemeManager.schemeOf(ThemeManager.themeFor(darkTheme))
-    // the terminal emulator takes its colors from the theme too (wired by AntiGemApplication)
+    // the terminal emulator takes its colors from the theme too (wired by AgclioApplication)
     val themeColors = ThemeManager.colors
     SideEffect { ThemeManager.onThemeColorsApplied?.invoke(themeColors) }
 

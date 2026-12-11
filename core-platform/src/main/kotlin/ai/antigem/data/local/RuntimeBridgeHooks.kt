@@ -3,7 +3,7 @@ package ai.antigem.data.local
 import android.content.Context
 
 /**
- * App-layer runtime hooks registered once in AntiGemApplication.onCreate(),
+ * App-layer runtime hooks registered once in AgclioApplication.onCreate(),
  * decoupling :core-platform from :app's RemoteServerManager and AgyBridgeService.
  */
 object RuntimeBridgeHooks {

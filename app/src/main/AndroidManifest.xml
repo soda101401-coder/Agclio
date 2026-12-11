@@ -40,7 +40,7 @@
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
 
     <application
-        android:name=".AntiGemApplication"
+        android:name=".AgclioApplication"
         android:enableOnBackInvokedCallback="true"
         android:allowBackup="false"
         android:fullBackupContent="false"
@@ -212,7 +212,7 @@
 
         <!-- Foreground service keeping local AI daemons and terminal alive -->
         <service
-            android:name=".data.service.AntiGemService"
+            android:name=".data.service.AgclioService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="specialUse">
@@ -246,7 +246,7 @@
         </service>
 
         <provider
-            android:name="ai.antigem.data.files.AntiGemFileProvider"
+            android:name="ai.antigem.data.files.AgclioFileProvider"
             android:authorities="${applicationId}.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
@@ -269,7 +269,7 @@
 
         <!-- Device Admin Receiver for Accidental Uninstall Protection -->
         <receiver
-            android:name="ai.antigem.data.admin.AntiGemDeviceAdminReceiver"
+            android:name="ai.antigem.data.admin.AgclioDeviceAdminReceiver"
             android:permission="android.permission.BIND_DEVICE_ADMIN"
             android:exported="true">
             <meta-data

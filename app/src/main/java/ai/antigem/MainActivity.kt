@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startLocalServices() {
         // Keep the foreground-service request on the activity lifecycle.
-        runStartupStep("AntiGemService") { ai.antigem.data.service.AntiGemService.start(this) }
+        runStartupStep("AgclioService") { ai.antigem.data.service.AgclioService.start(this) }
         if (serviceStartupJob?.isActive == true) return
         serviceStartupJob = lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runStartupStep("LocalServerManager") {

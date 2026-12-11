@@ -39,7 +39,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 
-open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
+open class AgclioService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
 
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val store = ViewModelStore()
@@ -58,7 +58,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     companion object {
-        private const val TAG = "AntiGemService"
+        private const val TAG = "AgclioService"
         private const val CHANNEL_ID = "antigem_termux_service_channel"
         private const val NOTIFICATION_ID = 1337
 
@@ -67,12 +67,12 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
         const val ACTION_STOP_SERVICE = "ai.antigem.service_stop"
 
         fun start(context: Context) {
-            val intent = Intent(context, AntiGemService::class.java)
+            val intent = Intent(context, AgclioService::class.java)
             context.startForegroundService(intent)
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, AntiGemService::class.java).setAction(ACTION_STOP_SERVICE)
+            val intent = Intent(context, AgclioService::class.java).setAction(ACTION_STOP_SERVICE)
             context.startService(intent)
         }
 
@@ -205,7 +205,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
         )
 
         // Exit action
-        val exitIntent = Intent(this, AntiGemService::class.java).setAction(ACTION_STOP_SERVICE)
+        val exitIntent = Intent(this, AgclioService::class.java).setAction(ACTION_STOP_SERVICE)
         val exitPendingIntent = PendingIntent.getService(
             this, 1, exitIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -213,7 +213,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
 
         // WakeLock toggle action
         val wakeAction = if (wakeLockHeld) ACTION_WAKE_UNLOCK else ACTION_WAKE_LOCK
-        val toggleWakeLockIntent = Intent(this, AntiGemService::class.java).setAction(wakeAction)
+        val toggleWakeLockIntent = Intent(this, AgclioService::class.java).setAction(wakeAction)
         val wakePendingIntent = PendingIntent.getService(
             this, 2, toggleWakeLockIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -268,7 +268,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
         requestDisableBatteryOptimizations(this)
         updateNotification()
         Handler(Looper.getMainLooper()).post {
-            Toast.makeText(this@AntiGemService, R.string.notification_wake_lock_activated, Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@AgclioService, R.string.notification_wake_lock_activated, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -299,7 +299,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
         updateNotification()
         Log.d(TAG, "WakeLocks released successfully")
         Handler(Looper.getMainLooper()).post {
-            Toast.makeText(this@AntiGemService, R.string.notification_wake_lock_released, Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@AgclioService, R.string.notification_wake_lock_released, Toast.LENGTH_SHORT).show()
         }
     }
 

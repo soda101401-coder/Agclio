@@ -1,7 +1,7 @@
 package ai.antigem.data.preferences
 
 /**
- * Application build-time metadata injected once by AntiGemApplication.onCreate(),
+ * Application build-time metadata injected once by AgclioApplication.onCreate(),
  * allowing extracted Gradle modules to read build constants without depending on :app's BuildConfig.
  */
 object AppBuildConfig {

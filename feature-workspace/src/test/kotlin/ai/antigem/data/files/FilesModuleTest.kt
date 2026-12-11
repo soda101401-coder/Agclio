@@ -26,6 +26,6 @@ class FilesModuleTest {
     @Test
     fun filesModule_exposesCoreFileServices() {
         assertNotNull(FileOpener)
-        assertNotNull(AntiGemFileProvider::class.java)
+        assertNotNull(AgclioFileProvider::class.java)
     }
 }

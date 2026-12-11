@@ -6,7 +6,7 @@ import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.updater.UpdateCheckWorker
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-class AntiGemApplication : Application(), coil.ImageLoaderFactory {
+class AgclioApplication : Application(), coil.ImageLoaderFactory {
     /**
      * Images that live on the bridge (a server's files, attachments) need the security header, which Coil's
      * default client does not send. Only requests to the bridge address get it.
@@ -124,7 +124,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
             pairServerAdb = { ctx, code, port -> ai.antigem.data.remote.AdbTunnel.pairServer(ctx, code, port) }
         }
         ai.antigem.data.remote.DataUiBridge.stopForegroundService = { ctx ->
-            ai.antigem.data.service.AntiGemService.stop(ctx)
+            ai.antigem.data.service.AgclioService.stop(ctx)
         }
         ai.antigem.ui.components.CodeBlockHooks.commandRunDialog = { cmd, onDismiss ->
             ai.antigem.ui.components.ChatCommandRunDialog(command = cmd, onDismiss = onDismiss)
@@ -168,7 +168,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
             try {
                 ai.antigem.data.agent.paseo.PaseoStartupPrewarmer.prewarmIfManaged(applicationContext)
             } catch (t: Throwable) {
-                android.util.Log.e("AntiGemApplication", "Non-critical startup step 'PaseoPrewarm' failed", t)
+                android.util.Log.e("AgclioApplication", "Non-critical startup step 'PaseoPrewarm' failed", t)
             }
         }
     }
@@ -192,7 +192,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         try {
             block()
         } catch (t: Throwable) {
-            android.util.Log.e("AntiGemApplication", "Non-critical startup step '$name' failed", t)
+            android.util.Log.e("AgclioApplication", "Non-critical startup step '$name' failed", t)
         }
     }
 }

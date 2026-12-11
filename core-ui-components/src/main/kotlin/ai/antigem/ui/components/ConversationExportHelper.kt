@@ -59,7 +59,7 @@ object ConversationExportHelper {
             }
 
             // Save to Downloads/AntiGem/Exports
-            val (savedUri, mimeType, savedFileName) = saveToAntiGemExports(context, fileName, content, format.mimeType)
+            val (savedUri, mimeType, savedFileName) = saveToAgclioExports(context, fileName, content, format.mimeType)
 
             withContext(Dispatchers.Main) {
                 if (savedUri != null) {
@@ -96,7 +96,7 @@ object ConversationExportHelper {
                 val name = if (sanitized) "opencode_redacted" else title.replace(Regex("[^a-zA-Z0-9._-]"), "_")
                     .take(40).trim('.').ifBlank { "opencode" }
                 val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                val (uri, _, savedName) = saveToAntiGemExports(context, "${name}_${stamp}_${java.util.UUID.randomUUID()}.json",
+                val (uri, _, savedName) = saveToAgclioExports(context, "${name}_${stamp}_${java.util.UUID.randomUUID()}.json",
                     content, "application/json")
                 check(uri != null) { "无法保存原生会话归档。" }
                 savedName
@@ -115,7 +115,7 @@ object ConversationExportHelper {
         }
     }
 
-    private fun saveToAntiGemExports(
+    private fun saveToAgclioExports(
         context: Context,
         fileName: String,
         content: String,
