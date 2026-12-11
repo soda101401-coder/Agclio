@@ -1441,13 +1441,21 @@ class CodexChatBackend(
 
     private fun validateExecutionDirectory(conversation: Conversation): String? {
         if (!canChangeWorkingDirectory()) return null
-        if (RustCodexRuntime.managesLocal(application)) {
-            return runCatching { executionDirectory(conversation) }.exceptionOrNull()?.message
-        }
-        val path = executionDirectory(conversation) ?: return null
-        val directory = java.io.File(path)
-        return if (directory.isAbsolute && directory.isDirectory && directory.canExecute()) null
-            else "${application.getString(R.string.agent_working_directory_unavailable)} $path"
+        val unavailable = application.getString(R.string.agent_working_directory_unavailable)
+        return runCatching {
+            // Selecting a project must not require a running CLI. Sending still
+            // validates the directory against the actual pinned service binding.
+            val draftRuntime = if (conversation.id.startsWith("codex-new-")) {
+                client.runtimeIdForThread(conversation.id)?.let {
+                    ai.antigem.data.local.RuntimeEnvironments.byId(application, it)
+                }
+            } else null
+            val path = executionDirectory(conversation, draftRuntime) ?: return null
+            if (draftRuntime == null && !RustCodexRuntime.managesLocal(application)) {
+                val directory = java.io.File(path)
+                check(directory.isAbsolute && directory.isDirectory && directory.canExecute()) { "$unavailable $path" }
+            }
+        }.exceptionOrNull()?.let { it.message ?: unavailable }
     }
 
     override fun selectConversation(id: String) {

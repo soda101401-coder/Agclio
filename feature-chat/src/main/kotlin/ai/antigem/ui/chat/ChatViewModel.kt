@@ -957,15 +957,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private fun applyChatWorkspace(projectPath: String, onError: (String) -> Unit = {}): Boolean {
         val conversation = store.currentConversation.value ?: return false
         val desired = projectPath.removePrefix("file://").trimEnd('/')
+        val owner = backendRegistry.ownerOf(conversation)
+        val checkDirectory = owner == AgentBackendRegistry.Owner.NATIVE &&
+            (conversation.agent == AgentKind.OPENCODE || conversation.agent == AgentKind.CODEX)
         fun matches(): Boolean = store.currentConversation.value?.let {
-            it.id == conversation.id && it.workspaceUri.removePrefix("file://").trimEnd('/') == desired
+            val cwd = it.workingDirectory?.removePrefix("file://")?.trimEnd('/')
+            it.id == conversation.id && it.workspaceUri.removePrefix("file://").trimEnd('/') == desired &&
+                (!checkDirectory || cwd == null || cwd == desired)
         } == true
-        val nativeCodex = conversation.agent == AgentKind.CODEX &&
-            backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.NATIVE &&
-            codexBackend.canChangeWorkingDirectory()
-        if (matches() && (!nativeCodex || conversation.workingDirectory == null ||
-                conversation.workingDirectory?.trimEnd('/') == desired)) return true
-        when (backendRegistry.ownerOf(conversation)) {
+        if (matches()) return true
+        when (owner) {
             AgentBackendRegistry.Owner.ACP -> return acpBackend.updateWorkspace(conversation.id, projectPath)
             AgentBackendRegistry.Owner.PASEO -> paseoBackend.setDraftProject(projectPath)
             AgentBackendRegistry.Owner.NATIVE -> when (conversation.agent) {

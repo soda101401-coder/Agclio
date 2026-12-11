@@ -282,4 +282,22 @@ class DshTranscriptTest {
         assertEquals("ok", blocks.filterIsInstance<StructuredBlock.ToolExecution>().single().toolCall.output)
         assertEquals("/root/example.md", blocks.filterIsInstance<StructuredBlock.ArtifactDelivery>().single().uri)
     }
+
+    @Test
+    fun deliveryBeforeFirstAssistantDoesNotRewritePreviousTurn() {
+        val thread = DshTranscript("two-turns")
+        thread.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+          "type":"snapshot","events":[
+            {"seq":1,"type":"turn/start"},
+            {"seq":2,"type":"assistant/message","data":{"content":[{"type":"text","text":"Done"}]}},
+            {"seq":3,"type":"turn/end"},
+            {"seq":4,"type":"turn/start"},
+            {"seq":5,"type":"deliverables/presented","data":{"files":[{"path":"/root/new.md"}]}}
+          ]
+        }"""))
+        val messages = thread.toChatMessages()
+        assertEquals(2, messages.size)
+        assertTrue(messages.first().structuredBlocks.single() is StructuredBlock.Text)
+        assertTrue(messages.last().structuredBlocks.single() is StructuredBlock.ArtifactDelivery)
+    }
 }

@@ -456,6 +456,15 @@ class DshTranscript(
         lastCompletedTurnAssistantId = null
         var turnStartIndex: Int? = null
         var turnStartTime: Long? = null
+        fun latestAssistantIndex(): Int {
+            val start = turnStartIndex ?: 0
+            for (index in result.lastIndex downTo start) {
+                val message = result[index]
+                if (message.role == MessageRole.ASSISTANT) return index
+                if (message.role == MessageRole.USER && !message.isSupplement) break
+            }
+            return -1
+        }
         val toolResults = HashMap<String, Pair<String, Boolean>>() // callId -> (output, ok)
 
         for (event in durableEvents.values) {
@@ -600,7 +609,7 @@ class DshTranscript(
                         )
                     }
                     if (files.isNotEmpty()) {
-                        val lastAssistantIdx = result.indexOfLast { it.role == MessageRole.ASSISTANT }
+                        val lastAssistantIdx = latestAssistantIndex()
                         if (lastAssistantIdx >= 0) {
                             val existing = result[lastAssistantIdx]
                             result[lastAssistantIdx] = existing.copy(
@@ -627,7 +636,7 @@ class DshTranscript(
                         ts = ts,
                         steps = steps
                     )
-                    val lastAssistantIdx = result.indexOfLast { it.role == MessageRole.ASSISTANT }
+                    val lastAssistantIdx = latestAssistantIndex()
                     if (lastAssistantIdx >= 0) {
                         val existing = result[lastAssistantIdx]
                         result[lastAssistantIdx] = existing.copy(
@@ -671,12 +680,16 @@ class DshTranscript(
                 ts = System.currentTimeMillis(),
                 steps = snapshotTodos
             )
-            val lastAssistantIdx = result.indexOfLast { it.role == MessageRole.ASSISTANT }
+            val lastAssistantIdx = latestAssistantIndex()
             if (lastAssistantIdx >= 0) {
                 val existing = result[lastAssistantIdx]
                 result[lastAssistantIdx] = existing.copy(
                     structuredBlocks = existing.structuredBlocks + planBlock
                 )
+            } else {
+                result += ChatMessage(id = "dsh-todo-snapshot", conversationId = conversationId,
+                    role = MessageRole.ASSISTANT, content = "", structuredBlocks = listOf(planBlock),
+                    createdAt = planBlock.timestampMs, sequence = planBlock.sequence)
             }
         }
 
@@ -705,7 +718,7 @@ class DshTranscript(
         }
         val workflowBlocks = buildWorkflowBlocks()
         if (workflowBlocks.isNotEmpty()) {
-            val lastAssistantIdx = result.indexOfLast { it.role == MessageRole.ASSISTANT }
+            val lastAssistantIdx = latestAssistantIndex()
             if (lastAssistantIdx >= 0) {
                 val existing = result[lastAssistantIdx]
                 result[lastAssistantIdx] = existing.copy(

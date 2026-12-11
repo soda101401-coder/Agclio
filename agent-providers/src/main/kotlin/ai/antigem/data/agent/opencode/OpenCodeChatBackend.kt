@@ -1786,7 +1786,7 @@ class OpenCodeChatBackend(
     /** The folder of the fresh chat (nothing sent yet). */
     fun setWorkspaceOfNewChat(path: String) {
         val conv = store.currentConversation.value ?: return
-        if (conv.agent != AgentKind.OPENCODE || conv.id in created) return
+        if (conv.agent != AgentKind.OPENCODE || conv.id in created || _isStreaming.value) return
         store.currentConversation.value = conv.withDraftWorkspace(path)
     }
 

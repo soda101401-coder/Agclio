@@ -492,9 +492,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
                 onNavigateToIde()
             },
             onProjectCreated = { created ->
-                onDismissWorkspaceFolderBrowser()
-                IdeDaemonManager.setActiveProject(created)
-                viewModel.onProjectChanged(created.path)
+                if (viewModel.selectChatWorkspace(created)) onDismissWorkspaceFolderBrowser()
             },
             onDismiss = { onDismissWorkspaceFolderBrowser() }
         )
