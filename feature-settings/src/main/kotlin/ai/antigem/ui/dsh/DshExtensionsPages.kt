@@ -1260,164 +1260,90 @@ private fun DshBundleCard(
     latestVersion: String? = null,
     onUpdate: ((String) -> Unit)? = null
 ) {
-    SettingsContentCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        bundle.displayTitle,
-                        style = AgclioDesign.typography.rowTitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    bundle.version?.takeIf { it.isNotBlank() }?.let { v ->
-                        DsStatusPill(label = "v$v", tone = DsStatusTone.NEUTRAL)
-                    }
-                    if (bundle.official) {
-                        DsStatusPill(label = "官方", tone = DsStatusTone.NEUTRAL)
-                    }
-                }
-                Text(
-                    bundle.name,
-                    style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                bundle.description?.takeIf { it.isNotBlank() }?.let { desc ->
-                    Text(desc, style = AgclioDesign.typography.rowSubtitle)
-                }
-                bundle.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
-                    val readableErr = when (err) {
-                        "unsupported-platform" -> "当前平台不支持此插件"
-                        "missing-dependency" -> "缺少运行依赖"
-                        else -> err
-                    }
-                    Text(readableErr, style = AgclioDesign.typography.rowSubtitle, color = AppColors.danger)
-                }
-            }
-            DsSwitch(
-                checked = bundle.enabled,
-                enabled = !busy && bundle.readOnlyReason == null,
-                onCheckedChange = onToggle
-            )
-        }
-        connectorAccount?.let { account ->
-            Spacer(Modifier.height(10.dp))
-            DsHairlineDivider()
-            Spacer(Modifier.height(10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        "连接器账号",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    DsStatusPill(
-                        label = account.badge?.takeIf { it.isNotBlank() } ?: connectorPhaseLabel(account.phase),
-                        tone = connectorPhaseTone(account.phase)
-                    )
-                }
-                if (account.statusText.isNotBlank()) {
-                    Text(
-                        account.statusText,
-                        style = AgclioDesign.typography.rowSubtitle
-                    )
-                }
-                account.detail?.takeIf { it.isNotBlank() }?.let { detail ->
-                    Text(
-                        detail,
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                account.noticeText?.takeIf { it.isNotBlank() }?.let { notice ->
-                    Text(
-                        notice,
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = AppColors.success
-                    )
-                }
-                account.failureText?.takeIf { it.isNotBlank() }?.let { failure ->
-                    Text(
-                        failure,
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = AppColors.danger
-                    )
-                }
-                if (account.buttons.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        account.buttons.forEach { button ->
-                            val buttonEnabled = !connectorBusy && when (button.commandKind) {
-                                "open" -> !account.operation?.authorizationUrl.isNullOrBlank()
-                                "cancel" -> account.operation != null
-                                else -> true
-                            }
-                            val leading = when (button.commandKind) {
-                                "open" -> DsRoundedIcons.External
-                                "cancel" -> DsRoundedIcons.Close
-                                "start" -> DsRoundedIcons.Link
-                                else -> null
-                            }
-                            DsButton(
-                                text = button.label,
-                                kind = if (button.primary) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
-                                leadingIcon = leading,
-                                enabled = buttonEnabled,
-                                onClick = { onConnectorButton(account, button) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        if (latestVersion != null && onUpdate != null) {
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    "可更新到 v$latestVersion",
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.weight(1f))
-                DsButton(
-                    text = if (busy) "更新中…" else "更新",
-                    leadingIcon = DsRoundedIcons.Refresh,
-                    kind = DsButtonKind.SECONDARY,
-                    enabled = !busy,
-                    onClick = { onUpdate.invoke(latestVersion) }
-                )
-            }
-        }
-        if (onRemove != null) {
-            Spacer(Modifier.height(8.dp))
-            DsButton(
-                text = "卸载",
-                leadingIcon = DsRoundedIcons.Delete,
-                kind = DsButtonKind.DANGER,
-                enabled = !busy,
-                onClick = onRemove
-            )
+    val readableError = bundle.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
+        when (err) {
+            "unsupported-platform" -> "当前平台不支持此插件"
+            "missing-dependency" -> "缺少运行依赖"
+            else -> err
         }
     }
+    val account = connectorAccount
+    ai.antigem.ui.designsystem.DsObjectCard(
+        title = bundle.displayTitle,
+        meta = buildString {
+            append(bundle.name)
+            bundle.version?.takeIf { it.isNotBlank() }?.let { append(" · v").append(it) }
+            if (bundle.official) append(" · 官方")
+            if (bundle.enabled) append(" · 已启用") else append(" · 已停用")
+        },
+        menuLabel = "插件操作",
+        checked = bundle.enabled,
+        onCheckedChange = { next -> if (!busy && bundle.readOnlyReason == null) onToggle(next) },
+        menu = {
+            account?.buttons?.forEach { button ->
+                val buttonEnabled = !connectorBusy && when (button.commandKind) {
+                    "open" -> !account.operation?.authorizationUrl.isNullOrBlank()
+                    "cancel" -> account.operation != null
+                    else -> true
+                }
+                val leading = when (button.commandKind) {
+                    "open" -> DsRoundedIcons.External
+                    "cancel" -> DsRoundedIcons.Close
+                    "start" -> DsRoundedIcons.Link
+                    else -> null
+                }
+                ai.antigem.ui.designsystem.DsActionItem(
+                    text = { Text(button.label) },
+                    leadingIcon = leading?.let { icon -> { Icon(icon, null) } },
+                    enabled = buttonEnabled,
+                    onClick = { onConnectorButton(account, button) },
+                )
+            }
+            if (latestVersion != null && onUpdate != null) {
+                ai.antigem.ui.designsystem.DsActionItem(
+                    text = { Text("更新到 v$latestVersion") },
+                    leadingIcon = { Icon(DsRoundedIcons.Download, null) },
+                    enabled = !busy,
+                    onClick = { onUpdate.invoke(latestVersion) },
+                )
+            }
+            if (onRemove != null) {
+                ai.antigem.ui.designsystem.DsActionItem(
+                    text = { Text("卸载") },
+                    leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
+                    destructive = true,
+                    enabled = !busy,
+                    onClick = onRemove,
+                )
+            }
+        },
+        footer = {
+            readableError?.let { err ->
+                Text(err, style = AgclioDesign.typography.rowSubtitle, color = AppColors.danger)
+            }
+            bundle.readOnlyReason?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            bundle.description?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = AgclioDesign.typography.rowSubtitle)
+            }
+            account?.let { acc ->
+                Text(
+                    text = "连接器账号 · " + (acc.badge?.takeIf { it.isNotBlank() } ?: connectorPhaseLabel(acc.phase)),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                listOf(acc.statusText, acc.detail, acc.noticeText, acc.failureText)
+                    .filter { it.isNotBlank() }
+                    .forEach { line ->
+                        Text(
+                            text = line,
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = if (line == acc.failureText) AppColors.danger else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+            }
+        },
+    )
 }
 
 private fun connectorPhaseLabel(phase: String): String = when (phase) {
