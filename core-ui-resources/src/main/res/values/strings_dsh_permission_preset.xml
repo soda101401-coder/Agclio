@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="dsh_preset_title">Default permission preset</string>
-    <string name="dsh_preset_scope">Saved on this device. DSH must accept the preset before it takes effect in a session.</string>
+    <string name="dsh_preset_scope">Saved on this device. DeepSeek Harness must accept the preset before it takes effect in a session.</string>
     <string name="dsh_preset_full_access">Full access</string>
     <string name="dsh_preset_full_access_detail">Commands can run and files can change outside the workspace without asking for approval.</string>
     <string name="dsh_preset_workspace">Workspace write</string>
-    <string name="dsh_preset_workspace_detail">Allow writes in the workspace. DSH controls approval outside it.</string>
+    <string name="dsh_preset_workspace_detail">Allow writes in the workspace. DeepSeek Harness controls approval outside it.</string>
     <string name="dsh_preset_read_only">Read only</string>
-    <string name="dsh_preset_read_only_detail">Use the read-only preset. DSH controls which operations require approval.</string>
-    <string name="dsh_preset_follow_host">Use DSH default</string>
+    <string name="dsh_preset_read_only_detail">Use the read-only preset. DeepSeek Harness controls which operations require approval.</string>
+    <string name="dsh_preset_follow_host">Use DeepSeek Harness default</string>
     <string name="dsh_preset_follow_host_detail">Stop applying a local override. This does not reset the host or an open session.</string>
     <string name="dsh_preset_override_cleared">Local override cleared. The host and current session were not reset.</string>
     <string name="dsh_preset_saved">Saved on this device: %1$s</string>
     <string name="dsh_preset_sync_failed">Saved on this device, but the current session could not be updated: %1$s</string>
     <string name="dsh_preset_unknown_error">Unknown error</string>
     <string name="dsh_preset_dismiss">Dismiss</string>
-    <string name="dsh_preset_other_settings_offline">Connect to a local or remote DSH engine to view or change other engine settings.</string>
+    <string name="dsh_preset_other_settings_offline">Connect to a local or remote DeepSeek Harness engine to view or change other engine settings.</string>
 </resources>

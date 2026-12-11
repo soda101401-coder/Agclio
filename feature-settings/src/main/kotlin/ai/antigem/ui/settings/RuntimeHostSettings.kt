@@ -221,11 +221,11 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             RuntimeExecutionRole.HOST_PTY -> R.string.runtime_host_kind_pty
         })
         val agent = when (item.owner.agent) {
-            RuntimeExecutionAgent.AGY -> "AGY"
+            RuntimeExecutionAgent.AGY -> "Antigravity"
             RuntimeExecutionAgent.CODEX -> "Codex"
             RuntimeExecutionAgent.CLAUDE -> "Claude Code"
             RuntimeExecutionAgent.OPENCODE -> "OpenCode"
-            RuntimeExecutionAgent.DSH -> "DeepSeek DSH"
+            RuntimeExecutionAgent.DSH -> "DeepSeek Harness"
             RuntimeExecutionAgent.OTHER -> stringResource(R.string.runtime_local_agent_other)
             null -> null
         }

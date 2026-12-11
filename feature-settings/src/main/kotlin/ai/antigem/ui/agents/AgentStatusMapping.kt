@@ -324,7 +324,7 @@ fun dshStatusEntry(
             detail = listOfNotNull(
                 accountState.profile?.displayName,
                 runtimeStatus.port?.let { "127.0.0.1:$it" }
-            ).joinToString(" · ").ifBlank { "DeepSeek DSH 已连接" },
+            ).joinToString(" · ").ifBlank { "DeepSeek Harness 已连接" },
             isReady = true
         )
         connected && accountState.phase == ai.antigem.data.agent.dsh.DshAccountManager.Phase.SIGNED_OUT -> AgentStatusEntry(
@@ -340,7 +340,7 @@ fun dshStatusEntry(
             agent = AgentKind.DSH,
             label = stringResource(R.string.main_ui_ready),
             color = AppColors.success,
-            detail = runtimeStatus.baseUrl ?: "DeepSeek DSH 已连接（API Key 模式）",
+            detail = runtimeStatus.baseUrl ?: "DeepSeek Harness 已连接（API Key 模式）",
             isReady = true
         )
         connected -> AgentStatusEntry(

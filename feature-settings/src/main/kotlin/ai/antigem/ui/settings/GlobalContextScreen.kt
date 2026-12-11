@@ -147,6 +147,7 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
                             "CLAUDE" -> "Claude Code"
                             "CODEX" -> "Codex"
                             "OPENCODE" -> "OpenCode"
+                            "DSH" -> "DeepSeek Harness"
                             else -> code
                         }
                     }

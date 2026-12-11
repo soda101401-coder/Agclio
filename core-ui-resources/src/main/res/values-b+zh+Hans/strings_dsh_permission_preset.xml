@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="dsh_preset_title">默认权限模式</string>
-    <string name="dsh_preset_scope">设置保存在本机，须经 DSH 接受才会在会话中生效。</string>
+    <string name="dsh_preset_scope">设置保存在本机，须经 DeepSeek Harness 接受才会在会话中生效。</string>
     <string name="dsh_preset_full_access">完全访问</string>
     <string name="dsh_preset_full_access_detail">可在工作区外执行命令和修改文件，无需审批。</string>
     <string name="dsh_preset_workspace">工作区可写</string>
-    <string name="dsh_preset_workspace_detail">允许在工作区内写入，工作区外的审批由 DSH 决定。</string>
+    <string name="dsh_preset_workspace_detail">允许在工作区内写入，工作区外的审批由 DeepSeek Harness 决定。</string>
     <string name="dsh_preset_read_only">只读</string>
-    <string name="dsh_preset_read_only_detail">使用只读预设，哪些操作需要审批由 DSH 决定。</string>
-    <string name="dsh_preset_follow_host">跟随 DSH 默认</string>
+    <string name="dsh_preset_read_only_detail">使用只读预设，哪些操作需要审批由 DeepSeek Harness 决定。</string>
+    <string name="dsh_preset_follow_host">跟随 DeepSeek Harness 默认</string>
     <string name="dsh_preset_follow_host_detail">停止应用本机覆盖设置，不会重置宿主配置或已打开的会话。</string>
     <string name="dsh_preset_override_cleared">已清除本机覆盖设置，未重置宿主或当前会话。</string>
     <string name="dsh_preset_saved">已在本机保存：%1$s</string>
     <string name="dsh_preset_sync_failed">已在本机保存，但未能更新当前会话：%1$s</string>
     <string name="dsh_preset_unknown_error">未知错误</string>
     <string name="dsh_preset_dismiss">关闭</string>
-    <string name="dsh_preset_other_settings_offline">连接本地或远程 DSH 引擎后，才能查看或更改其他引擎参数。</string>
+    <string name="dsh_preset_other_settings_offline">连接本地或远程 DeepSeek Harness 引擎后，才能查看或更改其他引擎参数。</string>
 </resources>

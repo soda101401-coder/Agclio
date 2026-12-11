@@ -11,9 +11,9 @@
     <string name="settings_form_adb_port_error">请输入 1 到 65535 之间的端口。</string>
     <string name="settings_form_adb_pair_port">配对端口</string>
     <string name="settings_form_adb_pair_code">六位配对码</string>
-    <string name="settings_form_dsh_remote">远程 DSH 连接</string>
+    <string name="settings_form_dsh_remote">远程 DeepSeek Harness 连接</string>
     <string name="settings_form_dsh_remote_configured">已配置远程端点</string>
-    <string name="settings_form_dsh_remote_optional">可选 · 连接已有的 DSH 服务</string>
+    <string name="settings_form_dsh_remote_optional">可选 · 连接已有的 DeepSeek Harness 服务</string>
     <string name="settings_form_dsh_use_local">切回本地引擎</string>
     <string name="settings_form_dsh_url">端点或启动链接</string>
     <string name="settings_form_dsh_url_hint">启动链接可能含有令牌，默认隐藏。</string>

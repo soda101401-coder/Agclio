@@ -871,8 +871,8 @@ private fun rememberChatAgentStatuses(
             AgentKind.CLAUDE -> "Claude"
             AgentKind.CODEX -> "Codex"
             AgentKind.OPENCODE -> "OpenCode"
-            AgentKind.AGY -> "AGY"
-            AgentKind.DSH -> "DSH"
+            AgentKind.AGY -> ai.antigem.domain.model.AgentNames.chat(AgentKind.AGY)
+            AgentKind.DSH -> ai.antigem.domain.model.AgentNames.chat(AgentKind.DSH)
         }
         val installing = activeLinuxInstall != null
         val percent = activeLinuxInstall?.percent?.takeIf { it > 0 }

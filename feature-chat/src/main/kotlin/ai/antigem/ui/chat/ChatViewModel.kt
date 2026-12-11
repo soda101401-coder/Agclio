@@ -2419,7 +2419,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 (store.currentConversation.value?.agent ?: newChatAgent.value) == AgentKind.DSH
             if (isPaseoActive || isDshActive) {
                 val limit = 50L * 1024 * 1024
-                val agentLabel = if (isDshActive) "DSH" else "Paseo"
+                val agentLabel = if (isDshActive) ai.antigem.domain.model.AgentNames.chat(ai.antigem.domain.model.AgentKind.DSH) else "Paseo"
                 require(fileSize <= limit) { "$agentLabel 文件不能超过 50 MB：$fileName" }
                 val attachment = ChatAttachment(id = newAttachmentId(), name = fileName, path = "",
                     size = fileSize, mimeType = mimeType)

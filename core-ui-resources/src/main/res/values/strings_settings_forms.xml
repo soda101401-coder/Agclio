@@ -11,9 +11,9 @@
     <string name="settings_form_adb_port_error">Enter a port from 1 to 65535.</string>
     <string name="settings_form_adb_pair_port">Pairing port</string>
     <string name="settings_form_adb_pair_code">Six-digit pairing code</string>
-    <string name="settings_form_dsh_remote">Remote DSH connection</string>
+    <string name="settings_form_dsh_remote">Remote DeepSeek Harness connection</string>
     <string name="settings_form_dsh_remote_configured">Remote endpoint configured</string>
-    <string name="settings_form_dsh_remote_optional">Optional · use an existing DSH server</string>
+    <string name="settings_form_dsh_remote_optional">Optional · use an existing DeepSeek Harness server</string>
     <string name="settings_form_dsh_use_local">Use the local engine</string>
     <string name="settings_form_dsh_url">Endpoint or launch URL</string>
     <string name="settings_form_dsh_url_hint">Launch links can contain a token and are hidden by default.</string>

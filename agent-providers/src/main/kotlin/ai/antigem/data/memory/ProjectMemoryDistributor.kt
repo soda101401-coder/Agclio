@@ -100,7 +100,7 @@ object ProjectMemoryIndex {
  */
 enum class ProjectMemoryTarget(val label: String, internal val kind: AgyNativeConfigKind) {
     SHARED("公共", AgyNativeConfigKind.AGENTS_MD),
-    AGY("AGY", AgyNativeConfigKind.GEMINI_MD),
+    AGY("Antigravity", AgyNativeConfigKind.GEMINI_MD),
     CLAUDE("Claude", AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY),
     OPENCODE("OpenCode", AgyNativeConfigKind.OPENCODE_PROJECT_MEMORY),
     CODEX("Codex", AgyNativeConfigKind.CODEX_USER_AGENTS);

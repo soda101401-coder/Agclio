@@ -1237,11 +1237,11 @@ private fun ExecutionPlanAgentStatus(
     }
     val agentName = conversation.acpProviderName?.takeIf(String::isNotBlank)
         ?: if (conversation.paseo) "Paseo" else when (conversation.agent) {
-            AgentKind.AGY -> "AGY"
+            AgentKind.AGY -> ai.antigem.domain.model.AgentNames.chat(AgentKind.AGY)
             AgentKind.CODEX -> "Codex"
             AgentKind.OPENCODE -> "OpenCode"
             AgentKind.CLAUDE -> "Claude Code"
-            AgentKind.DSH -> "DSH"
+            AgentKind.DSH -> ai.antigem.domain.model.AgentNames.chat(AgentKind.DSH)
         }
     val phase = snapshot?.phase
     val mainState = when (phase) {

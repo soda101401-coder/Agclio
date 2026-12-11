@@ -51,7 +51,7 @@ object AppStorageCleaner {
         CLAUDE("Claude Code"),
         CODEX("Codex"),
         OPENCODE("OpenCode"),
-        DSH("DSH"),
+        DSH("DeepSeek Harness"),
         UNIFIED_AND_ACP("统一历史与 ACP 记录"),
     }
 
@@ -429,7 +429,7 @@ object AppStorageCleaner {
             DisabledAgentSpec(AgentKind.CLAUDE, "Claude Code", listOf("claude")),
             DisabledAgentSpec(AgentKind.CODEX, "Codex", listOf("codex")),
             DisabledAgentSpec(AgentKind.OPENCODE, "OpenCode", listOf("opencode")),
-            DisabledAgentSpec(AgentKind.DSH, "DSH", listOf("dsh")),
+            DisabledAgentSpec(AgentKind.DSH, "DeepSeek Harness", listOf("dsh")),
             DisabledAgentSpec(AgentKind.AGY, "Antigravity (AGY)", listOf("agy"), listOf(File(filesDir, "agy-hub-preview"))),
         )
         val nativePackagesRoot = File(componentsRoot, "native-packages")

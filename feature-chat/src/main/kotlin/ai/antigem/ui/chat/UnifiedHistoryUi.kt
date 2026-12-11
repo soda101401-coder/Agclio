@@ -60,11 +60,11 @@ import kotlinx.coroutines.coroutineScope
 internal fun unifiedEngineDisplayName(raw: String): String {
     val key = raw.trim().lowercase()
     return when {
-        key == "agy" -> "AGY"
+        key == "agy" -> "Antigravity"
         key == "claude" -> "Claude Code"
         key == "codex" -> "Codex"
         key == "opencode" -> "OpenCode"
-        key == "dsh" -> "DSH"
+        key == "dsh" -> "DeepSeek"
         key.startsWith("acp:") -> "ACP · ${raw.substringAfter(':').ifBlank { "Agent" }}"
         key.isBlank() -> "Agclio"
         else -> raw
@@ -72,11 +72,11 @@ internal fun unifiedEngineDisplayName(raw: String): String {
 }
 
 internal fun agentKindDisplayName(agent: AgentKind): String = when (agent) {
-    AgentKind.AGY -> "AGY"
+    AgentKind.AGY -> "Antigravity"
     AgentKind.CLAUDE -> "Claude Code"
     AgentKind.OPENCODE -> "OpenCode"
     AgentKind.CODEX -> "Codex"
-    AgentKind.DSH -> "DSH"
+    AgentKind.DSH -> "DeepSeek"
 }
 
 /**

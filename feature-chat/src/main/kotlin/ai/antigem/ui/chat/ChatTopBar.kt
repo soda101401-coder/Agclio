@@ -234,13 +234,7 @@ internal fun ChatTopBar(
                 val activeAgentLabel = when {
                     activeCustomAcp != null -> activeCustomAcp.name
                     isPaseoChat && ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) == null -> "Paseo"
-                    else -> when (activeAgent) {
-                        ai.antigem.domain.model.AgentKind.AGY -> "AGY"
-                        ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
-                        ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
-                        ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
-                        ai.antigem.domain.model.AgentKind.DSH -> "DSH"
-                    }
+                    else -> ai.antigem.domain.model.AgentNames.chat(activeAgent)
                 }
                 var showAgentDropdown by remember { mutableStateOf(false) }
                 var showWorkspaceDropdown by remember { mutableStateOf(false) }
@@ -291,17 +285,11 @@ internal fun ChatTopBar(
                     val reducedMotion = AgclioDesign.reducedMotion
                     val agentOptions = remember(orderedAgents) {
                         orderedAgents.map { agent ->
-                            val label = when (agent) {
-                                ai.antigem.domain.model.AgentKind.AGY -> "AGY"
-                                ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
-                                ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
-                                ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
-                                ai.antigem.domain.model.AgentKind.DSH -> "DSH"
-                            }
+                            val label = ai.antigem.domain.model.AgentNames.chat(agent)
                             DsSegmentOption(value = agent.name, label = label, contentDescription = when (agent) {
                                 ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude Code"
                                 ai.antigem.domain.model.AgentKind.AGY -> "Antigravity"
-                                ai.antigem.domain.model.AgentKind.DSH -> "DSH"
+                                ai.antigem.domain.model.AgentKind.DSH -> "DeepSeek Harness"
                                 else -> label
                             })
                         }
@@ -1163,13 +1151,7 @@ private fun TopBarAgentDropdownPopover(
     TopBarDropdownPopup(expanded, onDismiss) { interactive, closeWithAction ->
         agents.forEach { agent ->
             val isSelected = selectedCustomAcpId == null && agent == selectedAgent
-            val label = when (agent) {
-                ai.antigem.domain.model.AgentKind.AGY -> "AGY"
-                ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
-                ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
-                ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
-                ai.antigem.domain.model.AgentKind.DSH -> "DSH"
-            }
+            val label = ai.antigem.domain.model.AgentNames.chat(agent)
             DsActionItem(
                 text = { Text(label) },
                 onClick = { closeWithAction { onSelect(agent) } },

@@ -437,7 +437,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
                                 AgentKind.CODEX -> "Codex"
                                 AgentKind.AGY -> "Antigravity"
                                 AgentKind.OPENCODE -> "OpenCode"
-                                AgentKind.DSH -> "DeepSeek DSH"
+                                AgentKind.DSH -> "DeepSeek Harness"
                             }
                             DsPresetChip(
                                 label = label,

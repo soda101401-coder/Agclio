@@ -95,7 +95,7 @@ private val AGENT_OPTIONS = listOf(
     ),
     AgentOption(
         AgentKind.DSH,
-        "DSH",
+        "DeepSeek Harness",
         R.string.settings_section_dsh_subtitle
     )
 )

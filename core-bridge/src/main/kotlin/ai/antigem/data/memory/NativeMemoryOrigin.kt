@@ -41,7 +41,7 @@ data class NativeMemoryOrigin private constructor(
         }.sortedBy { it.noteId }.toList()
     }
     val label: String get() = when (agent) {
-        "agy" -> "AGY"
+        "agy" -> "Antigravity"
         "claude" -> "Claude Code"
         "codex" -> "Codex"
         else -> agent

@@ -65,7 +65,7 @@ object NativeGlobalContextBlock {
 enum class NativeGlobalContextTarget(val label: String, val kind: Kind) {
     CODEX("Codex", Kind.CODEX_USER_AGENTS),
     CLAUDE("Claude", Kind.CLAUDE_USER_RULES),
-    AGY("AGY", Kind.AGENTS_MD),
+    AGY("Antigravity", Kind.AGENTS_MD),
     OPENCODE("OpenCode", Kind.OPENCODE_USER_AGENTS)
 }
 

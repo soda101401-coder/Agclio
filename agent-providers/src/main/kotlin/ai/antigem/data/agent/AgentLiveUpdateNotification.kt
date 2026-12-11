@@ -492,11 +492,11 @@ internal object AgentLiveUpdateNotification {
     }
 
     private fun agentShortLabel(agent: AgentKind): String = when (agent) {
-        AgentKind.AGY -> "AGY"
+        AgentKind.AGY -> "Antigravity"
         AgentKind.CLAUDE -> "Claude"
         AgentKind.OPENCODE -> "OpenCode"
         AgentKind.CODEX -> "Codex"
-        AgentKind.DSH -> "DSH"
+        AgentKind.DSH -> "DeepSeek"
     }
 
     @Synchronized

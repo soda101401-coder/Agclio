@@ -25,7 +25,7 @@
     <string name="settings_section_terminal_title">"终端"</string>
     <string name="settings_section_terminal_subtitle">内置终端字体、配色与 SSH 连接模式</string>
     <string name="settings_section_backups_title">"备份与恢复"</string>
-    <string name="settings_section_backups_subtitle">备份或恢复本机项目及 AGY 聊天</string>
+    <string name="settings_section_backups_subtitle">备份或恢复本机项目及 Antigravity 聊天</string>
     <string name="settings_section_data_protection_title">"数据保护"</string>
     <string name="settings_section_data_protection_subtitle">本机防误卸载与防清除应用数据保护</string>
     <string name="settings_section_project_checkpoints_title">"项目检查点"</string>
@@ -45,7 +45,7 @@
     <string name="settings_section_opencode_page_subtitle">"服务器、提供商、端点、MCP 与审批"</string>
     <string name="settings_section_codex_title">"Codex"</string>
     <string name="settings_section_codex_subtitle">Codex 专属账号、额度、权限、MCP、原生记忆与 CLI</string>
-    <string name="settings_section_dsh_title">"DeepSeek DSH"</string>
+    <string name="settings_section_dsh_title">"DeepSeek Harness"</string>
     <string name="settings_section_dsh_subtitle">DeepSeek 官方账号登录、本地引擎、模型与技能</string>
     <string name="settings_section_agents_title">启用与 ACP 管理</string>
     <string name="settings_section_agents_subtitle">开关已启用的 Agent 并切换各 Agent 的 ACP / 原生模式</string>
@@ -100,9 +100,9 @@
     <string name="settings_backup_chats_action">"备份聊天"</string>
     <string name="settings_restore_section">"恢复"</string>
     <string name="settings_restore_chats_action">"恢复聊天"</string>
-    <string name="settings_agy_backup_script">"备份 AGY 聊天与凭据"</string>
+    <string name="settings_agy_backup_script">"备份 Antigravity 聊天与凭据"</string>
     <string name="settings_rootfs_backup_script">"打包 rootfs 系统"</string>
-    <string name="settings_agy_restore_script">"恢复 AGY 聊天与凭据"</string>
+    <string name="settings_agy_restore_script">"恢复 Antigravity 聊天与凭据"</string>
     <string name="settings_projects_backup_script">"打包项目备份"</string>
     <string name="settings_projects_restore_script">"从归档恢复项目"</string>
     <string name="settings_invalid_key">"该文件不是私钥（应包含 -----BEGIN … PRIVATE KEY-----）。"</string>

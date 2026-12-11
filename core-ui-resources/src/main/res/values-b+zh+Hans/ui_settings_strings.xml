@@ -45,7 +45,7 @@
     <string name="agent_history_screen_the_agents_can_no_longer_look_it">"智能体无法再查找，并且该聊天记录不会再次保存。聊天本身会保留。"</string>
     <string name="agent_memory_screen_mcp_auto_attach">自动接入共享记忆 MCP</string>
     <string name="agent_memory_screen_mcp_remote_unavailable">远程连接不支持自动接入，本机设置仍保留。</string>
-    <string name="agent_memory_screen_mcp_local_description">同步总开关与各智能体读写/只读权限，跨环境自动挂载或停用本机 ACP、原生 CLI 与 DSH 的共享记忆 MCP。</string>
+    <string name="agent_memory_screen_mcp_local_description">同步总开关与各智能体读写/只读权限，跨环境自动挂载或停用本机 ACP、原生 CLI 与 DeepSeek Harness 的共享记忆 MCP。</string>
     <string name="agent_memory_screen_access_does_not_attach">同步控制应用自动记忆召回、回复写入与共享记忆 MCP 的读写/只读/关闭权限。</string>
     <string name="agent_memory_screen_extract_off">不调用后台提炼模型。</string>
     <string name="agent_memory_screen_extract_off_local">拥有写入权限的当前模型可以在回复中自主保存长期记忆，不调用后台提炼模型。</string>
@@ -122,7 +122,7 @@
     <string name="full_screen_local_tools_installer_finding_the_latest_release">"正在查找最新版本"</string>
     <string name="full_screen_local_tools_installer_ready_to_install">"准备安装"</string>
     <string name="full_screen_local_tools_installer_installing">"安装中"</string>
-    <string name="full_screen_local_tools_installer_the_shell_core_tools_and_agy_tools">"shell、核心工具和 AGY 工具已安装。"</string>
+    <string name="full_screen_local_tools_installer_the_shell_core_tools_and_agy_tools">"shell、核心工具和 Antigravity 工具已安装。"</string>
     <string name="full_screen_local_tools_installer_agclio_runs_its_terminal_ide_and_agents">"Agclio 的终端、IDE 和智能体在本地 Linux 系统上运行。请选择安装方式。"</string>
     <string name="full_screen_local_tools_installer_checking_for_the_latest_verified_archive">"正在查找最新且已验证的归档文件。"</string>
     <string name="full_screen_local_tools_installer_review_the_details_and_confirm">"查看详细信息并确认。"</string>
@@ -226,7 +226,7 @@
     <string name="servers_settings_screen_will_be_removed_from_this_phone">"将从本手机移除“%1$s”（%2$s）。"</string>
     <string name="servers_settings_screen_save_as_profile">"另存为配置文件"</string>
     <string name="servers_settings_screen_ide_bridge_address">IDE Bridge 地址</string>
-    <string name="servers_settings_screen_agy_hub_address">AGY Hub 地址</string>
+    <string name="servers_settings_screen_agy_hub_address">Antigravity Hub 地址</string>
     <string name="servers_settings_screen_ports_on_the_server">"服务器上的端口"</string>
     <string name="servers_settings_screen_bridge_listens_on">"桥接听"</string>
     <string name="servers_settings_screen_hub_listens_on">"集线器监听"</string>
@@ -360,8 +360,8 @@
     <string name="settings_dialog_disable_uninstall_protection">"关闭卸载保护？"</string>
     <string name="settings_dialog_this_will_remove_agclio_s_device_admin">"关闭后，系统将允许直接卸载 Agclio。卸载可能删除本地环境和项目文件。"</string>
     <string name="settings_dialog_deactivate">"停用"</string>
-    <string name="settings_dialog_connecting_to_agy_hub_loading_permissions">"正在连接 AGY Hub 并加载权限…"</string>
-    <string name="settings_dialog_unable_to_load_permissions_from_agy_hub">"无法从 AGY 集线器加载权限"</string>
+    <string name="settings_dialog_connecting_to_agy_hub_loading_permissions">"正在连接 Antigravity Hub 并加载权限…"</string>
+    <string name="settings_dialog_unable_to_load_permissions_from_agy_hub">"无法从 Antigravity 集线器加载权限"</string>
     <string name="settings_dialog_artifact_review_policy">"产物审查政策"</string>
     <string name="settings_dialog_edits_and_creates_documents_immediately_without_asking">"无需询问即可立即编辑和创建文档。"</string>
     <string name="settings_dialog_always_ask">"总是问"</string>
@@ -498,14 +498,14 @@
     <string name="agclio_ui_backup_server_stopped">已停止</string>
     <string name="agclio_ui_backup_stop">停止</string>
     <string name="agclio_ui_backup_linux_summary">Linux 运行环境、软件包及主目录。</string>
-    <string name="agclio_ui_backup_agy_summary">AGY 聊天记录、技能及登录信息。</string>
+    <string name="agclio_ui_backup_agy_summary">Antigravity 聊天记录、技能及登录信息。</string>
     <string name="agclio_ui_backup_projects">项目备份与恢复</string>
     <string name="agclio_ui_backup_credential_warning">备份包含登录令牌。能够访问解密后存档的人可能以你的身份登录，请妥善保管。</string>
     <string name="agclio_ui_backup_server">服务器</string>
     <string name="agclio_ui_backup_stop_message">停止服务器，避免备份或恢复时写入数据。</string>
     <string name="agclio_ui_backup_chats_title">备份聊天与凭据</string>
     <string name="agclio_ui_backup_restore_chats_title">恢复聊天与凭据</string>
-    <string name="agclio_ui_backup_restore_summary">恢复 AGY 数据，原 ~/.gemini 目录将改名为 ~/.gemini.bak。</string>
+    <string name="agclio_ui_backup_restore_summary">恢复 Antigravity 数据，原 ~/.gemini 目录将改名为 ~/.gemini.bak。</string>
     <string name="agclio_ui_backup_projects_summary">工作区及项目文件。</string>
     <string name="agclio_ui_backup_include_secrets">包含 SSH 密钥、登录信息及 Shell 历史</string>
     <string name="agclio_ui_backup_packaging">打包方式</string>

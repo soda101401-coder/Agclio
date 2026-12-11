@@ -18,7 +18,7 @@
     <string name="agent_secondary_dsh_auto_connect">登录时会自动连接本地引擎。</string>
     <string name="agent_secondary_dsh_key">DeepSeek API 密钥</string>
     <string name="agent_secondary_dsh_key_optional">使用官方账号登录时无需填写。</string>
-    <string name="agent_secondary_dsh_key_connect">连接 DSH 引擎后才能保存密钥。</string>
+    <string name="agent_secondary_dsh_key_connect">连接 DeepSeek Harness 引擎后才能保存密钥。</string>
     <string name="agent_secondary_dsh_engine">本地 DeepSeek 引擎</string>
     <string name="agent_secondary_dsh_connected">运行中 · 已连接</string>
     <string name="agent_secondary_dsh_waiting_connection">运行中 · 等待连接</string>

@@ -25,7 +25,7 @@
     <string name="settings_section_terminal_title">"Terminal"</string>
     <string name="settings_section_terminal_subtitle">Built-in terminal font, theme &amp; SSH mode</string>
     <string name="settings_section_backups_title">"Backups &amp; Restore"</string>
-    <string name="settings_section_backups_subtitle">Back up or restore local projects &amp; AGY chats</string>
+    <string name="settings_section_backups_subtitle">Back up or restore local projects &amp; Antigravity chats</string>
     <string name="settings_section_data_protection_title">"Data protection"</string>
     <string name="settings_section_data_protection_subtitle">Device-level uninstall shield &amp; clear-data protection</string>
     <string name="settings_section_project_checkpoints_title">"Project checkpoints"</string>
@@ -45,7 +45,7 @@
     <string name="settings_section_opencode_page_subtitle">"Server, providers, endpoints, MCP &amp; approvals"</string>
     <string name="settings_section_codex_title">"Codex"</string>
     <string name="settings_section_codex_subtitle">Codex account, limits, permissions, MCP, native memory &amp; CLI</string>
-    <string name="settings_section_dsh_title">"DeepSeek DSH"</string>
+    <string name="settings_section_dsh_title">"DeepSeek Harness"</string>
     <string name="settings_section_dsh_subtitle">DeepSeek official OAuth sign-in, local engine, models &amp; skills</string>
     <string name="settings_section_agents_title">Agents &amp; ACP</string>
     <string name="settings_section_agents_subtitle">Enable or disable agents and configure ACP runtime modes</string>
@@ -100,9 +100,9 @@
     <string name="settings_backup_chats_action">"Backup Chats"</string>
     <string name="settings_restore_section">"Restore"</string>
     <string name="settings_restore_chats_action">"Restore Chats"</string>
-    <string name="settings_agy_backup_script">"AGY Chats &amp; Credentials Backup"</string>
+    <string name="settings_agy_backup_script">"Antigravity Chats &amp; Credentials Backup"</string>
     <string name="settings_rootfs_backup_script">"Rootfs System Packager"</string>
-    <string name="settings_agy_restore_script">"Restore AGY Chats &amp; Credentials"</string>
+    <string name="settings_agy_restore_script">"Restore Antigravity Chats &amp; Credentials"</string>
     <string name="settings_projects_backup_script">"Projects Backup Packager"</string>
     <string name="settings_projects_restore_script">"Projects Archive Restorer"</string>
     <string name="settings_invalid_key">"That file is not a private key (expected -----BEGIN … PRIVATE KEY-----)"</string>

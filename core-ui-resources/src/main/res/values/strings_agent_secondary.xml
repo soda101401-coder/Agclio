@@ -18,7 +18,7 @@
     <string name="agent_secondary_dsh_auto_connect">Sign-in connects to the local engine automatically.</string>
     <string name="agent_secondary_dsh_key">DeepSeek API key</string>
     <string name="agent_secondary_dsh_key_optional">Optional if you sign in with a DeepSeek account.</string>
-    <string name="agent_secondary_dsh_key_connect">Connect to the DSH engine before saving a key.</string>
+    <string name="agent_secondary_dsh_key_connect">Connect to the DeepSeek Harness engine before saving a key.</string>
     <string name="agent_secondary_dsh_engine">Local DeepSeek engine</string>
     <string name="agent_secondary_dsh_connected">Running · connected</string>
     <string name="agent_secondary_dsh_waiting_connection">Running · waiting for connection</string>
