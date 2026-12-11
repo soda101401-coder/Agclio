@@ -33,6 +33,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +43,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -69,7 +72,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -1001,8 +1003,8 @@ private fun resolveLiveText(
 @Composable
 internal fun A2UiAppCard(modifier: Modifier, content: @Composable () -> Unit) {
     DsCard(
-        modifier = modifier.padding(vertical = AntiGemDesign.spacing.xs),
-        cornerRadius = AntiGemDesign.radii.lg,
+        modifier = modifier.padding(vertical = AntiGemDesign.spacing.sm),
+        cornerRadius = 20.dp,
         contentPadding = PaddingValues(0.dp),
         flat = true
     ) { content() }
@@ -1075,62 +1077,49 @@ fun A2UiBlockView(
     val scheme = MaterialTheme.colorScheme
     A2UiAppCard(modifier) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Refined ChatGPT-style minimal header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+            val hasTitle = !document.title.isNullOrBlank()
+            val hasSubtitle = !document.subtitle.isNullOrBlank()
+            if (hasTitle || hasSubtitle || showRaw) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        if (!document.title.isNullOrBlank()) {
+                        if (hasTitle) {
                             Text(
-                                text = document.title,
-                                style = MaterialTheme.typography.titleMedium,
+                                text = document.title.orEmpty(),
+                                fontSize = 17.sp,
+                                lineHeight = 22.sp,
+                                letterSpacing = (-0.25).sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = scheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                                .background(scheme.surfaceVariant.copy(alpha = 0.7f))
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        ) {
+                        if (hasSubtitle) {
                             Text(
-                                text = stringResource(R.string.a2ui_native_badge),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
+                                text = document.subtitle.orEmpty(),
+                                fontSize = 12.5.sp,
+                                lineHeight = 17.sp,
                                 color = scheme.onSurfaceVariant
                             )
                         }
                     }
-                    if (!document.subtitle.isNullOrBlank()) {
-                        Text(
-                            text = document.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant
-                        )
-                    }
+                    DsIconButton(
+                        icon = if (showRaw) DsRoundedIcons.Eye else DsRoundedIcons.Code,
+                        label = stringResource(if (showRaw) R.string.a2ui_view_surface else R.string.a2ui_view_json),
+                        onClick = { showRaw = !showRaw },
+                        modifier = Modifier.size(28.dp).alpha(if (showRaw) 1f else 0.45f)
+                    )
                 }
-                DsIconButton(
-                    icon = if (showRaw) DsRoundedIcons.Eye else DsRoundedIcons.Code,
-                    label = stringResource(if (showRaw) R.string.a2ui_view_surface else R.string.a2ui_view_json),
-                    onClick = { showRaw = !showRaw },
-                    modifier = Modifier.size(32.dp)
-                )
             }
 
             if (showRaw) {
@@ -1222,13 +1211,29 @@ private fun A2UiNodeView(
             }
         }
         is A2UiNode.RowGroup -> {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                node.children.forEach { child ->
-                    A2UiNodeView(child, initialDataModel, formValues, onAction)
+            val useEqualGrid = node.children.size in 2..3 &&
+                node.children.none { it is A2UiNode.ButtonBlock }
+            if (useEqualGrid) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    node.children.forEach { child ->
+                        Box(modifier = Modifier.weight(1f)) {
+                            A2UiNodeView(child, initialDataModel, formValues, onAction)
+                        }
+                    }
+                }
+            } else {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    node.children.forEach { child ->
+                        A2UiNodeView(child, initialDataModel, formValues, onAction)
+                    }
                 }
             }
         }
@@ -1358,23 +1363,17 @@ private fun A2UiNodeView(
                 ) {
                     Text(
                         text = node.label.orEmpty(),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = scheme.onSurface
+                        fontSize = 13.sp,
+                        color = scheme.onSurfaceVariant
                     )
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                            .background(scheme.surfaceVariant.copy(alpha = 0.7f))
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = formatNumber(current.toDouble()),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = FontFamily.Monospace,
-                            color = scheme.onSurface
-                        )
-                    }
+                    Text(
+                        text = formatNumber(current.toDouble()),
+                        fontSize = 22.sp,
+                        letterSpacing = (-0.4).sp,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onSurface,
+                        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum")
+                    )
                 }
                 DsSlider(
                     value = current.coerceIn(node.min.toFloat(), node.max.toFloat()),
@@ -1483,42 +1482,42 @@ private fun A2UiNodeView(
 @Composable
 private fun A2UiMetricsRow(items: List<MetricItem>) {
     val scheme = MaterialTheme.colorScheme
-    val rows = remember(items) { items.chunked(3) }
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    val columns = if (items.size == 2 || items.size == 4) 2 else 3
+    val rows = remember(items, columns) { items.chunked(columns) }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         rows.forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 rowItems.forEach { item ->
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
-                            .background(scheme.surfaceVariant.copy(alpha = 0.35f))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = item.label,
-                            style = MaterialTheme.typography.labelMedium,
+                            fontSize = 12.5.sp,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = item.value,
-                            style = MaterialTheme.typography.titleLarge,
+                            fontSize = if (columns == 2) 28.sp else 23.sp,
+                            lineHeight = if (columns == 2) 33.sp else 28.sp,
+                            letterSpacing = (-0.5).sp,
                             fontWeight = FontWeight.Bold,
                             color = toneForegroundColor(item.tone),
+                            style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (!item.caption.isNullOrBlank()) {
                             Text(
                                 text = item.caption,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                fontSize = 11.5.sp,
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1533,48 +1532,91 @@ private fun A2UiMetricsRow(items: List<MetricItem>) {
 @Composable
 private fun A2UiProgressListView(items: List<ProgressItem>) {
     val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+    val compactInline = remember(items) { items.all { it.label.length <= 14 } }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items.forEach { item ->
             val ratio = (item.value / item.max).toFloat().coerceIn(0f, 1f)
             val rightText = item.displayText ?: formatFraction(item.value, item.max)
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (compactInline) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
                         text = item.label,
-                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.widthIn(min = 68.dp, max = 112.dp)
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = rightText,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = FontFamily.Monospace,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                        .background(scheme.surfaceVariant.copy(alpha = 0.7f))
-                ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(ratio)
-                            .fillMaxHeight()
+                            .weight(1f)
+                            .height(7.dp)
                             .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                            .background(toneAccentColor(item.tone))
+                            .background(scheme.onSurface.copy(alpha = 0.08f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(ratio)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                                .background(toneAccentColor(item.tone))
+                        )
+                    }
+                    Text(
+                        text = rightText,
+                        fontSize = 13.sp,
+                        color = scheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        modifier = Modifier.widthIn(min = 38.dp)
                     )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = item.label,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = rightText,
+                            fontSize = 13.sp,
+                            color = scheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                            .background(scheme.onSurface.copy(alpha = 0.08f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(ratio)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                                .background(toneAccentColor(item.tone))
+                        )
+                    }
                 }
             }
         }
@@ -1606,25 +1648,25 @@ private fun A2UiStatusListView(items: List<StatusItem>) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
                             text = item.title,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                             color = scheme.onSurface,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         if (!item.badge.isNullOrBlank()) {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
                                     .background(bg)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    .padding(horizontal = 10.dp, vertical = 3.dp)
                             ) {
                                 Text(
                                     text = item.badge,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = fg,
                                     maxLines = 1
@@ -1694,75 +1736,87 @@ private fun A2UiCartesianChartView(
     }
     val rawMax = chart.series.asSequence().flatMap { it.values.asSequence() }.filter { it.isFinite() }.maxOrNull() ?: 1.0
     val niceMax = computeNiceCeiling(max(rawMax, 1.0))
-    val gridColor = scheme.outlineVariant.copy(alpha = 0.45f)
-    val baselineColor = scheme.outlineVariant.copy(alpha = 0.85f)
+    val gridColor = scheme.outlineVariant.copy(alpha = 0.28f)
+    val crosshairColor = scheme.onSurface.copy(alpha = 0.24f)
     val surfaceBg = scheme.surface
-    val highlightBandColor = scheme.onSurface.copy(alpha = 0.06f)
-    val showLegend = chart.series.any { it.name.isNotBlank() }
+    val highlightBandColor = scheme.onSurface.copy(alpha = 0.05f)
     val catCount = chart.categories.size.coerceAtLeast(1)
+    val showLegend = chart.series.size > 1 && chart.series.any { it.name.isNotBlank() }
 
-    var selectedIndex by remember(chart) { mutableIntStateOf(-1) }
+    var selectedIndex by remember(chart) {
+        mutableIntStateOf(if (isLineOrArea && catCount > 0) catCount - 1 else -1)
+    }
 
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-        // Header: title + interactive tooltip readout pill
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (!chart.title.isNullOrBlank()) {
-                Text(
-                    text = chart.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            if (selectedIndex in 0 until catCount) {
-                val cat = chart.categories[selectedIndex]
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (!chart.title.isNullOrBlank()) {
+            Text(
+                text = chart.title,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurfaceVariant
+            )
+        }
+
+        // ChatGPT-style active readout with vertical accent bar
+        if (selectedIndex in 0 until catCount) {
+            val cat = chart.categories[selectedIndex]
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
                 Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                        .background(scheme.surfaceVariant.copy(alpha = 0.85f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = cat,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface
-                    )
                     chart.series.forEachIndexed { sIdx, s ->
                         val v = s.values.getOrNull(selectedIndex)?.takeIf { it.isFinite() }
                         if (v != null) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
+                                        .width(3.dp)
+                                        .height(30.dp)
+                                        .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
                                         .background(seriesColors[sIdx])
                                 )
-                                Text(
-                                    text = formatNumber(v),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Medium,
-                                    color = scheme.onSurface
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    if (s.name.isNotBlank()) {
+                                        Text(
+                                            text = s.name,
+                                            fontSize = 11.5.sp,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Text(
+                                        text = formatNumber(v),
+                                        fontSize = 19.sp,
+                                        letterSpacing = (-0.3).sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = scheme.onSurface,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
                 }
+                Text(
+                    text = cat,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
             }
-        }
-
-        if (showLegend) {
+        } else if (showLegend) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
@@ -1776,13 +1830,13 @@ private fun A2UiCartesianChartView(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(8.dp)
+                                    .size(7.dp)
                                     .clip(CircleShape)
                                     .background(seriesColors[idx])
                             )
                             Text(
                                 text = s.name,
-                                style = MaterialTheme.typography.labelMedium,
+                                fontSize = 12.sp,
                                 color = scheme.onSurfaceVariant
                             )
                         }
@@ -1791,23 +1845,23 @@ private fun A2UiCartesianChartView(
             }
         }
 
-        // Chart body: Y-axis ticks + Interactive Canvas
-        val ticks = listOf(niceMax, niceMax * 0.75, niceMax * 0.5, niceMax * 0.25, 0.0)
+        // Chart body: minimal Y-axis ticks + crisp vector Canvas
+        val ticks = listOf(niceMax, niceMax * 0.5, 0.0)
         Row(
-            modifier = Modifier.fillMaxWidth().height(176.dp),
+            modifier = Modifier.fillMaxWidth().height(172.dp),
             verticalAlignment = Alignment.Bottom
         ) {
             Column(
-                modifier = Modifier.width(36.dp).fillMaxHeight(),
+                modifier = Modifier.width(34.dp).fillMaxHeight(),
                 verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.End
             ) {
                 ticks.forEach { t ->
                     Text(
                         text = formatNumber(t),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        fontSize = 11.sp,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         maxLines = 1
                     )
                 }
@@ -1822,7 +1876,7 @@ private fun A2UiCartesianChartView(
                             val idx = ((offset.x / size.width.coerceAtLeast(1)) * catCount)
                                 .toInt()
                                 .coerceIn(0, catCount - 1)
-                            selectedIndex = if (selectedIndex == idx) -1 else idx
+                            selectedIndex = if (!isLineOrArea && selectedIndex == idx) -1 else idx
                         }
                     }
                     .pointerInput(catCount) {
@@ -1838,38 +1892,46 @@ private fun A2UiCartesianChartView(
                     }
             ) {
                 Canvas(modifier = Modifier.matchParentSize()) {
-                    val topPad = 6.dp.toPx()
+                    val topPad = 8.dp.toPx()
                     val plotH = (size.height - topPad).coerceAtLeast(1f)
-                    val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
-                    val steps = 4
+                    val steps = 2
                     for (s in 0..steps) {
                         val y = topPad + plotH * (s.toFloat() / steps)
                         drawLine(
-                            color = if (s == steps) baselineColor else gridColor,
+                            color = gridColor,
                             start = Offset(0f, y),
                             end = Offset(size.width, y),
-                            strokeWidth = if (s == steps) 1.dp.toPx() else 0.75.dp.toPx(),
-                            pathEffect = if (s == steps) null else dash
+                            strokeWidth = 0.75.dp.toPx()
                         )
                     }
 
                     val groupWidth = size.width / catCount
                     if (selectedIndex in 0 until catCount) {
-                        val bandLeft = selectedIndex * groupWidth
-                        drawRoundRect(
-                            color = highlightBandColor,
-                            topLeft = Offset(bandLeft + 2.dp.toPx(), topPad),
-                            size = Size((groupWidth - 4.dp.toPx()).coerceAtLeast(4f), plotH),
-                            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
-                        )
+                        if (isLineOrArea) {
+                            val cx = selectedIndex * groupWidth + groupWidth / 2f
+                            drawLine(
+                                color = crosshairColor,
+                                start = Offset(cx, topPad),
+                                end = Offset(cx, topPad + plotH),
+                                strokeWidth = 1.dp.toPx()
+                            )
+                        } else {
+                            val bandLeft = selectedIndex * groupWidth
+                            drawRoundRect(
+                                color = highlightBandColor,
+                                topLeft = Offset(bandLeft + 2.dp.toPx(), topPad),
+                                size = Size((groupWidth - 4.dp.toPx()).coerceAtLeast(4f), plotH),
+                                cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+                            )
+                        }
                     }
 
                     if (!isLineOrArea) {
                         val serCount = chart.series.size.coerceAtLeast(1)
-                        val innerPadding = groupWidth * 0.18f
+                        val innerPadding = groupWidth * 0.2f
                         val usableGroup = (groupWidth - innerPadding * 2f).coerceAtLeast(8f)
                         val barGap = if (serCount > 1) 4.dp.toPx() else 0f
-                        val barWidth = ((usableGroup - barGap * (serCount - 1)) / serCount).coerceIn(8.dp.toPx(), 36.dp.toPx())
+                        val barWidth = ((usableGroup - barGap * (serCount - 1)) / serCount).coerceIn(8.dp.toPx(), 34.dp.toPx())
                         val totalBarsWidth = barWidth * serCount + barGap * (serCount - 1)
                         val cornerR = CornerRadius(6.dp.toPx(), 6.dp.toPx())
 
@@ -1883,7 +1945,7 @@ private fun A2UiCartesianChartView(
                                 if (barH <= 0f) continue
                                 val left = groupStart + s * (barWidth + barGap)
                                 val top = topPad + plotH - barH
-                                val baseColor = seriesColors[s].copy(alpha = if (dimmed) 0.42f else 1f)
+                                val baseColor = seriesColors[s].copy(alpha = if (dimmed) 0.35f else 1f)
                                 val barPath = Path().apply {
                                     addRoundRect(
                                         RoundRect(
@@ -1895,18 +1957,10 @@ private fun A2UiCartesianChartView(
                                         )
                                     )
                                 }
-                                drawPath(
-                                    path = barPath,
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(baseColor, baseColor.copy(alpha = baseColor.alpha * 0.78f)),
-                                        startY = top,
-                                        endY = topPad + plotH
-                                    )
-                                )
+                                drawPath(path = barPath, color = baseColor)
                             }
                         }
                     } else {
-                        // Smooth cubic Bezier Line / Area chart
                         val isArea = chart.chartType == A2UiChartType.AREA
                         chart.series.forEachIndexed { sIdx, ser ->
                             val color = seriesColors[sIdx]
@@ -1930,41 +1984,37 @@ private fun A2UiCartesianChartView(
                             }
 
                             if (pts.size >= 2) {
-                                val fillPath = Path().apply {
-                                    addPath(linePath)
-                                    lineTo(pts.last().second.x, topPad + plotH)
-                                    lineTo(pts.first().second.x, topPad + plotH)
-                                    close()
-                                }
-                                drawPath(
-                                    path = fillPath,
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(
-                                            color.copy(alpha = if (isArea) 0.28f else 0.10f),
-                                            color.copy(alpha = 0.0f)
-                                        ),
-                                        startY = topPad,
-                                        endY = topPad + plotH
+                                if (isArea) {
+                                    val fillPath = Path().apply {
+                                        addPath(linePath)
+                                        lineTo(pts.last().second.x, topPad + plotH)
+                                        lineTo(pts.first().second.x, topPad + plotH)
+                                        close()
+                                    }
+                                    drawPath(
+                                        path = fillPath,
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(color.copy(alpha = 0.16f), color.copy(alpha = 0.0f)),
+                                            startY = topPad,
+                                            endY = topPad + plotH
+                                        )
                                     )
-                                )
+                                }
                                 drawPath(
                                     path = linePath,
                                     color = color,
                                     style = Stroke(
-                                        width = 2.4.dp.toPx(),
+                                        width = 2.2.dp.toPx(),
                                         cap = StrokeCap.Round,
                                         join = StrokeJoin.Round
                                     )
                                 )
                             }
 
-                            // Crisp ringed data points
-                            pts.forEach { (catIdx, pt) ->
-                                val isSel = catIdx == selectedIndex
-                                val outerR = if (isSel) 5.5.dp.toPx() else 3.8.dp.toPx()
-                                val innerR = if (isSel) 3.5.dp.toPx() else 2.2.dp.toPx()
-                                drawCircle(color = surfaceBg, radius = outerR, center = pt)
-                                drawCircle(color = color, radius = innerR, center = pt)
+                            // Crisp single active dot (ChatGPT-style clean curve)
+                            pts.firstOrNull { it.first == selectedIndex }?.let { (_, pt) ->
+                                drawCircle(color = surfaceBg, radius = 5.5.dp.toPx(), center = pt)
+                                drawCircle(color = color, radius = 3.8.dp.toPx(), center = pt)
                             }
                         }
                     }

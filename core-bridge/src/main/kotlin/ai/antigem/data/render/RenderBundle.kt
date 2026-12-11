@@ -357,13 +357,10 @@ object RenderBundle {
         if (on.isEmpty()) return null
         val lines = mutableListOf<String>()
         if (RenderComponent.A2UI in on) lines += """
-            - ```a2ui: Official Google A2UI v1.0 protocol (JSONL or JSON array; rendered by user-selected Native Compose or WebUI engine).
-              Use standard `agent_to_renderer` messages (`createSurface`, `updateDataModel`, `updateComponents`) with flat component list (`id:"root"`), `{"@path":"/key"}` data bindings (or `${'$'}{/key}`), and Basic Catalog components:
-              `Column`, `Row`, `Card`, `Text` (`variant`: `h1|h2|h3|body|caption`), `Icon` (`name`, `label`, `tone`), `Divider`, `Button` (`primary`, `variant`: `solid|outline|soft|danger`, `action`), `TextField`, `Switch` (`label`, `description`, `value`), `CheckBox`, `ChoicePicker`, `Slider`, `Tabs`, `List`, `Image`, `Chart` (`chartType`: `bar|line|area|pie|donut`, `categories`, `series`/`values`/`items`).
-              Example:
-              `{"agent_to_renderer":{"createSurface":{"surfaceId":"s1","title":"Check"}}}`
-              `{"agent_to_renderer":{"updateDataModel":{"surfaceId":"s1","path":"/cfg","value":{"env":"prod","retry":true}}}}`
-              `{"agent_to_renderer":{"updateComponents":{"surfaceId":"s1","components":[{"id":"root","component":"Column","children":["t1","c1","b1"]},{"id":"t1","component":"Text","text":"Env: ${'$'}{/cfg/env}","variant":"h3"},{"id":"c1","component":"CheckBox","label":"Auto retry","value":{"@path":"/cfg/retry"}},{"id":"b1","component":"Button","label":"Confirm","primary":true,"action":{"name":"confirm"}}]}}}`
+            - ```a2ui: Structured native UI cards (supports both compact dashboard JSON and official A2UI v1.0 `agent_to_renderer` JSONL/array).
+              For visual summaries, dashboards, comparisons, and status cards, prefer concise compact JSON (`{"title":"...","subtitle":"...","blocks":[...]}`) using rich blocks:
+              `metrics` (`items:[{label,value,caption?,tone?}]`), `chart` (`chartType`: `line|area|bar|pie|donut`, `title`, `categories`, `series:[{name,values,tone?}]`), `progress` (`items:[{label,value,max,displayText?,tone?}]`), `status` (`items:[{title,badge?,detail?,status}]`), `keyValue` (`items:[{key,value}]`), `callout` (`title?`, `text`, `tone`), `divider`.
+              For interactive forms/controls, use official A2UI v1.0 (`createSurface`, `updateDataModel`, `updateComponents`) with `Column`, `Row` (auto equal-width 2-3 col grid), `Card`, `Text`, `Icon`, `Divider`, `Button`, `TextField`, `Switch`, `CheckBox`, `ChoicePicker`, `Slider`, `Tabs`, `Chart`. Keep cards clean with clear visual hierarchy (KPIs -> chart/visual -> status/action).
         """.trimIndent()
         if (RenderComponent.CHEM in on) lines += "- Chemistry: `\\ce{...}` (mhchem syntax) inside `\$...\$` or `\$\$...\$\$`, e.g. `\$\\ce{N2 + 3H2 <=>[Fe][450 °C] 2NH3}\$`, `\$\\ce{SO4^2-}\$`, `\$\\ce{CuSO4*5H2O}\$`; units: `\\pu{25 kJ/mol}`"
         if (RenderComponent.SMILES in on) lines += "- ```smiles: one molecule per line: a SMILES string, then an optional caption (SmilesDrawer ${RenderComponent.SMILES.version})"
