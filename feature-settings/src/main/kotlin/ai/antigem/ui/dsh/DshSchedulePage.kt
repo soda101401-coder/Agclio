@@ -38,10 +38,8 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -409,16 +407,59 @@ private fun CreateDshScheduleDialog(
 
     val tz = remember { TimeZone.getDefault().id.ifBlank { "Asia/Shanghai" } }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("新建定时任务") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+    DsConfirmDialog(
+        title = "新建定时任务",
+        confirmLabel = "创建",
+        dismissLabel = "取消",
+        confirmEnabled = prompt.isNotBlank(),
+        onDismiss = onDismiss,
+        onConfirm = {
+            val trimmedPrompt = prompt.trim()
+            val finalTitle = title.trim().ifBlank { trimmedPrompt.take(24) }
+            val timing: JsonObject = when (kind) {
+                "daily" -> buildJsonObject {
+                    put("kind", JsonPrimitive("daily"))
+                    put("daily", buildJsonObject {
+                        put("time", JsonPrimitive(dailyTime.trim().ifBlank { "09:00" }))
+                        put("timeZone", JsonPrimitive(tz))
+                    })
+                }
+                "every" -> {
+                    val mins = (intervalMinutes.toIntOrNull() ?: 60).coerceAtLeast(1)
+                    buildJsonObject {
+                        put("kind", JsonPrimitive("every"))
+                        put("every_seconds", JsonPrimitive(mins * 60))
+                    }
+                }
+                "after" -> {
+                    val mins = (afterMinutes.toIntOrNull() ?: 10).coerceAtLeast(1)
+                    buildJsonObject {
+                        put("kind", JsonPrimitive("after"))
+                        put("after_seconds", JsonPrimitive(mins * 60))
+                    }
+                }
+                else -> buildJsonObject {
+                    put("kind", JsonPrimitive("cron"))
+                    put("cron", buildJsonObject {
+                        put("expression", JsonPrimitive(cronExpr.trim().ifBlank { "0 9 * * 1-5" }))
+                        put("timeZone", JsonPrimitive(tz))
+                    })
+                }
+            }
+            onCreate(
+                finalTitle,
+                trimmedPrompt,
+                timing,
+                if (useCurrentSession) currentSessionId else null
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
                 DsTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -492,57 +533,6 @@ private fun CreateDshScheduleDialog(
                         )
                     }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = prompt.isNotBlank(),
-                onClick = {
-                    val trimmedPrompt = prompt.trim()
-                    val finalTitle = title.trim().ifBlank { trimmedPrompt.take(24) }
-                    val timing: JsonObject = when (kind) {
-                        "daily" -> buildJsonObject {
-                            put("kind", JsonPrimitive("daily"))
-                            put("daily", buildJsonObject {
-                                put("time", JsonPrimitive(dailyTime.trim().ifBlank { "09:00" }))
-                                put("timeZone", JsonPrimitive(tz))
-                            })
-                        }
-                        "every" -> {
-                            val mins = (intervalMinutes.toIntOrNull() ?: 60).coerceAtLeast(1)
-                            buildJsonObject {
-                                put("kind", JsonPrimitive("every"))
-                                put("every_seconds", JsonPrimitive(mins * 60))
-                            }
-                        }
-                        "after" -> {
-                            val mins = (afterMinutes.toIntOrNull() ?: 10).coerceAtLeast(1)
-                            buildJsonObject {
-                                put("kind", JsonPrimitive("after"))
-                                put("after_seconds", JsonPrimitive(mins * 60))
-                            }
-                        }
-                        else -> buildJsonObject {
-                            put("kind", JsonPrimitive("cron"))
-                            put("cron", buildJsonObject {
-                                put("expression", JsonPrimitive(cronExpr.trim().ifBlank { "0 9 * * 1-5" }))
-                                put("timeZone", JsonPrimitive(tz))
-                            })
-                        }
-                    }
-                    onCreate(
-                        finalTitle,
-                        trimmedPrompt,
-                        timing,
-                        if (useCurrentSession) currentSessionId else null
-                    )
-                }
-            ) {
-                Text("创建")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
         }
-    )
+    }
 }

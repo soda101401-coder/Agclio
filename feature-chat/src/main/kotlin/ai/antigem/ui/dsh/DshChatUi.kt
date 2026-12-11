@@ -11,9 +11,20 @@ import ai.antigem.ui.components.openAgentSignInBrowser
 import androidx.compose.ui.platform.LocalContext
 import ai.antigem.protocol.dsh.DshApprovalRequest
 import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.ui.agents.AgentSheetHeader
+import ai.antigem.ui.components.AgentRequestFrame
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.draw.clip
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,9 +71,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.text.font.FontFamily
@@ -193,8 +202,9 @@ private fun dshApprovalTitle(toolName: String): Pair<ImageVector, String> {
 }
 
 /**
- * Compact DSH-only recommendation / action card strip rendered above the composer
- * when the model proposes an actionable card (such as enabling an official plugin).
+ * DSH recommendation / action card strip rendered above the composer using the shared
+ * [AgentRequestFrame] + [DsActionPair] V1 contract (neutral card, full wrapped text,
+ * equal-width pill actions).
  */
 @Composable
 internal fun DshActionCardsPanel(
@@ -205,8 +215,8 @@ internal fun DshActionCardsPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
     ) {
         cards.forEach { card ->
             var busyVerb by remember(card.cardId, card.phase) { mutableStateOf<String?>(null) }
@@ -216,71 +226,40 @@ internal fun DshActionCardsPanel(
                 isPluginRec -> "启用插件"
                 else -> "执行"
             }
-            DsCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isPluginRec) DsRoundedIcons.Extensions else DsRoundedIcons.Bolt,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = card.title,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+            AgentRequestFrame(
+                title = card.title,
+                subtitle = if (isPluginRec) "DSH · 插件推荐" else "DSH · 推荐操作",
+                icon = if (isPluginRec) DsRoundedIcons.Extensions else DsRoundedIcons.Bolt,
+                tone = DsStatusTone.NEUTRAL,
+                actions = {
+                    DsActionPair(
+                        secondaryLabel = if (busyVerb == "dismiss") "处理中…" else "暂不需要",
+                        primaryLabel = primaryLabel,
+                        onSecondary = {
+                            busyVerb = "dismiss"
+                            onAct(card.cardId, "dismiss")
+                        },
+                        onPrimary = {
+                            busyVerb = "enable"
+                            onAct(card.cardId, "enable")
+                        },
+                        secondaryEnabled = busyVerb == null,
+                        primaryEnabled = busyVerb == null,
+                        primaryLoading = busyVerb == "enable"
+                    )
+                }
+            ) {
+                if (card.brief.isNotBlank()) {
                     Text(
                         text = card.brief,
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        DsButton(
-                            text = if (busyVerb == "dismiss") "处理中…" else "暂不需要",
-                            kind = DsButtonKind.SECONDARY,
-                            enabled = busyVerb == null,
-                            onClick = {
-                                busyVerb = "dismiss"
-                                onAct(card.cardId, "dismiss")
-                            }
-                        )
-                        DsButton(
-                            text = primaryLabel,
-                            kind = DsButtonKind.PRIMARY,
-                            enabled = busyVerb == null,
-                            onClick = {
-                                busyVerb = "enable"
-                                onAct(card.cardId, "enable")
-                            }
-                        )
-                    }
                 }
             }
         }
     }
 }
-
 
 /**
  * Compact DSH Goal status strip (`ui-goal`) docked above the composer when a
@@ -310,9 +289,9 @@ internal fun DshGoalBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(AntiGemDesign.radii.md),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -326,7 +305,7 @@ internal fun DshGoalBar(
                 DsStatusPill(label = phaseLabel, tone = phaseTone)
                 Text(
                     text = goal.objective,
-                    fontSize = 13.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -337,7 +316,7 @@ internal fun DshGoalBar(
                 Icon(
                     imageVector = if (goal.phase == "paused") DsRoundedIcons.Play else DsRoundedIcons.Pause,
                     contentDescription = if (goal.phase == "paused") "恢复目标" else "暂停目标",
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .size(18.dp)
                         .clickable(enabled = !busy) {
@@ -375,47 +354,41 @@ internal fun DshGoalBar(
                 )
             }
             errorMsg?.let { err ->
-                Text(err, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error)
+                Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         }
     }
 
     if (showEditDialog) {
         var draft by remember(goal.id, goal.revision) { mutableStateOf(goal.objective) }
-        AlertDialog(
-            onDismissRequest = { if (!busy) showEditDialog = false },
-            title = { Text("编辑当前目标") },
-            text = {
-                DsTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    label = "目标描述",
-                    singleLine = false,
-                    minLines = 3,
-                    maxLines = 6,
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !busy && draft.isNotBlank(),
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            errorMsg = null
-                            onEdit(draft.trim())
-                                .onSuccess { showEditDialog = false }
-                                .onFailure { errorMsg = it.message ?: "更新目标失败" }
-                            busy = false
-                        }
-                    }
-                ) { Text("保存") }
-            },
-            dismissButton = {
-                TextButton(enabled = !busy, onClick = { showEditDialog = false }) { Text("取消") }
+        DsConfirmDialog(
+            title = "编辑当前目标",
+            confirmLabel = "保存",
+            dismissLabel = "取消",
+            confirmEnabled = !busy && draft.isNotBlank(),
+            onDismiss = { if (!busy) showEditDialog = false },
+            onConfirm = {
+                scope.launch {
+                    busy = true
+                    errorMsg = null
+                    onEdit(draft.trim())
+                        .onSuccess { showEditDialog = false }
+                        .onFailure { errorMsg = it.message ?: "更新目标失败" }
+                    busy = false
+                }
             }
-        )
+        ) {
+            DsTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                label = "目标描述",
+                singleLine = false,
+                minLines = 3,
+                maxLines = 6,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 
@@ -455,7 +428,7 @@ internal fun DshSessionToolsStrip(
             DshDockChip(
                 icon = DsRoundedIcons.Terminal,
                 label = if (liveJobCount > 0) "后台任务 $liveJobCount 运行中" else "后台任务 (${jobs.size})",
-                accent = liveJobCount > 0,
+                live = liveJobCount > 0,
                 onClick = { showJobsDialog = true }
             )
         }
@@ -463,7 +436,7 @@ internal fun DshSessionToolsStrip(
             DshDockChip(
                 icon = DsRoundedIcons.Branch,
                 label = if (teamTasks.isNotEmpty()) "共享任务 $teamDoneCount/${teamTasks.size}" else "团队协作已开",
-                accent = teamTasks.any { it.status == "in_progress" },
+                live = teamTasks.any { it.status == "in_progress" },
                 onClick = { showTeamDialog = true }
             )
         }
@@ -485,32 +458,52 @@ internal fun DshSessionToolsStrip(
     }
 }
 
+/** Neutral V1 status pill chip: neutral tonal surface without colored borders; semantic color is confined to the live dot. */
 @Composable
 private fun DshDockChip(
     icon: ImageVector,
     label: String,
-    accent: Boolean,
+    live: Boolean,
     onClick: () -> Unit
 ) {
-    val bg = if (accent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-    val fg = if (accent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val fg = MaterialTheme.colorScheme.onSurface
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = bg,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
-            Text(text = label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = fg, maxLines = 1)
+            if (live) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(AppColors.success)
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = fg,
+                maxLines = 1
+            )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DshJobsDialog(
     backend: DshChatBackend,
@@ -542,39 +535,65 @@ private fun DshJobsDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("后台任务与实时日志") },
-        text = {
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = AntiGemDesign.spacing.lg)
+                .padding(bottom = AntiGemDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        ) {
+            AgentSheetHeader(
+                agent = AgentKind.DSH,
+                title = "后台任务与实时日志",
+                detail = if (jobs.isEmpty()) "暂无任务" else "共 ${jobs.size} 个任务"
+            )
+
             Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
             ) {
                 if (jobs.isEmpty()) {
-                    Text("当前会话没有后台任务。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Text(
+                        text = "当前会话没有后台任务。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 } else {
                     jobs.forEach { job ->
                         val active = job.id == selectedJobId
                         Surface(
                             onClick = { selectedJobId = job.id },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                            color = if (active) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(job.label, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
-                                        buildString {
+                                        text = job.label,
+                                        style = AntiGemDesign.typography.rowTitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = buildString {
                                             append(job.kind)
                                             job.progress?.let { append(" · ").append(it) }
                                             job.exitCode?.let { append(" · exit ").append(it) }
                                         },
-                                        fontSize = 11.5.sp,
+                                        style = AntiGemDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -598,45 +617,60 @@ private fun DshJobsDialog(
                     }
 
                     selectedJob?.let { job ->
-                        if (job.isLive) {
-                            DsButton(
-                                text = if (killingId == job.id) "正在终止…" else "终止该任务",
-                                kind = DsButtonKind.DANGER,
-                                enabled = killingId == null,
-                                onClick = {
-                                    scope.launch {
-                                        killingId = job.id
-                                        backend.killJob(job.id)
-                                        killingId = null
-                                    }
-                                }
-                            )
-                        }
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = outputText.ifBlank { job.summary ?: "等待输出…" },
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 11.5.sp,
-                                lineHeight = 16.sp,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(10.dp)
+                                modifier = Modifier.padding(12.dp)
                             )
                         }
                         streamError?.let { err ->
-                            Text("输出流中断：$err", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error)
+                            Text(
+                                text = "输出流中断：$err",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
                         }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
-    )
+
+            if (selectedJob != null && selectedJob.isLive) {
+                DsActionPair(
+                    secondaryLabel = "关闭",
+                    primaryLabel = if (killingId == selectedJob.id) "正在终止…" else "终止该任务",
+                    onSecondary = onDismiss,
+                    onPrimary = {
+                        scope.launch {
+                            killingId = selectedJob.id
+                            backend.killJob(selectedJob.id)
+                            killingId = null
+                        }
+                    },
+                    destructive = true,
+                    primaryEnabled = killingId == null,
+                    primaryLoading = killingId == selectedJob.id
+                )
+            } else {
+                DsButton(
+                    text = "关闭",
+                    onClick = onDismiss,
+                    kind = DsButtonKind.SECONDARY,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DshTeamBoardDialog(
     backend: DshChatBackend,
@@ -646,20 +680,37 @@ private fun DshTeamBoardDialog(
     val scope = rememberCoroutineScope()
     var toggling by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Agent 团队共享任务板") },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = AntiGemDesign.spacing.lg)
+                .padding(bottom = AntiGemDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        ) {
+            AgentSheetHeader(
+                agent = AgentKind.DSH,
+                title = "团队共享任务板",
+                detail = if (teamState.enabled) "协作模式已开启" else "协作模式已关闭"
+            )
+
+            Surface(
+                shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("启用团队协作模式", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                    Text("启用团队协作模式", style = AntiGemDesign.typography.rowTitle)
                     DsSwitch(
                         checked = teamState.enabled,
                         enabled = !toggling,
@@ -672,28 +723,40 @@ private fun DshTeamBoardDialog(
                         }
                     )
                 }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            ) {
                 if (teamState.tasks.isEmpty()) {
-                    Text("当前还没有共享任务条目。", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = "当前还没有共享任务条目。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 } else {
                     teamState.tasks.forEach { task ->
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(AntiGemDesign.radii.md),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
-                                modifier = Modifier.padding(10.dp),
+                                modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
                                         text = task.subject,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
+                                        style = AntiGemDesign.typography.rowTitle,
                                         modifier = Modifier.weight(1f)
                                     )
                                     val blocked = task.status == "pending" && !task.ready
@@ -713,21 +776,36 @@ private fun DshTeamBoardDialog(
                                     )
                                 }
                                 task.owner?.let { owner ->
-                                    Text("负责人：$owner", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = "负责人：$owner",
+                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                                 if (task.description.isNotBlank()) {
-                                    Text(task.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = task.description,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
-    )
+
+            DsButton(
+                text = "关闭",
+                onClick = onDismiss,
+                kind = DsButtonKind.SECONDARY,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DshSessionRefPickerDialog(
     backend: DshChatBackend,
@@ -744,60 +822,93 @@ internal fun DshSessionRefPickerDialog(
         loading = false
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("引用历史会话 (@session)") },
-        text = {
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = AntiGemDesign.spacing.lg)
+                .padding(bottom = AntiGemDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        ) {
+            AgentSheetHeader(
+                agent = AgentKind.DSH,
+                title = "引用历史会话",
+                detail = "@session"
+            )
+
+            DsTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = "搜索历史会话标题…",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
             Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
             ) {
-                DsTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = "搜索历史会话标题…",
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (loading && items.isEmpty()) {
-                        Text("正在检索可引用会话…", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else if (items.isEmpty()) {
-                        Text("未找到匹配的 DSH 会话。", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        items.forEach { item ->
-                            Surface(
-                                onClick = { onSelect(item.mention) },
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                                    Text(item.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        item.mention + (if (!item.sameWorkspace && !item.cwd.isNullOrBlank()) " · ${item.cwd}" else ""),
-                                        fontSize = 11.5.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                if (loading && items.isEmpty()) {
+                    Text(
+                        text = "正在检索可引用会话…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else if (items.isEmpty()) {
+                    Text(
+                        text = "未找到匹配的 DSH 会话。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    items.forEach { item ->
+                        Surface(
+                            onClick = { onSelect(item.mention) },
+                            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                Text(
+                                    text = item.title,
+                                    style = AntiGemDesign.typography.rowTitle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = item.mention + (if (!item.sameWorkspace && !item.cwd.isNullOrBlank()) " · ${item.cwd}" else ""),
+                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
-    )
+
+            DsButton(
+                text = "关闭",
+                onClick = onDismiss,
+                kind = DsButtonKind.SECONDARY,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
 }
 
 /**
- * Compact DSH account alert banner rendered above the chat composer when the official
- * account runs out of quota, expires, or requires sign-in for the selected model.
+ * DSH account alert card rendered above the chat composer using the shared
+ * [AgentRequestFrame] + [DsActionPair] V1 contract when the official account
+ * runs out of quota, expires, or requires sign-in for the selected model.
  */
 @Composable
 internal fun DshAccountAlertBanner(
@@ -814,84 +925,48 @@ internal fun DshAccountAlertBanner(
         DshAccountAlert.Kind.SESSION_EXPIRED -> "DeepSeek 登录状态已过期"
         DshAccountAlert.Kind.SIGN_IN_REQUIRED -> "需要登录 DeepSeek 官方账号"
     }
-    val tint = if (isQuota || alert.kind == DshAccountAlert.Kind.SESSION_EXPIRED) {
-        MaterialTheme.colorScheme.error
-    } else {
-        MaterialTheme.colorScheme.primary
+    val primaryLabel = when {
+        isQuota -> "前往充值"
+        alert.kind == DshAccountAlert.Kind.SESSION_EXPIRED -> "重新登录"
+        else -> "立即登录"
     }
-    DsCard(
+    val tone = if (isQuota || alert.kind == DshAccountAlert.Kind.SESSION_EXPIRED) {
+        DsStatusTone.DANGER
+    } else {
+        DsStatusTone.WARNING
+    }
+
+    AgentRequestFrame(
+        title = title,
+        subtitle = "DSH · 账户状态",
+        icon = DsRoundedIcons.Warning,
+        tone = tone,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.Warning,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = title,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            if (alert.message.isNotBlank()) {
-                Text(
-                    text = alert.message,
-                    fontSize = 12.5.sp,
-                    lineHeight = 18.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (isQuota) {
-                    val effectiveUrl = topUpUrl?.takeIf { it.isNotBlank() } ?: "https://platform.deepseek.com/top_up"
-                    DsButton(
-                        text = "前往充值",
-                        kind = DsButtonKind.PRIMARY,
-                        onClick = {
-                            openAgentSignInBrowser(context, effectiveUrl)
-                            onDismiss()
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                } else {
-                    DsButton(
-                        text = if (alert.kind == DshAccountAlert.Kind.SESSION_EXPIRED) "重新登录" else "立即登录",
-                        kind = DsButtonKind.PRIMARY,
-                        onClick = {
-                            onSignIn()
-                            onDismiss()
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        actions = {
+            DsActionPair(
+                secondaryLabel = "忽略",
+                primaryLabel = primaryLabel,
+                onSecondary = onDismiss,
+                onPrimary = {
+                    if (isQuota) {
+                        val effectiveUrl = topUpUrl?.takeIf { it.isNotBlank() } ?: "https://platform.deepseek.com/top_up"
+                        openAgentSignInBrowser(context, effectiveUrl)
+                    } else {
+                        onSignIn()
+                    }
+                    onDismiss()
                 }
-                DsButton(
-                    text = "忽略",
-                    kind = DsButtonKind.TEXT,
-                    onClick = onDismiss
-                )
-            }
+            )
+        }
+    ) {
+        if (alert.message.isNotBlank()) {
+            Text(
+                text = alert.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

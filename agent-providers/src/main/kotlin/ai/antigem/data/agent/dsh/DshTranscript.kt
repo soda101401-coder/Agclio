@@ -10,6 +10,7 @@ import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.PlanStepItem
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.QueuedMessage
+import ai.antigem.domain.model.QueuedMessageDelivery
 import ai.antigem.domain.model.TokenUsage
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
@@ -419,7 +420,8 @@ class DshTranscript(
                     canSendNow = !steering,
                     canDelete = true,
                     isPending = false,
-                    interruptsCurrentTurn = false
+                    interruptsCurrentTurn = false,
+                    delivery = if (steering) QueuedMessageDelivery.NEXT_MODEL_CALL else QueuedMessageDelivery.AFTER_TURN
                 )
             }
         }

@@ -5,7 +5,16 @@ import ai.antigem.protocol.dsh.DshTrajectoryKind
 import ai.antigem.protocol.dsh.DshTrajectoryRecord
 import ai.antigem.protocol.dsh.DshTrajectorySnapshot
 import ai.antigem.protocol.dsh.DshTurnLedgerRow
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.agents.AgentSheetHeader
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.ExperimentalMaterial3Api
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
@@ -31,11 +40,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +64,7 @@ import java.util.Locale
  * - Tab 1: Execution Trajectory (3-lane duration overview, search/kind filter, expandable turn records)
  * - Tab 2: Timing & Token Ledger (model vs. tool time split, TTFT, tok/s, cache hit ratio, per-turn & per-tool breakdown)
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DshTrajectoryDialog(
     snapshot: DshTrajectorySnapshot,
@@ -74,75 +82,72 @@ internal fun DshTrajectoryDialog(
         )
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("执行轨迹与耗时账本", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!snapshot.isEmpty) {
-                    Text(
-                        text = "${snapshot.records.size} 条",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 480.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                DsSlidingSelector(
-                    options = tabs,
-                    selected = activeTab,
-                    onSelect = { activeTab = it },
-                    style = DsSlidingSelectorStyle.Surface,
-                    modifier = Modifier.fillMaxWidth()
-                )
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = AntiGemDesign.spacing.lg)
+                .padding(bottom = AntiGemDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+        ) {
+            AgentSheetHeader(
+                agent = AgentKind.DSH,
+                title = "执行轨迹与耗时账本",
+                detail = if (snapshot.isEmpty) "暂无记录" else "${snapshot.records.size} 条记录"
+            )
 
-                if (snapshot.isEmpty) {
-                    Text(
-                        text = "当前会话暂无运行轨迹记录，发送消息后会自动记录每轮模型调用、工具执行与耗时账本。",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (activeTab == "trajectory") {
-                            TrajectoryTabContent(
-                                snapshot = snapshot,
-                                searchQuery = searchQuery,
-                                onSearchChange = { searchQuery = it },
-                                kindFilter = kindFilter,
-                                onKindFilterChange = { kindFilter = it },
-                                expandedSeq = expandedSeq,
-                                onToggleExpand = { seq ->
-                                    expandedSeq = if (expandedSeq == seq) null else seq
-                                }
-                            )
-                        } else {
-                            TimingLedgerTabContent(snapshot = snapshot)
-                        }
+            DsSlidingSelector(
+                options = tabs,
+                selected = activeTab,
+                onSelect = { activeTab = it },
+                style = DsSlidingSelectorStyle.Surface,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (snapshot.isEmpty) {
+                Text(
+                    text = "当前会话暂无运行轨迹记录，发送消息后会自动记录每轮模型调用、工具执行与耗时账本。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (activeTab == "trajectory") {
+                        TrajectoryTabContent(
+                            snapshot = snapshot,
+                            searchQuery = searchQuery,
+                            onSearchChange = { searchQuery = it },
+                            kindFilter = kindFilter,
+                            onKindFilterChange = { kindFilter = it },
+                            expandedSeq = expandedSeq,
+                            onToggleExpand = { seq ->
+                                expandedSeq = if (expandedSeq == seq) null else seq
+                            }
+                        )
+                    } else {
+                        TimingLedgerTabContent(snapshot = snapshot)
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+
+            DsButton(
+                text = "关闭",
+                onClick = onDismiss,
+                kind = DsButtonKind.SECONDARY,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
-    )
+    }
 }
 
 @Composable
@@ -183,15 +188,14 @@ private fun TrajectoryTabContent(
             Surface(
                 onClick = { onKindFilterChange(id) },
                 shape = CircleShape,
-                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                color = if (selected) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
                 Text(
                     text = label,
-                    fontSize = 11.5.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
         }
