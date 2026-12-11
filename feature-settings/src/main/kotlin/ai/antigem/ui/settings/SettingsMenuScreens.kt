@@ -263,6 +263,7 @@ private fun MainSettingsMenu(
         groupLabels = listOf(
             stringResource(R.string.settings_group_personal),
             stringResource(R.string.settings_group_agents),
+            stringResource(R.string.settings_group_shared_defaults),
             stringResource(R.string.settings_group_environment),
             stringResource(R.string.settings_group_tools),
             stringResource(R.string.settings_group_system)
@@ -288,7 +289,10 @@ private fun MainSettingsMenu(
                     leading = { ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp) }
                 ) { onNavigate(SettingsSection.PASEO) },
                 SettingsRowItem(DsRoundedIcons.Hub, MaterialTheme.colorScheme.primary, "自定义 ACP",
-                    acpProviders.size.takeIf { it > 0 }?.let { "$it 个提供商" }) { onNavigate(SettingsSection.AGENTS) },
+                    acpProviders.size.takeIf { it > 0 }?.let { "$it 个提供商" }) { onNavigate(SettingsSection.AGENTS) }
+            ),
+            // 3. Global defaults & shared agent capabilities (separate from per-agent settings)
+            listOf(
                 row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt),
                 row(
                     SettingsSection.AGENT_MEMORY, DsRoundedIcons.Memory, c.accentAlt,
@@ -370,11 +374,10 @@ internal fun AntigravitySettingsMenu(
         cli!!.installed -> cli!!.version.ifBlank { stringResource(R.string.claude_settings_screen_installed) } to QuotaGreen
         else -> stringResource(R.string.android_dev_screen_not_installed) to c.warning
     }
-    val cloudOn by ai.antigem.data.agent.agy.AgyCloud.enabled.collectAsState()
     SettingsRowList(
         cardBg = cardBg,
         header = header,
-        groupLabels = listOf(stringResource(R.string.settings_group_account_service), stringResource(R.string.settings_group_execution), stringResource(R.string.settings_group_extensions), stringResource(R.string.settings_group_cloud)),
+        groupLabels = listOf(stringResource(R.string.settings_group_account_service), stringResource(R.string.settings_group_execution), stringResource(R.string.settings_group_extensions)),
         groups = listOf(
             listOf(
                 SettingsRowItem(DsRoundedIcons.Terminal, AppColors.info, stringResource(SettingsSection.AGY_CLI.titleRes), cliValue, cliColor,
@@ -389,12 +392,14 @@ internal fun AntigravitySettingsMenu(
             listOf(
                 SettingsRowItem(DsRoundedIcons.Mcp, AppColors.info, stringResource(SettingsSection.MCP.titleRes), mcpValue, mcpColor) { onNavigate(SettingsSection.MCP) },
                 SettingsRowItem(DsRoundedIcons.Skills, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes)) { onNavigate(SettingsSection.SKILLS_PLUGINS) }
-            ),
-            listOf(
-                SettingsRowItem(DsRoundedIcons.Cloud, AppColors.info, stringResource(SettingsSection.AGY_CLOUD.titleRes),
-                    if (cloudOn) stringResource(R.string.settings_on) else stringResource(R.string.settings_off), if (cloudOn) QuotaGreen else null) { onNavigate(SettingsSection.AGY_CLOUD) }
             )
-        )
+        ),
+        footer = {
+            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                ai.antigem.ui.designsystem.DsSectionHeader(stringResource(R.string.settings_group_cloud))
+                ai.antigem.ui.cloud.AgyCloudSettingsCard()
+            }
+        }
     )
 }
 

@@ -147,6 +147,7 @@
     <string name="settings_shared_skills_title">"共享技能"</string>
     <string name="settings_group_personal">"个性化"</string>
     <string name="settings_group_agents">"智能体"</string>
+    <string name="settings_group_shared_defaults">"全局默认与共享"</string>
     <string name="settings_group_environment">"运行环境"</string>
     <string name="settings_group_tools">"工具"</string>
     <string name="settings_group_system">"系统"</string>

@@ -150,7 +150,6 @@ internal fun DataProtectionSubScreen(
     val scope = rememberCoroutineScope()
     var isAdminActive by remember { mutableStateOf(AgclioDeviceAdminReceiver.isAdminActive(context)) }
     var isShieldEnabled by remember { mutableStateOf(ManageSpaceActivity.isShieldEnabled(context)) }
-    var showSpace by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(false) }
     var showDeactivateAdminDialog by remember { mutableStateOf(false) }
@@ -211,17 +210,16 @@ internal fun DataProtectionSubScreen(
                 activationError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             }
         }
-        DsSettingsGroup(3, containerColor = cardBg) { index ->
-            when (index) {
-                0 -> DsSettingsRow(stringResource(R.string.settings_dialog_app_info_clear_data_shield),
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
+            if (index == 0) {
+                DsSettingsRow(stringResource(R.string.settings_dialog_app_info_clear_data_shield),
                     icon = DsRoundedIcons.Brush, subtitle = stringResource(R.string.agclio_protection_clear_summary),
                     trailing = { DsSwitch(checked = isShieldEnabled, onCheckedChange = { enabled ->
                         ManageSpaceActivity.setShieldEnabled(context, enabled)
                         isShieldEnabled = ManageSpaceActivity.isShieldEnabled(context)
                     }) })
-                1 -> DsSettingsRow(stringResource(R.string.settings_dialog_open_space_manager_preview), icon = DsRoundedIcons.Storage,
-                    showChevron = true, onClick = { showSpace = true })
-                else -> DsSettingsRow(stringResource(R.string.settings_dialog_open_app_info), icon = DsRoundedIcons.About,
+            } else {
+                DsSettingsRow(stringResource(R.string.settings_dialog_open_app_info), icon = DsRoundedIcons.About,
                     showChevron = true, onClick = ::openAppInfo)
             }
         }
@@ -259,18 +257,6 @@ internal fun DataProtectionSubScreen(
         },
         onDismiss = { showDeactivateAdminDialog = false }, destructive = true
     )
-    if (showSpace) SettingsSubPage(
-        title = stringResource(R.string.settings_dialog_open_space_manager_preview),
-        onBack = { showSpace = false }, scrollContent = false
-    ) {
-        ManageSpaceScreen(
-            onBack = { showSpace = false },
-            onFactoryReset = {
-                (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.clearApplicationUserData()
-            },
-            showHeader = false
-        )
-    }
 }
 
 @Composable

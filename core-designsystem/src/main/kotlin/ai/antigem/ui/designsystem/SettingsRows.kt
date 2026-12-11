@@ -55,7 +55,8 @@ fun SettingsRowList(
     groupLabels: List<String?> = emptyList(),
     collapsibleLabel: String? = null,
     collapsibleItems: List<SettingsRowItem> = emptyList(),
-    header: (@Composable () -> Unit)? = null
+    header: (@Composable () -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null
 ) {
     Column(
         modifier.fillMaxSize()
@@ -71,6 +72,7 @@ fun SettingsRowList(
         if (collapsibleItems.isNotEmpty()) {
             SettingsRowGroup(collapsibleItems, cardBg, collapsibleLabel ?: "高级")
         }
+        footer?.invoke()
     }
 }
 

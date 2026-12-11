@@ -147,6 +147,7 @@
     <string name="settings_shared_skills_title">"Shared skills"</string>
     <string name="settings_group_personal">"Personalization"</string>
     <string name="settings_group_agents">"Agents"</string>
+    <string name="settings_group_shared_defaults">"Shared defaults"</string>
     <string name="settings_group_environment">"Environment"</string>
     <string name="settings_group_tools">"Tools"</string>
     <string name="settings_group_system">"System"</string>
