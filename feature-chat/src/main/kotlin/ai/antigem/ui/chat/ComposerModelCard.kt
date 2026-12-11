@@ -286,15 +286,16 @@ internal fun ComposerModelCardPopover(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val secondaryColor = composerPanelSecondaryTextColor()
                             Text(
                                 stringResource(R.string.composer_panel_switch),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = secondaryColor
                             )
                             Icon(
                                 DsRoundedIcons.Right,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = secondaryColor,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -323,7 +324,7 @@ internal fun ComposerModelCardPopover(
                                 Icon(
                                     DsRoundedIcons.Right,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = composerPanelSecondaryTextColor(),
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -470,10 +471,11 @@ private fun ControlBlock(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
+        val secondaryColor = composerPanelSecondaryTextColor()
         Text(
             text = title,
             style = MaterialTheme.typography.labelMedium,
-            color = colors.onSurfaceVariant,
+            color = secondaryColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 2.dp)
@@ -483,7 +485,7 @@ private fun ControlBlock(
             Text(
                 text = hint,
                 style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant.copy(alpha = 0.85f),
+                color = secondaryColor.copy(alpha = 0.90f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 2.dp)
@@ -607,6 +609,9 @@ private fun ControlSelector(
                 .semantics { if (options.any { it.confirming } || localPendingId != null) stateDescription = "正在确认设置" },
             style = DsSlidingSelectorStyle.HighContrast,
             equalWidth = false,
+            unselectedContentColor = MaterialTheme.colorScheme.onSurface.copy(
+                alpha = if (ai.antigem.theme.isAppInDarkTheme()) 0.88f else 0.78f
+            ),
             size = DsSlidingSelectorSize.Compact,
             itemSpacing = spacing,
             itemContentPadding = PaddingValues(vertical = DsSlidingSelectorSize.Compact.verticalPadding),
@@ -626,6 +631,12 @@ private fun ControlSelector(
             }
         }
     }
+}
+
+@Composable
+private fun composerPanelSecondaryTextColor(): Color {
+    val colors = MaterialTheme.colorScheme
+    return lerp(colors.onSurfaceVariant, colors.onSurface, if (ai.antigem.theme.isAppInDarkTheme()) 0.42f else 0.25f)
 }
 
 private fun compactPermissionLabel(label: String): String = when (label) {
@@ -689,7 +700,7 @@ private fun ComposerBalanceRow(
                     modifier = Modifier.size(26.dp))
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(label, style = labelStyle, color = colors.onSurfaceVariant)
+                Text(label, style = labelStyle, color = composerPanelSecondaryTextColor())
                 AnimatedContent(
                     targetState = balance.totalText,
                     transitionSpec = { AppMotion.Transitions.capsuleContent(reducedMotion) },

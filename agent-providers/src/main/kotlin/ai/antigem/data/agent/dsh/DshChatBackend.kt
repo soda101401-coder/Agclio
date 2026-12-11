@@ -473,7 +473,7 @@ class DshChatBackend(
                     choices = aPresets.map { preset ->
                         AgentControlChoice(
                             id = preset.id,
-                            label = preset.name.ifBlank { preset.id },
+                            label = agentPresetLabel(preset),
                             description = preset.description.orEmpty()
                         )
                     },
@@ -489,6 +489,14 @@ class DshChatBackend(
         "auto" -> "自动允许"
         "danger-full-access" -> "完全访问"
         else -> preset.label.ifBlank { preset.id }
+    }
+
+    private fun agentPresetLabel(preset: DshAgentPreset): String = when (preset.id.lowercase()) {
+        "standard" -> "标准"
+        "ptc", "code" -> "PTC"
+        "minimal" -> "极简"
+        "cordis", "creator" -> "创造"
+        else -> preset.name.ifBlank { preset.id }
     }
 
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
