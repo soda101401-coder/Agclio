@@ -14,6 +14,7 @@ import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSlider
 import ai.antigem.ui.designsystem.DsSwitch
@@ -32,6 +33,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -78,6 +80,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -1482,45 +1485,43 @@ private fun A2UiNodeView(
 @Composable
 private fun A2UiMetricsRow(items: List<MetricItem>) {
     val scheme = MaterialTheme.colorScheme
-    val columns = if (items.size == 2 || items.size == 4) 2 else 3
-    val rows = remember(items, columns) { items.chunked(columns) }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        rows.forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                rowItems.forEach { item ->
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = item.label,
-                            fontSize = 12.5.sp,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = item.value,
-                            fontSize = if (columns == 2) 28.sp else 23.sp,
-                            lineHeight = if (columns == 2) 33.sp else 28.sp,
-                            letterSpacing = (-0.5).sp,
-                            fontWeight = FontWeight.Bold,
-                            color = toneForegroundColor(item.tone),
-                            style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (!item.caption.isNullOrBlank()) {
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = AntiGemDesign.spacing.lg
+        val columns = a2UiMetricColumns(items.size, maxWidth.value, density.fontScale, gap.value)
+        val rows = remember(items, columns) { items.chunked(columns) }
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            rows.forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(gap)
+                ) {
+                    rowItems.forEach { item ->
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             Text(
-                                text = item.caption,
-                                fontSize = 11.5.sp,
-                                color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = item.label,
+                                fontSize = 12.5.sp,
+                                color = scheme.onSurfaceVariant
                             )
+                            Text(
+                                text = item.value,
+                                fontSize = if (columns == 2) 28.sp else 23.sp,
+                                lineHeight = if (columns == 2) 33.sp else 28.sp,
+                                letterSpacing = (-0.5).sp,
+                                fontWeight = FontWeight.Bold,
+                                color = toneForegroundColor(item.tone),
+                                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum")
+                            )
+                            if (!item.caption.isNullOrBlank()) {
+                                Text(
+                                    text = item.caption,
+                                    fontSize = 11.5.sp,
+                                    color = scheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                )
+                            }
                         }
                     }
                 }
@@ -1532,90 +1533,50 @@ private fun A2UiMetricsRow(items: List<MetricItem>) {
 @Composable
 private fun A2UiProgressListView(items: List<ProgressItem>) {
     val scheme = MaterialTheme.colorScheme
-    val compactInline = remember(items) { items.all { it.label.length <= 14 } }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items.forEach { item ->
-            val ratio = (item.value / item.max).toFloat().coerceIn(0f, 1f)
-            val rightText = item.displayText ?: formatFraction(item.value, item.max)
-            if (compactInline) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = item.label,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(min = 68.dp, max = 112.dp)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(7.dp)
-                            .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                            .background(scheme.onSurface.copy(alpha = 0.08f))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(ratio)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                                .background(toneAccentColor(item.tone))
-                        )
-                    }
-                    Text(
-                        text = rightText,
-                        fontSize = 13.sp,
-                        color = scheme.onSurfaceVariant,
-                        textAlign = TextAlign.End,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        maxLines = 1,
-                        modifier = Modifier.widthIn(min = 38.dp)
-                    )
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val density = LocalDensity.current
+    val labelStyle = MaterialTheme.typography.bodyMedium.copy(
+        fontSize = 13.5.sp,
+        fontWeight = FontWeight.Medium,
+        color = scheme.onSurface,
+    )
+    val valueStyle = MaterialTheme.typography.bodySmall.copy(
+        fontSize = 13.sp,
+        color = scheme.onSurfaceVariant,
+        fontFeatureSettings = "tnum",
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stack = maxWidth < 240.dp || density.fontScale > 1.15f
+        val compactInline = !stack && maxWidth >= 300.dp && items.all { it.label.length <= 14 }
+        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+            items.forEach { item ->
+                val ratio = (item.value / item.max).toFloat().coerceIn(0f, 1f)
+                val value = item.displayText ?: formatFraction(item.value, item.max)
+                val color = toneAccentColor(item.tone)
+                if (compactInline) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
                     ) {
-                        Text(
-                            text = item.label,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = rightText,
-                            fontSize = 13.sp,
-                            color = scheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            maxLines = 1
-                        )
+                        Text(item.label, Modifier.widthIn(min = 68.dp, max = 112.dp), style = labelStyle)
+                        DsProgress(ratio, Modifier.weight(1f), color = color)
+                        Text(value, Modifier.widthIn(min = 38.dp, max = 96.dp), style = valueStyle, textAlign = TextAlign.End)
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(7.dp)
-                            .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                            .background(scheme.onSurface.copy(alpha = 0.08f))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(ratio)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                                .background(toneAccentColor(item.tone))
-                        )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                        if (stack) {
+                            Text(item.label, style = labelStyle)
+                            Text(value, style = valueStyle)
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+                            ) {
+                                Text(item.label, Modifier.weight(1f), style = labelStyle)
+                                Text(value, Modifier.weight(1f), style = valueStyle, textAlign = TextAlign.End)
+                            }
+                        }
+                        DsProgress(ratio, Modifier.fillMaxWidth(), color = color)
                     }
                 }
             }

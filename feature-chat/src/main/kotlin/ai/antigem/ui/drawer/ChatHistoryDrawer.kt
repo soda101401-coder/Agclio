@@ -785,7 +785,7 @@ fun ChatHistoryDrawer(
                                 shortcutIndex++, shortcutCount, onClick = onTerminal)
                             onFiles?.let { DrawerShortcut(DsRoundedIcons.Copy, stringResource(R.string.chat_history_drawer_files),
                                 shortcutIndex++, shortcutCount, onClick = it) }
-                            onOpenUnifiedHistory?.let { DrawerShortcut(DsRoundedIcons.History, "全引擎历史镜像",
+                            onOpenUnifiedHistory?.let { DrawerShortcut(DsRoundedIcons.History, stringResource(R.string.thread_history_title),
                                 shortcutIndex++, shortcutCount, onClick = it) }
                         }
                     }

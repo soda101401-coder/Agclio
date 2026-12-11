@@ -8,6 +8,7 @@ package ai.antigem.ui.chat
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import ai.antigem.ui.components.ChatToast
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.AppToastHelper
@@ -207,6 +208,7 @@ internal fun ChatHistoryDrawerHost(
     var handoffTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var handoffBusy by remember { mutableStateOf(false) }
     var showUnifiedHistory by remember { mutableStateOf(false) }
+    val historyContext = LocalContext.current
     handoffTarget?.let { (sourceId, sourceTitle, sourceAgentKey) ->
         CrossEngineHandoffDialog(
             sourceTitle = sourceTitle,
@@ -231,9 +233,9 @@ internal fun ChatHistoryDrawerHost(
                                 showUnifiedHistory = false
                                 drawerState.close()
                                 val targetName = targetAcp?.let { "ACP · ${it.name.ifBlank { it.id }}" } ?: agentKindDisplayName(targetAgent)
-                                AppToastHelper.showToast("已准备接力到 $targetName，发送下一条消息即可继续", ChatToastType.SUCCESS)
+                                AppToastHelper.showToast(historyContext.getString(R.string.thread_history_handoff_ready, targetName), ChatToastType.SUCCESS)
                             }.onFailure { err ->
-                                AppToastHelper.showToast(err.message ?: "无法生成跨引擎接力上下文。", ChatToastType.ERROR)
+                                AppToastHelper.showToast(err.message ?: historyContext.getString(R.string.thread_history_handoff_failed), ChatToastType.ERROR)
                             }
                         } finally {
                             handoffBusy = false
@@ -255,9 +257,10 @@ internal fun ChatHistoryDrawerHost(
                     ).onSuccess {
                         showUnifiedHistory = false
                         drawerState.close()
-                        AppToastHelper.showToast("已引用到当前对话：${summary.title.ifBlank { "历史对话" }}", ChatToastType.SUCCESS)
+                        AppToastHelper.showToast(historyContext.getString(R.string.thread_history_reference_attached,
+                            summary.title.ifBlank { historyContext.getString(R.string.thread_history_fallback) }), ChatToastType.SUCCESS)
                     }.onFailure { err ->
-                        AppToastHelper.showToast(err.message ?: "无法引用该历史对话。", ChatToastType.ERROR)
+                        AppToastHelper.showToast(err.message ?: historyContext.getString(R.string.thread_history_reference_failed), ChatToastType.ERROR)
                     }
                 }
             },

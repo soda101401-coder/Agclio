@@ -29,4 +29,8 @@
     <string name="thread_history_search">Search saved conversations…</string>
     <string name="thread_history_loading">Loading saved conversations…</string>
     <string name="thread_history_empty">No saved conversations yet. Completed conversations can be read and continued offline across environments.</string>
+    <string name="thread_history_handoff_ready">Ready to continue with %1$s. Send a message to continue.</string>
+    <string name="thread_history_handoff_failed">Could not prepare the handoff.</string>
+    <string name="thread_history_reference_attached">Referenced in this chat: %1$s</string>
+    <string name="thread_history_reference_failed">Could not reference this conversation.</string>
 </resources>
