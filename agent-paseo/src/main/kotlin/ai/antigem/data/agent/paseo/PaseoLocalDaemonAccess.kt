@@ -213,7 +213,6 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
             } else null
         }.getOrNull()
         val lockPid = lockJson?.optInt("pid", -1) ?: -1
-        val lockUid = lockJson?.optInt("uid", -1) ?: -1
 
         val orphanPids = linkedSetOf<Int>()
         fun isGuestPaseoProcess(entry: AppRuntimeProcesses.Entry): Boolean {
@@ -227,7 +226,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         if (lockPid > 1) {
             val lockedProc = AppRuntimeProcesses.find(lockPid)
             if (lockedProc != null && isGuestPaseoProcess(lockedProc) &&
-                !guestService.ownsDaemon(guest, lockUid, lockedProc)
+                !guestService.ownsDaemon(guest, lockedProc.pid)
             ) {
                 orphanPids += lockedProc.pid
             }
@@ -235,7 +234,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         for (proc in AppRuntimeProcesses.list()) {
             if (proc.pid in orphanPids) continue
             if (!isGuestPaseoProcess(proc)) continue
-            if (lockUid >= 0 && guestService.ownsDaemon(guest, lockUid, proc)) continue
+            if (guestService.ownsDaemon(guest, proc.pid)) continue
             orphanPids += proc.pid
         }
 
@@ -342,38 +341,40 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         if (!AppRuntimeProcesses.hasPrivatePermissions(lockFile)) return null
 
         val lock = JSONObject(lockFile.readText())
-        val pid = lock.optInt("pid", -1)
-        if (pid != expectedPid || pid <= 1) return null
-        if (guest == null && lock.optInt("uid", -1) != AppRuntimeProcesses.ownerUid) return null
-        // The official lock begins with listen:null before its worker is ready.
-        val listen = lock.opt("listen") as? String ?: return null
-        if (lock.optString("hostname").isBlank() || listen.isBlank()) return null
-        val startedAt = lock.optString("startedAt").takeIf(String::isNotBlank) ?: return null
-        val process = AppRuntimeProcesses.find(pid) ?: return null
-        val title = process.title() ?: return null
+        validatedPaseoLock(lock, expectedPid) { pid ->
+            // Linux services are already bound to the selected environment and HOME
+            // by the Rust supervisor. Guest UID, boot ID and /proc cmdline/environ
+            // are not reliable Android-side identity evidence across guest executors.
+            if (guest != null) guestService.ownsDaemon(guest, pid)
+            else legacyTermuxOwnsLock(paseoHome, lock, pid)
+        }
+    }.onFailure { error ->
+        if (error !is kotlinx.coroutines.CancellationException) {
+            Log.w(TAG, "readLiveLock failed for ${paseoHome.absolutePath}: ${error.message}")
+        }
+    }.getOrNull()
+
+    /** Legacy, externally launched Termux daemons have no Rust ownership record. */
+    private fun legacyTermuxOwnsLock(paseoHome: File, lock: JSONObject, pid: Int): Boolean {
+        if (lock.optInt("uid", -1) != AppRuntimeProcesses.ownerUid) return false
+        val process = AppRuntimeProcesses.find(pid) ?: return false
+        val title = process.title() ?: return false
         if (title != "Paseo Supervisor" && !title.contains("paseo", ignoreCase = true) && !title.contains("node", ignoreCase = true)) {
-            return null
+            return false
         }
         val processHome = process.environment("PASEO_HOME")
-        if (guest != null) {
-            if (processHome != guest.guestHome || !guestService.ownsDaemon(guest, lock.optInt("uid", -1), process)) return null
-        } else if (processHome != null && !samePath(File(processHome), paseoHome)) return null
+        if (processHome != null && !samePath(File(processHome), paseoHome)) return false
 
         val lockBoot = lock.optString("bootId")
         val currentBoot = AppRuntimeProcesses.bootId()
         val currentBootMatches = if (lockBoot.isNotBlank() && currentBoot != null) {
             lockBoot == currentBoot
         } else {
-            val startedAtMs = runCatching { Instant.parse(startedAt).toEpochMilli() }.getOrNull() ?: return null
+            val startedAtMs = runCatching { Instant.parse(lock.optString("startedAt")).toEpochMilli() }.getOrNull() ?: return false
             startedAtMs >= AppRuntimeProcesses.bootTimeMillis() - 5_000L
         }
-        if (!currentBootMatches) return null
-        lock
-    }.onFailure { error ->
-        if (error !is kotlinx.coroutines.CancellationException) {
-            Log.w(TAG, "readLiveLock failed for ${paseoHome.absolutePath}: ${error.message}")
-        }
-    }.getOrNull()
+        return currentBootMatches
+    }
 
     private fun candidateHomeDirs(): List<File> = buildList {
         add(File(androidHome, ".paseo-android"))
@@ -497,6 +498,20 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
     }
 
     private fun normalizeTarget(value: String) = value.replace("localhost", "127.0.0.1")
+}
+
+/** Native lock readiness and identity are separate; the owner decides how to prove identity. */
+internal fun validatedPaseoLock(
+    lock: JSONObject,
+    expectedPid: Int,
+    owns: (Int) -> Boolean,
+): JSONObject? {
+    val pid = lock.optInt("pid", -1)
+    if (pid != expectedPid || pid <= 1) return null
+    // The official lock begins with listen:null before its worker is ready.
+    val listen = lock.opt("listen") as? String ?: return null
+    if (lock.optString("hostname").isBlank() || listen.isBlank() || lock.optString("startedAt").isBlank()) return null
+    return lock.takeIf { owns(pid) }
 }
 
 /** Keep the latest startup transcript per service environment in the private app cache.

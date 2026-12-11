@@ -57,6 +57,7 @@ object RustPaseoRuntime {
             .put("home", dataHome.absolutePath)
             .put("log", log.absolutePath)
             .put("default_port", defaultPort)
+        var bound = false
         try {
             ticket.arm()
             val bindStartMs = SystemClock.elapsedRealtime()
@@ -69,6 +70,7 @@ object RustPaseoRuntime {
                 // whose successful bind response was lost.
                 host.call("/api/local/paseo/bind", launch, timeoutSeconds = 110)
             }
+            bound = true
             val bindMs = SystemClock.elapsedRealtime() - bindStartMs
             Log.i(TAG, "[PaseoTiming] runtime=${runtime.id} prepMs=$prepMs bindMs=$bindMs totalMs=${SystemClock.elapsedRealtime() - startMs}")
             ready()
@@ -78,6 +80,10 @@ object RustPaseoRuntime {
                     .onFailure(failure::addSuppressed)
             }
             if (failure is kotlinx.coroutines.CancellationException) throw failure
+            // Once Rust has confirmed startup, an app-side connection/validation
+            // failure is not a daemon startup failure. Do not append unrelated
+            // background activity (such as speech model downloads) as its cause.
+            if (bound) throw failure
             throw enrichStartupFailure(failure, log)
         } finally {
             ticket.watchUntilReaped(host, "paseo-stdio-lease")

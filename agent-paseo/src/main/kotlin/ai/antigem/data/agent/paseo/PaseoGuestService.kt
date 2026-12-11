@@ -7,7 +7,6 @@ import ai.antigem.data.local.LinuxExecutorPreference
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
-import ai.antigem.data.local.AppRuntimeProcesses
 import ai.antigem.data.local.RuntimeLibc
 import ai.antigem.data.local.RustPaseoRuntime
 import java.io.File
@@ -43,11 +42,9 @@ internal class PaseoGuestService(private val context: Context) {
         return Location(distro, directory, "/opt/agclio/services/$name", persistentHome, guestHome)
     }
 
-    // The guest's virtual UID is not the Android kernel UID.
-    fun ownsDaemon(location: Location, lockUid: Int, process: AppRuntimeProcesses.Entry): Boolean {
-        if (lockUid < 0 || process.environment("AGCLIO_PASEO_GUEST_UID")?.toIntOrNull() != lockUid) return false
-        return RustPaseoRuntime.owns(location.runtime(context).id, location.home, process.pid)
-    }
+    // The authenticated Rust host verifies the registered process tree, runtime and HOME.
+    fun ownsDaemon(location: Location, pid: Int): Boolean =
+        RustPaseoRuntime.owns(location.runtime(context).id, location.home, pid)
 
     fun release(location: Location): PaseoManagedInstallation.Release? =
         PaseoManagedInstallation.resolve(location.directory)
@@ -93,7 +90,7 @@ internal class PaseoGuestService(private val context: Context) {
 /** The official PID lock is created with open("wx"), so its privacy depends
  * on the launch umask. Apply it before exec, without changing upstream code. */
 internal fun paseoDaemonArgv(cli: String, home: String): List<String> =
-    listOf("bash", "-c", "umask 077; export AGCLIO_PASEO_GUEST_UID=\"\$UID\"; exec \"\$@\"", "paseo-daemon",
+    listOf("bash", "-c", "umask 077; exec \"\$@\"", "paseo-daemon",
         "node", cli, "daemon", "run", "--home", home)
 
 /** Stable per-environment defaults. All unprivileged guests share Android's loopback. */
