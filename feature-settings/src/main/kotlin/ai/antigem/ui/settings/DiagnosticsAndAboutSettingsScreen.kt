@@ -16,6 +16,7 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.components.AppIconImage
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.*
+import ai.antigem.ui.updater.AGCLIO_PROJECT_URL
 import ai.antigem.ui.updater.AppUpdateDialog
 import android.content.Intent
 import android.net.Uri
@@ -38,7 +39,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import java.io.File
 
-private const val PROJECT_URL = "https://github.com/soda101401-coder/Agclio"
 private const val UPSTREAM_URL = "https://github.com/santoshkurmi/antigem"
 
 @Composable
@@ -116,18 +116,18 @@ internal fun AboutSubScreen(
                 0 -> DsSettingsRow(buildTitle, icon = DsRoundedIcons.About, onClick = { showBuild = true })
                 1 -> DsSettingsRow(stringResource(R.string.settings_dialog_github_repository),
                     leading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) },
-                    onClick = { openUrl(PROJECT_URL) })
-                2 -> DsSettingsRow(stringResource(R.string.settings_dialog_release_changelogs), icon = DsRoundedIcons.History, onClick = { openUrl("$PROJECT_URL/releases") })
+                    onClick = { openUrl(AGCLIO_PROJECT_URL) })
+                2 -> DsSettingsRow(stringResource(R.string.settings_dialog_release_changelogs), icon = DsRoundedIcons.History, onClick = { openUrl("$AGCLIO_PROJECT_URL/releases") })
                 else -> DsSettingsRow(licenseTitle, icon = DsRoundedIcons.File, onClick = { showLicense = true })
             }
         }
         LaunchedEffect(context) { ai.antigem.data.preferences.DeveloperDebugPrefs.ensureInit(context) }
         val devDebug by ai.antigem.data.preferences.DeveloperDebugPrefs.enabled.collectAsState()
-        DsSectionHeader("高级")
+        DsSectionHeader(stringResource(R.string.settings_group_advanced))
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(
-                title = "开发者调试",
-                subtitle = "显示内核探针、套接字、原生进程清单与路径覆盖等调试项",
+                title = stringResource(R.string.agclio_about_developer_debug),
+                subtitle = stringResource(R.string.agclio_about_developer_debug_hint),
                 icon = DsRoundedIcons.Code,
                 trailing = {
                     SettingsSwitch(devDebug, onCheckedChange = {
@@ -166,7 +166,7 @@ internal fun AboutSubScreen(
                         onClick = { openUrl("https://www.gnu.org/licenses/gpl-3.0.html") })
                     1 -> DsSettingsRow("AntiGem", subtitle = "santoshkurmi/antigem", icon = DsRoundedIcons.Code, showChevron = true, onClick = { openUrl(UPSTREAM_URL) })
                     else -> DsSettingsRow("Lobe Icons", subtitle = stringResource(R.string.agclio_about_third_party), icon = DsRoundedIcons.File, showChevron = true,
-                        onClick = { openUrl("$PROJECT_URL/blob/main/third_party/lobe-icons/LICENSE") })
+                        onClick = { openUrl("$AGCLIO_PROJECT_URL/blob/main/third_party/lobe-icons/LICENSE") })
                 }
             }
         }

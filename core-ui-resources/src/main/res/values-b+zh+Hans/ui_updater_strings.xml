@@ -11,4 +11,5 @@
     <string name="app_update_dialog_installer_opened">已打开系统安装程序。</string>
     <string name="app_update_dialog_install_permission">请允许此应用安装未知应用，再返回点击安装。</string>
     <string name="app_update_dialog_installer_failed">无法打开系统安装程序。安装包已保留，可再次点击安装。</string>
+    <string name="app_update_dialog_open_github_failed">无法打开 GitHub，仍可在此弹窗内更新。</string>
 </resources>

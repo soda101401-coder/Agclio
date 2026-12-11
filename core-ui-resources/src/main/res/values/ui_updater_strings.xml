@@ -11,4 +11,5 @@
     <string name="app_update_dialog_installer_opened">Opened the system installer.</string>
     <string name="app_update_dialog_install_permission">Allow this app to install unknown apps, then return and tap Install.</string>
     <string name="app_update_dialog_installer_failed">Could not open the system installer. The APK is saved; tap Install to try again.</string>
+    <string name="app_update_dialog_open_github_failed">Could not open GitHub. You can still update from this dialog.</string>
 </resources>

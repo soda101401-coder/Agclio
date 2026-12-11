@@ -336,9 +336,7 @@ fun FullScreenLocalToolsInstaller(
                         onOpenChroot = { if (!checkingUbuntu && !ubuntuInstalling) showChrootSetup = true },
                         showIndependentUbuntu = ubuntuAvailable,
                         independentUbuntuStatus = when (ubuntuStatus?.phase) {
-                            LinuxInstallPhase.DOWNLOADING ->
-                                listOfNotNull(stringResource(R.string.linux_independent_downloading, ubuntuStatus.percent),
-                                    ubuntuStatus.detail).joinToString(" · ")
+                            LinuxInstallPhase.DOWNLOADING -> linuxInstallLabel(ubuntuStatus, fallback = "")
                             LinuxInstallPhase.EXTRACTING -> stringResource(R.string.linux_independent_extracting)
                             LinuxInstallPhase.VERIFYING -> stringResource(R.string.linux_maintenance_verifying)
                             LinuxInstallPhase.MAINTAINING -> stringResource(R.string.linux_maintenance_working)

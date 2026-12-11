@@ -1,5 +1,7 @@
 package ai.antigem.ui.updater
 
+import ai.antigem.ui.components.ExternalWebLinkResult
+import ai.antigem.ui.components.openExternalWebLink
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsButton
@@ -49,6 +51,8 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 
+internal const val AGCLIO_PROJECT_URL = "https://github.com/soda101401-coder/Agclio"
+
 @Composable
 fun AppUpdateDialog(
     updateInfo: AppUpdateInfo,
@@ -60,6 +64,9 @@ fun AppUpdateDialog(
 
     var downloadState by remember { mutableStateOf<DownloadState>(DownloadState.Idle) }
     var installRequest by remember { mutableStateOf<AppUpdateManager.ApkInstallRequest?>(null) }
+
+    var githubOpenFailed by remember { mutableStateOf(false) }
+    val unknownDownloadError = stringResource(R.string.main_ui_unknown_error)
 
     val primaryColor = DsRoundedIcons.foreground()
     val surfaceColor = dsGroupedCardColor()
@@ -319,7 +326,7 @@ fun AppUpdateDialog(
                                 downloadState = DownloadState.Completed(apkFile)
                                 installRequest = updateManager.requestApkInstall(apkFile)
                             }.onFailure { err ->
-                                downloadState = DownloadState.Error(err.message ?: "未知错误")
+                                downloadState = DownloadState.Error(err.localizedMessage?.takeIf(String::isNotBlank) ?: unknownDownloadError)
                             }
                         }
                     }
@@ -328,19 +335,21 @@ fun AppUpdateDialog(
                 DsButton(
                     text = "GitHub",
                     onClick = {
-                        val intent = android.content.Intent(
-                            android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://github.com/soda101401-coder/Agclio")
-                        ).apply {
-                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(intent)
+                        githubOpenFailed = openExternalWebLink(context, AGCLIO_PROJECT_URL) !=
+                            ExternalWebLinkResult.OPENED
                     },
                     modifier = Modifier.fillMaxWidth(),
                     kind = DsButtonKind.TEXT,
                     leadingIcon = DsRoundedIcons.External
                 )
                 Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                if (githubOpenFailed) {
+                    DsHintBanner(
+                        text = stringResource(R.string.app_update_dialog_open_github_failed),
+                        tone = DsStatusTone.WARNING
+                    )
+                    Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                }
                 if (!updateInfo.isCritical && !downloading) {
                     DsActionPair(
                         secondaryLabel = stringResource(R.string.bridge_ui_later),

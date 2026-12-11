@@ -151,7 +151,7 @@ internal fun IndependentLinuxSettings(
 }
 
 @Composable
-private fun linuxInstallLabel(status: LinuxInstallStatus?, fallback: String): String =
+internal fun linuxInstallLabel(status: LinuxInstallStatus?, fallback: String): String =
     when (status?.phase) {
         LinuxInstallPhase.DOWNLOADING -> listOfNotNull(
             if (status.percent > 0) stringResource(R.string.linux_independent_downloading, status.percent)

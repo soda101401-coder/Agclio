@@ -557,6 +557,8 @@
     <string name="agclio_protection_admin_required">"Requires device administrator permission"</string>
     <string name="agclio_protection_help">"Authorization help"</string>
     <string name="agclio_protection_backup_note">"Data protection reduces accidental deletion risks. Back up important files and runtimes regularly."</string>
+    <string name="agclio_about_developer_debug">Developer debugging</string>
+    <string name="agclio_about_developer_debug_hint">Show kernel probes, sockets, native processes, and path overrides.</string>
     <string name="agclio_about_build">"Build information"</string>
     <string name="agclio_about_license">"Open-source licenses"</string>
     <string name="agclio_about_project">"Project information"</string>

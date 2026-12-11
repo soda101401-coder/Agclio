@@ -557,6 +557,8 @@
     <string name="agclio_protection_admin_required">"需要设备管理员授权"</string>
     <string name="agclio_protection_help">"授权遇到问题"</string>
     <string name="agclio_protection_backup_note">"数据保护可减少误操作风险。重要文件和运行环境仍需定期备份。"</string>
+    <string name="agclio_about_developer_debug">开发者调试</string>
+    <string name="agclio_about_developer_debug_hint">显示内核探针、套接字、原生进程和路径覆盖。</string>
     <string name="agclio_about_build">"构建信息"</string>
     <string name="agclio_about_license">"开源许可"</string>
     <string name="agclio_about_project">"项目信息"</string>
