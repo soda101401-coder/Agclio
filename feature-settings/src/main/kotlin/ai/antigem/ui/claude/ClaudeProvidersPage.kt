@@ -53,8 +53,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
+import ai.antigem.ui.designsystem.DsChoiceMenuOption
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -1037,23 +1037,25 @@ private fun ModelIdField(
                 }
             } else null
         )
-        DsAnchoredPopup(expanded = open, onDismissRequest = { open = false }) {
-            DsActionItem(
-                text = { Text(stringResource(R.string.claude_providers_page_same_as_the_chat_s_model), style = AgclioDesign.typography.rowSubtitle) },
-                onClick = { onValueChange(""); open = false }
-            )
-            models.forEach { m ->
-                DsActionItem(
-                    text = {
-                        Column {
-                            Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AgclioDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (!m.name.isNullOrBlank()) Text(m.id, style = AgclioDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    },
-                    onClick = { onValueChange(m.id); open = false }
+        DsAnchoredChoiceMenu(
+            expanded = open,
+            options = buildList {
+                add(
+                    DsChoiceMenuOption(
+                        id = "",
+                        label = stringResource(R.string.claude_providers_page_same_as_the_chat_s_model),
+                    )
                 )
-            }
-        }
+                models.forEach { m ->
+                    val name = m.name?.takeIf { it.isNotBlank() }
+                    add(DsChoiceMenuOption(id = m.id, label = name ?: m.id, subtitle = m.id.takeIf { name != null }))
+                }
+            },
+            selectedId = value,
+            onSelect = { onValueChange(it) },
+            onDismissRequest = { open = false },
+            maxMenuWidth = 280.dp,
+        )
     }
 }
 
@@ -1137,20 +1139,26 @@ private fun SuggestField(
                 )
             }
         )
-        DsAnchoredPopup(expanded = open, onDismissRequest = { open = false }) {
-            DsActionItem(text = { Text(autoLabel, style = AgclioDesign.typography.rowSubtitle) }, onClick = { onValueChange(""); open = false })
-            options.forEach { o ->
-                DsActionItem(
-                    text = {
-                        Column {
-                            Text(o.path.ifBlank { "（顶层）" }, style = AgclioDesign.typography.codeInline)
-                            if (o.sample.isNotBlank()) Text(o.sample, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    },
-                    onClick = { onValueChange(o.path); open = false }
-                )
-            }
-        }
+        val suggestions = options
+        DsAnchoredChoiceMenu(
+            expanded = open,
+            options = buildList {
+                add(DsChoiceMenuOption(id = "", label = autoLabel))
+                suggestions.forEach { o ->
+                    add(
+                        DsChoiceMenuOption(
+                            id = o.path,
+                            label = o.path.ifBlank { "（顶层）" },
+                            subtitle = o.sample.takeIf { it.isNotBlank() },
+                        )
+                    )
+                }
+            },
+            selectedId = value,
+            onSelect = { onValueChange(it) },
+            onDismissRequest = { open = false },
+            maxMenuWidth = 300.dp,
+        )
     }
 }
 

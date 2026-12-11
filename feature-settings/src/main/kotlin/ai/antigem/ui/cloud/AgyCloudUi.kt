@@ -58,6 +58,8 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
+import ai.antigem.ui.designsystem.DsChoiceMenuOption
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -492,11 +494,18 @@ private fun CloudProjectEditor(
             }
             Box(Modifier.fillMaxWidth()) {
                 DsSettingsRow(title = provider?.name ?: "资源来源", showChevron = true, onClick = { if (!saving) menu = true })
-                DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
-                    providers.orEmpty().forEach { p ->
-                        DsActionItem(text = { Text(p.name) }, onClick = { menu = false; provider = p; search = "" })
-                    }
-                }
+                DsAnchoredChoiceMenu(
+                    expanded = menu,
+                    options = providers.orEmpty().map { p -> DsChoiceMenuOption(id = p.name, label = p.name) },
+                    selectedId = provider?.name,
+                    onSelect = { name ->
+                        providers?.firstOrNull { p -> p.name == name }?.let {
+                            provider = it
+                            search = ""
+                        }
+                    },
+                    onDismissRequest = { menu = false },
+                )
             }
             if (providerError != null || loadError != null) {
                 DsHintBanner(text = providerError ?: loadError.orEmpty(), tone = DsStatusTone.WARNING)
