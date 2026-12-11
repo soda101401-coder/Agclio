@@ -16,6 +16,8 @@ import android.net.Uri
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -50,6 +52,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -131,13 +134,7 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                 onClick = { showAddDialog = true },
                 modifier = Modifier.weight(1f)
             )
-            DsIconButton(
-                icon = DsRoundedIcons.Refresh,
-                label = "刷新",
-                enabled = !loading,
-                loading = loading,
-                onClick = { reload() }
-            )
+
         }
 
         feedback?.let { (msg, ok) ->
@@ -754,6 +751,8 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
         }
     }
 
+    var overflowOpen by remember { mutableStateOf(false) }
+
     LaunchedEffect(connected) {
         if (connected) reloadInstalled()
     }
@@ -861,20 +860,24 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
                     onClick = { showInstallDialog = true },
                     modifier = Modifier.weight(1f)
                 )
-                DsIconButton(
-                    icon = DsRoundedIcons.Refresh,
-                    label = "刷新",
-                    enabled = !loading,
-                    loading = loading,
-                    onClick = { reloadInstalled() }
-                )
-                DsIconButton(
-                    icon = DsRoundedIcons.Search,
-                    label = "检查更新",
-                    enabled = !loading && !marketLoading,
-                    loading = marketLoading,
-                    onClick = { checkUpdates() }
-                )
+                Box {
+                    DsIconButton(
+                        icon = DsRoundedIcons.More,
+                        label = "更多操作",
+                        onClick = { overflowOpen = true },
+                    )
+                    DsAnchoredPopup(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                        DsActionItem(
+                            text = { Text(if (marketLoading) "检查中…" else "检查更新") },
+                            leadingIcon = { Icon(DsRoundedIcons.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            enabled = !loading && !marketLoading,
+                            onClick = {
+                                overflowOpen = false
+                                checkUpdates()
+                            },
+                        )
+                    }
+                }
             }
 
             if (loading && bundles.isEmpty()) {
