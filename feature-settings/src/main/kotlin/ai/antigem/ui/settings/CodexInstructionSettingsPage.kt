@@ -43,6 +43,17 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
     var instructionDraft by remember { mutableStateOf<String?>(null) }
     var instructionSaving by remember { mutableStateOf(false) }
     var instructionNotice by remember { mutableStateOf<String?>(null) }
+    fun loadBuiltIn() {
+        if (builtInLoading) return
+        builtInLoading = true
+        builtInError = null
+        scope.launch {
+            backend.promptInputSections(target)
+                .onSuccess { builtIn = it; expandedSection = -1 }
+                .onFailure { builtInError = it.message ?: "无法读取 Codex 内置指令" }
+            builtInLoading = false
+        }
+    }
     fun saveOverride(text: String?) {
         if (instructionSaving) return
         instructionSaving = true
@@ -56,17 +67,6 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                 }
                 .onFailure { instructionNotice = it.message ?: "保存失败" }
             instructionSaving = false
-        }
-    }
-    fun loadBuiltIn() {
-        if (builtInLoading) return
-        builtInLoading = true
-        builtInError = null
-        scope.launch {
-            backend.promptInputSections(target)
-                .onSuccess { builtIn = it; expandedSection = -1 }
-                .onFailure { builtInError = it.message ?: "无法读取 Codex 内置指令" }
-            builtInLoading = false
         }
     }
     val selected = snapshot?.fields?.firstOrNull { it.key == selectedKey }
