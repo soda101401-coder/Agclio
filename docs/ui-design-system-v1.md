@@ -157,7 +157,7 @@ AppMotion.Durations：刷新 800ms/圈，状态圆点 850ms/单程（完整呼�
 
 | 编号 | 用途 | 公共入口与现有动效 |
 | --- | --- | --- |
-| M01 | 按压 | 统一由 `AppMotion.Press` 令牌 + `pressScaleFeedback` + 全局 `DsPressIndication`（`LocalIndication`）驱动；默认 `CONTROL_SCALE=0.95`、`CONTROL_ALPHA=0.88`、`SURFACE_SCALE=0.98`、`HIGHLIGHT_ALPHA_DARK=0.08 / LIGHT=0.06`，按下 50ms / 松手 150ms 配合 `Springs.pressFeedback`（damping 0.62 / stiffness 680）轻弹恢复；悬浮控制层、胶囊与主操作按钮使用弹性反馈，内容层列表行与静态图标仅走 `LocalIndication` 柔光高亮，禁止业务页单独写 `ripple()` 或手写按压缩放 |
+| M01 | 按压 | 主题通过 `LocalIndication` 注入 `DsPressIndication`，以均匀遮罩替代扩散式水波纹，严格跟随宿主裁剪轮廓、不溢出。统一使用 `AppMotion.Press`：`HIGHLIGHT_ALPHA_DARK/LIGHT` 0.08/0.06，复合玻璃胶囊 `CAPSULE_HIGHLIGHT_ALPHA` 0.055；`Durations.PRESS_HIGHLIGHT_IN/OUT` 为 50/150ms（FastOutSlowInEasing，松手与取消均淡出）。悬浮控制层（输入栏悬浮添加/发送/停止/模型胶囊、工作区及抽屉悬浮操作胶囊、主操作按钮）通过 `pressScaleFeedback` 微缩至 `CONTROL_SCALE=0.95`、透明度至 `CONTROL_ALPHA=0.88`；内容列表、设置行及消息静态辅助图标仅高亮、不缩放；明确需要交互感的大面积可点卡片微缩至 `SURFACE_SCALE=0.98` 并高亮。松手复用 `Springs.pressFeedback`，减少动效时取消回弹；业务不独立调用 `ripple()` 或重复实现高亮、缩放及透明度动画。 |
 | M02 | 选中与取消 | selectionEnter/Exit（FAST/MICRO）；公共选中色与勾选组件；dsAnimatedSelectionFill 统一选中背景过渡（FAST），菜单、对象列表、选择行、预设卡与模型选择行共享 |
 | M03 | 展开与折叠 | DsExpandableContent / expand、collapse；展开使用可中断弹簧（damping 0.86 / stiffness 650）、收起 FAST、透明度 FAST/MICRO；公共设置行、折叠标题与 Agent 工具调用卡的箭头统一使用 AppMotion.disclosureRotation（0→90°、FAST） |
 | M04 | 胶囊内容切换 | capsuleContent；淡入 FAST、0.96 起始缩放、snappy、淡出 MICRO |
@@ -259,7 +259,7 @@ ThemeManager 持久化标准/磨砂玻璃、模糊半径 0–32dp（0 关闭采�
 
 无文字图标的简短操作说明采用公共 Tooltip：紧凑圆角实体浮层、主题可读前景、轻微阴影、不带尖角，靠近触发对象并按可用空间调整位置。长按、鼠标悬停及键盘焦点按平台能力触发；离开、取消或执行操作后关闭。存在长按菜单、文本选择或拖拽时优先保留原有业务手势，Tooltip 不抢占其所有权。复用 M05 的锚点缩放和淡入淡出，在公共层统一补齐 Tooltip 契约；说明较复杂时使用既有详情或指南入口。
 
-普通点击使用轻微背景变化，胶囊按钮复用公共按压缩放。长按、拖拽拾取与跨越有效位置、滑动选择器实际切换选项时使用系统轻触觉反馈，同一次状态变化不重复振动；任务完成仅在重要任务及用户已启用的反馈设置下触发。危险操作不额外以振动代替明确确认。禁用状态无按压动效及触觉反馈。统一遵循系统触觉设置、减少动效及既有通知反馈开关，复用公共交互能力，不在业务页面定义独立振动参数。
+按压反馈遵循 M01。长按、拖拽拾取与跨越有效位置、滑动选择器实际切换选项时使用系统轻触觉反馈，同一次状态变化不重复振动；任务完成仅在重要任务及用户已启用的反馈设置下触发。危险操作不额外以振动代替明确确认。禁用状态无按压动效及触觉反馈。统一遵循系统触觉设置、减少动效及既有通知反馈开关，复用公共交互能力，不在业务页面定义独立振动参数。
 
 ### 聊天手势导航
 
