@@ -298,14 +298,19 @@ private fun ContextWindowSummaryCard(
 
             CleanStatRow("当前占用", usedText)
             CleanStatRow("模型容量", maxText)
-            contextState.remainingTokens?.let { rem ->
-                CleanStatRow("剩余容量", "${numberFormat.format(rem)} tokens")
-            }
-            contextState.autoCompactionThresholdTokens.value?.takeIf { it > 0 }?.let { th ->
-                val suffix = if (contextState.autoCompactionThresholdTokens.source == MetricSource.ESTIMATED) " (估算)" else ""
-                CleanStatRow("自动压缩阈值", "${numberFormat.format(th)} tokens$suffix")
-            }
-            if (contextState.compactionCount > 0 || contextState.lastCompaction != null) {
+            // 行始终存在：数据回流时只更新数值，不再让整张卡片增高/收缩。
+            CleanStatRow(
+                "剩余容量",
+                contextState.remainingTokens?.let { "${numberFormat.format(it)} tokens" } ?: "—",
+            )
+            CleanStatRow(
+                "自动压缩阈值",
+                contextState.autoCompactionThresholdTokens.value?.takeIf { it > 0 }?.let { th ->
+                    val suffix = if (contextState.autoCompactionThresholdTokens.source == MetricSource.ESTIMATED) " (估算)" else ""
+                    "${numberFormat.format(th)} tokens$suffix"
+                } ?: "—",
+            )
+            run {
                 val last = contextState.lastCompaction
                 val before = last?.beforeTokens
                 val after = last?.afterTokens
