@@ -818,7 +818,7 @@ private fun ProviderEditor(
                             singleLine = false,
                             minLines = 2,
                             maxLines = 6,
-                            placeholder = stringResource(R.string.claude_providers_page_x_title_antigem_http_referer_https_example),
+                            placeholder = stringResource(R.string.claude_providers_page_x_title_agclio_http_referer_https_example),
                             modifier = Modifier.fillMaxWidth()
                         )
                         DsTextField(

@@ -84,7 +84,7 @@ fun SharedChatViewerModal(
                                 }
 
                                 Text(
-                                    text = stringResource(R.string.shared_chat_viewer_modal_messages_antigem_shared_trajectory, data.messages.size.toString()),
+                                    text = stringResource(R.string.shared_chat_viewer_modal_messages_agclio_shared_trajectory, data.messages.size.toString()),
                                     style = AntiGemDesign.typography.rowSubtitle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

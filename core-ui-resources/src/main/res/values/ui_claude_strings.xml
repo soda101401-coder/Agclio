@@ -112,7 +112,7 @@
     <string name="claude_providers_page_disable_experimental_betas">"Disable experimental betas"</string>
     <string name="claude_providers_page_turn_on_if_the_provider_answers_400">"Turn on if the provider answers 400 about unknown fields or beta headers."</string>
     <string name="claude_providers_page_headers_one_per_line">"Headers (one per line)"</string>
-    <string name="claude_providers_page_x_title_antigem_http_referer_https_example">"X-Title: Agclio\nHTTP-Referer: https://example.com"</string>
+    <string name="claude_providers_page_x_title_agclio_http_referer_https_example">"X-Title: Agclio\nHTTP-Referer: https://example.com"</string>
     <string name="claude_providers_page_environment_name_value_one_per_line">"Environment (NAME=value, one per line)"</string>
     <string name="claude_providers_page_these_win_over_everything_above_so_they">"These win over everything above, so they can fix a provider's quirks."</string>
     <string name="claude_providers_page_changes_apply_the_next_time_a_chat">"Changes apply the next time a chat's process starts (switch its model or reopen the chat)."</string>

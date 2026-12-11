@@ -11,8 +11,8 @@
     <string name="agent_tool_call_card_full_view">"Full view"</string>
     <string name="agent_tool_call_card_download_image">"Download Image"</string>
     <string name="agent_tool_call_card_copy_output">"Copy Output"</string>
-    <string name="app_permissions_dialog_welcome_to_antigem">"Welcome to Agclio"</string>
-    <string name="app_permissions_dialog_allow_a_few_things_so_antigem_can">"Choose which optional permissions Agclio can use."</string>
+    <string name="app_permissions_dialog_welcome_to_agclio">"Welcome to Agclio"</string>
+    <string name="app_permissions_dialog_allow_a_few_things_so_agclio_can">"Choose which optional permissions Agclio can use."</string>
     <string name="app_permissions_dialog_permissions">"Permissions"</string>
     <string name="app_permissions_dialog_of_3_allowed">"%1$s of 3 allowed"</string>
     <string name="app_permissions_dialog_you_can_change_these_anytime_in_android">"You can change these anytime in Android settings."</string>
@@ -193,7 +193,7 @@
     <string name="raw_payload_dialog_wrap_off">"Wrap: OFF"</string>
     <string name="raw_payload_dialog_formatted_json_payload">"Native JSON payload (formatted for reading):"</string>
     <string name="raw_payload_dialog_copy_json">"Copy JSON"</string>
-    <string name="shared_chat_viewer_modal_messages_antigem_shared_trajectory">"%1$s messages · Agclio Shared Trajectory"</string>
+    <string name="shared_chat_viewer_modal_messages_agclio_shared_trajectory">"%1$s messages · Agclio Shared Trajectory"</string>
     <string name="shared_chat_viewer_modal_no_messages_found_in_this_trajectory">"No messages found in this trajectory"</string>
     <string name="shared_chat_viewer_modal_opening_shared_chat">"Opening Shared Chat"</string>
     <string name="shared_chat_viewer_modal_don_t_open">"Don't Open"</string>

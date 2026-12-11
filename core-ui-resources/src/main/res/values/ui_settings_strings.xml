@@ -19,7 +19,7 @@
     <string name="adb_connect_screen_pair_this_device">"Pair this device"</string>
     <string name="adb_connect_screen_paired">"Paired"</string>
     <string name="adb_connect_screen_once">"Once"</string>
-    <string name="adb_connect_screen_notifications_are_off_for_antigem_the_pairing">"Notifications are off for Agclio. The pairing code is entered in a notification, so allow them first."</string>
+    <string name="adb_connect_screen_notifications_are_off_for_agclio_the_pairing">"Notifications are off for Agclio. The pairing code is entered in a notification, so allow them first."</string>
     <string name="adb_connect_screen_allow_notifications">"Allow notifications"</string>
     <string name="adb_connect_screen_pair_again">"Pair again"</string>
     <string name="adb_connect_screen_start_pairing">"Start pairing"</string>
@@ -123,7 +123,7 @@
     <string name="full_screen_local_tools_installer_ready_to_install">"Ready to install"</string>
     <string name="full_screen_local_tools_installer_installing">"Installing"</string>
     <string name="full_screen_local_tools_installer_the_shell_core_tools_and_agy_tools">"The shell, core tools and AGY tools are installed."</string>
-    <string name="full_screen_local_tools_installer_antigem_runs_its_terminal_ide_and_agents">"Agclio runs its terminal, IDE and agents on a local Linux system. Choose how to install it."</string>
+    <string name="full_screen_local_tools_installer_agclio_runs_its_terminal_ide_and_agents">"Agclio runs its terminal, IDE and agents on a local Linux system. Choose how to install it."</string>
     <string name="full_screen_local_tools_installer_checking_for_the_latest_verified_archive">"Checking for the latest verified archive."</string>
     <string name="full_screen_local_tools_installer_review_the_details_and_confirm">"Review the details and confirm."</string>
     <string name="full_screen_local_tools_installer_this_takes_a_few_minutes_you_can">"This takes a few minutes. You can keep using the app meanwhile."</string>
@@ -211,7 +211,7 @@
     <string name="servers_settings_screen_unsaved_server_settings">"Unsaved Server Settings"</string>
     <string name="servers_settings_screen_you_have_unsaved_changes_in_the_server">"You have unsaved changes in the server settings. Save them with the button at the bottom or discard them."</string>
     <string name="servers_settings_screen_keep_editing">"Keep Editing"</string>
-    <string name="servers_settings_screen_reopen_antigem">"Reopen Agclio?"</string>
+    <string name="servers_settings_screen_reopen_agclio">"Reopen Agclio?"</string>
     <string name="servers_settings_screen_settings_saved_reopening_the_app_connects_over">"Settings saved. Reopening the app connects over SSH, starts the bridge that is already on the server and opens the connections with the new settings."</string>
     <string name="servers_settings_screen_settings_saved_reopening_the_app_restarts_the">"Settings saved. Reopening the app restarts the local bridge and daemon so every connection uses the new settings."</string>
     <string name="servers_settings_screen_reopen_now">"Reopen Now"</string>
@@ -267,8 +267,8 @@
     <string name="servers_settings_screen_server_log_cached">SSH is disconnected. Only previously read output is shown.</string>
     <string name="servers_settings_screen_server_log">"Server log"</string>
     <string name="settings_dialog_live_preview">"Live Preview"</string>
-    <string name="settings_dialog_how_does_antigem_connect_to_agy_hub">Check the project structure.</string>
-    <string name="settings_dialog_antigem_connects_via_grpc_web_to_stream">The project contains a shared design system and independent feature modules.</string>
+    <string name="settings_dialog_how_does_agclio_connect_to_agy_hub">Check the project structure.</string>
+    <string name="settings_dialog_agclio_connects_via_grpc_web_to_stream">The project contains a shared design system and independent feature modules.</string>
     <string name="settings_dialog_separate_terminal_app_icon">Separate terminal icon</string>
     <string name="settings_dialog_added">"Added"</string>
     <string name="settings_dialog_test_refresh">"Test &amp; Refresh"</string>
@@ -314,7 +314,7 @@
     <string name="settings_dialog_to_confirm_and_permanently_wipe_all_app">"To confirm and permanently wipe all app data and local rootfs, type the confirmation phrase exactly as shown below:"</string>
     <string name="settings_dialog_delete_all_data">"Delete All Data"</string>
     <string name="settings_dialog_factory_reset_in_progress">"Factory Reset in Progress"</string>
-    <string name="settings_dialog_antigem_is_wiping_all_local_app_data">"Agclio is wiping all local app data, rootfs, and settings.\n\nThe app will automatically close in %1$s seconds. Simply re-open Agclio to start fresh."</string>
+    <string name="settings_dialog_agclio_is_wiping_all_local_app_data">"Agclio is wiping all local app data, rootfs, and settings.\n\nThe app will automatically close in %1$s seconds. Simply re-open Agclio to start fresh."</string>
     <string name="settings_dialog_stop_server">"Stop server"</string>
     <string name="settings_dialog_stop_the_server_first">"Stop the server first"</string>
     <string name="settings_dialog_the_agy_ide_bridge_and_hub_server">"Stop the running services before %1$s to prevent database writes during archiving. Stop the services now?"</string>
@@ -349,7 +349,7 @@
     <string name="settings_dialog_accidental_uninstall_protection">"Uninstall protection"</string>
     <string name="settings_dialog_status_protected_device_admin_active">"Enabled"</string>
     <string name="settings_dialog_status_inactive_optional">"Disabled"</string>
-    <string name="settings_dialog_why_enable_this_antigem_hosts_a_full">"Android device administrator restricts direct uninstallation of Agclio, protecting the local runtime and project files. Turn protection off to uninstall normally."</string>
+    <string name="settings_dialog_why_enable_this_agclio_hosts_a_full">"Android device administrator restricts direct uninstallation of Agclio, protecting the local runtime and project files. Turn protection off to uninstall normally."</string>
     <string name="settings_dialog_deactivate_uninstall_protection">"Disable protection"</string>
     <string name="settings_dialog_activate_uninstall_protection">"Enable protection"</string>
     <string name="settings_dialog_sideloaded_app_tip_android_13_if_your">"Android 13+: if a restricted setting prompt appears, open App info and look for Allow restricted settings in the top-right menu. Some devices may not offer this option."</string>
@@ -358,7 +358,7 @@
     <string name="settings_dialog_when_enabled_default_tapping_clear_data_in">"When enabled, the system clear data entry opens the Agclio space manager, where cache can be cleared separately. Turn it off to restore the standard system clear data action."</string>
     <string name="settings_dialog_open_space_manager_preview">"Space manager"</string>
     <string name="settings_dialog_disable_uninstall_protection">"Disable uninstall protection?"</string>
-    <string name="settings_dialog_this_will_remove_antigem_s_device_admin">"The system will allow direct uninstallation of Agclio. Uninstalling may delete local runtimes and project files."</string>
+    <string name="settings_dialog_this_will_remove_agclio_s_device_admin">"The system will allow direct uninstallation of Agclio. Uninstalling may delete local runtimes and project files."</string>
     <string name="settings_dialog_deactivate">"Deactivate"</string>
     <string name="settings_dialog_connecting_to_agy_hub_loading_permissions">"Connecting to AGY Hub &amp; loading permissions..."</string>
     <string name="settings_dialog_unable_to_load_permissions_from_agy_hub">"Unable to Load Permissions from AGY Hub"</string>

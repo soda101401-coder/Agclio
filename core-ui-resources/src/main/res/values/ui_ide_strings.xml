@@ -103,7 +103,7 @@
     <string name="ide_screen_opening_it_in_the_text_editor_may">"Opening it in the text editor may display garbled characters, cause lag, or corrupt the file if saved."</string>
     <string name="ide_screen_open_anyway">"Open Anyway"</string>
     <string name="ide_screen_add_run_configuration_2">"Add Run Configuration"</string>
-    <string name="ide_screen_saved_into_antigem_run_json_in_your">"Saved into .agclio/run.json in your workspace root."</string>
+    <string name="ide_screen_saved_into_agclio_run_json_in_your">"Saved into .agclio/run.json in your workspace root."</string>
     <string name="ide_screen_quick_presets">"Quick Presets:"</string>
     <string name="ide_screen_profile_name">"Profile Name"</string>
     <string name="ide_screen_command_to_execute">"Command to Execute"</string>

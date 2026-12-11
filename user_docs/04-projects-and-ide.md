@@ -136,10 +136,10 @@ To run code directly inside the IDE:
    - Saved custom profiles: displays the profile name, command as subtitle, and a **"Selected"** checkmark on the currently active profile.
    - **"No custom profiles configured"** (disabled row displayed when no profiles are saved).
    - **"Add Run Configuration..."**: Opens the configuration dialog (shows the toast *"Open a project folder first"* if no project is open).
-   - **Edit run configuration in Editor**: Opens `.antigem/run.json` directly in a text editor tab (shows the toast *"Open a project folder first"* if no project is open).
+   - **Edit run configuration in Editor**: Opens `.agclio/run.json` directly in a text editor tab (shows the toast *"Open a project folder first"* if no project is open).
 
 ### Add Run Configuration Dialog:
-- Run profiles are stored in `.antigem/run.json` in the workspace root. Existing `.ide/launch.json` profiles are read for compatibility. The IDE and Run panel share project profiles, including optional `args` and `env` fields.
+- Run profiles are stored in `.agclio/run.json` in the workspace root (legacy `.antigem/run.json` and `.ide/launch.json` profiles are also read for compatibility). Existing `.ide/launch.json` profiles are read for compatibility. The IDE and Run panel share project profiles, including optional `args` and `env` fields.
 - **Quick Presets:**: One-tap chips for *Python*, *Node.js*, *C Program*, *C++*, *TypeScript*, *PHP*, *Bash Shell*, *Rust*, *Go*, and *Dev Server*.
 - **Profile Name**: Descriptive label for the profile.
 - **Command to Execute**: Command line string with variable substitution.

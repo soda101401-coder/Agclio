@@ -2,6 +2,6 @@
 <resources>
     <!-- debug builds (ai.antidev) install next to the release app: a different name to tell them apart -->
     <string name="app_name" translatable="false">Agclio Dev</string>
-    <string name="anti_term_name">Agclio Terminal Dev</string>
-    <string name="termux_name">Terminal Dev</string>
+    <string name="agclio_terminal_name">Agclio Terminal Dev</string>
+    <string name="classic_terminal_name">Terminal Dev</string>
 </resources>

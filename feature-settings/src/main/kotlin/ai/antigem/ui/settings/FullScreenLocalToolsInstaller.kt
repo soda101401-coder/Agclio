@@ -236,7 +236,7 @@ fun FullScreenLocalToolsInstaller(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = stringResource(R.string.full_screen_local_tools_installer_antigem_runs_its_terminal_ide_and_agents),
+                text = stringResource(R.string.full_screen_local_tools_installer_agclio_runs_its_terminal_ide_and_agents),
                 style = AntiGemDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

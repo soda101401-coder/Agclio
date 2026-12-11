@@ -274,8 +274,8 @@ private fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, contentI
         !allowPreview -> null
         nativeDocumentPreview && (k == FileKind.PDF || FileKinds.extOf(entry.name) == "apk") -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Eye, stringResource(R.string.workspace_file_preview), stringResource(R.string.agclio_artifact_native_preview), recommended = true)
         k == FileKind.MARKDOWN -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Eye, stringResource(R.string.workspace_file_preview), stringResource(R.string.workspace_file_rendered_markdown), recommended = false)
-        k == FileKind.VIDEO -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Play, stringResource(R.string.workspace_file_play_antigem), stringResource(R.string.workspace_file_player_features), recommended = true)
-        k == FileKind.IMAGE && !textual -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Image, stringResource(R.string.workspace_file_view_antigem), stringResource(R.string.workspace_file_viewer_features), recommended = true)
+        k == FileKind.VIDEO -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Play, stringResource(R.string.workspace_file_play_agclio), stringResource(R.string.workspace_file_player_features), recommended = true)
+        k == FileKind.IMAGE && !textual -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Image, stringResource(R.string.workspace_file_view_agclio), stringResource(R.string.workspace_file_viewer_features), recommended = true)
         FileKinds.isBrowsableArchive(entry.name) -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Package, stringResource(R.string.workspace_file_view_contents), stringResource(R.string.workspace_file_preview_archive), recommended = k == FileKind.ARCHIVE)
         else -> null
     }

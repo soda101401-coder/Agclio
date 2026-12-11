@@ -77,15 +77,15 @@ fun TerminalLauncherOnboardingDialog(
     step: Int = 1,
     total: Int = 1,
     initialEnabled: Boolean = false,
-    initialStyle: String = TerminalLauncherManager.STYLE_ANTITERM,
+    initialStyle: String = TerminalLauncherManager.STYLE_AGCLIO_TERMINAL,
     onConfirm: (enabled: Boolean, style: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var isEnabled by remember { mutableStateOf(initialEnabled) }
     var selectedStyle by remember { mutableStateOf(initialStyle) }
     val appName = stringResource(R.string.app_name)
-    val brandedTerminalName = stringResource(R.string.anti_term_name)
-    val classicTerminalName = stringResource(R.string.termux_name)
+    val brandedTerminalName = stringResource(R.string.agclio_terminal_name)
+    val classicTerminalName = stringResource(R.string.classic_terminal_name)
 
     OnboardingStepScreen(
         step = step,
@@ -179,16 +179,16 @@ fun TerminalLauncherOnboardingDialog(
                                         .shadow(if (isEnabled) 4.dp else 0.dp, RoundedCornerShape(14.dp))
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(
-                                            if (selectedStyle == TerminalLauncherManager.STYLE_TERMUX) {
+                                            if (selectedStyle == TerminalLauncherManager.STYLE_CLASSIC_TERMINAL) {
                                                 Color.Black
                                             } else {
                                                 Color.Transparent
                                             }
                                         )
-                                        .padding(if (selectedStyle == TerminalLauncherManager.STYLE_TERMUX) 6.dp else 0.dp),
+                                        .padding(if (selectedStyle == TerminalLauncherManager.STYLE_CLASSIC_TERMINAL) 6.dp else 0.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (selectedStyle == TerminalLauncherManager.STYLE_TERMUX) {
+                                    if (selectedStyle == TerminalLauncherManager.STYLE_CLASSIC_TERMINAL) {
                                         Image(
                                             painter = painterResource(id = ai.antigem.core.resources.R.drawable.ic_termux_foreground),
                                             contentDescription = classicTerminalName,
@@ -203,7 +203,7 @@ fun TerminalLauncherOnboardingDialog(
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = if (!isEnabled) stringResource(R.string.terminal_launcher_onboarding_dialog_hidden) else if (selectedStyle == TerminalLauncherManager.STYLE_TERMUX) classicTerminalName else brandedTerminalName,
+                                    text = if (!isEnabled) stringResource(R.string.terminal_launcher_onboarding_dialog_hidden) else if (selectedStyle == TerminalLauncherManager.STYLE_CLASSIC_TERMINAL) classicTerminalName else brandedTerminalName,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (!isEnabled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
@@ -273,17 +273,17 @@ fun TerminalLauncherOnboardingDialog(
                         )
 
                         // Option 1: Agclio Terminal (Branded)
-                        val isAntiTermSelected = selectedStyle == TerminalLauncherManager.STYLE_ANTITERM
+                        val isAgclioTerminalSelected = selectedStyle == TerminalLauncherManager.STYLE_AGCLIO_TERMINAL
                         Surface(
                             shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                            color = if (isAntiTermSelected) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                            color = if (isAgclioTerminalSelected) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
                             border = BorderStroke(
                                 AntiGemDesign.borders.hairline,
-                                if (isAntiTermSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                if (isAgclioTerminalSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { selectedStyle = TerminalLauncherManager.STYLE_ANTITERM }
+                                .clickable { selectedStyle = TerminalLauncherManager.STYLE_AGCLIO_TERMINAL }
                         ) {
                             Row(
                                 modifier = Modifier
@@ -313,15 +313,15 @@ fun TerminalLauncherOnboardingDialog(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = stringResource(R.string.terminal_launcher_onboarding_dialog_modern_unified_icon_matching_antigem),
+                                        text = stringResource(R.string.terminal_launcher_onboarding_dialog_modern_unified_icon_matching_agclio),
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                                     )
                                 }
 
                                 DsRadioButton(
-                                    selected = isAntiTermSelected,
-                                    onClick = { selectedStyle = TerminalLauncherManager.STYLE_ANTITERM }
+                                    selected = isAgclioTerminalSelected,
+                                    onClick = { selectedStyle = TerminalLauncherManager.STYLE_AGCLIO_TERMINAL }
                                 )
                             }
                         }
@@ -329,17 +329,17 @@ fun TerminalLauncherOnboardingDialog(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         // Option 2: Terminal (Classic)
-                        val isTermuxSelected = selectedStyle == TerminalLauncherManager.STYLE_TERMUX
+                        val isClassicTerminalSelected = selectedStyle == TerminalLauncherManager.STYLE_CLASSIC_TERMINAL
                         Surface(
                             shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                            color = if (isTermuxSelected) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                            color = if (isClassicTerminalSelected) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
                             border = BorderStroke(
                                 AntiGemDesign.borders.hairline,
-                                if (isTermuxSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                if (isClassicTerminalSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { selectedStyle = TerminalLauncherManager.STYLE_TERMUX }
+                                .clickable { selectedStyle = TerminalLauncherManager.STYLE_CLASSIC_TERMINAL }
                         ) {
                             Row(
                                 modifier = Modifier
@@ -379,8 +379,8 @@ fun TerminalLauncherOnboardingDialog(
                                 }
 
                                 DsRadioButton(
-                                    selected = isTermuxSelected,
-                                    onClick = { selectedStyle = TerminalLauncherManager.STYLE_TERMUX }
+                                    selected = isClassicTerminalSelected,
+                                    onClick = { selectedStyle = TerminalLauncherManager.STYLE_CLASSIC_TERMINAL }
                                 )
                             }
                         }

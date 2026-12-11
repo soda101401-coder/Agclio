@@ -171,14 +171,14 @@ fun AppPermissionsDialog(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 Text(
-                    text = stringResource(R.string.app_permissions_dialog_welcome_to_antigem),
+                    text = stringResource(R.string.app_permissions_dialog_welcome_to_agclio),
                     style = AntiGemDesign.typography.pageTitle,
                     color = textPrimary,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = stringResource(R.string.app_permissions_dialog_allow_a_few_things_so_antigem_can),
+                    text = stringResource(R.string.app_permissions_dialog_allow_a_few_things_so_agclio_can),
                     style = MaterialTheme.typography.bodyMedium,
                     color = textSecondary,
                     textAlign = TextAlign.Center,

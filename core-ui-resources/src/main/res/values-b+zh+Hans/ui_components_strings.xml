@@ -11,8 +11,8 @@
     <string name="agent_tool_call_card_full_view">"全屏查看"</string>
     <string name="agent_tool_call_card_download_image">"下载图片"</string>
     <string name="agent_tool_call_card_copy_output">"复制输出"</string>
-    <string name="app_permissions_dialog_welcome_to_antigem">"欢迎来到 Agclio"</string>
-    <string name="app_permissions_dialog_allow_a_few_things_so_antigem_can">"按需要授予 Agclio 以下可选权限。"</string>
+    <string name="app_permissions_dialog_welcome_to_agclio">"欢迎来到 Agclio"</string>
+    <string name="app_permissions_dialog_allow_a_few_things_so_agclio_can">"按需要授予 Agclio 以下可选权限。"</string>
     <string name="app_permissions_dialog_permissions">"权限"</string>
     <string name="app_permissions_dialog_of_3_allowed">"%1$s 允许 3 个"</string>
     <string name="app_permissions_dialog_you_can_change_these_anytime_in_android">"你可以随时在 Android 设置中更改这些设置。"</string>
@@ -193,7 +193,7 @@
     <string name="raw_payload_dialog_wrap_off">"环绕：关闭"</string>
     <string name="raw_payload_dialog_formatted_json_payload">"原生 JSON 数据（格式化显示）："</string>
     <string name="raw_payload_dialog_copy_json">"复制 JSON"</string>
-    <string name="shared_chat_viewer_modal_messages_antigem_shared_trajectory">"%1$s 消息 · Agclio 共享轨迹"</string>
+    <string name="shared_chat_viewer_modal_messages_agclio_shared_trajectory">"%1$s 消息 · Agclio 共享轨迹"</string>
     <string name="shared_chat_viewer_modal_no_messages_found_in_this_trajectory">"在此轨迹中找不到消息"</string>
     <string name="shared_chat_viewer_modal_opening_shared_chat">"打开共享聊天"</string>
     <string name="shared_chat_viewer_modal_don_t_open">"不要打开"</string>

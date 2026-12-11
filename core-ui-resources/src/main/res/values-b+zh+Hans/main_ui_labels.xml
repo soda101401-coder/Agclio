@@ -85,7 +85,7 @@
     <string name="main_ui_past_7d">"过去 7 天"</string>
     <string name="main_ui_pick_at_least_one_agent">"至少选择一个智能体"</string>
     <string name="main_ui_please_sign_in_first_to_send_messages">"请先登录，再发送消息。"</string>
-    <string name="main_ui_preparing_antigem_share">"正在准备 .antigem 分享文件…"</string>
+    <string name="main_ui_preparing_agclio_share">"正在准备 .antigem 分享文件…"</string>
     <string name="main_ui_providers">"%1$s 家服务商"</string>
     <string name="main_ui_read_files">"要读取文件吗？"</string>
     <string name="main_ui_ready">"已就绪"</string>

@@ -397,7 +397,7 @@ internal fun ServersSubScreen(
 
     if (showRestartDialog) {
         DsConfirmDialog(
-            title = stringResource(R.string.servers_settings_screen_reopen_antigem),
+            title = stringResource(R.string.servers_settings_screen_reopen_agclio),
             message = if (remote) stringResource(R.string.servers_settings_screen_settings_saved_reopening_the_app_connects_over)
             else stringResource(R.string.servers_settings_screen_settings_saved_reopening_the_app_restarts_the),
             confirmLabel = stringResource(R.string.servers_settings_screen_reopen_now),

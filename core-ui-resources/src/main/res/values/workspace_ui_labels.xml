@@ -99,7 +99,7 @@
     <string name="workspace_file_on_this_phone">" on this phone"</string>
     <string name="workspace_file_pdf_reader">"Open in PDF reader"</string>
     <string name="workspace_file_pick_app">"Pick any app installed on this phone"</string>
-    <string name="workspace_file_play_antigem">"Play in Agclio"</string>
+    <string name="workspace_file_play_agclio">"Play in Agclio"</string>
     <string name="workspace_file_player_features">"Built-in player: full screen, seek, speed"</string>
     <string name="workspace_file_preview">"Preview"</string>
     <string name="workspace_file_preview_archive">"See what is inside, then extract"</string>
@@ -120,7 +120,7 @@
     <string name="workspace_file_to_folder">"to %1$s"</string>
     <string name="workspace_file_to_phone">" to this phone"</string>
     <string name="workspace_file_video_player">"Play in video player"</string>
-    <string name="workspace_file_view_antigem">"View in Agclio"</string>
+    <string name="workspace_file_view_agclio">"View in Agclio"</string>
     <string name="workspace_file_view_contents">"View contents"</string>
     <string name="workspace_file_viewer_features">"Built-in viewer: zoom, save, share"</string>
     <string name="workspace_git_changes">"CHANGES"</string>

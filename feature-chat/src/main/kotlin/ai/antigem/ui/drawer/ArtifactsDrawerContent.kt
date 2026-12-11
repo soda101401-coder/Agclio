@@ -384,7 +384,7 @@ private fun ArtifactObjectRow(
 
             DsIconButton(
                 icon = DsIconKind.Download.vector,
-                label = stringResource(R.string.artifacts_drawer_content_download_to_downloads_antigem),
+                label = stringResource(R.string.artifacts_drawer_content_download_to_downloads_agclio),
                 onClick = onDownload,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 iconSize = 20.dp,

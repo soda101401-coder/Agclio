@@ -19,7 +19,7 @@
     <string name="adb_connect_screen_pair_this_device">"与此设备配对"</string>
     <string name="adb_connect_screen_paired">"已配对"</string>
     <string name="adb_connect_screen_once">"仅一次"</string>
-    <string name="adb_connect_screen_notifications_are_off_for_antigem_the_pairing">"Agclio 的通知已关闭。配对代码会在通知中输入，因此请先允许它们。"</string>
+    <string name="adb_connect_screen_notifications_are_off_for_agclio_the_pairing">"Agclio 的通知已关闭。配对代码会在通知中输入，因此请先允许它们。"</string>
     <string name="adb_connect_screen_allow_notifications">"允许通知"</string>
     <string name="adb_connect_screen_pair_again">"再次配对"</string>
     <string name="adb_connect_screen_start_pairing">"开始配对"</string>
@@ -123,7 +123,7 @@
     <string name="full_screen_local_tools_installer_ready_to_install">"准备安装"</string>
     <string name="full_screen_local_tools_installer_installing">"安装中"</string>
     <string name="full_screen_local_tools_installer_the_shell_core_tools_and_agy_tools">"shell、核心工具和 AGY 工具已安装。"</string>
-    <string name="full_screen_local_tools_installer_antigem_runs_its_terminal_ide_and_agents">"Agclio 的终端、IDE 和智能体在本地 Linux 系统上运行。请选择安装方式。"</string>
+    <string name="full_screen_local_tools_installer_agclio_runs_its_terminal_ide_and_agents">"Agclio 的终端、IDE 和智能体在本地 Linux 系统上运行。请选择安装方式。"</string>
     <string name="full_screen_local_tools_installer_checking_for_the_latest_verified_archive">"正在查找最新且已验证的归档文件。"</string>
     <string name="full_screen_local_tools_installer_review_the_details_and_confirm">"查看详细信息并确认。"</string>
     <string name="full_screen_local_tools_installer_this_takes_a_few_minutes_you_can">"安装需要几分钟，期间可以继续使用应用。"</string>
@@ -211,7 +211,7 @@
     <string name="servers_settings_screen_unsaved_server_settings">"未保存的服务器设置"</string>
     <string name="servers_settings_screen_you_have_unsaved_changes_in_the_server">"服务器设置有未保存的更改。可使用底部按钮保存或放弃更改。"</string>
     <string name="servers_settings_screen_keep_editing">"继续编辑"</string>
-    <string name="servers_settings_screen_reopen_antigem">"重新打开 Agclio？"</string>
+    <string name="servers_settings_screen_reopen_agclio">"重新打开 Agclio？"</string>
     <string name="servers_settings_screen_settings_saved_reopening_the_app_connects_over">"设置已保存。重新打开应用后，将通过 SSH 连接服务器，启动服务器上已有的桥接服务，并使用新设置建立连接。"</string>
     <string name="servers_settings_screen_settings_saved_reopening_the_app_restarts_the">"设置已保存。重新打开应用程序会重新启动本地桥接服务和守护程序，以便每个连接都使用新设置。"</string>
     <string name="servers_settings_screen_reopen_now">"立即重新开放"</string>
@@ -267,8 +267,8 @@
     <string name="servers_settings_screen_server_log_cached">SSH 未连接，仅显示上次读取的输出。</string>
     <string name="servers_settings_screen_server_log">"服务器日志"</string>
     <string name="settings_dialog_live_preview">"实时预览"</string>
-    <string name="settings_dialog_how_does_antigem_connect_to_agy_hub">检查项目结构。</string>
-    <string name="settings_dialog_antigem_connects_via_grpc_web_to_stream">项目包含公共设计系统及独立的功能模块。</string>
+    <string name="settings_dialog_how_does_agclio_connect_to_agy_hub">检查项目结构。</string>
+    <string name="settings_dialog_agclio_connects_via_grpc_web_to_stream">项目包含公共设计系统及独立的功能模块。</string>
     <string name="settings_dialog_separate_terminal_app_icon">独立终端图标</string>
     <string name="settings_dialog_added">"已添加"</string>
     <string name="settings_dialog_test_refresh">"测试&amp;刷新"</string>
@@ -314,7 +314,7 @@
     <string name="settings_dialog_to_confirm_and_permanently_wipe_all_app">"要确认并永久擦除所有应用程序数据和本地 rootfs，请准确输入如下所示的确认短语："</string>
     <string name="settings_dialog_delete_all_data">"删除所有数据"</string>
     <string name="settings_dialog_factory_reset_in_progress">"正在恢复出厂设置"</string>
-    <string name="settings_dialog_antigem_is_wiping_all_local_app_data">"Agclio 正在擦除所有本地应用程序数据、rootfs 和设置。\n\n该应用程序将在 %1$s 秒后自动关闭。只需重新打开 Agclio 即可重新开始。"</string>
+    <string name="settings_dialog_agclio_is_wiping_all_local_app_data">"Agclio 正在擦除所有本地应用程序数据、rootfs 和设置。\n\n该应用程序将在 %1$s 秒后自动关闭。只需重新打开 Agclio 即可重新开始。"</string>
     <string name="settings_dialog_stop_server">"停止服务器"</string>
     <string name="settings_dialog_stop_the_server_first">"首先停止服务器"</string>
     <string name="settings_dialog_the_agy_ide_bridge_and_hub_server">"执行“%1$s”前需停止正在运行的服务，避免归档期间写入数据库。现在停止服务？"</string>
@@ -349,7 +349,7 @@
     <string name="settings_dialog_accidental_uninstall_protection">"卸载保护"</string>
     <string name="settings_dialog_status_protected_device_admin_active">"已启用"</string>
     <string name="settings_dialog_status_inactive_optional">"未启用"</string>
-    <string name="settings_dialog_why_enable_this_antigem_hosts_a_full">"启用后，Android 设备管理员会限制直接卸载 Agclio，保护本地运行环境和项目文件。关闭保护后即可正常卸载。"</string>
+    <string name="settings_dialog_why_enable_this_agclio_hosts_a_full">"启用后，Android 设备管理员会限制直接卸载 Agclio，保护本地运行环境和项目文件。关闭保护后即可正常卸载。"</string>
     <string name="settings_dialog_deactivate_uninstall_protection">"关闭保护"</string>
     <string name="settings_dialog_activate_uninstall_protection">"启用保护"</string>
     <string name="settings_dialog_sideloaded_app_tip_android_13_if_your">"Android 13 及以上：如果系统提示受限设置，请打开应用信息，在右上角菜单中查找允许受限设置选项。部分设备可能不提供该选项。"</string>
@@ -358,7 +358,7 @@
     <string name="settings_dialog_when_enabled_default_tapping_clear_data_in">"启用后，系统应用信息中的清除数据入口会打开 Agclio 的空间管理器，可单独清理缓存。关闭后恢复系统默认清除数据操作。"</string>
     <string name="settings_dialog_open_space_manager_preview">"空间管理"</string>
     <string name="settings_dialog_disable_uninstall_protection">"关闭卸载保护？"</string>
-    <string name="settings_dialog_this_will_remove_antigem_s_device_admin">"关闭后，系统将允许直接卸载 Agclio。卸载可能删除本地环境和项目文件。"</string>
+    <string name="settings_dialog_this_will_remove_agclio_s_device_admin">"关闭后，系统将允许直接卸载 Agclio。卸载可能删除本地环境和项目文件。"</string>
     <string name="settings_dialog_deactivate">"停用"</string>
     <string name="settings_dialog_connecting_to_agy_hub_loading_permissions">"正在连接 AGY Hub 并加载权限…"</string>
     <string name="settings_dialog_unable_to_load_permissions_from_agy_hub">"无法从 AGY 集线器加载权限"</string>

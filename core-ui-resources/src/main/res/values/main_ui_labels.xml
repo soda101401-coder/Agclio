@@ -85,7 +85,7 @@
     <string name="main_ui_past_7d">"Past 7d"</string>
     <string name="main_ui_pick_at_least_one_agent">"Pick at least one agent"</string>
     <string name="main_ui_please_sign_in_first_to_send_messages">"Please sign in first to send messages."</string>
-    <string name="main_ui_preparing_antigem_share">"Preparing .antigem share..."</string>
+    <string name="main_ui_preparing_agclio_share">"Preparing .antigem share..."</string>
     <string name="main_ui_providers">"%1$s providers"</string>
     <string name="main_ui_read_files">"Read files?"</string>
     <string name="main_ui_ready">"Ready"</string>

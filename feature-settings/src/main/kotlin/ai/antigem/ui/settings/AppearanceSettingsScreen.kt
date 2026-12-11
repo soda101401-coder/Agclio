@@ -368,11 +368,11 @@ private fun AppearanceSubScreen(
                             verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 Surface(shape = RoundedCornerShape(AntiGemDesign.radii.lg), color = dsSoftSelectedFill()) {
-                                    Text(stringResource(R.string.settings_dialog_how_does_antigem_connect_to_agy_hub),
+                                    Text(stringResource(R.string.settings_dialog_how_does_agclio_connect_to_agy_hub),
                                         modifier = Modifier.padding(AntiGemDesign.spacing.md), fontSize = (13 * chatFontScale).sp)
                                 }
                             }
-                            Text(stringResource(R.string.settings_dialog_antigem_connects_via_grpc_web_to_stream),
+                            Text(stringResource(R.string.settings_dialog_agclio_connects_via_grpc_web_to_stream),
                                 fontSize = (13 * chatFontScale).sp, lineHeight = (19 * chatFontScale).sp)
                         }
                     }
@@ -458,8 +458,8 @@ internal fun TerminalLauncherSettings(authPrefs: AuthPreferences, cardBg: Color)
             1 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_icon_style)) {
                 SettingsSegments(
                     listOf(
-                        ai.antigem.data.device.TerminalLauncherManager.STYLE_ANTITERM to stringResource(R.string.anti_term_name),
-                        ai.antigem.data.device.TerminalLauncherManager.STYLE_TERMUX to stringResource(R.string.termux_name)
+                        ai.antigem.data.device.TerminalLauncherManager.STYLE_AGCLIO_TERMINAL to stringResource(R.string.agclio_terminal_name),
+                        ai.antigem.data.device.TerminalLauncherManager.STYLE_CLASSIC_TERMINAL to stringResource(R.string.classic_terminal_name)
                     ),
                     terminalLauncherStyle,
                     ::setTerminalStyle

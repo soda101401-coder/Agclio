@@ -528,7 +528,7 @@ fun ChatHistoryDrawer(
 
     if (showExitConfirmDialog) {
         DsConfirmDialog(
-            title = stringResource(R.string.chat_history_drawer_exit_antigem),
+            title = stringResource(R.string.chat_history_drawer_exit_agclio),
             confirmLabel = stringResource(R.string.chat_history_drawer_exit_app),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
@@ -1870,7 +1870,7 @@ private fun ChatHistoryItemRow(
                             )
                     },
                     onClick = dismissThen {
-                        ai.antigem.ui.components.AppToastHelper.showToast(context.getString(R.string.main_ui_preparing_antigem_share), ai.antigem.ui.components.ChatToastType.INFO)
+                        ai.antigem.ui.components.AppToastHelper.showToast(context.getString(R.string.main_ui_preparing_agclio_share), ai.antigem.ui.components.ChatToastType.INFO)
                         scope.launch(Dispatchers.IO) {
                             ConversationShareHelper.shareConversation(
                                 context = context,

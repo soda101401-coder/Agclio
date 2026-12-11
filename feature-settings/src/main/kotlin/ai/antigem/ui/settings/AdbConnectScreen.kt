@@ -261,7 +261,7 @@ fun AdbConnectScreen(cardBg: Color) {
             PairingSteps()
             if (!notificationsOn) {
                 DsHintBanner(
-                    text = stringResource(R.string.adb_connect_screen_notifications_are_off_for_antigem_the_pairing),
+                    text = stringResource(R.string.adb_connect_screen_notifications_are_off_for_agclio_the_pairing),
                     icon = DsRoundedIcons.NotificationsOff,
                     tone = DsStatusTone.WARNING,
                     actionLabel = stringResource(R.string.adb_connect_screen_allow_notifications),

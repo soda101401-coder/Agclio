@@ -238,7 +238,7 @@ internal fun DataProtectionSubScreen(
             DsExpandableContent(expanded = showGuide) {
                 Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                     DsSectionHeader(adminTitle)
-                    Hint(stringResource(R.string.settings_dialog_why_enable_this_antigem_hosts_a_full))
+                    Hint(stringResource(R.string.settings_dialog_why_enable_this_agclio_hosts_a_full))
                     DsSectionHeader(stringResource(R.string.settings_dialog_app_info_clear_data_shield))
                     Hint(stringResource(R.string.settings_dialog_when_enabled_default_tapping_clear_data_in))
                     Hint(stringResource(R.string.agclio_protection_backup_note))
@@ -248,7 +248,7 @@ internal fun DataProtectionSubScreen(
     }
     if (showDeactivateAdminDialog) DsConfirmDialog(
         title = stringResource(R.string.settings_dialog_disable_uninstall_protection),
-        message = stringResource(R.string.settings_dialog_this_will_remove_antigem_s_device_admin),
+        message = stringResource(R.string.settings_dialog_this_will_remove_agclio_s_device_admin),
         confirmLabel = stringResource(R.string.settings_dialog_deactivate),
         dismissLabel = stringResource(R.string.accounts_ui_cancel),
         onConfirm = {

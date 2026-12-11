@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name" translatable="false">Agclio</string>
-    <string name="anti_term_name">Agclio Terminal</string>
-    <string name="termux_name">Terminal</string>
+    <string name="agclio_terminal_name">Agclio Terminal</string>
+    <string name="classic_terminal_name">Terminal</string>
     <string name="accessibility_service_name">Agclio Android Automation</string>
     <string name="accessibility_service_description">Lets the AI agents you connect to Agclio\'s Android Automation MCP read the screen, take screenshots, tap, swipe, type and open apps on this phone. It only acts when an agent calls one of those tools.</string>
     <string name="copy_text">Copy</string>

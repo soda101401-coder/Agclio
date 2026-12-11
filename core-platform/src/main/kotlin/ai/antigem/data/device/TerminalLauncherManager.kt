@@ -6,15 +6,15 @@ import android.content.pm.PackageManager
 import android.util.Log
 
 object TerminalLauncherManager {
-    // Persisted preference keys and manifest alias names are kept for upgrade compatibility;
-    // user-visible labels come from @string/anti_term_name (Agclio Terminal) and @string/termux_name (Terminal).
-    const val STYLE_ANTITERM = "ANTITERM"
-    const val STYLE_TERMUX = "TERMUX"
+    // User-visible labels come from @string/agclio_terminal_name (Agclio Terminal) and @string/classic_terminal_name (Terminal).
+    const val STYLE_AGCLIO_TERMINAL = "AGCLIO_TERMINAL"
+    const val STYLE_CLASSIC_TERMINAL = "TERMINAL"
+    private const val LEGACY_STYLE_CLASSIC_TERMINAL = "TERMUX"
 
     private const val TAG = "TerminalLauncherMgr"
 
-    fun getAntiTermComponent(context: Context): ComponentName =
-        ComponentName(context.packageName, "ai.antigem.AntiTermAlias")
+    fun getAgclioTerminalComponent(context: Context): ComponentName =
+        ComponentName(context.packageName, "ai.antigem.AgclioTerminalAlias")
 
     fun getClassicTermComponent(context: Context): ComponentName =
         ComponentName(context.packageName, "ai.antigem.ClassicTermAlias")
@@ -28,15 +28,15 @@ object TerminalLauncherManager {
     fun isLauncherEnabled(context: Context): Boolean {
         return try {
             val pm = context.packageManager
-            val antiTermState = pm.getComponentEnabledSetting(getAntiTermComponent(context))
+            val agclioTerminalState = pm.getComponentEnabledSetting(getAgclioTerminalComponent(context))
             val classicState = pm.getComponentEnabledSetting(getClassicTermComponent(context))
 
             // both aliases are disabled in the manifest, so only an explicit "enabled" from Settings shows an icon
             // (TerminalActivity itself has no launcher entry, so it never adds one)
-            val isAntiTermActive = antiTermState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            val isAgclioTerminalActive = agclioTerminalState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             val isClassicActive = classicState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
 
-            isAntiTermActive || isClassicActive
+            isAgclioTerminalActive || isClassicActive
         } catch (_: Exception) {
             false
         }
@@ -50,12 +50,12 @@ object TerminalLauncherManager {
             val pm = context.packageManager
             val classicState = pm.getComponentEnabledSetting(getClassicTermComponent(context))
             if (classicState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
-                STYLE_TERMUX
+                STYLE_CLASSIC_TERMINAL
             } else {
-                STYLE_ANTITERM
+                STYLE_AGCLIO_TERMINAL
             }
         } catch (_: Exception) {
-            STYLE_ANTITERM
+            STYLE_AGCLIO_TERMINAL
         }
     }
 
@@ -64,11 +64,11 @@ object TerminalLauncherManager {
      *
      * @param context Application context
      * @param enabled Whether the standalone terminal icon should appear in launcher / app drawer
-     * @param style Either [STYLE_ANTITERM] or [STYLE_TERMUX]
+     * @param style Either [STYLE_AGCLIO_TERMINAL] or [STYLE_CLASSIC_TERMINAL]
      */
     fun applyLauncherSetting(context: Context, enabled: Boolean, style: String) {
         val pm = context.packageManager
-        val antiTerm = getAntiTermComponent(context)
+        val agclioTerminal = getAgclioTerminalComponent(context)
         val classic = getClassicTermComponent(context)
         val direct = getDirectActivityComponent(context)
 
@@ -87,17 +87,17 @@ object TerminalLauncherManager {
 
             if (!enabled) {
                 // Disable both aliases
-                setComponentSafe(pm, antiTerm, PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
+                setComponentSafe(pm, agclioTerminal, PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
                 setComponentSafe(pm, classic, PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
                 Log.d(TAG, "Standalone Terminal Launcher icon disabled")
             } else {
-                if (style == STYLE_TERMUX) {
-                    setComponentSafe(pm, antiTerm, PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
+                if (style == STYLE_CLASSIC_TERMINAL || style == LEGACY_STYLE_CLASSIC_TERMINAL) {
+                    setComponentSafe(pm, agclioTerminal, PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
                     setComponentSafe(pm, classic, PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
                     Log.d(TAG, "Enabled classic Terminal launcher alias")
                 } else {
                     setComponentSafe(pm, classic, PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
-                    setComponentSafe(pm, antiTerm, PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
+                    setComponentSafe(pm, agclioTerminal, PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
                     Log.d(TAG, "Enabled Agclio Terminal launcher alias")
                 }
             }

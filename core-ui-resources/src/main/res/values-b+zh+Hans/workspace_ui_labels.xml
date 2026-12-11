@@ -99,7 +99,7 @@
     <string name="workspace_file_on_this_phone">"（此手机）"</string>
     <string name="workspace_file_pdf_reader">"在 PDF 阅读器中打开"</string>
     <string name="workspace_file_pick_app">"选择手机上已安装的应用"</string>
-    <string name="workspace_file_play_antigem">"在 Agclio 中播放"</string>
+    <string name="workspace_file_play_agclio">"在 Agclio 中播放"</string>
     <string name="workspace_file_player_features">"内置播放器支持全屏、进度调整和倍速播放"</string>
     <string name="workspace_file_preview">"预览"</string>
     <string name="workspace_file_preview_archive">"查看压缩包内容后再解压"</string>
@@ -120,7 +120,7 @@
     <string name="workspace_file_to_folder">"到 %1$s"</string>
     <string name="workspace_file_to_phone">"到此手机"</string>
     <string name="workspace_file_video_player">"在视频播放器中播放"</string>
-    <string name="workspace_file_view_antigem">"在 Agclio 中查看"</string>
+    <string name="workspace_file_view_agclio">"在 Agclio 中查看"</string>
     <string name="workspace_file_view_contents">"查看内容"</string>
     <string name="workspace_file_viewer_features">"内置查看器支持缩放、保存和分享"</string>
     <string name="workspace_git_changes">"更改"</string>

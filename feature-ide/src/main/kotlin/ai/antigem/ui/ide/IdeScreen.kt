@@ -1674,7 +1674,7 @@ private fun AddRunProfileDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = stringResource(R.string.ide_screen_saved_into_antigem_run_json_in_your),
+                text = stringResource(R.string.ide_screen_saved_into_agclio_run_json_in_your),
                 fontSize = 11.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -4,7 +4,7 @@
     <string name="artifacts_drawer_content_generated_files_plans_media">"生成的文件、计划和媒体"</string>
     <string name="artifacts_drawer_content_no_artifacts_generated_yet">"尚未生成任何产物"</string>
     <string name="artifacts_drawer_content_plans_walkthroughs_and_generated_images_will_appear">"计划、操作指南和生成的图片会显示在这里。"</string>
-    <string name="artifacts_drawer_content_download_to_downloads_antigem">"下载到 Downloads/Agclio"</string>
+    <string name="artifacts_drawer_content_download_to_downloads_agclio">"下载到 Downloads/Agclio"</string>
     <string name="artifacts_drawer_section_documents">"文档与计划"</string>
     <string name="artifacts_drawer_section_media">"媒体"</string>
     <string name="artifacts_drawer_generated_image">"生成图片 %1$d"</string>
@@ -16,7 +16,7 @@
     <string name="chat_history_drawer_terminate_this_instance_to_immediately_free_ram">"终止此实例以立即释放 RAM？"</string>
     <string name="chat_history_drawer_terminate_free_ram">"终止并释放 RAM"</string>
     <string name="chat_history_drawer_keep_running">"保持运行"</string>
-    <string name="chat_history_drawer_exit_antigem">"退出 Agclio？"</string>
+    <string name="chat_history_drawer_exit_agclio">"退出 Agclio？"</string>
     <string name="chat_history_drawer_do_you_want_to_exit_the_app">"你想退出应用程序吗？这将停止所有活动的后台服务、服务器和终端。"</string>
     <string name="chat_history_drawer_exit_app">"退出应用程序"</string>
     <string name="chat_history_drawer_delete_conversation">"删除对话？"</string>

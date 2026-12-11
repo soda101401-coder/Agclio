@@ -788,8 +788,8 @@ private fun CommandEditorDialog(
             DsPresetChip("全局（任何文件夹）", selected = global, onClick = { global = true })
         }
         Text(
-            if (global) stringResource(R.string.run_screen_kept_in_the_app_s_home_antigem)
-            else stringResource(R.string.run_screen_saved_in_the_project_s_antigem_run),
+            if (global) stringResource(R.string.run_screen_kept_in_the_app_s_home_agclio)
+            else stringResource(R.string.run_screen_saved_in_the_project_s_agclio_run),
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

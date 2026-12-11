@@ -154,7 +154,7 @@
         <activity
             android:name=".TerminalActivity"
             android:exported="true"
-            android:label="@string/anti_term_name"
+            android:label="@string/agclio_terminal_name"
             android:icon="@mipmap/ic_agclio_launcher"
             android:roundIcon="@mipmap/ic_agclio_launcher_round"
             android:launchMode="singleTask"
@@ -163,13 +163,13 @@
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize"
             android:windowSoftInputMode="stateHidden|adjustResize" />
 
-        <!-- Agclio Terminal Launcher Alias (off by default: turn it on in Settings > Terminal & Shell; alias name kept for upgrade compatibility) -->
+        <!-- Agclio Terminal Launcher Alias (off by default: turn it on in Settings > Terminal & Shell) -->
         <activity-alias
-            android:name=".AntiTermAlias"
+            android:name=".AgclioTerminalAlias"
             android:targetActivity=".TerminalActivity"
             android:icon="@mipmap/ic_agclio_launcher"
             android:roundIcon="@mipmap/ic_agclio_launcher_round"
-            android:label="@string/anti_term_name"
+            android:label="@string/agclio_terminal_name"
             android:theme="@style/Theme.Gemini"
             android:enabled="false"
             android:exported="true">
@@ -179,13 +179,13 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- Classic Terminal Launcher Alias (alias name kept for upgrade compatibility) -->
+        <!-- Classic Terminal Launcher Alias -->
         <activity-alias
             android:name=".ClassicTermAlias"
             android:targetActivity=".TerminalActivity"
             android:icon="@mipmap/ic_termux_launcher"
             android:roundIcon="@mipmap/ic_termux_launcher_round"
-            android:label="@string/termux_name"
+            android:label="@string/classic_terminal_name"
             android:theme="@style/Theme.Gemini"
             android:enabled="false"
             android:exported="true">
