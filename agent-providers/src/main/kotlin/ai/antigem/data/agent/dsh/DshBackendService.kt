@@ -730,6 +730,9 @@ class DshBackendService(
             runCatching {
                 val effective = client.setPermissionPreset(created.sessionId, desiredPerm)
                 _activePermissionPreset.value = effective
+                if (effective != desiredPerm) {
+                    _toasts.tryEmit("受当前项目或宿主策略限制，当前会话权限已调整为「${permissionPresetDisplayLabel(effective)}」")
+                }
             }.onFailure { Log.w(TAG, "apply default permission preset $desiredPerm failed: ${it.message}") }
         }
         selectSession(created.sessionId, initialCwd = effectiveCwd)
@@ -1067,8 +1070,11 @@ class DshBackendService(
     }
 
     suspend fun setReasoningEffort(effort: String): Result<Unit> {
-        preferences.setReasoningEffort(effort)
-        val activeModel = _selectedModelId.value.takeIf { it.contains(':') } ?: return Result.success(Unit)
+        val activeModel = _selectedModelId.value.takeIf { it.contains(':') }
+        if (activeModel == null) {
+            preferences.setReasoningEffort(effort)
+            return Result.success(Unit)
+        }
         return selectModel(activeModel, reasoningEffort = effort)
     }
 
@@ -2297,6 +2303,13 @@ class DshBackendService(
             catalog.defaultSelection?.reasoningEffort?.takeIf { it.isNotBlank() }?.let {
                 preferences.setReasoningEffort(it)
             }
+        }
+        if (_selectedModelId.value.isNotBlank()) {
+            resolveValidatedReasoningEffort(
+                compositeModelId = _selectedModelId.value,
+                requestedEffort = preferences.reasoningEffort.value.takeIf { it.isNotBlank() },
+                notifyOnAdjust = false
+            )
         }
     }
 

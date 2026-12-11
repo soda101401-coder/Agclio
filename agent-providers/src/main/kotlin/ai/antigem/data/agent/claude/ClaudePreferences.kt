@@ -30,8 +30,13 @@ class ClaudePreferences(context: Context) {
     /** Permission mode new chats start in, as the bridge last reported it (Auto unless set in settings.json). */
     fun cachedDefaultMode(): String = prefs.getString(KEY_DEFAULT_MODE, null) ?: "auto"
 
-    fun saveDefaultMode(mode: String) {
-        prefs.edit().putString(KEY_DEFAULT_MODE, mode).apply()
+    fun hasUserDefaultMode(): Boolean = prefs.getBoolean(KEY_USER_DEFAULT_MODE, false)
+
+    fun saveDefaultMode(mode: String, userSelected: Boolean = false) {
+        prefs.edit().apply {
+            putString(KEY_DEFAULT_MODE, mode)
+            if (userSelected) putBoolean(KEY_USER_DEFAULT_MODE, true)
+        }.apply()
     }
 
     fun setVoiceLanguage(language: String) {
@@ -46,6 +51,7 @@ class ClaudePreferences(context: Context) {
 
     private companion object {
         const val KEY_DEFAULT_MODE = "default_permission_mode"
+        const val KEY_USER_DEFAULT_MODE = "user_selected_default_permission_mode"
         const val KEY_VOICE_LANGUAGE = "voice_language"
         const val KEY_NEW_CHAT_AGENT = "new_chat_agent"
         const val KEY_INFO_CACHE = "initialize_info_cache"

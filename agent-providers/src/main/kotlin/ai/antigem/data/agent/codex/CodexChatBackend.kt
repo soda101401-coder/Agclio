@@ -1284,7 +1284,7 @@ class CodexChatBackend(
             workspaceUri = defaultWorkspaceUri(), agent = AgentKind.CODEX
         )
         val savedPermission = prefs.permissionMode.value
-        val restoredPermission = if (savedPermission in CodexPreferences.MODES) {
+        val restoredPermission = if (savedPermission in CodexPreferences.MODES || CodexPreferences.nativeProfileId(savedPermission) != null) {
             runCatching { permissionScope(draftConv) }.getOrNull()?.let { scope ->
                 sessionPermissionChoices[id] = ScopedNativePermission(savedPermission, scope)
                 savedPermission
@@ -2287,6 +2287,7 @@ class CodexChatBackend(
             check(permissionSelectionRevision.get() == selectionRevision) { "已有更新的权限选择。" }
             val mode = CodexPreferences.nativeMode(profile.id)
             sessionPermissionChoices[conv.id] = ScopedNativePermission(mode, scope)
+            prefs.setPermissionMode(mode)
             requestedPermission.value = mode
         } finally {
             if (validatingPermission == validation) validatingPermission = null

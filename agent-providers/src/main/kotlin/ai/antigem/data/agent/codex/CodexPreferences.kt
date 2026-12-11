@@ -19,7 +19,7 @@ class CodexPreferences(context: Context) {
 
     private val _permissionMode = MutableStateFlow(
         prefs.getString(KEY_PERMISSION_MODE, "inherit")
-            ?.takeIf { it == "inherit" || it in MODES } ?: "inherit"
+            ?.takeIf { it == "inherit" || it in MODES || nativeProfileId(it) != null } ?: "inherit"
     )
     /** Remembered permission mode for new chats ("inherit" or one of [MODES]). */
     val permissionMode: StateFlow<String> = _permissionMode.asStateFlow()
@@ -35,7 +35,7 @@ class CodexPreferences(context: Context) {
     }
 
     fun setPermissionMode(mode: String) {
-        val clean = mode.takeIf { it == "inherit" || it in MODES } ?: return
+        val clean = mode.takeIf { it == "inherit" || it in MODES || nativeProfileId(it) != null } ?: return
         prefs.edit().putString(KEY_PERMISSION_MODE, clean).apply()
         _permissionMode.value = clean
     }

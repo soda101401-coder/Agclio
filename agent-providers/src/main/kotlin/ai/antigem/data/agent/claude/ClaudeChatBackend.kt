@@ -446,7 +446,7 @@ class ClaudeChatBackend(
     // the mode new chats start in: the bridge's default (Auto unless the user set one in settings.json)
     @Volatile private var defaultPermissionMode = prefs.cachedDefaultMode()
     // true once the user explicitly selects a permission mode in-app so new chats & panel stay aligned
-    @Volatile private var userSelectedDefaultMode = false
+    @Volatile private var userSelectedDefaultMode = prefs.hasUserDefaultMode()
     private val localConversations = LinkedHashMap<String, Conversation>()
     // controls of chats opened in this app session (model / effort / thinking), by chat id
     private val chatControls = HashMap<String, ChatControls>()
@@ -998,11 +998,26 @@ class ClaudeChatBackend(
             what = "模型",
             commit = {
                 controlsTouched = true
+                val previousEffort = _effort.value
                 setSelectedModel(modelId)
-                if (!processLive) _effort.value = configuredEffort(modelId)
-                else {
-                    val levels = _modelInfos.value.find { it.value == modelId }?.supportedEffortLevels.orEmpty()
-                    if (_effort.value != null && levels.isNotEmpty() && _effort.value !in levels) setEffort(null)
+                val info = _modelInfos.value.find { it.value == modelId }
+                val levels = info?.supportedEffortLevels.orEmpty()
+                if (!processLive) {
+                    val nextEffort = configuredEffort(modelId)
+                    _effort.value = nextEffort
+                    if (previousEffort != null && previousEffort != nextEffort && levels.isNotEmpty() && previousEffort !in levels) {
+                        _controlMessages.tryEmit("当前模型不支持「$previousEffort」推理强度，已恢复为模型默认档位")
+                    }
+                } else {
+                    if (previousEffort != null && levels.isNotEmpty() && previousEffort !in levels) {
+                        setEffort(null)
+                        _controlMessages.tryEmit("当前模型不支持「$previousEffort」推理强度，已恢复为模型默认档位")
+                    }
+                }
+                val supportsAuto = providerOf(modelId).isEmpty() && info?.supportsAutoMode == true
+                if (_permissionMode.value == "auto" && info != null && !supportsAuto) {
+                    setPermissionMode("default")
+                    _controlMessages.tryEmit("当前模型不支持自动权限模式，已切换为「手动确认」")
                 }
             },
             // the bridge remembers the chat's model for its next start (a reopened chat stays on the provider)
@@ -1040,8 +1055,19 @@ class ClaudeChatBackend(
      */
     private fun switchProvider(modelId: String) {
         controlsTouched = true
+        val previousEffort = _effort.value
         setSelectedModel(modelId)
-        if (providerOf(modelId).isNotEmpty()) _effort.value = null
+        if (providerOf(modelId).isNotEmpty()) {
+            _effort.value = null
+            if (previousEffort != null) {
+                _controlMessages.tryEmit("自定义提供商不支持推理强度档位，已恢复为默认")
+            }
+            if (_permissionMode.value == "auto") {
+                modeTouched = true
+                _permissionMode.value = "default"
+                _controlMessages.tryEmit("自定义提供商不支持自动权限模式，已切换为「手动确认」")
+            }
+        }
         if (_isTurnActive.value) {
             queuedRestart = modelId
             _controlMessages.tryEmit("本条回复后切换到 ${modelLabel(modelId)}")
@@ -1145,7 +1171,7 @@ class ClaudeChatBackend(
                     userSelectedDefaultMode = true
                     _permissionMode.value = validatedMode
                     defaultPermissionMode = validatedMode
-                    prefs.saveDefaultMode(validatedMode)
+                    prefs.saveDefaultMode(validatedMode, userSelected = true)
                 }
             )
         }
