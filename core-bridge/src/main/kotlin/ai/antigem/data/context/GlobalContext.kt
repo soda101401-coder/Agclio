@@ -27,8 +27,10 @@ import java.util.UUID
  *
  * Project instructions are not an App entry: they live in the workspace's own
  * `AGENTS.md` / `CLAUDE.md`, which each CLI reads natively, and are edited from the
- * workspace menu. Entries that still carry a `workspaceUri` are legacy data and are
- * no longer injected.
+ * workspace menu. Per-agent and per-model instructions are not an App entry either:
+ * each CLI owns its native global instruction file, edited from that agent's settings.
+ * Entries that still carry a `workspaceUri` or agent/model targets are legacy data and
+ * are no longer injected.
  *
  * The first-message part goes once per chat: the app remembers which version each chat got and sends it again only
  * when it changed (app update, edited entry), after Claude compacted the chat, or when the first message was edited.
@@ -230,12 +232,8 @@ object GlobalContext {
         includeGlobal: Boolean = true,
     ) {
         val global = list.filter { !it.isProjectScoped && !it.isTargetScoped }
-        val targeted = list.filter { it.isTargetScoped }
         if (includeGlobal && global.isNotEmpty()) {
             parts += "## Global user instructions\n" + entriesBlock(global)
-        }
-        if (targeted.isNotEmpty()) {
-            parts += "## Agent / model-specific instructions (overrides global instructions when conflicting)\n" + entriesBlock(targeted)
         }
     }
 

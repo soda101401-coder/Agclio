@@ -129,11 +129,11 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
                 kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.Add)
         }
         Text(
-            "优先级：工作区原生指令（AGENTS.md / CLAUDE.md，由各 CLI 自己读取） > 指定 Agent / 模型 > App 全局",
+            "工作区原生指令由各 CLI 自己读取；引擎自己的全局指令在各引擎设置中编辑；这里只维护 App 对所有模型生效的全局上下文。",
             style = AgclioDesign.typography.rowSubtitle,
             color = muted
         )
-        val globalEntries = remember(entries) { entries.filter { !it.isProjectScoped } }
+        val globalEntries = remember(entries) { entries.filter { !it.isProjectScoped && !it.isTargetScoped } }
         if (globalEntries.isEmpty()) {
             DsEmptyState(icon = DsRoundedIcons.Context, title = stringResource(R.string.agclio_chat_no_context))
         } else {
@@ -373,26 +373,8 @@ internal fun EntryEditor(
     var title by remember { mutableStateOf(entry.title) }
     var text by remember { mutableStateOf(entry.text) }
     var everyMessage by remember { mutableStateOf(entry.everyMessage) }
-    var scopeMode by remember {
-        mutableStateOf(
-            when {
-                entry.targetModels.isNotEmpty() -> "model"
-                entry.targetAgents.isNotEmpty() -> "agent"
-                else -> "all"
-            }
-        )
-    }
-    var selectedAgents by remember { mutableStateOf(entry.targetAgents) }
-    var modelKeywordsText by remember { mutableStateOf(entry.targetModels.joinToString(", ")) }
     var confirmDelete by remember { mutableStateOf(false) }
     val isProject = entry.isProjectScoped
-    val parsedModels = remember(modelKeywordsText) {
-        modelKeywordsText.split(',', '，', '\n').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-    }
-    val scopeValid = isProject || scopeMode == "all" ||
-        (scopeMode == "agent" && selectedAgents.isNotEmpty()) ||
-        (scopeMode == "model" && parsedModels.isNotEmpty())
-
     SettingsEditor(
         title = if (isProject) {
             if (isNew) "新建项目上下文" else "编辑项目上下文"
@@ -400,7 +382,7 @@ internal fun EntryEditor(
             stringResource(if (isNew) R.string.global_context_screen_new_context else R.string.global_context_screen_edit_context)
         },
         onBack = onDismiss,
-        canSave = text.isNotBlank() && scopeValid,
+        canSave = text.isNotBlank(),
         onSave = {
             onSave(
                 entry.copy(
@@ -408,15 +390,15 @@ internal fun EntryEditor(
                     text = text.trim(),
                     everyMessage = everyMessage,
                     nativeOnly = false,
-                    targetAgents = if (!isProject && scopeMode == "agent") selectedAgents else emptySet(),
-                    targetModels = if (!isProject && scopeMode == "model") parsedModels else emptySet()
+                    targetAgents = emptySet(),
+                    targetModels = emptySet()
                 )
             )
         }
     ) {
         if (isProject) {
             Text(
-                text = "项目上下文具有最高优先级，冲突时会覆盖全局通用与 Agent / 模型专属上下文。",
+                text = "项目级指令已改为各引擎自己的 AGENTS.md / CLAUDE.md，由 CLI 原生读取，不在这里维护。",
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -441,65 +423,6 @@ internal fun EntryEditor(
             placeholder = if (isProject) "输入仅对当前项目生效的规则或背景信息…" else "输入全局指令或背景信息…",
             colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         )
-        if (!isProject) {
-            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                Text("生效范围", style = MaterialTheme.typography.titleSmall)
-                SettingsSegments(
-                    options = listOf("all" to "全部通用", "agent" to "指定 Agent", "model" to "指定模型"),
-                    selected = scopeMode,
-                    onSelect = { scopeMode = it }
-                )
-                when (scopeMode) {
-                    "agent" -> {
-                        val agentChoices = listOf(
-                            "AGY" to "Antigravity",
-                            "CLAUDE" to "Claude Code",
-                            "CODEX" to "Codex",
-                            "OPENCODE" to "OpenCode"
-                        )
-                        DsSettingsGroup(agentChoices.size) { index ->
-                            val (code, label) = agentChoices[index]
-                            val checked = code in selectedAgents
-                            DsSettingsRow(
-                                title = label,
-                                trailing = {
-                                    DsSwitch(checked = checked, onCheckedChange = { on ->
-                                        selectedAgents = if (on) selectedAgents + code else selectedAgents - code
-                                    })
-                                },
-                                onClick = {
-                                    selectedAgents = if (checked) selectedAgents - code else selectedAgents + code
-                                }
-                            )
-                        }
-                    }
-                    "model" -> {
-                        DsTextField(
-                            value = modelKeywordsText,
-                            onValueChange = { modelKeywordsText = it },
-                            singleLine = false,
-                            minLines = 2,
-                            maxLines = 4,
-                            label = "目标模型（逗号分隔）",
-                            placeholder = "例如：claude-sonnet-5-5, gpt-5.4, gemini-3",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
-                            "支持模型 ID 或名称关键词（不区分大小写），命中当前会话模型时自动注入。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    else -> {
-                        Text(
-                            "对所有 Agent 与所有模型自动生效；若同会话命中专属或项目上下文，后者优先级更高。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             Text(stringResource(R.string.global_context_screen_when_to_send), style = MaterialTheme.typography.titleSmall)
             SettingsSegments(
