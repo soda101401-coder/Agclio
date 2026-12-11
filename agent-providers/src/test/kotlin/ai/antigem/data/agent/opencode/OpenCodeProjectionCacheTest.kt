@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.opencode
 
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.StructuredBlock
 import kotlinx.serialization.json.Json
@@ -72,6 +73,29 @@ class OpenCodeProjectionCacheTest {
         assertEquals("RUNNING", replies(transcript).single().toolCalls.single().status)
         transcript.apply("session.execution.interrupted", obj("{}"))
         assertEquals("TERMINATED", replies(transcript).single().toolCalls.single().status)
+    }
+
+    @Test
+    fun rejectedPromptEndsLocalTurnWithoutWaitingForNativeEvent() {
+        val transcript = OpenCodeTranscript("chat")
+        transcript.addLocalPrompt("p1", "First", emptyList())
+        assertTrue(transcript.isTurnActive)
+        assertEquals(AgentRunPhase.WAITING_MODEL, transcript.buildRunSnapshot("chat").phase)
+
+        transcript.failLocalPrompt("p1", "OpenCode did not receive the message", "Location not found")
+        assertFalse(transcript.isTurnActive)
+        assertFalse(transcript.isWaitingOnModel)
+        assertNull(transcript.userMessage("p1"))
+        assertEquals(AgentRunPhase.FAILED, transcript.buildRunSnapshot("chat").phase)
+        assertTrue(replies(transcript).none { it.isStreaming })
+
+        // A second send after the failure must start a new turn, not enter the native inbox.
+        transcript.addLocalPrompt("p2", "Try again", emptyList())
+        assertTrue(transcript.isTurnActive)
+        assertEquals(AgentRunPhase.WAITING_MODEL, transcript.buildRunSnapshot("chat").phase)
+        transcript.failLocalPrompt("p2", "OpenCode did not receive the message", "Location not found")
+        assertFalse(transcript.isTurnActive)
+        assertEquals(AgentRunPhase.FAILED, transcript.buildRunSnapshot("chat").phase)
     }
 
     @Test

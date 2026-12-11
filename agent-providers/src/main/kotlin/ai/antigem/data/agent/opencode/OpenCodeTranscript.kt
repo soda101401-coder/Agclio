@@ -411,8 +411,12 @@ class OpenCodeTranscript(var sessionId: String = "", private val attachmentConte
 
     fun setNotice(text: String?) { retryNotice = text }
 
-    fun removeLocalPrompt(id: String) {
+    /** A rejected, non-queued submission never started a native turn. */
+    fun failLocalPrompt(id: String, title: String, message: String) {
         if (messages[id]?.pending == true) messages.remove(id)
+        lastTurnOutcome = "failed"
+        endTurn(null)
+        addError(title, message)
     }
 
     /** Applies one event of this session; returns true when something visible changed. */

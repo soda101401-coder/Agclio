@@ -2033,7 +2033,7 @@ class OpenCodeChatBackend(
                 val requestedPermission = effectivePermissionMode.value.ifBlank { prefs.permissionMode.value }
                 val sessionRules = resolveRustPermissionRules(requestedPermission, _agent.value).getOrElse { err ->
                     onNotSent(conv.id)
-                    fail(msgId, "无法解析 OpenCode 权限规则", err)
+                    fail(conv.id, msgId, "无法解析 OpenCode 权限规则", err)
                     return@launch
                 }
                 val body = buildJsonObject {
@@ -2048,7 +2048,7 @@ class OpenCodeChatBackend(
                 val r = client.post("/session", body, slashLocation)
                 if (r.isFailure) {
                     onNotSent(conv.id)
-                    fail(msgId, "无法启动 OpenCode 聊天", r.exceptionOrNull())
+                    fail(conv.id, msgId, "无法启动 OpenCode 聊天", r.exceptionOrNull())
                     return@launch
                 }
                 created.add(conv.id)
@@ -2082,7 +2082,7 @@ class OpenCodeChatBackend(
                         removePendingQueued(conv.id, msgId)
                         _toasts.tryEmit("OpenCode 没能执行 /$slashName：${r.exceptionOrNull()?.message ?: "未知错误"}")
                     } else {
-                        fail(msgId, "OpenCode 没能执行 /$slashName", r.exceptionOrNull())
+                        fail(conv.id, msgId, "OpenCode 没能执行 /$slashName", r.exceptionOrNull())
                     }
                 } else if (busy) {
                     if (attachedId == conv.id) refreshNativeInbox(conv.id, slashLocation)
@@ -2105,7 +2105,7 @@ class OpenCodeChatBackend(
                     removePendingQueued(conv.id, msgId)
                     _toasts.tryEmit("OpenCode 没有接收这条消息：${r.exceptionOrNull()?.message ?: "未知错误"}")
                 } else {
-                    fail(msgId, "OpenCode 没有接收这条消息", r.exceptionOrNull())
+                    fail(conv.id, msgId, "OpenCode 没有接收这条消息", r.exceptionOrNull())
                 }
             } else if (busy) {
                 if (attachedId == conv.id) refreshNativeInbox(conv.id, slashLocation)
@@ -2193,23 +2193,44 @@ class OpenCodeChatBackend(
         notes.add("(The attachment ${a.name} could not be sent)")
     }
 
-    private fun fail(msgId: String, title: String, e: Throwable?) {
+    private fun fail(id: String, msgId: String, title: String, e: Throwable?) {
         Log.w(TAG, "$title: ${e?.message}")
-        transcript.removeLocalPrompt(msgId)
-        transcript.addError(title, e?.message ?: "未知错误")
-        attachedId?.let { running.remove(it) }
+        running.remove(id)
+        if (attachedId == id) {
+            transcript.failLocalPrompt(msgId, title, e?.message ?: "未知错误")
+            emitNow()
+        }
         conversationCatalog.publish()
-        emitNow()
-        _isStreaming.value = false
     }
 
-    /** Stops a chat's turn, open or not. */
-    suspend fun interrupt(id: String): Result<Unit> = client.post("/session/$id/interrupt").map { }
+    /** Stops a chat's turn, open or not. Reconcile a missing terminal event from native status. */
+    suspend fun interrupt(id: String): Result<Unit> = withContext(worker) {
+        runCatching {
+            val started = turnStartedAt
+            val scope = client.mcpLocation(null, id)
+            val result = client.post("/session/$id/interrupt", location = scope)
+            // An interrupt can itself fail when a session's location no longer exists.
+            // Only the same server's active-session list can confirm that it is already idle.
+            val active = client.get("/session/active", scope).getOrNull().obj().o("data")
+            if (active != null && !active.containsKey(id)) {
+                if (attachedId != id || turnStartedAt == started) {
+                    if (running.remove(id)) conversationCatalog.publish()
+                    if (attachedId == id && transcript.isTurnActive) {
+                        transcript.apply("session.execution.interrupted", JsonObject(emptyMap()))
+                        emitNow()
+                    }
+                }
+            } else {
+                result.getOrThrow()
+            }
+            Unit
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
 
     override fun stopStreaming() {
         val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }?.id ?: return
-        backendScope.launch {
-            client.post("/session/$id/interrupt").onFailure { _toasts.tryEmit("无法停止：${it.message}") }
+        backendScope.launch(worker) {
+            interrupt(id).onFailure { _toasts.tryEmit("无法停止：${it.message}") }
         }
     }
 
