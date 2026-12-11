@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.util.Log
 
 object TerminalLauncherManager {
+    // Persisted preference keys and manifest alias names are kept for upgrade compatibility;
+    // user-visible labels come from @string/anti_term_name (Agclio Terminal) and @string/termux_name (Terminal).
     const val STYLE_ANTITERM = "ANTITERM"
     const val STYLE_TERMUX = "TERMUX"
 
@@ -92,11 +94,11 @@ object TerminalLauncherManager {
                 if (style == STYLE_TERMUX) {
                     setComponentSafe(pm, antiTerm, PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
                     setComponentSafe(pm, classic, PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
-                    Log.d(TAG, "Enabled Termux Classic launcher alias (Termux)")
+                    Log.d(TAG, "Enabled classic Terminal launcher alias")
                 } else {
                     setComponentSafe(pm, classic, PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
                     setComponentSafe(pm, antiTerm, PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
-                    Log.d(TAG, "Enabled AntiTerm launcher alias (AntiTerm)")
+                    Log.d(TAG, "Enabled Agclio Terminal launcher alias")
                 }
             }
         } catch (e: Exception) {

@@ -83,6 +83,9 @@ fun TerminalLauncherOnboardingDialog(
 ) {
     var isEnabled by remember { mutableStateOf(initialEnabled) }
     var selectedStyle by remember { mutableStateOf(initialStyle) }
+    val appName = stringResource(R.string.app_name)
+    val brandedTerminalName = stringResource(R.string.anti_term_name)
+    val classicTerminalName = stringResource(R.string.termux_name)
 
     OnboardingStepScreen(
         step = step,
@@ -124,7 +127,7 @@ fun TerminalLauncherOnboardingDialog(
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Icon 1: AntiGem (Main App)
+                            // Icon 1: Agclio (Main App)
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.width(90.dp)
@@ -137,13 +140,13 @@ fun TerminalLauncherOnboardingDialog(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     ai.antigem.ui.components.AppIconImage(
-                                        contentDescription = "Agclio",
+                                        contentDescription = appName,
                                         modifier = Modifier.matchParentSize()
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "Agclio",
+                                    text = appName,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -188,19 +191,19 @@ fun TerminalLauncherOnboardingDialog(
                                     if (selectedStyle == TerminalLauncherManager.STYLE_TERMUX) {
                                         Image(
                                             painter = painterResource(id = ai.antigem.core.resources.R.drawable.ic_termux_foreground),
-                                            contentDescription = "Termux",
+                                            contentDescription = classicTerminalName,
                                             modifier = Modifier.size(38.dp)
                                         )
                                     } else {
                                         ai.antigem.ui.components.AppIconImage(
-                                            contentDescription = "AntiTerm",
+                                            contentDescription = brandedTerminalName,
                                             modifier = Modifier.matchParentSize()
                                         )
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = if (!isEnabled) stringResource(R.string.terminal_launcher_onboarding_dialog_hidden) else if (selectedStyle == TerminalLauncherManager.STYLE_TERMUX) "Termux" else "AntiTerm",
+                                    text = if (!isEnabled) stringResource(R.string.terminal_launcher_onboarding_dialog_hidden) else if (selectedStyle == TerminalLauncherManager.STYLE_TERMUX) classicTerminalName else brandedTerminalName,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (!isEnabled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
@@ -269,7 +272,7 @@ fun TerminalLauncherOnboardingDialog(
                             modifier = Modifier.padding(start = 2.dp, bottom = 8.dp)
                         )
 
-                        // Option 1: AntiTerm (Branded)
+                        // Option 1: Agclio Terminal (Branded)
                         val isAntiTermSelected = selectedStyle == TerminalLauncherManager.STYLE_ANTITERM
                         Surface(
                             shape = RoundedCornerShape(AntiGemDesign.radii.md),
@@ -295,7 +298,7 @@ fun TerminalLauncherOnboardingDialog(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     ai.antigem.ui.components.AppIconImage(
-                                        contentDescription = "AntiTerm",
+                                        contentDescription = brandedTerminalName,
                                         modifier = Modifier.matchParentSize()
                                     )
                                 }
@@ -304,7 +307,7 @@ fun TerminalLauncherOnboardingDialog(
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "AntiTerm",
+                                        text = brandedTerminalName,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -325,7 +328,7 @@ fun TerminalLauncherOnboardingDialog(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Option 2: Termux (Classic)
+                        // Option 2: Terminal (Classic)
                         val isTermuxSelected = selectedStyle == TerminalLauncherManager.STYLE_TERMUX
                         Surface(
                             shape = RoundedCornerShape(AntiGemDesign.radii.md),
@@ -354,7 +357,7 @@ fun TerminalLauncherOnboardingDialog(
                                 ) {
                                     Image(
                                         painter = painterResource(id = ai.antigem.core.resources.R.drawable.ic_termux_foreground),
-                                        contentDescription = "Termux",
+                                        contentDescription = classicTerminalName,
                                         modifier = Modifier.size(28.dp)
                                     )
                                 }
@@ -363,7 +366,7 @@ fun TerminalLauncherOnboardingDialog(
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Termux",
+                                        text = classicTerminalName,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface

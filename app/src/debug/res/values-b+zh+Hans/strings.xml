@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="anti_term_name">Agclio 终端 Dev</string>
+    <string name="termux_name">终端 Dev</string>
+</resources>

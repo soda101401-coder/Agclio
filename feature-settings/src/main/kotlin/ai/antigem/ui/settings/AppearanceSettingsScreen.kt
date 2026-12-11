@@ -458,8 +458,8 @@ internal fun TerminalLauncherSettings(authPrefs: AuthPreferences, cardBg: Color)
             1 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_icon_style)) {
                 SettingsSegments(
                     listOf(
-                        ai.antigem.data.device.TerminalLauncherManager.STYLE_ANTITERM to "AntiTerm",
-                        ai.antigem.data.device.TerminalLauncherManager.STYLE_TERMUX to "Termux"
+                        ai.antigem.data.device.TerminalLauncherManager.STYLE_ANTITERM to stringResource(R.string.anti_term_name),
+                        ai.antigem.data.device.TerminalLauncherManager.STYLE_TERMUX to stringResource(R.string.termux_name)
                     ),
                     terminalLauncherStyle,
                     ::setTerminalStyle

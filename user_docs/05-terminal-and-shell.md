@@ -8,7 +8,7 @@ Use the terminal in the selected independent Linux environment, or open an SSH t
 
 To open the terminal at any moment:
 - Tap the **Terminal (⌨️)** icon on the **Floating App Switcher**.
-- Or, if you enabled the standalone launcher icon during setup, tap the **AntiTerm** or **Termux** icon from your Android app drawer or home screen (configured under **Settings → Terminal & Shell**).
+- Or, if you enabled the standalone launcher icon during setup, tap the **Agclio Terminal** or **Terminal** icon from your Android app drawer or home screen (configured under **Settings → Terminal & Shell**).
 
 ---
 
@@ -101,8 +101,8 @@ Under **Settings → Terminal & Shell**, you can configure whether the shell exe
 ### C. Standalone Launcher Icon:
 - **Separate Terminal App Icon**: Toggle to show an independent icon in your Android launcher.
 - **Launcher Icon & Name Style**:
-  - **AntiTerm**: Modern icon matching the Agclio aesthetic.
-  - **Termux**: Classic black `>_` prompt icon and name.
+  - **Agclio Terminal**: Modern icon matching the Agclio aesthetic.
+  - **Terminal**: Classic black `>_` prompt icon.
 
 ---
 

@@ -163,7 +163,7 @@
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize"
             android:windowSoftInputMode="stateHidden|adjustResize" />
 
-        <!-- AntiTerm Style Launcher Alias (off by default: turn it on in Settings > Appearance) -->
+        <!-- Agclio Terminal Launcher Alias (off by default: turn it on in Settings > Terminal & Shell; alias name kept for upgrade compatibility) -->
         <activity-alias
             android:name=".AntiTermAlias"
             android:targetActivity=".TerminalActivity"
@@ -179,7 +179,7 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- Classic Termux Style Launcher Alias -->
+        <!-- Classic Terminal Launcher Alias (alias name kept for upgrade compatibility) -->
         <activity-alias
             android:name=".ClassicTermAlias"
             android:targetActivity=".TerminalActivity"
