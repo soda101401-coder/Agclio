@@ -78,6 +78,8 @@
     <string name="file_details_dialog_size">"Size"</string>
     <string name="file_details_dialog_last_modified">"Last Modified"</string>
     <string name="file_link_handler_file">".%1$s file"</string>
+    <string name="file_link_handler_loading_details">Reading file details…</string>
+    <string name="file_link_handler_metadata_unavailable">Unavailable</string>
     <string name="file_link_handler_file_reference">"File reference"</string>
     <string name="file_link_handler_full_path">"Full Path:"</string>
     <string name="file_link_handler_lines">"Lines"</string>

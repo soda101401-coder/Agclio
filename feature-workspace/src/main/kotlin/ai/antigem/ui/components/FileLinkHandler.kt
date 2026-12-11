@@ -7,6 +7,8 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCard
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.theme.AntiGemDesign
@@ -42,7 +44,7 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.ui.designsystem.DsModalDialog
 import androidx.compose.ui.window.DialogProperties
 import java.io.File
-import java.text.SimpleDateFormat
+import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
@@ -50,47 +52,42 @@ data class FileDetailsInfo(
     val name: String,
     val fullPath: String,
     val extension: String,
-    val sizeBytes: Long,
+    val sizeBytes: Long?,
     val lineCount: Int?,
-    val lastModified: String,
+    val lastModified: Long?,
     val exists: Boolean,
     val isMarkdown: Boolean
 )
 
-fun extractFileDetails(rawPath: String): FileDetailsInfo {
+private fun fileDetailsReference(rawPath: String): FileDetailsInfo {
     val cleanPath = rawPath.removePrefix("file://").substringBefore("#")
     val file = File(cleanPath)
-    val name = file.name.ifBlank { cleanPath.substringAfterLast('/') }
-    val ext = file.extension.lowercase()
-    val isMd = ext == "md" || ext == "markdown"
-
-    var lineCount: Int? = null
-    var size = 0L
-    var lastModStr = "未知"
-    val exists = file.exists()
-
-    if (exists) {
-        size = file.length()
-        try {
-            if (file.isFile && size < 5 * 1024 * 1024) {
-                lineCount = file.readLines().size
-            }
-            val sdf = SimpleDateFormat("yyyy年M月d日 HH:mm:ss", Locale.getDefault())
-            lastModStr = sdf.format(Date(file.lastModified()))
-        } catch (e: Exception) {
-            // Ignore read errors for system protected files
-        }
-    }
-
+    val ext = file.extension.lowercase(Locale.ROOT)
     return FileDetailsInfo(
-        name = name,
+        name = file.name.ifBlank { cleanPath },
         fullPath = cleanPath,
         extension = ext,
+        sizeBytes = null,
+        lineCount = null,
+        lastModified = null,
+        exists = false,
+        isMarkdown = ext == "md" || ext == "markdown",
+    )
+}
+
+fun extractFileDetails(rawPath: String): FileDetailsInfo {
+    val reference = fileDetailsReference(rawPath)
+    val file = File(reference.fullPath)
+    if (!file.exists()) return reference
+    val size = file.length().takeIf { file.isFile }
+    val lines = if (size != null && size < 5 * 1024 * 1024) {
+        runCatching { file.useLines { it.count() } }.getOrNull()
+    } else null
+    return reference.copy(
         sizeBytes = size,
-        lineCount = lineCount,
-        lastModified = lastModStr,
-        exists = exists,
-        isMarkdown = isMd
+        lineCount = lines,
+        lastModified = file.lastModified().takeIf { it > 0 },
+        exists = true,
     )
 }
 
@@ -103,21 +100,26 @@ fun FileDetailsDialog(
     onOpenWith: (path: String) -> Unit = onOpenInIde
 ) {
     val context = LocalContext.current
-    val details by produceState(
-        initialValue = FileDetailsInfo(File(filePath).name, filePath, File(filePath).extension, 0, null, "—", false,
-            File(filePath).extension.lowercase() in setOf("md", "markdown")),
-        key1 = filePath
-    ) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val local = extractFileDetails(filePath)
-            if (local.exists) local
-            else ai.antigem.data.files.FileExplorerApi.stat(filePath).getOrNull()?.let { stat ->
-                local.copy(sizeBytes = stat.size, exists = true,
-                    lastModified = if (stat.modTime > 0) java.text.SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-                        .format(Date(if (stat.modTime < 100_000_000_000L) stat.modTime * 1000 else stat.modTime)) else "—")
-            } ?: local
-        }
+    val reference = remember(filePath) { fileDetailsReference(filePath) }
+    val loaded = key(filePath) {
+        produceState<FileDetailsInfo?>(initialValue = null) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val local = extractFileDetails(reference.fullPath)
+                if (local.exists) local
+                else ai.antigem.data.files.FileExplorerApi.stat(reference.fullPath).getOrNull()?.let { stat ->
+                    local.copy(
+                        sizeBytes = stat.size.takeIf { it >= 0 && !stat.isDir && !stat.partial },
+                        exists = true,
+                        lastModified = stat.modTime.takeIf { it > 0 }?.let {
+                            if (it < 100_000_000_000L) it * 1000 else it
+                        },
+                    )
+                } ?: local
+            }
+        }.value
     }
+    val details = loaded ?: reference
+    val date = details.lastModified?.let { DateFormat.getDateInstance().format(Date(it)) }
     val kind = remember(details.name) { ai.antigem.data.files.FileKinds.of(details.name) }
     // only text belongs in the editor; videos, PDFs, archives… get the app chooser
     val opensInIde = kind.isTextual
@@ -140,81 +142,44 @@ fun FileDetailsDialog(
         },
         onDismiss = onDismiss
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = fileKindIcon(kind, details.name),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(12.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+        ) {
+            Icon(
+                imageVector = fileKindIcon(kind, details.name),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(AntiGemDesign.iconSizes.lg),
+            )
             Text(
-                text = if (details.extension.isNotBlank()) stringResource(R.string.file_link_handler_file, details.extension.toString()) else stringResource(R.string.file_link_handler_file_reference),
+                text = if (details.extension.isNotBlank()) {
+                    stringResource(R.string.file_link_handler_file, details.extension)
+                } else stringResource(R.string.file_link_handler_file_reference),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(10.dp)) {
-                Text(
-                    text = stringResource(R.string.file_link_handler_full_path),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = details.fullPath,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+        DsCard(flat = true) {
+            Text(
+                text = stringResource(R.string.file_link_handler_full_path),
+                style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(details.fullPath, style = AntiGemDesign.typography.codeInline)
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                Text(stringResource(R.string.file_details_dialog_size), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = formatFileSize(details.sizeBytes),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
+        if (loaded == null) {
+            DsLoadingRow(stringResource(R.string.file_link_handler_loading_details))
+        } else {
+            val sizeText = details.sizeBytes?.let { android.text.format.Formatter.formatFileSize(context, it) }
+            val missing = stringResource(R.string.file_link_handler_metadata_unavailable)
+            FileLinkMetadataRow(stringResource(R.string.file_details_dialog_size), sizeText ?: missing)
+            details.lineCount?.let {
+                FileLinkMetadataRow(stringResource(R.string.file_link_handler_lines), it.toString())
             }
-            if (details.lineCount != null) {
-                Column {
-                    Text(stringResource(R.string.file_link_handler_lines), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        text = stringResource(R.string.code_block_lines_2, details.lineCount.toString()),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-            Column {
-                Text(stringResource(R.string.file_link_handler_modified), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = details.lastModified.take(12),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
+            FileLinkMetadataRow(stringResource(R.string.file_link_handler_modified), date ?: missing)
         }
 
         DsButton(
@@ -222,7 +187,7 @@ fun FileDetailsDialog(
             onClick = {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("File Path", details.fullPath))
-                AppToastHelper.showToast("路径已复制到剪贴板", ChatToastType.SUCCESS)
+                AppToastHelper.showToast(context.getString(R.string.file_details_dialog_path_copied), ChatToastType.SUCCESS)
             },
             kind = DsButtonKind.OUTLINE,
             leadingIcon = DsRoundedIcons.Copy,
@@ -301,9 +266,15 @@ fun MarkdownDocViewerModal(
     }
 }
 
-private fun formatFileSize(bytes: Long): String {
-    if (bytes <= 0) return "0 B"
-    val units = arrayOf("B", "KB", "MB", "GB")
-    val digitGroups = (Math.log10(bytes.toDouble()) / Math.log10(1024.0)).toInt()
-    return "%.1f %s".format(bytes / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
+@Composable
+private fun FileLinkMetadataRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            style = AntiGemDesign.typography.rowSubtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(value, modifier = Modifier.weight(1f), style = AntiGemDesign.typography.rowSubtitle)
+    }
 }
