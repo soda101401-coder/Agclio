@@ -383,14 +383,28 @@ class DshRpcClient(
         if (resultObj?.str("kind") == "success") {
             return trimmed
         }
-        val res = call(
-            "permissionPresets/set",
-            requestArgs {
-                put("sessionId", JsonPrimitive(sessionId))
-                put("preset", JsonPrimitive(trimmed))
+        val res = try {
+            call(
+                "permissionPresets/set",
+                requestArgs {
+                    put("sessionId", JsonPrimitive(sessionId))
+                    put("preset", JsonPrimitive(trimmed))
+                }
+            )
+        } catch (e: DshRemoteException) {
+            if (e.code == "gateway/arguments-invalid" || e.code == "gateway/input-invalid") {
+                call(
+                    "permissionPresets/set",
+                    buildJsonObject {
+                        put("sessionId", JsonPrimitive(sessionId))
+                        put("preset", JsonPrimitive(trimmed))
+                    }
+                )
+            } else {
+                throw e
             }
-        ) as? JsonObject
-        val effective = res?.str("currentValue")?.takeIf { it.isNotBlank() }
+        } as? JsonObject
+        val effective = (res?.str("currentValue") ?: res?.str("preset"))?.takeIf { it.isNotBlank() }
         if (effective != null) return effective
         val cmdErr = resultObj?.takeIf { it.str("kind") == "error" }?.str("text")
         if (!cmdErr.isNullOrBlank()) throw IllegalStateException(cmdErr)
@@ -905,8 +919,14 @@ class DshRpcClient(
             }
         )
 
+    suspend fun listPermissionPresetsWithDefault(): Pair<List<DshPermissionPreset>, String?> {
+        val raw = call("permissionPresets/catalog")
+        return DshExtensionsProtocol.decodePermissionPresets(raw) to
+            DshExtensionsProtocol.decodeDefaultPermissionPreset(raw)
+    }
+
     suspend fun listPermissionPresets(): List<DshPermissionPreset> =
-        DshExtensionsProtocol.decodePermissionPresets(call("permissionPresets/catalog"))
+        listPermissionPresetsWithDefault().first
 
     suspend fun listAgentPresets(): List<DshAgentPreset> =
         DshExtensionsProtocol.decodeAgentPresets(call("agentPresets/list"))

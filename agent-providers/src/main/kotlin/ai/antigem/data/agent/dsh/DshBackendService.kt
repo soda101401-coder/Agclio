@@ -181,8 +181,20 @@ class DshBackendService(
     private val _permissionPresets = MutableStateFlow<List<DshPermissionPreset>>(emptyList())
     val permissionPresets: StateFlow<List<DshPermissionPreset>> = _permissionPresets.asStateFlow()
 
-    private val _activePermissionPreset = MutableStateFlow("")
+    private val _activePermissionPreset = MutableStateFlow(preferences.defaultPermissionPreset.value)
     val activePermissionPreset: StateFlow<String> = _activePermissionPreset.asStateFlow()
+    @Volatile private var catalogDefaultPermissionPreset: String = ""
+
+    private fun resolvePreferredPermissionPreset(
+        presets: List<DshPermissionPreset> = _permissionPresets.value
+    ): String {
+        val saved = preferences.defaultPermissionPreset.value.trim()
+        if (saved.isNotEmpty() && (presets.isEmpty() || presets.any { it.id == saved })) return saved
+        val catalogDefault = catalogDefaultPermissionPreset.trim()
+        if (catalogDefault.isNotEmpty() && (presets.isEmpty() || presets.any { it.id == catalogDefault })) return catalogDefault
+        return presets.firstOrNull { it.id == "workspace-write" }?.id
+            ?: presets.firstOrNull()?.id.orEmpty()
+    }
 
     private val _agentPresets = MutableStateFlow<List<DshAgentPreset>>(emptyList())
     val agentPresets: StateFlow<List<DshAgentPreset>> = _agentPresets.asStateFlow()
@@ -560,7 +572,14 @@ class DshBackendService(
         coroutineScope {
             launch {
                 runCatching {
-                    _permissionPresets.value = client.listPermissionPresets()
+                    val (presets, catalogDefault) = client.listPermissionPresetsWithDefault()
+                    _permissionPresets.value = presets
+                    if (!catalogDefault.isNullOrBlank()) catalogDefaultPermissionPreset = catalogDefault
+                    val current = _activePermissionPreset.value
+                    if (current.isBlank() || presets.none { it.id == current }) {
+                        val resolved = resolvePreferredPermissionPreset(presets)
+                        if (resolved.isNotBlank()) _activePermissionPreset.value = resolved
+                    }
                 }.onFailure { Log.w(TAG, "permissionPresets/catalog failed: ${it.message}") }
             }
             launch {
@@ -647,12 +666,13 @@ class DshBackendService(
                 client.selectModel(created.sessionId, provider = provider, model = model, reasoningEffort = effort)
             }.onFailure { Log.w(TAG, "apply initial model $desiredModel failed: ${it.message}") }
         }
-        val defaultPerm = preferences.defaultPermissionPreset.value.trim()
-        if (defaultPerm.isNotEmpty()) {
+        val desiredPerm = _activePermissionPreset.value.trim()
+            .ifEmpty { preferences.defaultPermissionPreset.value.trim() }
+        if (desiredPerm.isNotEmpty()) {
             runCatching {
-                val effective = client.setPermissionPreset(created.sessionId, defaultPerm)
+                val effective = client.setPermissionPreset(created.sessionId, desiredPerm)
                 _activePermissionPreset.value = effective
-            }.onFailure { Log.w(TAG, "apply default permission preset $defaultPerm failed: ${it.message}") }
+            }.onFailure { Log.w(TAG, "apply default permission preset $desiredPerm failed: ${it.message}") }
         }
         selectSession(created.sessionId, initialCwd = effectiveCwd)
         scope.launch { refreshCatalogAndSessions() }
@@ -716,6 +736,7 @@ class DshBackendService(
         _contextState.value = ContextWindowState.EMPTY
         _sessionUsage.value = SessionUsageSummary.EMPTY
         _trajectory.value = DshTrajectorySnapshot()
+        _activePermissionPreset.value = resolvePreferredPermissionPreset()
     }
 
     fun reportError(message: String?) {
@@ -797,27 +818,34 @@ class DshBackendService(
      * DSH's official `permission.defaultPreset` host setting when connected, and immediately
      * switches the currently open live session (if any) so the change takes effect right away.
      */
+    private suspend fun syncHostDefaultPermissionPreset(client: DshRpcClient, preset: String) {
+        if (preset.isBlank()) return
+        runCatching {
+            val permNs = client.describeSettings().firstOrNull { it.ns == "permission" }
+            if (permNs != null) {
+                client.mutateSettings(
+                    ns = "permission",
+                    ops = listOf(DshSettingsOp.Set(listOf("defaultPreset"), JsonPrimitive(preset))),
+                    expectedRevision = permNs.revision
+                )
+            }
+        }.onFailure { Log.w(TAG, "sync permission.defaultPreset=$preset failed: ${it.message}") }
+    }
+
     suspend fun setDefaultPermissionPreset(preset: String): Result<Unit> {
         val trimmed = preset.trim()
         preferences.setDefaultPermissionPreset(trimmed)
+        val activeSid = _currentConversation.value?.id?.takeIf { it.isNotBlank() }
+        if (trimmed.isNotEmpty()) {
+            _activePermissionPreset.value = trimmed
+        } else if (activeSid == null) {
+            _activePermissionPreset.value = resolvePreferredPermissionPreset()
+        }
         val client = rpc ?: return Result.success(Unit)
         return runCatching {
             if (trimmed.isNotEmpty()) {
-                // Sync to official DSH host settings (`permission.defaultPreset`) when supported.
-                runCatching {
-                    val permNs = client.describeSettings().firstOrNull { it.ns == "permission" }
-                    if (permNs != null) {
-                        client.mutateSettings(
-                            ns = "permission",
-                            ops = listOf(DshSettingsOp.Set(listOf("defaultPreset"), JsonPrimitive(trimmed))),
-                            expectedRevision = permNs.revision
-                        )
-                    }
-                }.onFailure { Log.w(TAG, "sync permission.defaultPreset=$trimmed failed: ${it.message}") }
-
-                // Apply immediately to the currently focused live session as well.
-                val activeSid = _currentConversation.value?.id
-                if (!activeSid.isNullOrBlank()) {
+                syncHostDefaultPermissionPreset(client, trimmed)
+                if (activeSid != null) {
                     val effective = client.setPermissionPreset(activeSid, trimmed)
                     _activePermissionPreset.value = effective
                     activeTranscript?.setLocalPermissionPreset(effective)
@@ -827,14 +855,29 @@ class DshBackendService(
         }
     }
 
-    suspend fun setPermissionPreset(preset: String): Result<Unit> = withRpc { client ->
+    suspend fun setPermissionPreset(preset: String): Result<Unit> {
         val trimmed = preset.trim()
-        if (trimmed.isEmpty()) return@withRpc
-        val sessionId = _currentConversation.value?.id ?: createAndSelectSession().getOrThrow()
-        val effective = client.setPermissionPreset(sessionId = sessionId, preset = trimmed)
-        _activePermissionPreset.value = effective
-        if (_currentConversation.value?.id == sessionId) {
-            activeTranscript?.setLocalPermissionPreset(effective)
+        if (trimmed.isEmpty()) return Result.success(Unit)
+        preferences.setDefaultPermissionPreset(trimmed)
+        _activePermissionPreset.value = trimmed
+        val client = rpc ?: return Result.success(Unit)
+        val sessionId = _currentConversation.value?.id?.takeIf { it.isNotBlank() }
+        if (sessionId == null) {
+            // Draft chat: keep local selection without spawning an empty ghost session.
+            syncHostDefaultPermissionPreset(client, trimmed)
+            return Result.success(Unit)
+        }
+        return runCatching {
+            val effective = client.setPermissionPreset(sessionId = sessionId, preset = trimmed)
+            _activePermissionPreset.value = effective
+            if (effective != trimmed) {
+                preferences.setDefaultPermissionPreset(effective)
+            }
+            if (_currentConversation.value?.id == sessionId) {
+                activeTranscript?.setLocalPermissionPreset(effective)
+            }
+            syncHostDefaultPermissionPreset(client, effective)
+            Unit
         }
     }
 
@@ -1064,7 +1107,7 @@ class DshBackendService(
         _queuedMessages.value = emptyList()
         _planModeActive.value = false
         _permissionPresets.value = emptyList()
-        _activePermissionPreset.value = ""
+        _activePermissionPreset.value = preferences.defaultPermissionPreset.value
         _agentPresets.value = emptyList()
         _activeAgentPreset.value = ""
         _planModeActive.value = false

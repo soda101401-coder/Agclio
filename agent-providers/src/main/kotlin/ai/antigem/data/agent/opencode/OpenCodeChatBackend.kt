@@ -309,18 +309,16 @@ class OpenCodeChatBackend(
         }
         val selection = combine(variant, draftVariantChoice) { actual, draftChoice -> actual to draftChoice }
         val controls = combine(chatAgents, agent, chatModelVariants, selection, permission) { agents, activeAgent, variants, selected, permissions ->
-            val (activeVariant, draftChoice) = selected
+            val (activeVariant, _) = selected
             val levels = variants[modelId].orEmpty()
             buildList {
                 add(AgentControl("mode", "模式", activeAgent,
                     agentChoices(agents),
                     category = "mode"))
                 // OpenCode variants may contain arbitrary model parameters, not just reasoning.
-                val draft = store.currentConversation.value?.id?.let { it !in created } == true
-                val inherited = draft && draftChoice == "inherit-model-variant"
                 val reasoningLevels = levels.isNotEmpty() && levels.all { it.lowercase() in setOf("none", "minimal", "low", "medium", "high", "xhigh", "max", "maximum", "ultra") }
                 if (levels.isNotEmpty()) add(AgentControl("reasoning", if (reasoningLevels) "推理" else "模型变体",
-                    if (inherited) activeVariant else activeVariant ?: "default-model-variant",
+                    activeVariant?.takeIf { it in levels } ?: "default-model-variant",
                     listOf(AgentControlChoice("default-model-variant", "默认")) + levels.map { level ->
                         AgentControlChoice(level, level)
                     }, category = if (reasoningLevels) "thought_level" else "model_config",

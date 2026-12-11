@@ -17,6 +17,12 @@ class CodexPreferences(context: Context) {
     /** Reasoning effort ("low", "medium", "high", …); blank = the model's default. */
     val effort: StateFlow<String> = _effort.asStateFlow()
 
+    private val _permissionMode = MutableStateFlow(
+        prefs.getString(KEY_PERMISSION_MODE, "inherit")
+            ?.takeIf { it == "inherit" || it in MODES } ?: "inherit"
+    )
+    /** Remembered permission mode for new chats ("inherit" or one of [MODES]). */
+    val permissionMode: StateFlow<String> = _permissionMode.asStateFlow()
 
     fun setModel(id: String) {
         prefs.edit().putString(KEY_MODEL, id).apply()
@@ -28,10 +34,16 @@ class CodexPreferences(context: Context) {
         _effort.value = effort
     }
 
+    fun setPermissionMode(mode: String) {
+        val clean = mode.takeIf { it == "inherit" || it in MODES } ?: return
+        prefs.edit().putString(KEY_PERMISSION_MODE, clean).apply()
+        _permissionMode.value = clean
+    }
 
     companion object {
         private const val KEY_MODEL = "model"
         private const val KEY_EFFORT = "effort"
+        private const val KEY_PERMISSION_MODE = "permission_mode"
 
         /** Reads the project; asks before any change or command that needs more. */
         const val MODE_READ_ONLY = "read-only"

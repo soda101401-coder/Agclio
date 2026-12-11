@@ -306,7 +306,11 @@ class CodexChatBackend(
         val reasoning = combine(efforts, effort, selectedModelId) { choices, selected, activeModel ->
             val advertised = choices.takeIf { activeModel == modelId }.orEmpty()
             val descriptions = modelEffortDescriptions[modelId].orEmpty()
-            AgentControl("reasoning", "推理", selected.takeIf { it in advertised }, advertised.map { e ->
+            val resolvedEffort = selected.takeIf { it in advertised }
+                ?: prefs.effort.value.takeIf { it in advertised }
+                ?: modelDefaultEffort[modelId]?.takeIf { it in advertised }
+                ?: advertised.firstOrNull()
+            AgentControl("reasoning", "推理", resolvedEffort, advertised.map { e ->
                 AgentControlChoice(e, when {
                     e.equals("medium", true) -> "Med"
                     e.equals("xhigh", true) -> "XHigh"
@@ -1138,13 +1142,15 @@ class CodexChatBackend(
         }
     }
 
-    /** The effort list of the selected model; an effort it does not support falls back to its default. */
+    /** The effort list of the selected model; blank or unsupported effort falls back to saved/default. */
     private fun syncEfforts() {
         val model = _selectedModelId.value
         val list = modelEfforts[model].orEmpty()
         _efforts.value = list
-        if (model in modelEfforts && _effort.value.isNotBlank() && _effort.value !in list) {
-            _effort.value = modelDefaultEffort[model]?.takeIf { it in list }.orEmpty()
+        if (model in modelEfforts && list.isNotEmpty() && (_effort.value.isBlank() || _effort.value !in list)) {
+            _effort.value = prefs.effort.value.takeIf { it in list }
+                ?: modelDefaultEffort[model]?.takeIf { it in list }
+                ?: list.first()
         }
     }
 
@@ -1264,7 +1270,6 @@ class CodexChatBackend(
     // ------------------------------------------------------------------ AgentChatBackend
 
     override fun startNewChat() {
-        requestedPermission.value = "inherit"
         _effectivePermission.value = null
         _nativeServiceTierChoice.value = null
         val id = "codex-new-" + UUID.randomUUID()
@@ -1274,10 +1279,21 @@ class CodexChatBackend(
             ?: draftCatalog.firstOrNull { it.isDefault }?.id.orEmpty()
         _effort.value = prefs.effort.value.takeIf { _selectedModelId.value.isNotBlank() }.orEmpty()
         syncEfforts()
-        store.currentConversation.value = Conversation(
+        val draftConv = Conversation(
             id = id, title = "New Chat", modelId = _selectedModelId.value, sessionId = id,
             workspaceUri = defaultWorkspaceUri(), agent = AgentKind.CODEX
         )
+        val savedPermission = prefs.permissionMode.value
+        val restoredPermission = if (savedPermission in CodexPreferences.MODES) {
+            runCatching { permissionScope(draftConv) }.getOrNull()?.let { scope ->
+                sessionPermissionChoices[id] = ScopedNativePermission(savedPermission, scope)
+                savedPermission
+            } ?: "inherit"
+        } else {
+            "inherit"
+        }
+        requestedPermission.value = restoredPermission
+        store.currentConversation.value = draftConv
         _planMode.value = null
         submittedControls = controlRevisions()
         wantedId = id
@@ -2148,8 +2164,7 @@ class CodexChatBackend(
     fun selectEffort(effort: String) {
         effortSelectionRevision.incrementAndGet()
         _effort.value = effort
-        val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
-        if (current == null || current.id !in created) prefs.setEffort(effort)
+        prefs.setEffort(effort)
     }
 
     /** Reasoning efforts [modelId] supports (empty until the models are loaded). */
@@ -2227,6 +2242,7 @@ class CodexChatBackend(
         if (mode == "inherit") sessionPermissionChoices.remove(conv.id)
         else if (mode in CodexPreferences.MODES) sessionPermissionChoices[conv.id] = ScopedNativePermission(mode, permissionScope(conv))
         else return
+        prefs.setPermissionMode(mode)
         permissionSelectionRevision.incrementAndGet()
         requestedPermission.value = mode
     }

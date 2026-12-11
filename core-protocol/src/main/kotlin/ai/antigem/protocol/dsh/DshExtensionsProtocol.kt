@@ -387,6 +387,12 @@ object DshExtensionsProtocol {
         }
     }
 
+    fun decodeDefaultPermissionPreset(element: JsonElement): String? {
+        val obj = element as? JsonObject ?: return null
+        return (obj.str("defaultPreset") ?: obj.str("default") ?: obj.str("currentValue"))
+            ?.trim()?.takeIf { it.isNotBlank() }
+    }
+
     fun decodePermissionPresets(element: JsonElement): List<DshPermissionPreset> {
         val arr = when (element) {
             is JsonArray -> element

@@ -440,6 +440,9 @@ class DshChatBackend(
             }
             if (permPresets.isNotEmpty()) {
                 val active = activePerm.takeIf { id -> permPresets.any { it.id == id } }
+                    ?: defaultPermissionPreset.value.takeIf { id -> permPresets.any { it.id == id } }
+                    ?: permPresets.firstOrNull { it.id == "workspace-write" }?.id
+                    ?: permPresets.firstOrNull()?.id
                 controls += AgentControl(
                     id = "permission_preset",
                     label = "权限",
@@ -456,6 +459,8 @@ class DshChatBackend(
             }
             if (aPresets.size > 1) {
                 val active = activeAgent.takeIf { id -> aPresets.any { it.id == id } }
+                    ?: aPresets.firstOrNull { it.isDefault }?.id
+                    ?: aPresets.firstOrNull()?.id
                 controls += AgentControl(
                     id = "agent_preset",
                     label = "预设",
