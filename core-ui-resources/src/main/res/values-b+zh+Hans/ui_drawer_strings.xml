@@ -57,4 +57,13 @@
     <string name="chat_history_drawer_files">文件</string>
     <string name="chat_history_drawer_history_title">对话</string>
     <string name="chat_history_drawer_no_workspace">无工作区</string>
+    <string name="chat_history_drawer_workspaces">工作区</string>
+    <string name="chat_history_drawer_conversation_count">%1$d 条对话</string>
+    <string name="chat_history_drawer_expand_all">全部展开</string>
+    <string name="chat_history_drawer_view_all">查看全部 %1$d 条对话</string>
+    <string name="chat_history_drawer_archive_short">归档</string>
+    <string name="chat_history_drawer_archived_title">已归档</string>
+    <string name="chat_history_drawer_back_to_chats">返回对话</string>
+    <string name="chat_history_drawer_collapse_workspaces">全部收起</string>
+    <string name="chat_history_drawer_back_to_workspaces">返回工作区</string>
 </resources>

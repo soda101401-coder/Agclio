@@ -53,8 +53,11 @@ class HistoryTreeTest {
 
     @Test fun olderSelectedConversationStaysVisibleInPreview() {
         val chats = (1..9).map { Conversation(id = it.toString()) }
-        assertEquals(chats.take(5), historyPreviewChats(chats, null, false))
-        assertEquals(chats.take(5) + chats.last(), historyPreviewChats(chats, "9", false))
+        assertEquals(chats.take(3), historyPreviewChats(chats, null, false))
+        assertEquals(chats.take(3) + chats.last(), historyPreviewChats(chats, "9", false))
         assertEquals(chats, historyPreviewChats(chats, "9", true))
+        assertEquals(chats.take(3), historyPreviewChats(chats, "2", false))
+        assertEquals(chats.take(3), historyPreviewChats(chats, "another-workspace", false))
+        assertEquals(chats.take(2), historyPreviewChats(chats.take(2), null, false))
     }
 }

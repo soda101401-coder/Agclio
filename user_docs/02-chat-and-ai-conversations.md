@@ -31,15 +31,16 @@ Open the **Chat History Drawer** to find and resume conversations. Workspace gro
 **Saved chats** in **Settings → Chat → Agent memory & history** are a separate legacy archive for reading, editing, or exporting older records. They are not another list of resumable conversations. To import an OpenCode JSON session exported by OpenCode, use **Import OpenCode session** in OpenCode settings instead. See the [settings reference](13-settings-reference.md#4-chat-history-context-and-instructions).
 
 - **New Chat**: Starts a clean conversation with a fresh context.
-- **Search Conversations**: The search input field displays the placeholder **"Search by title, topic, or model..."**. Filter chips include **"All"**, agent chips, and workspace tags.
+- **Search Conversations**: Use the existing search button at the top of the drawer. The search field expands in place; the Agent selector filters conversations by provider.
 - **Active CLI Process Dialog**:
   - When a chat has a live Antigravity CLI process active in the background, a green status pill appears. Tapping it opens the **Active CLI Process** dialog:
     - *"A live Antigravity CLI process is running in the background for this chat:"*
     - Details displayed: **PID: <pid>**, **Model: <model>**, **Uptime: <n>s**, and state **"RUNNING"**.
     - Buttons: **Terminate & Free RAM** (shows confirmation *"Terminate this instance to immediately free RAM?"*) and **Keep Running**.
-- **Conversation List**: Past chats are grouped into chronological categories: **"Today"**, **"Past 7d"**, and **"Past 30d"**.
-  - Empty states: *"No chats in this category."* (when a date section is empty) or *"No chats found matching \"...\""* (when search yields no matches).
-  - You can also toggle **Group by Workspace** to organize chats by project directory.
+- **Conversation List**: With **Group by Workspace** enabled, each workspace is a card showing its conversation count and the most recent three root conversations (plus the selected conversation if needed).
+  - Tap a workspace header to expand or collapse its preview. Use **Expand all / Collapse all** beside **Workspaces** to control all previews.
+  - Tap **View all conversations** to open the full workspace history without expanding the entire main list. Return with the back button.
+  - Use **Archive** beside the conversation title to browse archived chats. The Agent selector filters both normal and archived conversations.
 - **Conversation Overflow Menu (⋮)**:
   - **Fork Conversation**: Branches the conversation from that exact point, allowing you to try an alternative approach without losing earlier history.
   - **Rename chat**: Opens a dialog to edit the conversation title.

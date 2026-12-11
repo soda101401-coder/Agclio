@@ -21,7 +21,6 @@ import ai.antigem.ui.components.BrandLogo
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.BrandMarks
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.Role
@@ -74,6 +73,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Brush
@@ -84,6 +84,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
@@ -114,6 +115,7 @@ import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsPillSearchField
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.designsystem.dsObjectItemMotion
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.dsHighContrastFill
@@ -129,6 +131,7 @@ import java.util.*
 /** Group key of the pinned chats when grouping by workspace (can't clash with a folder name). */
 private const val PINNED_GROUP = "\u0000pinned"
 private const val NO_WORKSPACE_GROUP = "\u0000no_workspace"
+private const val HISTORY_PREVIEW_LIMIT = 3
 
 internal fun historyWorkspaceKey(conv: Conversation, pinnedIds: Set<String>): String = when {
     conv.id in pinnedIds -> PINNED_GROUP
@@ -191,9 +194,9 @@ internal fun historyAncestorIds(conversations: List<Conversation>, selectedId: S
 
 internal fun historyPreviewChats(chats: List<Conversation>, selectedRootId: String?, showAll: Boolean): List<Conversation> {
     if (showAll) return chats
-    if (chats.size <= 5) return chats
-    val recent = chats.take(5)
-    return recent + listOfNotNull(chats.subList(5, chats.size).firstOrNull { it.id == selectedRootId })
+    if (chats.size <= HISTORY_PREVIEW_LIMIT) return chats
+    val recent = chats.take(HISTORY_PREVIEW_LIMIT)
+    return recent + listOfNotNull(chats.drop(HISTORY_PREVIEW_LIMIT).firstOrNull { it.id == selectedRootId })
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -379,13 +382,16 @@ fun ChatHistoryDrawer(
     val duplicateLabels = remember(groupLabels) {
         groupLabels.values.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
     }
-    var manualOpenGroups by remember(isOpen, agentFilter, showArchived, teamsOnly, searchQuery, groupByWorkspace) {
+    var manualOpenGroups by remember(isOpen, showArchived, teamsOnly, groupByWorkspace) {
         mutableStateOf<Set<String>?>(null)
     }
-    var expandedGroups by remember(isOpen, agentFilter, showArchived, teamsOnly, searchQuery, groupByWorkspace) {
-        mutableStateOf(setOf<String>())
-    }
     val openGroups = manualOpenGroups ?: setOfNotNull(historyDefaultGroup(grouped.keys))
+    var workspaceHistory by remember(isOpen, groupByWorkspace, showArchived, teamsOnly) {
+        mutableStateOf<Pair<String, String>?>(null)
+    }
+    var workspaceListPosition by remember(isOpen, groupByWorkspace, showArchived, teamsOnly) {
+        mutableStateOf<Pair<Int, Int>?>(null)
+    }
     LaunchedEffect(currentConversationId, selectedAncestors) {
         expandedParentIds = expandedParentIds + selectedAncestors
     }
@@ -487,6 +493,22 @@ fun ChatHistoryDrawer(
 
     LaunchedEffect(isOpen, searchQuery, agentFilter, teamsOnly, showArchived, groupByWorkspace) {
         if (isOpen && listState.firstVisibleItemIndex > 0) listState.scrollToItem(1)
+    }
+    LaunchedEffect(workspaceHistory) {
+        if (workspaceHistory != null) {
+            listState.scrollToItem(1)
+        } else if (workspaceListPosition != null) {
+            val (index, offset) = workspaceListPosition!!
+            workspaceListPosition = null
+            listState.scrollToItem(index, offset)
+        }
+    }
+    // The existing drawer search remains global, including when opened from a workspace.
+    LaunchedEffect(searchActive) {
+        if (searchActive && workspaceHistory != null) {
+            workspaceListPosition = null
+            workspaceHistory = null
+        }
     }
 
     if (instanceToTerminate != null) {
@@ -593,8 +615,11 @@ fun ChatHistoryDrawer(
     BackHandler(enabled = isOpen && !searchActive && teamsOnly) {
         if (selectedTeamId != null) selectedTeamId = null else teamsOnly = false
     }
+    BackHandler(enabled = isOpen && !searchActive && !teamsOnly && workspaceHistory != null) {
+        workspaceHistory = null
+    }
     val drawerBackProgress = rememberAppPredictiveBackProgress(
-        enabled = isOpen && !searchActive && !teamsOnly,
+        enabled = isOpen && !searchActive && !teamsOnly && workspaceHistory == null,
         holdOffscreenAfterCommit = true
     ) { previewed ->
         scope.launch {
@@ -782,35 +807,41 @@ fun ChatHistoryDrawer(
                                     if (selectedTeamId != null) selectedTeamId = null else teamsOnly = false
                                 })
                             }
+                            if (workspaceHistory != null && !teamsOnly) {
+                                DsIconButton(DsRoundedIcons.Back, stringResource(R.string.chat_history_drawer_back_to_workspaces), onClick = {
+                                    workspaceHistory = null
+                                })
+                            }
                             Text(
                                 if (teamsOnly) selectedTeam?.root?.title ?: stringResource(R.string.chat_history_drawer_team)
-                                else stringResource(if (showArchived) R.string.main_ui_show_archived_chats else R.string.chat_history_drawer_history_title),
+                                else workspaceHistory?.second ?: stringResource(
+                                    if (showArchived) R.string.chat_history_drawer_archived_title else R.string.chat_history_drawer_history_title
+                                ),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = colors.onSurface,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (!teamsOnly && !searching &&
-                                (expandedParentIds.isNotEmpty() || (groupByWorkspace && grouped.keys.any { it in openGroups }))) {
+                            if (!teamsOnly && !searching && !groupByWorkspace && expandedParentIds.isNotEmpty()) {
                                 DsIconButton(DsRoundedIcons.Up, stringResource(R.string.chat_history_drawer_collapse_all), onClick = {
                                     expandedParentIds = emptySet()
-                                    manualOpenGroups = emptySet()
-                                    expandedGroups = emptySet()
                                 })
                             }
-                            if (!teamsOnly) DrawerFilter(
-                                stringResource(if (showArchived) R.string.main_ui_show_chats else R.string.main_ui_show_archived_chats),
-                                showArchived,
-                                {
-                                    teamsOnly = false
-                                    agentFilter = null
-                                    onToggleShowArchived(!showArchived)
-                                }
-                            ) {
-                                Icon(if (showArchived) DsRoundedIcons.Unarchive else DsRoundedIcons.Archive,
-                                    null, Modifier.size(19.dp),
-                                    tint = if (showArchived) dsOnHighContrastFill() else colors.onSurfaceVariant)
+                            if (!teamsOnly) {
+                                DsButton(
+                                    text = stringResource(if (showArchived) R.string.chat_history_drawer_back_to_chats else R.string.chat_history_drawer_archive_short),
+                                    leadingIcon = if (showArchived) DsRoundedIcons.Unarchive else DsRoundedIcons.Archive,
+                                    kind = DsButtonKind.TEXT,
+                                    minHeight = AgclioDesign.sizes.touchTarget,
+                                    contentColor = colors.onSurfaceVariant,
+                                    onClick = {
+                                        workspaceHistory = null
+                                        workspaceListPosition = null
+                                        teamsOnly = false
+                                        onToggleShowArchived(!showArchived)
+                                    }
+                                )
                             }
                         }
                         if (!teamsOnly) {
@@ -824,14 +855,13 @@ fun ChatHistoryDrawer(
                                 )
                             }
                         }
-                        val selectedFilterIndex = if (showArchived || teamsOnly) -1
+                        val selectedFilterIndex = if (teamsOnly) -1
                             else filterAgents.indexOfFirst { it == agentFilter }
                         ai.antigem.ui.designsystem.DsSlidingSelector(
                             options = filterOptions,
                             selected = selectedFilterIndex,
                             onSelect = { index ->
                                 val agent = filterAgents.getOrNull(index)
-                                if (showArchived) onToggleShowArchived(false)
                                 teamsOnly = false
                                 agentFilter = agent
                             },
@@ -853,6 +883,35 @@ fun ChatHistoryDrawer(
                                 )
                             }
                         }
+                        }
+                        if (!teamsOnly && groupByWorkspace && (grouped.isNotEmpty() || workspaceHistory != null)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.sm),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val detail = workspaceHistory
+                                Text(
+                                    text = if (detail == null) stringResource(R.string.chat_history_drawer_workspaces)
+                                    else stringResource(R.string.chat_history_drawer_conversation_count, grouped[detail.first]?.size ?: 0),
+                                    style = AgclioDesign.typography.sectionTitle,
+                                    color = colors.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (detail == null && !searching) {
+                                    val anyOpen = grouped.keys.any { it in openGroups }
+                                    DsButton(
+                                        text = stringResource(if (anyOpen) R.string.chat_history_drawer_collapse_workspaces else R.string.chat_history_drawer_expand_all),
+                                        leadingIcon = if (anyOpen) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                                        kind = DsButtonKind.TEXT,
+                                        minHeight = AgclioDesign.sizes.touchTarget,
+                                        contentColor = colors.onSurfaceVariant,
+                                        onClick = {
+                                            manualOpenGroups = if (anyOpen) emptySet() else grouped.keys.toSet()
+                                            if (anyOpen) expandedParentIds = emptySet()
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -955,7 +1014,20 @@ fun ChatHistoryDrawer(
                         }
                     }
                 } else {
-                    if (!groupByWorkspace) {
+                    if (workspaceHistory != null && groupByWorkspace) {
+                        val detailChats = grouped[workspaceHistory!!.first].orEmpty()
+                        if (detailChats.isEmpty()) {
+                            item("workspace-history-empty") {
+                                DsEmptyState(
+                                    icon = DsIconKind.Chat.vector,
+                                    title = stringResource(R.string.chat_history_drawer_no_recent_chats)
+                                )
+                            }
+                        } else {
+                            val detailTree = buildVisibleChatTree(detailChats, subagentsByParent, visibleExpandedParents)
+                            items(detailTree, key = { it.conv.id }) { item -> historyRow(item) }
+                        }
+                    } else if (!groupByWorkspace) {
                         val visibleTree =
                             buildVisibleChatTree(topLevelChats, subagentsByParent, visibleExpandedParents)
                         val firstPinnedId = visibleTree.firstOrNull {
@@ -974,7 +1046,8 @@ fun ChatHistoryDrawer(
                     } else {
                         grouped.forEach { (groupName, chats) ->
                             val isOpenGroup = searching || groupName in openGroups
-                            val showAll = searching || groupName in expandedGroups
+                            val displayChats = historyPreviewChats(chats, selectedRootId, searching)
+                            val hasMore = !searching && displayChats.size < chats.size
                             val label = groupLabels.getValue(groupName)
                             val description = historyWorkspaceDescription(groupName, chats.first())
                             val disambiguation = if (label in duplicateLabels) {
@@ -1007,10 +1080,16 @@ fun ChatHistoryDrawer(
                                     label = "ws_swipe_offset"
                                 )
                                 Box(
-                                    modifier = Modifier
+                                    modifier = dsObjectItemMotion()
                                         .fillMaxWidth()
-                                        .padding(top = 4.dp)
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .padding(top = AgclioDesign.spacing.listItemGap)
+                                        .clip(RoundedCornerShape(
+                                            topStart = AgclioDesign.radii.cardGroup,
+                                            topEnd = AgclioDesign.radii.cardGroup,
+                                            bottomStart = if (isOpenGroup) 0.dp else AgclioDesign.radii.cardGroup,
+                                            bottomEnd = if (isOpenGroup) 0.dp else AgclioDesign.radii.cardGroup
+                                        ))
+                                        .background(card)
                                 ) {
                                     if (canSwipe && animatedOffsetPx < -2f) {
                                         Row(
@@ -1064,8 +1143,7 @@ fun ChatHistoryDrawer(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .offset { IntOffset(animatedOffsetPx.roundToInt(), 0) }
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(canvas)
+                                            .background(card)
                                             .then(
                                                 if (canSwipe) {
                                                     Modifier.pointerInput(groupName, revealWidthPx) {
@@ -1107,34 +1185,34 @@ fun ChatHistoryDrawer(
                                                     }
                                                 } else null
                                             )
-                                            .heightIn(min = 52.dp)
-                                            .padding(start = 6.dp, end = if (localWorkspacePath != null && onOpenProjectInstructions != null) 2.dp else 8.dp, top = 4.dp, bottom = 4.dp),
+                                            .heightIn(min = AgclioDesign.sizes.listRow)
+                                            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
                                     ) {
-                                        Icon(
-                                            if (isOpenGroup) DsRoundedIcons.Down else DsRoundedIcons.Right,
-                                            stringResource(if (isOpenGroup) R.string.chat_history_drawer_collapse_group else R.string.chat_history_drawer_expand_group),
-                                            tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp)
-                                        )
                                         Icon(
                                             imageVector = when (groupName) {
                                                 PINNED_GROUP -> DsRoundedIcons.Pin
                                                 NO_WORKSPACE_GROUP -> DsRoundedIcons.FolderOff
-                                                else -> DsRoundedIcons.FolderOpen
+                                                else -> if (isOpenGroup) DsRoundedIcons.FolderOpen else DsRoundedIcons.Folder
                                             },
                                             contentDescription = null,
                                             tint = colors.onSurfaceVariant,
-                                            modifier = Modifier.size(19.dp)
+                                            modifier = Modifier.size(AgclioDesign.iconSizes.lg)
                                         )
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                             Text(
                                                 name,
-                                                style = MaterialTheme.typography.bodyMedium,
+                                                style = AgclioDesign.typography.rowTitle,
                                                 fontWeight = FontWeight.Medium,
                                                 color = colors.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                stringResource(R.string.chat_history_drawer_conversation_count, chats.size),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.onSurfaceVariant
                                             )
                                             if (disambiguation != null) {
                                                 Text(
@@ -1146,60 +1224,74 @@ fun ChatHistoryDrawer(
                                                 )
                                             }
                                         }
-                                        Text(
-                                            chats.size.toString(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.onSurfaceVariant
+                                        val rotation by AppMotion.disclosureRotation(isOpenGroup)
+                                        Icon(
+                                            DsRoundedIcons.Right,
+                                            stringResource(if (isOpenGroup) R.string.chat_history_drawer_collapse_group else R.string.chat_history_drawer_expand_group),
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(AgclioDesign.iconSizes.sm)
+                                                .rotate(if (LocalLayoutDirection.current == LayoutDirection.Rtl) -rotation else rotation)
                                         )
-                                        if (localWorkspacePath != null && onOpenProjectInstructions != null) {
-                                            DsIconButton(
-                                                icon = DsRoundedIcons.More,
-                                                label = projectInstructionsLabel,
-                                                onClick = {
-                                                    swipedWorkspaceKey = null
-                                                    onOpenProjectInstructions(localWorkspacePath)
-                                                },
-                                                tint = colors.onSurfaceVariant
-                                            )
-                                        }
+                                    }
+                                    if (isOpenGroup) {
+                                        DsHairlineDivider(Modifier.align(Alignment.BottomCenter)
+                                            .padding(horizontal = AgclioDesign.spacing.md))
                                     }
                                 }
                             }
 
                             if (!isOpenGroup) return@forEach
 
-                            val displayChats = historyPreviewChats(chats, selectedRootId, showAll)
                             val groupTree =
                                 buildVisibleChatTree(displayChats, subagentsByParent, visibleExpandedParents)
                             items(groupTree, key = { it.conv.id }) { item ->
-                                historyRow(item)
+                                val last = !hasMore && item.conv.id == groupTree.lastOrNull()?.conv?.id
+                                Box(
+                                    dsObjectItemMotion().fillMaxWidth()
+                                        .then(if (last) Modifier.clip(RoundedCornerShape(
+                                            bottomStart = AgclioDesign.radii.cardGroup,
+                                            bottomEnd = AgclioDesign.radii.cardGroup
+                                        )) else Modifier)
+                                        .background(card)
+                                        .padding(horizontal = AgclioDesign.spacing.sm)
+                                        .padding(top = AgclioDesign.spacing.xxs)
+                                        .padding(bottom = if (last) AgclioDesign.spacing.sm else 0.dp)
+                                ) {
+                                    historyRow(item)
+                                }
                             }
-
-                            val hiddenCount = chats.size - displayChats.size
-                            if (!searching && (hiddenCount > 0 || showAll && chats.size > 5)) {
+                            if (hasMore) {
                                 item(key = "more_$groupName") {
+                                    val name = when (groupName) {
+                                        PINNED_GROUP -> stringResource(R.string.upgrade_201_chat_pinned)
+                                        NO_WORKSPACE_GROUP -> stringResource(R.string.chat_history_drawer_no_workspace)
+                                        else -> label
+                                    }
                                     Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.fillMaxWidth()
-                                            .padding(start = 24.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                                        modifier = dsObjectItemMotion().fillMaxWidth()
+                                            .clip(RoundedCornerShape(
+                                                bottomStart = AgclioDesign.radii.cardGroup,
+                                                bottomEnd = AgclioDesign.radii.cardGroup
+                                            ))
+                                            .background(card)
                                             .clickable {
-                                                expandedGroups = if (showAll) expandedGroups - groupName
-                                                    else expandedGroups + groupName
+                                                workspaceListPosition = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                                                workspaceHistory = groupName to name
                                             }
-                                            .heightIn(min = 36.dp)
-                                            .padding(horizontal = 6.dp)
+                                            .heightIn(min = AgclioDesign.sizes.touchTarget)
+                                            .padding(horizontal = AgclioDesign.spacing.md),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            if (showAll) DsRoundedIcons.Up else DsRoundedIcons.Down,
-                                            null, tint = colors.onSurfaceVariant, modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
                                         Text(
-                                            if (showAll) stringResource(R.string.chat_history_drawer_show_less)
-                                            else stringResource(R.string.chat_history_drawer_show_more, hiddenCount.toString()),
+                                            stringResource(R.string.chat_history_drawer_view_all, chats.size),
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = colors.onSurfaceVariant
+                                            color = colors.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Icon(
+                                            DsRoundedIcons.Forward, null,
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(AgclioDesign.iconSizes.sm)
                                         )
                                     }
                                 }
@@ -1301,21 +1393,6 @@ private fun HistorySearch(
         modifier = modifier,
         onSearch = onSearch
     )
-}
-
-@Composable
-private fun DrawerFilter(label: String, selected: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
-    Box(
-        Modifier.size(42.dp).clip(CircleShape)
-            .selectable(selected, role = Role.Tab, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            Modifier.size(34.dp).background(if (selected) dsHighContrastFill() else Color.Transparent, CircleShape),
-            contentAlignment = Alignment.Center
-        ) { icon() }
-    }
 }
 
 @Composable
@@ -1456,7 +1533,7 @@ private fun ChatHistoryItemRow(
                 }
             }
             .padding(start = startPadding)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(AgclioDesign.radii.md))
             .background(
                 if (isSelected || menuExpanded) dsSoftSelectedFill()
                 else Color.Transparent
@@ -1468,8 +1545,8 @@ private fun ChatHistoryItemRow(
                     { if (pendingMenuAction == null) menuExpanded = true }
                 }
             )
-            .heightIn(min = 44.dp)
-            .padding(horizontal = 4.dp),
+            .heightIn(min = AgclioDesign.sizes.touchTarget)
+            .padding(horizontal = AgclioDesign.spacing.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Chevron and title have independent actions; leaf rows need no chevron slot.
