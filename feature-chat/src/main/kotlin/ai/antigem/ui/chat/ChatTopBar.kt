@@ -113,6 +113,8 @@ internal fun ChatTopBar(
     onOpenChatTelemetry: () -> Unit,
     sessionStatsOpen: Boolean,
     onDismissSessionStats: () -> Unit,
+    focusTelemetryMessage: ChatMessage? = null,
+    onViewRawPayload: ((String) -> Unit)? = null,
     showTopContext: Boolean = false,
     longPressOpensModel: Boolean = false,
     onOpenModelPicker: () -> Unit = {},
@@ -934,67 +936,93 @@ internal fun ChatTopBar(
                         )
                     }
                 }
-                    DsAnchoredPopup(
-                        expanded = sessionStatsOpen,
-                        onDismissRequest = onDismissSessionStats,
-                        maxMenuWidth = 380.dp,
-                        belowAnchor = true
-                    ) {
-                        onOpenNativeReview?.let { open ->
-                            ai.antigem.ui.designsystem.DsSettingsRow(title = "原生会话变更",
-                                icon = DsRoundedIcons.Diff, showChevron = true, onClick = {
-                                    onDismissSessionStats()
-                                    open()
-                                })
-                        }
-                        onOpenNativeTerminals?.let { open ->
-                            ai.antigem.ui.designsystem.DsSettingsRow(title = "原生终端",
-                                icon = DsRoundedIcons.Terminal, showChevron = true, onClick = {
-                                    onDismissSessionStats()
-                                    open()
-                                })
-                        }
-                        ChatTelemetryContent(
-                            conversation = currentConv,
-                            messages = messages,
-                            onDismiss = onDismissSessionStats,
-                            contextState = contextState,
-                            sessionUsage = sessionUsage,
-                            reportedUsage = reportedUsage,
-                            nativeContextActions = when {
-                                currentConv?.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
-                                    !isPaseoChat && currentConv.acpProvider == null &&
-                                    !currentConv.readOnly && !currentConv.isCloud && !currentConv.sessionId.isNullOrBlank() -> {
-                                    { ai.antigem.ui.opencode.OpenCodeNativeContextActions(viewModel.openCodeBackend, currentConv.id) }
-                                }
-                                // 空对话不提供压缩：此时没有 sessionId，执行命令会先创建一个空会话，
-                                // 宿主随即以「会话没有消息」拒绝，留下一个被选中的空会话。
-                                currentConv != null && messages.isNotEmpty() &&
-                                    !currentConv.readOnly && !isPaseoChat &&
-                                    (currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX ||
-                                        currentConv.agent == ai.antigem.domain.model.AgentKind.CLAUDE ||
-                                        currentConv.agent == ai.antigem.domain.model.AgentKind.DSH) -> {
-                                    {
-                                        Spacer(Modifier.height(8.dp))
-                                        ai.antigem.ui.designsystem.DsButton(
-                                            text = if (contextState.isCompacting) "正在压缩上下文…" else "压缩上下文 (/compact)",
-                                            kind = ai.antigem.ui.designsystem.DsButtonKind.OUTLINE,
-                                            enabled = !contextState.isCompacting,
-                                            size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            onClick = {
-                                                onDismissSessionStats()
-                                                viewModel.sendMessage("/compact")
-                                            }
-                                        )
+                    if (sessionStatsOpen) {
+                        val nativeHeaderActions: (@Composable () -> Unit)? = if (onOpenNativeReview != null || onOpenNativeTerminals != null) {
+                            {
+                                ai.antigem.ui.designsystem.DsGroupedCard {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        onOpenNativeReview?.let { open ->
+                                            ai.antigem.ui.designsystem.DsSettingsRow(
+                                                title = "原生会话变更",
+                                                icon = DsRoundedIcons.Diff,
+                                                showChevron = true,
+                                                onClick = {
+                                                    onDismissSessionStats()
+                                                    open()
+                                                }
+                                            )
+                                        }
+                                        if (onOpenNativeReview != null && onOpenNativeTerminals != null) {
+                                            ai.antigem.ui.designsystem.DsInsetDivider()
+                                        }
+                                        onOpenNativeTerminals?.let { open ->
+                                            ai.antigem.ui.designsystem.DsSettingsRow(
+                                                title = "原生终端",
+                                                icon = DsRoundedIcons.Terminal,
+                                                showChevron = true,
+                                                onClick = {
+                                                    onDismissSessionStats()
+                                                    open()
+                                                }
+                                            )
+                                        }
                                     }
                                 }
-                                else -> null
-                            },
-                            activeTurnUsage = remember(messages) {
-                                messages.lastOrNull { it.role == MessageRole.ASSISTANT && it.turnUsage != null }?.turnUsage
                             }
-                        )
+                        } else null
+
+                        ai.antigem.ui.designsystem.DsContentDialog(onDismiss = onDismissSessionStats) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                ChatTelemetryContent(
+                                    conversation = currentConv,
+                                    messages = messages,
+                                    onDismiss = onDismissSessionStats,
+                                    contextState = contextState,
+                                    sessionUsage = sessionUsage,
+                                    reportedUsage = reportedUsage,
+                                    headerActions = nativeHeaderActions,
+                                    focusMessage = focusTelemetryMessage,
+                                    onViewRawPayload = onViewRawPayload,
+                                    nativeContextActions = when {
+                                        currentConv?.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
+                                            !isPaseoChat && currentConv.acpProvider == null &&
+                                            !currentConv.readOnly && !currentConv.isCloud && !currentConv.sessionId.isNullOrBlank() -> {
+                                            { ai.antigem.ui.opencode.OpenCodeNativeContextActions(viewModel.openCodeBackend, currentConv.id) }
+                                        }
+                                        // 空对话不提供压缩：此时没有 sessionId，执行命令会先创建一个空会话，
+                                        // 宿主随即以「会话没有消息」拒绝，留下一个被选中的空会话。
+                                        currentConv != null && messages.isNotEmpty() &&
+                                            !currentConv.readOnly && !isPaseoChat &&
+                                            (currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX ||
+                                                currentConv.agent == ai.antigem.domain.model.AgentKind.CLAUDE ||
+                                                currentConv.agent == ai.antigem.domain.model.AgentKind.DSH) -> {
+                                            {
+                                                Spacer(Modifier.height(6.dp))
+                                                ai.antigem.ui.designsystem.DsButton(
+                                                    text = if (contextState.isCompacting) "正在压缩上下文…" else "压缩上下文 (/compact)",
+                                                    kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY,
+                                                    enabled = !contextState.isCompacting,
+                                                    size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    onClick = {
+                                                        onDismissSessionStats()
+                                                        viewModel.sendMessage("/compact")
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        else -> null
+                                    },
+                                    activeTurnUsage = remember(messages) {
+                                        messages.lastOrNull { it.role == MessageRole.ASSISTANT && it.turnUsage != null }?.turnUsage
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             },

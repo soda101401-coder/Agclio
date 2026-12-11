@@ -7,9 +7,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * Fixed header and optional footer around a bounded content area. Use the host's original
@@ -41,10 +43,29 @@ fun DsMetricTile(label: String, value: String, modifier: Modifier = Modifier, de
         shape = RoundedCornerShape(AntiGemDesign.radii.md)) {
         Column(Modifier.padding(AntiGemDesign.spacing.md),
             verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold))
-            if (!detail.isNullOrBlank()) Text(detail, style = AntiGemDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!detail.isNullOrBlank()) {
+                Text(
+                    text = detail,
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -59,10 +80,27 @@ fun DsMetricBar(
     tone: DsStatusTone = DsStatusTone.NEUTRAL
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-            Text(label, Modifier.weight(1f), style = AntiGemDesign.typography.rowSubtitle)
-            Text(value, style = AntiGemDesign.typography.rowSubtitle.copy(fontFeatureSettings = "tnum"),
-                color = if (tone == DsStatusTone.NEUTRAL) MaterialTheme.colorScheme.onSurface else dsStatusContentColor(tone))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        ) {
+            Text(
+                text = label,
+                modifier = Modifier.weight(1f),
+                style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = AntiGemDesign.typography.rowSubtitle.copy(fontFeatureSettings = "tnum"),
+                color = if (tone == DsStatusTone.NEUTRAL) MaterialTheme.colorScheme.onSurface else dsStatusContentColor(tone),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         if (fraction != null && fraction.isFinite() && fraction in 0f..1f) DsProgress(fraction, tone = tone)
     }

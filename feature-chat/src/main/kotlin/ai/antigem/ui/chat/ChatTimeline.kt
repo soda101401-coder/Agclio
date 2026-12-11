@@ -123,6 +123,7 @@ internal class ChatTimelineCallbacks(
     val handleCodexCommand: (ai.antigem.data.agent.codex.CodexChatBackend.AppCommand) -> Unit,
     val onOpenLocalServerOutput: () -> Unit,
     val onShowRawPayload: (String?) -> Unit,
+    val onOpenReplyTelemetry: (ChatMessage) -> Unit,
     val onPendingMessageAction: (PendingMessageAction?) -> Unit,
     val onRestoreCheckpoint: (Pair<ChatMessage, CheckpointSummary>?) -> Unit,
     val onOpenArtifactsDrawer: () -> Unit,
@@ -532,7 +533,8 @@ internal fun ChatTimeline(
                                                     },
                                                     onViewRawPayload = callbacks.onShowRawPayload,
                                                     onShowArtifacts = callbacks.onOpenArtifactsDrawer,
-                                                    artifactsCount = artifacts.size
+                                                    artifactsCount = artifacts.size,
+                                                    onOpenReplyTelemetry = callbacks.onOpenReplyTelemetry
                                                 )
                                             }
                                         }

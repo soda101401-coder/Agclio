@@ -683,7 +683,8 @@ fun AssistantMessageFooter(
     modifier: Modifier = Modifier,
     agent: ai.antigem.domain.model.AgentKind? = null,
     displayModel: String? = null,
-    diagnosticText: String? = null
+    diagnosticText: String? = null,
+    onOpenReplyTelemetry: ((ChatMessage) -> Unit)? = null
 ) {
     val usage = message.tokenUsage
     val responseText = remember(message.content, message.structuredBlocks) { responseTextForActions(message) }
@@ -743,7 +744,7 @@ fun AssistantMessageFooter(
         }
         if (message.nativeReportedTokens != null || usage != null || message.replyDurationMs != null) {
             Spacer(Modifier.weight(1f))
-            ReplyUsageLink(message, usage, viewPayload)
+            ReplyUsageLink(message, usage, viewPayload, onOpenReplyTelemetry = onOpenReplyTelemetry)
         }
     }
 }

@@ -1910,6 +1910,7 @@ fun ChatScreen(
     var paseoDelegateParent by remember { mutableStateOf<String?>(null) }
     var showRawPayloadDialog by remember(currentConv?.id) { mutableStateOf<String?>(null) }
     var showSessionStats by remember(currentConv?.id, newChatAgent) { mutableStateOf(false) }
+    var telemetryFocusMessage by remember(currentConv?.id, newChatAgent) { mutableStateOf<ChatMessage?>(null) }
     LaunchedEffect(showSessionStats, currentConv?.id) {
         if (showSessionStats && currentConv?.agent == AgentKind.CLAUDE &&
             currentConv?.paseo != true && currentConv?.acpProvider == null) {
@@ -2147,7 +2148,10 @@ fun ChatScreen(
     val handleClaudeCommand: (ai.antigem.data.agent.claude.ClaudeAppCommand) -> Unit = { cmd ->
         when (cmd) {
             ai.antigem.data.agent.claude.ClaudeAppCommand.Usage -> showClaudeUsage = true
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Context -> showSessionStats = true
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Context -> {
+                telemetryFocusMessage = null
+                showSessionStats = true
+            }
             ai.antigem.data.agent.claude.ClaudeAppCommand.ModelPicker -> showModelSelector = true
             ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp -> {
                 settingsRequest = ChatSettingsRequest(
@@ -2234,6 +2238,10 @@ fun ChatScreen(
         handleCodexCommand = handleCodexCommand,
         onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
         onShowRawPayload = { showRawPayloadDialog = it },
+        onOpenReplyTelemetry = { msg ->
+            telemetryFocusMessage = msg
+            showSessionStats = true
+        },
         onPendingMessageAction = { pendingMessageAction = it },
         onRestoreCheckpoint = { restoreSheetFor = it },
         onOpenArtifactsDrawer = { showArtifactsDrawer = true },
@@ -2348,7 +2356,10 @@ fun ChatScreen(
         onSetPaseoTurnBehavior = { paseoTurnBehavior = it },
         onSetExpandedToolRuns = { expandedToolRuns = it },
         onUserSentMessage = scrollState.onUserSentMessage,
-        onOpenChatTelemetry = { showSessionStats = true },
+        onOpenChatTelemetry = {
+            telemetryFocusMessage = null
+            showSessionStats = true
+        },
         onOpenTerminal = onNavigateToTerminal,
         onOpenCodexGoal = { showCodexGoal = true }
     )
@@ -2537,9 +2548,17 @@ fun ChatScreen(
                                     onNavigateBackConversation = navigateBackConversation,
                                     onOpenProjectPicker = { showProjectPickerDialog = true },
                                     onOpenPaseoWorkspaceDialog = { showPaseoWorkspaceDialog = true },
-                                    onOpenChatTelemetry = { showSessionStats = true },
+                                    onOpenChatTelemetry = {
+                                        telemetryFocusMessage = null
+                                        showSessionStats = true
+                                    },
                                     sessionStatsOpen = showSessionStats,
-                                    onDismissSessionStats = { showSessionStats = false },
+                                    onDismissSessionStats = {
+                                        showSessionStats = false
+                                        telemetryFocusMessage = null
+                                    },
+                                    focusTelemetryMessage = telemetryFocusMessage,
+                                    onViewRawPayload = { showRawPayloadDialog = it },
                                     showTopContext = showTopContext,
                                     longPressOpensModel = capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL && !isReadOnlyChat,
                                     onOpenModelPicker = { showModelSelector = true },

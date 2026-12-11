@@ -1,51 +1,52 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.SessionUsageSummary
+import ai.antigem.domain.model.TokenUsage
 import ai.antigem.domain.model.TurnUsageStats
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsKeyValueRow
 import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsProgress
-import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsMetricBar
+import ai.antigem.ui.designsystem.DsMetricTile
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import java.text.NumberFormat
 import java.util.Locale
+
+private enum class TelemetryScopeTab {
+    TURN,
+    SESSION
+}
 
 @Composable
 fun ChatTelemetryContent(
@@ -57,13 +58,16 @@ fun ChatTelemetryContent(
     sessionUsage: SessionUsageSummary = SessionUsageSummary.EMPTY,
     activeTurnUsage: TurnUsageStats? = null,
     reportedUsage: ai.antigem.domain.model.ReportedTokenUsage? = null,
-    nativeContextActions: (@Composable () -> Unit)? = null
+    nativeContextActions: (@Composable () -> Unit)? = null,
+    headerActions: (@Composable () -> Unit)? = null,
+    focusMessage: ChatMessage? = null,
+    onViewRawPayload: ((String) -> Unit)? = null
 ) {
-    val numberFormat = NumberFormat.getNumberInstance(Locale.US)
-    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val numberFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
+    val isReplyFocus = focusMessage != null
 
     // Session totals (prefer authoritative SessionUsageSummary, fall back to message aggregation)
-    val turnsWithUsage = messages.mapNotNull { it.tokenUsage }
+    val turnsWithUsage = remember(messages) { messages.mapNotNull { it.tokenUsage } }
     val useSummary = sessionUsage.hasAnyData
     val totalPromptTokens = if (useSummary) sessionUsage.totalInputTokens else turnsWithUsage.sumOf { it.promptTokens.toLong() }
     val totalOutputTokens = if (useSummary) sessionUsage.totalOutputTokens else turnsWithUsage.sumOf { it.outputTokens.toLong() }
@@ -77,282 +81,501 @@ fun ChatTelemetryContent(
     val totalCostCurrency = if (useSummary) sessionUsage.costCurrency else turnsWithUsage.firstNotNullOfOrNull { it.costCurrency }
     val sessionQuotaDelta = sessionUsage.quotaDeltaLabel?.takeIf { it.isNotBlank() }
 
-    val cacheEfficiencyPct = if (totalCachedTokens > 0 && (totalPromptTokens + totalCachedTokens) > 0) {
-        ((totalCachedTokens.toDouble() / (totalPromptTokens + totalCachedTokens)) * 100.0).toInt().coerceIn(0, 100)
-    } else 0
+    val cacheDenom = totalPromptTokens + totalCachedTokens
+    val cacheEfficiencyFraction = if (totalCachedTokens > 0L && cacheDenom > 0L) {
+        (totalCachedTokens.toDouble() / cacheDenom.toDouble()).toFloat().coerceIn(0f, 1f)
+    } else null
+    val cacheEfficiencyPct = cacheEfficiencyFraction?.let { (it * 100f).toInt() } ?: 0
 
-    val resolvedTurnUsage: TurnUsageStats? = activeTurnUsage ?: messages.lastOrNull { it.role == MessageRole.ASSISTANT }?.let { last ->
-        last.turnUsage ?: last.tokenUsage?.let { u ->
-            TurnUsageStats(
-                turnId = last.nativeTurnId ?: last.id,
-                modelId = u.model ?: last.modelId,
-                inputTokens = u.promptTokens,
-                outputTokens = u.outputTokens,
-                reasoningTokens = u.reasoningTokens,
-                cacheReadTokens = u.cachedTokens,
-                cacheWriteTokens = u.cacheCreationTokens,
-                requestCount = u.requestCount,
-                durationMs = u.durationMs,
-                firstTokenLatencyMs = u.firstTokenLatencyMs,
-                tokensPerSecond = u.tokensPerSecond,
-                costUsd = u.costUsd,
-                costCurrency = u.costCurrency,
-                costDetail = u.costDetail,
-                quotaDeltaLabel = u.quotaDeltaLabel,
-                source = u.source,
-                updatedAtMs = u.updatedAtMs,
-                isLive = last.isStreaming
+    // Resolve single-turn view data (either focused reply or latest/active turn)
+    val latestAssistant = remember(messages) { messages.lastOrNull { it.role == MessageRole.ASSISTANT } }
+    val targetMessage = focusMessage ?: latestAssistant
+    val resolvedTurnStats: TurnUsageStats? = if (focusMessage != null) {
+        focusMessage.turnUsage ?: focusMessage.tokenUsage?.toTurnUsageStats(focusMessage)
+    } else {
+        activeTurnUsage ?: latestAssistant?.let { last ->
+            last.turnUsage ?: last.tokenUsage?.toTurnUsageStats(last)
+        }
+    }
+    val turnNativeCounters = targetMessage?.nativeReportedTokens
+    val turnUsageForBody: TokenUsage? = when {
+        focusMessage?.tokenUsage != null -> focusMessage.tokenUsage
+        resolvedTurnStats != null -> resolvedTurnStats.toTokenUsage(
+            fallbackStepCount = targetMessage?.tokenUsage?.stepCount ?: 0
+        )
+        else -> targetMessage?.tokenUsage
+    }
+    val turnDurationMs: Long? = when {
+        focusMessage != null -> focusMessage.replyDurationMs ?: focusMessage.tokenUsage?.durationMs?.takeIf { it > 0L }
+        resolvedTurnStats != null && resolvedTurnStats.durationMs > 0L -> resolvedTurnStats.durationMs
+        else -> targetMessage?.replyDurationMs ?: targetMessage?.tokenUsage?.durationMs?.takeIf { it > 0L }
+    }
+    val turnPayload = targetMessage?.let { it.rawContent ?: it.rawPayload }?.takeIf(String::isNotBlank)
+    val turnViewPayload: (() -> Unit)? = if (onViewRawPayload != null && turnPayload != null) {
+        { onViewRawPayload(turnPayload) }
+    } else null
+
+    val hasTurnData = turnNativeCounters != null || turnUsageForBody != null || (turnDurationMs != null && turnDurationMs > 0L)
+    val hasSessionData = reportedUsage != null || useSummary || turnsWithUsage.isNotEmpty() || messages.isNotEmpty()
+
+    val userMessagesCount = remember(messages) { messages.count { it.role == MessageRole.USER } }
+    val assistantMessagesCount = remember(messages) { messages.count { it.role == MessageRole.ASSISTANT } }
+    val toolsExecutedCount = remember(messages) { messages.sumOf { it.toolCalls.size } }
+
+    var selectedTab by remember(conversation?.id, focusMessage?.id, hasTurnData) {
+        mutableStateOf(if (hasTurnData) TelemetryScopeTab.TURN else TelemetryScopeTab.SESSION)
+    }
+
+    val headerBadgeSource: MetricSource? = when {
+        selectedTab == TelemetryScopeTab.TURN && turnNativeCounters == null -> {
+            val s = turnUsageForBody?.let {
+                if (it.isEstimated && it.source == MetricSource.EXACT) MetricSource.ESTIMATED else it.source
+            }
+            s?.takeIf { it != MetricSource.EXACT && it != MetricSource.UNKNOWN }
+        }
+        selectedTab == TelemetryScopeTab.SESSION && useSummary -> {
+            sessionUsage.source.takeIf { it != MetricSource.EXACT && it != MetricSource.UNKNOWN }
+        }
+        !isReplyFocus && contextState.hasAnyData -> {
+            contextState.currentTokens.source.takeIf { it != MetricSource.EXACT && it != MetricSource.UNKNOWN }
+        }
+        else -> null
+    }
+
+    val turnTabLabel = when {
+        isReplyFocus -> "该轮"
+        resolvedTurnStats?.isLive == true -> "当前轮"
+        else -> "本轮"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(AntiGemDesign.spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+    ) {
+        // Dialog Header (no redundant high-contrast close button; dismiss via scrim/back)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isReplyFocus) stringResource(R.string.reply_usage_title) else "上下文与用量统计",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val subtitle = conversation?.title?.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.chat_telemetry_current_chat)
+                Text(
+                    text = subtitle,
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            headerBadgeSource?.let { MetricSourceBadge(it) }
+        }
+
+        // Fixed Top Section (Session entry only): optional native entries + Current Context Card
+        if (!isReplyFocus) {
+            headerActions?.invoke()
+
+            ContextWindowSummaryCard(
+                contextState = contextState,
+                numberFormat = numberFormat,
+                nativeContextActions = nativeContextActions
+            )
+        }
+
+        // Same-level capsule switcher (only shown when both scopes exist per docs/ui/chat.md)
+        if (hasTurnData && hasSessionData) {
+            val options = remember(turnTabLabel) {
+                listOf(
+                    DsSegmentOption(TelemetryScopeTab.TURN, turnTabLabel),
+                    DsSegmentOption(TelemetryScopeTab.SESSION, "累计")
+                )
+            }
+            DsSlidingSelector(
+                options = options,
+                selected = selectedTab,
+                onSelect = { selectedTab = it },
+                modifier = Modifier.fillMaxWidth(),
+                style = DsSlidingSelectorStyle.HighContrast,
+                equalWidth = true,
+                size = DsSlidingSelectorSize.Compact
+            )
+        }
+
+        val activeTab = when {
+            !hasTurnData -> TelemetryScopeTab.SESSION
+            !hasSessionData -> TelemetryScopeTab.TURN
+            else -> selectedTab
+        }
+
+        if (activeTab == TelemetryScopeTab.TURN) {
+            TurnUsageDetailsBody(
+                usage = turnUsageForBody,
+                onViewPayload = turnViewPayload,
+                onDismiss = onDismiss,
+                stepCount = turnUsageForBody?.stepCount ?: 0,
+                nativeCounters = turnNativeCounters,
+                responseDurationMs = turnDurationMs
+            )
+        } else {
+            SessionCumulativeBody(
+                conversation = conversation,
+                reportedUsage = reportedUsage,
+                useSummary = useSummary,
+                hasTurns = turnsWithUsage.isNotEmpty(),
+                totalPromptTokens = totalPromptTokens,
+                totalOutputTokens = totalOutputTokens,
+                totalReasoningTokens = totalReasoningTokens,
+                totalCachedTokens = totalCachedTokens,
+                totalCreationTokens = totalCreationTokens,
+                totalCombinedTokens = totalCombinedTokens,
+                totalRequests = totalRequests,
+                totalDurationMs = totalDurationMs,
+                totalCostUsd = totalCostUsd,
+                totalCostCurrency = totalCostCurrency,
+                sessionQuotaDelta = sessionQuotaDelta,
+                cacheEfficiencyFraction = cacheEfficiencyFraction,
+                cacheEfficiencyPct = cacheEfficiencyPct,
+                modelRecords = sessionUsage.modelRecords,
+                compactionRecords = sessionUsage.compactionRecords,
+                userMessagesCount = userMessagesCount,
+                assistantMessagesCount = assistantMessagesCount,
+                toolsExecutedCount = toolsExecutedCount,
+                numberFormat = numberFormat,
+                onOpenSystemPrompt = onOpenSystemPrompt,
+                onDismiss = onDismiss
             )
         }
     }
+}
 
-    val userMessagesCount = messages.count { it.role == MessageRole.USER }
-    val assistantMessagesCount = messages.count { it.role == MessageRole.ASSISTANT }
-    val toolsExecutedCount = messages.sumOf { it.toolCalls.size }
+@Composable
+private fun ContextWindowSummaryCard(
+    contextState: ContextWindowState,
+    numberFormat: NumberFormat,
+    nativeContextActions: (@Composable () -> Unit)?
+) {
+    val fraction = contextState.usageFraction
+    val usedVal = contextState.currentTokens.value
+    val maxVal = contextState.maxContextTokens.value?.takeIf { it > 0 }
+    val usedText = usedVal?.let { "${numberFormat.format(it)} tokens" } ?: "未知"
+    val maxText = maxVal?.let { "${numberFormat.format(it)} tokens" } ?: "未知"
 
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "上下文与用量统计",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = conversation?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_telemetry_current_chat),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    DsButton(
-                        text = stringResource(R.string.accounts_ui_close),
-                        onClick = onDismiss,
-                        kind = DsButtonKind.TEXT
-                    )
+    DsGroupedCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+        ) {
+            if (fraction != null && usedVal != null && maxVal != null) {
+                val barTone = when {
+                    contextState.isCompacting -> DsStatusTone.WARNING
+                    fraction >= 0.90f -> DsStatusTone.DANGER
+                    fraction >= 0.75f -> DsStatusTone.WARNING
+                    else -> DsStatusTone.NEUTRAL
                 }
+                val compactBarValue = "${formatTelemetryTokens(usedVal)} / ${formatTelemetryTokens(maxVal)} (${(fraction * 100f).toInt()}%)"
+                DsMetricBar(
+                    label = "当前上下文",
+                    value = compactBarValue,
+                    fraction = fraction,
+                    tone = barTone,
+                    modifier = Modifier.padding(top = AntiGemDesign.spacing.xs, bottom = AntiGemDesign.spacing.xs)
+                )
+            } else if (contextState.isCompacting) {
+                DsLoadingRow(label = "正在压缩上下文…")
+            }
 
-                DsHairlineDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                Column(Modifier.fillMaxWidth()) {
-                    // Section 1: Context Window
-                    TelemetryGroupHeader(
-                        title = "当前上下文",
-                        badgeSource = contextState.currentTokens.source.takeIf { it != MetricSource.EXACT && contextState.hasAnyData }
-                    )
-
-                    val fraction = contextState.usageFraction
-                    if (fraction != null) {
-                        val barTone = when {
-                            contextState.isCompacting -> DsStatusTone.WARNING
-                            fraction >= 0.90f -> DsStatusTone.DANGER
-                            fraction >= 0.75f -> DsStatusTone.WARNING
-                            else -> DsStatusTone.NEUTRAL
-                        }
-                        DsProgress(
-                            progress = fraction,
-                            tone = barTone,
-                            modifier = Modifier.padding(vertical = 6.dp)
-                        )
-                    } else if (contextState.isCompacting) {
-                        DsLoadingRow(label = "正在压缩上下文…")
-                    }
-
-                    val usedText = contextState.currentTokens.value?.let { "${numberFormat.format(it)} tokens" } ?: "未知"
-                    val maxText = contextState.maxContextTokens.value?.takeIf { it > 0 }?.let { "${numberFormat.format(it)} tokens" } ?: "未知"
-                    val pctText = fraction?.let { " (${(it * 100f).toInt()}%)" }.orEmpty()
-                    TelemetryKeyValueRow("当前占用", "$usedText$pctText")
-                    TelemetryKeyValueRow("模型容量", maxText)
-                    contextState.remainingTokens?.let { rem ->
-                        TelemetryKeyValueRow("剩余容量", "${numberFormat.format(rem)} tokens")
-                    }
-                    contextState.autoCompactionThresholdTokens.value?.takeIf { it > 0 }?.let { th ->
-                        val suffix = if (contextState.autoCompactionThresholdTokens.source == MetricSource.ESTIMATED) " (估算)" else ""
-                        TelemetryKeyValueRow("自动压缩阈值", "${numberFormat.format(th)} tokens$suffix")
-                    }
-                    if (contextState.compactionCount > 0 || contextState.lastCompaction != null) {
-                        val last = contextState.lastCompaction
-                        val before = last?.beforeTokens
-                        val after = last?.afterTokens
-                        val delta = if (before != null && after != null) {
-                            " (${formatTelemetryTokens(before)} → ${formatTelemetryTokens(after)})"
-                        } else ""
-                        TelemetryKeyValueRow("压缩次数", "${contextState.compactionCount} 次$delta")
-                    }
-                    if (contextState.tokenGroups.isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        contextState.tokenGroups.forEach { group ->
-                            TelemetryKeyValueRow("  ${group.name}", "${numberFormat.format(group.tokens)} tokens")
-                        }
-                    }
-
-                    nativeContextActions?.invoke()
-
-                    // Section 2: Active / Latest Turn
-                    if (resolvedTurnUsage != null) {
-                        DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
-                        TelemetryGroupHeader(
-                            title = if (resolvedTurnUsage.isLive) "当前轮次（实时）" else "最近轮次",
-                            badgeSource = resolvedTurnUsage.source.takeIf { it != MetricSource.EXACT }
-                        )
-                        resolvedTurnUsage.modelId?.takeIf { it.isNotBlank() }?.let { m ->
-                            TelemetryKeyValueRow("模型", shortModelName(m))
-                        }
-                        if (resolvedTurnUsage.durationMs > 0) {
-                            TelemetryKeyValueRow("执行时间", formatTelemetryDuration(resolvedTurnUsage.durationMs, unknownNonPositive = true))
-                        }
-                        TelemetryKeyValueRow("输入", "${numberFormat.format(resolvedTurnUsage.inputTokens)} tokens")
-                        TelemetryKeyValueRow("输出", "${numberFormat.format(resolvedTurnUsage.outputTokens)} tokens")
-                        if (resolvedTurnUsage.reasoningTokens > 0) {
-                            TelemetryKeyValueRow("推理", "${numberFormat.format(resolvedTurnUsage.reasoningTokens)} tokens")
-                        }
-                        if (resolvedTurnUsage.cacheReadTokens > 0) {
-                            TelemetryKeyValueRow("缓存读取", "${numberFormat.format(resolvedTurnUsage.cacheReadTokens)} tokens")
-                            resolvedTurnUsage.cacheHitFraction?.let { ratio ->
-                                TelemetryKeyValueRow("缓存命中", "${(ratio * 100f).toInt()}%")
-                            }
-                        }
-                        if (resolvedTurnUsage.cacheWriteTokens > 0) {
-                            TelemetryKeyValueRow("缓存写入", "${numberFormat.format(resolvedTurnUsage.cacheWriteTokens)} tokens")
-                        }
-                        if (resolvedTurnUsage.requestCount > 0) {
-                            TelemetryKeyValueRow("模型请求", "${resolvedTurnUsage.requestCount} 次")
-                        }
-                        resolvedTurnUsage.costUsd?.takeIf { it > 0.0 }?.let { c ->
-                            TelemetryKeyValueRow("本轮费用", formatTelemetryCost(c, resolvedTurnUsage.costCurrency))
-                        }
-                        resolvedTurnUsage.costDetail?.takeIf { it.isNotBlank() }?.let { detail ->
-                            TelemetryKeyValueRow("余额变动", detail)
-                        }
-                        resolvedTurnUsage.quotaDeltaLabel?.takeIf { it.isNotBlank() }?.let { delta ->
-                            TelemetryKeyValueRow("本轮额度消耗", delta)
-                        }
-                    }
-
-                    // Section 3: Session Cumulative
-                    DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
-                    if (reportedUsage != null) {
-                        TelemetryGroupHeader(title = "Agent 报告用量")
-                        listOf("输入" to reportedUsage.inputTokens, "输出" to reportedUsage.outputTokens, "缓存读取" to reportedUsage.cacheReadTokens).forEach { (label, count) ->
-                            TelemetryKeyValueRow(label, count?.let { "${numberFormat.format(it)} tokens" } ?: "未知")
-                        }
-                    } else {
-                    TelemetryGroupHeader(
-                        title = "会话累计",
-                        badgeSource = sessionUsage.source.takeIf { useSummary && it != MetricSource.EXACT && it != MetricSource.UNKNOWN }
-                    )
-                    if (!useSummary && turnsWithUsage.isEmpty()) {
-                        Text("暂无会话累计用量", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                    TelemetryKeyValueRow("累计输入", "${numberFormat.format(totalPromptTokens)} tokens")
-                    TelemetryKeyValueRow("累计输出", "${numberFormat.format(totalOutputTokens)} tokens")
-                    if (totalReasoningTokens > 0L) {
-                        TelemetryKeyValueRow("累计推理", "${numberFormat.format(totalReasoningTokens)} tokens")
-                    }
-                    if (totalCachedTokens > 0L) {
-                        TelemetryKeyValueRow("累计缓存读取", "${numberFormat.format(totalCachedTokens)} ($cacheEfficiencyPct%)")
-                    }
-                    if (totalCreationTokens > 0L) {
-                        TelemetryKeyValueRow("累计缓存写入", "${numberFormat.format(totalCreationTokens)} tokens")
-                    }
-                    TelemetryKeyValueRow("总计", "${numberFormat.format(totalCombinedTokens)} tokens")
-                    if (totalRequests > 0) {
-                        TelemetryKeyValueRow("模型请求总数", "$totalRequests 次")
-                    }
-                    if (totalDurationMs > 0L) {
-                        TelemetryKeyValueRow("累计耗时", formatTelemetryDuration(totalDurationMs, unknownNonPositive = true))
-                    }
-                    totalCostUsd?.takeIf { it > 0.0 }?.let { c ->
-                        TelemetryKeyValueRow("累计费用", formatTelemetryCost(c, totalCostCurrency))
-                    }
-                    sessionQuotaDelta?.let { delta ->
-                        TelemetryKeyValueRow("累计额度消耗", delta)
-                    }
-
-                    if (sessionUsage.modelRecords.isNotEmpty()) {
-                        DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
-                        TelemetryGroupHeader(title = "模型记录")
-                        sessionUsage.modelRecords.forEach { rec ->
-                            val costPart = rec.costUsd?.takeIf { it > 0.0 }?.let { " · " + formatTelemetryCost(it, totalCostCurrency) }.orEmpty()
-                            TelemetryKeyValueRow(
-                                label = shortModelName(rec.modelId),
-                                value = "↑${formatTelemetryTokens(rec.inputTokens)} ↓${formatTelemetryTokens(rec.outputTokens)}$costPart"
-                            )
-                        }
-                    }
-
-                    if (sessionUsage.compactionRecords.isNotEmpty()) {
-                        DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
-                        TelemetryGroupHeader(title = "压缩记录")
-                        sessionUsage.compactionRecords.forEach { rec ->
-                            val before = rec.beforeTokens
-                            val after = rec.afterTokens
-                            val delta = if (before != null && after != null) {
-                                "${formatTelemetryTokens(before)} → ${formatTelemetryTokens(after)}"
-                            } else {
-                                rec.summary.ifBlank { "已压缩" }
-                            }
-                            TelemetryKeyValueRow(
-                                label = formatTelemetryTime(rec.timestampMs).ifBlank { "压缩" },
-                                value = delta
-                            )
-                        }
-                    }
-
-                    }
-                    }
-
-                    // Section 4: Session Metadata
-                    DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
-                    TelemetryGroupHeader(title = "执行记录")
-                    TelemetryKeyValueRow("当前模型", conversation?.modelId?.takeIf { it.isNotBlank() }?.let(::shortModelName) ?: "默认")
-                    TelemetryKeyValueRow("用户轮次", "$userMessagesCount")
-                    TelemetryKeyValueRow("助手回复", "$assistantMessagesCount")
-                    TelemetryKeyValueRow("工具调用", "$toolsExecutedCount")
-
-                    if (onOpenSystemPrompt != null) {
-                        DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.chat_telemetry_dialog_chat_system_prompt),
-                                fontSize = 13.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
-                            )
-                            DsButton(
-                                text = stringResource(R.string.chat_screen_edit),
-                                onClick = { onDismiss(); onOpenSystemPrompt() },
-                                kind = DsButtonKind.TEXT
-                            )
-                        }
-                    }
+            CleanStatRow("当前占用", usedText)
+            CleanStatRow("模型容量", maxText)
+            contextState.remainingTokens?.let { rem ->
+                CleanStatRow("剩余容量", "${numberFormat.format(rem)} tokens")
+            }
+            contextState.autoCompactionThresholdTokens.value?.takeIf { it > 0 }?.let { th ->
+                val suffix = if (contextState.autoCompactionThresholdTokens.source == MetricSource.ESTIMATED) " (估算)" else ""
+                CleanStatRow("自动压缩阈值", "${numberFormat.format(th)} tokens$suffix")
+            }
+            if (contextState.compactionCount > 0 || contextState.lastCompaction != null) {
+                val last = contextState.lastCompaction
+                val before = last?.beforeTokens
+                val after = last?.afterTokens
+                val delta = if (before != null && after != null) {
+                    " (${formatTelemetryTokens(before)} → ${formatTelemetryTokens(after)})"
+                } else ""
+                CleanStatRow("压缩次数", "${contextState.compactionCount} 次$delta")
+            }
+            if (contextState.tokenGroups.isNotEmpty()) {
+                DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs))
+                contextState.tokenGroups.forEach { group ->
+                    CleanStatRow(group.name, "${numberFormat.format(group.tokens)} tokens")
                 }
+            }
+
+            if (nativeContextActions != null) {
+                nativeContextActions()
+            }
+        }
     }
 }
 
 @Composable
-private fun TelemetryGroupHeader(
-    title: String,
-    badgeSource: MetricSource? = null
+private fun SessionCumulativeBody(
+    conversation: Conversation?,
+    reportedUsage: ai.antigem.domain.model.ReportedTokenUsage?,
+    useSummary: Boolean,
+    hasTurns: Boolean,
+    totalPromptTokens: Long,
+    totalOutputTokens: Long,
+    totalReasoningTokens: Long,
+    totalCachedTokens: Long,
+    totalCreationTokens: Long,
+    totalCombinedTokens: Long,
+    totalRequests: Int,
+    totalDurationMs: Long,
+    totalCostUsd: Double?,
+    totalCostCurrency: String?,
+    sessionQuotaDelta: String?,
+    cacheEfficiencyFraction: Float?,
+    cacheEfficiencyPct: Int,
+    modelRecords: List<ai.antigem.domain.model.ModelUsageRecord>,
+    compactionRecords: List<ai.antigem.domain.model.CompactionRecord>,
+    userMessagesCount: Int,
+    assistantMessagesCount: Int,
+    toolsExecutedCount: Int,
+    numberFormat: NumberFormat,
+    onOpenSystemPrompt: (() -> Unit)?,
+    onDismiss: () -> Unit
 ) {
-    DsSectionHeader(
-        title = title,
-        modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
-        trailing = badgeSource?.let { source -> { MetricSourceBadge(source) } }
-    )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+    ) {
+        if (reportedUsage != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            ) {
+                DsMetricTile(
+                    label = "累计输入",
+                    value = reportedUsage.inputTokens?.let(::formatMetricTileCount) ?: "—",
+                    detail = "tokens",
+                    modifier = Modifier.weight(1f)
+                )
+                DsMetricTile(
+                    label = "累计输出",
+                    value = reportedUsage.outputTokens?.let(::formatMetricTileCount) ?: "—",
+                    detail = "tokens",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            DsGroupedCard {
+                Column(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs)) {
+                    CleanStatRow(
+                        "缓存读取",
+                        reportedUsage.cacheReadTokens?.let { "${numberFormat.format(it)} tokens" } ?: "未知"
+                    )
+                }
+            }
+        } else if (!useSummary && !hasTurns) {
+            DsGroupedCard {
+                Text(
+                    text = "暂无会话累计用量",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(AntiGemDesign.spacing.md)
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            ) {
+                DsMetricTile(
+                    label = "累计输入",
+                    value = formatMetricTileCount(totalPromptTokens),
+                    detail = "tokens",
+                    modifier = Modifier.weight(1f)
+                )
+                DsMetricTile(
+                    label = "累计输出",
+                    value = formatMetricTileCount(totalOutputTokens),
+                    detail = "tokens",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (totalCachedTokens > 0L) {
+                DsGroupedCard {
+                    Column(
+                        modifier = Modifier.padding(AntiGemDesign.spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                    ) {
+                        DsMetricBar(
+                            label = "累计缓存命中率",
+                            value = "$cacheEfficiencyPct%",
+                            fraction = cacheEfficiencyFraction,
+                            tone = DsStatusTone.SUCCESS
+                        )
+                        CleanStatRow("累计缓存读取", "${numberFormat.format(totalCachedTokens)} tokens")
+                    }
+                }
+            }
+
+            DsGroupedCard {
+                Column(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs)) {
+                    CleanStatRow("总计", "${numberFormat.format(totalCombinedTokens)} tokens")
+                    if (totalReasoningTokens > 0L) {
+                        CleanStatRow("累计推理", "${numberFormat.format(totalReasoningTokens)} tokens")
+                    }
+                    if (totalCreationTokens > 0L) {
+                        CleanStatRow("累计缓存写入", "${numberFormat.format(totalCreationTokens)} tokens")
+                    }
+                    if (totalDurationMs > 0L) {
+                        CleanStatRow("累计耗时", formatTelemetryDuration(totalDurationMs, unknownNonPositive = true))
+                    }
+                    if (totalRequests > 0) {
+                        CleanStatRow("模型请求总数", "$totalRequests 次")
+                    }
+                    totalCostUsd?.takeIf { it > 0.0 }?.let { c ->
+                        CleanStatRow("累计费用", formatTelemetryCost(c, totalCostCurrency))
+                    }
+                    sessionQuotaDelta?.let { delta ->
+                        CleanStatRow("累计额度消耗", delta)
+                    }
+                    DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs))
+                    CleanStatRow("当前模型", conversation?.modelId?.takeIf { it.isNotBlank() }?.let(::shortModelName) ?: "默认")
+                    CleanStatRow("用户轮次 / 助手回复", "$userMessagesCount / $assistantMessagesCount")
+                    CleanStatRow("工具调用", "$toolsExecutedCount 次")
+                }
+            }
+
+            val totalRecords = modelRecords.size + compactionRecords.size
+            if (totalRecords > 0) {
+                var recordsExpanded by remember(conversation?.id, totalRecords) { mutableStateOf(false) }
+                DsGroupedCard {
+                    Column(Modifier.padding(horizontal = AntiGemDesign.spacing.xs, vertical = AntiGemDesign.spacing.xs)) {
+                        DsDisclosureHeader(
+                            title = "模型与压缩记录",
+                            summary = "$totalRecords 条",
+                            expanded = recordsExpanded,
+                            onToggle = { recordsExpanded = !recordsExpanded },
+                            compact = true
+                        )
+                        DsExpandableContent(expanded = recordsExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs)
+                            ) {
+                                if (modelRecords.isNotEmpty()) {
+                                    DsHairlineDivider(modifier = Modifier.padding(bottom = AntiGemDesign.spacing.xs))
+                                    modelRecords.forEach { rec ->
+                                        val costPart = rec.costUsd?.takeIf { it > 0.0 }?.let { " · " + formatTelemetryCost(it, totalCostCurrency) }.orEmpty()
+                                        CleanStatRow(
+                                            label = shortModelName(rec.modelId),
+                                            value = "↑${formatTelemetryTokens(rec.inputTokens)} ↓${formatTelemetryTokens(rec.outputTokens)}$costPart"
+                                        )
+                                    }
+                                }
+                                if (compactionRecords.isNotEmpty()) {
+                                    DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs))
+                                    compactionRecords.forEach { rec ->
+                                        val before = rec.beforeTokens
+                                        val after = rec.afterTokens
+                                        val delta = if (before != null && after != null) {
+                                            "${formatTelemetryTokens(before)} → ${formatTelemetryTokens(after)}"
+                                        } else {
+                                            rec.summary.ifBlank { "已压缩" }
+                                        }
+                                        CleanStatRow(
+                                            label = formatTelemetryTime(rec.timestampMs).ifBlank { "压缩" },
+                                            value = delta
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (onOpenSystemPrompt != null) {
+            DsGroupedCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                ) {
+                    Text(
+                        text = stringResource(R.string.chat_telemetry_dialog_chat_system_prompt),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DsButton(
+                        text = stringResource(R.string.chat_screen_edit),
+                        onClick = { onDismiss(); onOpenSystemPrompt() },
+                        kind = DsButtonKind.TEXT
+                    )
+                }
+            }
+        }
+    }
 }
 
-@Composable
-private fun TelemetryKeyValueRow(label: String, value: String) {
-    DsKeyValueRow(label = label, value = value, monospaceValue = true)
-}
+private fun TokenUsage.toTurnUsageStats(message: ChatMessage): TurnUsageStats = TurnUsageStats(
+    turnId = message.nativeTurnId ?: message.id,
+    modelId = model ?: message.modelId,
+    inputTokens = promptTokens,
+    outputTokens = outputTokens,
+    reasoningTokens = reasoningTokens,
+    cacheReadTokens = cachedTokens,
+    cacheWriteTokens = cacheCreationTokens,
+    requestCount = requestCount,
+    durationMs = durationMs,
+    firstTokenLatencyMs = firstTokenLatencyMs,
+    tokensPerSecond = tokensPerSecond,
+    costUsd = costUsd,
+    costCurrency = costCurrency,
+    costDetail = costDetail,
+    quotaDeltaLabel = quotaDeltaLabel,
+    source = source,
+    updatedAtMs = updatedAtMs,
+    isLive = message.isStreaming
+)
+
+private fun TurnUsageStats.toTokenUsage(fallbackStepCount: Int = 0): TokenUsage = TokenUsage(
+    promptTokens = inputTokens,
+    outputTokens = outputTokens,
+    reasoningTokens = reasoningTokens,
+    cachedTokens = cacheReadTokens,
+    cacheCreationTokens = cacheWriteTokens,
+    durationMs = durationMs,
+    firstTokenLatencyMs = firstTokenLatencyMs,
+    tokensPerSecond = tokensPerSecond,
+    model = modelId,
+    costUsd = costUsd,
+    costCurrency = costCurrency,
+    costDetail = costDetail,
+    quotaDeltaLabel = quotaDeltaLabel,
+    isEstimated = source == MetricSource.ESTIMATED,
+    stepCount = fallbackStepCount,
+    requestCount = requestCount,
+    source = source,
+    updatedAtMs = updatedAtMs
+)
