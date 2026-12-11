@@ -48,7 +48,7 @@ class AgentMemoryPermissionTest {
             AgentMemory.setEnabled(true)
             AgentMemory.setAgentPermission(agent, Permission.READ_WRITE)
             assertPermission(Permission.READ_WRITE)
-            assertTrue(AgentMemory.writePrompt(agent).orEmpty().contains("```antigem-memory"))
+            assertTrue(AgentMemory.writePrompt(agent).orEmpty().contains("```agclio-memory"))
             assertTrue(AgentMemory.shouldAutoAttachMcp(agent, autoInjectEnabled = true))
             assertEquals(false, AgentMemory.shouldAutoAttachMcp(agent, autoInjectEnabled = false))
             assertEquals(false, AgentMemory.isMcpReadOnly(agent))

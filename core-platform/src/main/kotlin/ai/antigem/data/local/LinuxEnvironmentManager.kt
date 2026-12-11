@@ -2028,7 +2028,7 @@ object LinuxEnvironmentManager {
             val sharedMemoryRoot = AgentPersistentStorage.hostMemoryRoot(context, activeProfile)
             // Ensure /root/.{gemini,qwen,kimi} and /root/.antigem/memory mountpoints exist before bind-mounting.
             LinuxRootfsIdentity.resolve(root, "/root")?.let { guestRootHome ->
-                for (dotDir in listOf(".gemini", ".qwen", ".kimi", ".antigem", ".antigem/memory")) {
+                for (dotDir in listOf(".gemini", ".qwen", ".kimi", ".agclio", ".agclio/memory", ".antigem", ".antigem/memory")) {
                     val mountPoint = File(guestRootHome, dotDir)
                     if (Files.notExists(mountPoint.toPath(), NOFOLLOW_LINKS)) mountPoint.mkdirs()
                 }
@@ -2039,6 +2039,7 @@ object LinuxEnvironmentManager {
                 agyGemini.absolutePath to "/root/.gemini",
                 qwenDir.absolutePath to "/root/.qwen",
                 kimiDir.absolutePath to "/root/.kimi",
+                sharedMemoryRoot.absolutePath to "/root/.agclio/memory",
                 sharedMemoryRoot.absolutePath to "/root/.antigem/memory",
             )
         }.onFailure { failure ->

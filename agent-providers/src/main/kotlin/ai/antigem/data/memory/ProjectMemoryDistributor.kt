@@ -18,8 +18,8 @@ import kotlinx.coroutines.withContext
 object ProjectMemoryIndex {
     private const val START = "<!-- agclio:project-memory:start -->"
     private const val END = "<!-- agclio:project-memory:end -->"
-    private const val PREFIX = "~/.antigem/memory/projects/"
-    private const val GLOBAL_PREFIX = "~/.antigem/memory/global/"
+    private const val PREFIX = "~/.agclio/memory/projects/"
+    private const val GLOBAL_PREFIX = "~/.agclio/memory/global/"
     private const val GLOBAL_START = "<!-- agclio:global-memory:start -->"
     private const val GLOBAL_END = "<!-- agclio:global-memory:end -->"
 
@@ -307,7 +307,7 @@ class ProjectMemoryDistributor(context: Context) {
         if (preview.selected.isNotEmpty()) {
             // A legacy local bridge must use the actual CLI HOME. Rust's independent
             // Linux store already validates guest HOME identity via the scoped request.
-            val localRoot = runtime.homePath.trimEnd('/') + "/.antigem/memory"
+            val localRoot = runtime.homePath.trimEnd('/') + "/.agclio/memory"
             check(root == localRoot || (runtime.id.startsWith("app:linux:") &&
                 preview.storageScope.contains(":true:") && !preview.storageScope.endsWith(":unavailable"))) {
                 "无法确认公共记忆与 CLI 使用相同的 HOME。"

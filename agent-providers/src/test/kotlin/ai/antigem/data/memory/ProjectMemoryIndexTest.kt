@@ -42,8 +42,8 @@ class ProjectMemoryIndexTest {
     }
 
     @Test fun unresolvedReferencesAreNotSilentlyDiscarded() {
-        val a = "~/.antigem/memory/projects/example/a.md"
-        val b = "~/.antigem/memory/projects/example/b.md"
+        val a = "~/.agclio/memory/projects/example/a.md"
+        val b = "~/.agclio/memory/projects/example/b.md"
         val published = ProjectMemoryIndex.render("# User rules\n", listOf(a, b))
         assertEquals(setOf(b), ProjectMemoryIndex.unresolved(published, setOf(a)))
         assertEquals(setOf(a, b), ProjectMemoryIndex.references(published))
@@ -54,7 +54,7 @@ class ProjectMemoryIndexTest {
         val globalNote = MemoryBridgeClient.Memory(id = "global/lesson.md", file = "lesson.md", text = "private body")
         val original = NativeGlobalContextBlock.START + "\nUser instructions\n" + NativeGlobalContextBlock.END + "\n"
         val ref = ProjectMemoryIndex.reference(globalNote, "")
-        assertEquals("~/.antigem/memory/global/lesson.md", ref)
+        assertEquals("~/.agclio/memory/global/lesson.md", ref)
         val published = ProjectMemoryIndex.render(original, listOf(ref, ref), global = true)
         assertTrue(published.startsWith(original))
         assertFalse(published.contains(globalNote.text))
@@ -66,7 +66,7 @@ class ProjectMemoryIndexTest {
         assertTrue(runCatching { ProjectMemoryIndex.reference(note(), "") }.isFailure)
         assertTrue(runCatching { ProjectMemoryIndex.reference(globalNote, project) }.isFailure)
         assertTrue(runCatching { ProjectMemoryIndex.render(original, listOf(ProjectMemoryIndex.reference(note(), project)), global = true) }.isFailure)
-        assertTrue(runCatching { ProjectMemoryIndex.render(original, listOf("~/.antigem/memory/global/INDEX.md"), global = true) }.isFailure)
+        assertTrue(runCatching { ProjectMemoryIndex.render(original, listOf("~/.agclio/memory/global/INDEX.md"), global = true) }.isFailure)
         assertEquals(setOf(ProjectMemoryTarget.CODEX, ProjectMemoryTarget.AGY, ProjectMemoryTarget.CLAUDE,
             ProjectMemoryTarget.OPENCODE), ProjectMemoryTarget.forScope("").toSet())
         assertFalse(ProjectMemoryTarget.CODEX in ProjectMemoryTarget.forScope(project))

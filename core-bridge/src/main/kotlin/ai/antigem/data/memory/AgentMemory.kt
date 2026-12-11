@@ -11,12 +11,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Unified agent memory preferences and delivery tracker (~/.antigem/memory).
+ * Unified agent memory preferences and delivery tracker (~/.agclio/memory).
  *
  * Phase 1 (Zero-cost Push + Pull + Sync):
  * - Injects always-on memories + relevant passive index once on a chat's first user message
  *   (and again after compaction).
- * - Syncs top-level ```antigem-memory blocks from assistant replies to /api/memory/sync.
+ * - Syncs top-level ```agclio-memory blocks from assistant replies to /api/memory/sync.
  *
  * Phase 2 (Optional Background Auto-Extraction):
  * - When enabled and configured with a lightweight OpenAI/Anthropic-compatible model,
@@ -199,7 +199,7 @@ object AgentMemory {
         return """
             ## Agclio shared memory
             Save lasting user preferences, corrections, and project rules by adding this block to your reply when relevant:
-            ```antigem-memory
+            ```agclio-memory
             file: stable-topic.md
             scope: global
             description: Short summary

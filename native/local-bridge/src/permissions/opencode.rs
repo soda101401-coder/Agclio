@@ -43,6 +43,7 @@ pub(crate) fn session_rules(mode: &str, agent: &str) -> Option<Vec<Value>> {
             // Files copied by the app for chat uploads (OpenCode's `*` matches across folders; last match wins).
             rules.push(rule("external_directory", "allow", "*/.antigem/uploads/*"));
             // Agent memory files and past chats referenced by the app.
+            rules.push(rule("external_directory", "allow", "*/.agclio/memory/*"));
             rules.push(rule("external_directory", "allow", "*/.antigem/memory/*"));
             Some(rules)
         }

@@ -28,7 +28,7 @@ object AgyLearningExcerpt {
         val originalParts = managed.fold(listOf(source)) { parts, block -> parts.flatMap { it.split(block) } }
         require(originalParts.any { it.contains(text) } && !text.contains("<!-- agclio:project-memory:") &&
             !text.contains("<!-- agclio:global-memory:") && !text.contains("<!-- agclio:global-context:") &&
-            !text.contains("~/.antigem/memory/")) { "只能复制已保存的原文，不导入 Agclio 已分发的知识索引。" }
+            !text.contains("~/.agclio/memory/") && !text.contains("~/.antigem/memory/")) { "只能复制已保存的原文，不导入 Agclio 已分发的知识索引。" }
         return text
     }
 

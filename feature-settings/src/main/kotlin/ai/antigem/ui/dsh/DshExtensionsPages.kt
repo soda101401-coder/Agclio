@@ -170,7 +170,7 @@ internal fun DshMcpPage(backend: DshChatBackend) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("Agclio 共享记忆 MCP", style = AntiGemDesign.typography.rowTitle)
                         Text(
-                            "接入本地共享记忆库（~/.antigem/memory），与其他智能体互通偏好与项目约定。",
+                            "接入本地共享记忆库（~/.agclio/memory），与其他智能体互通偏好与项目约定。",
                             style = AntiGemDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

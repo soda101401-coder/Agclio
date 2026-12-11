@@ -143,7 +143,7 @@ sealed class MarkdownBlock {
     data class A2Ui(val json: String, val complete: Boolean) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
     data class InteractiveUi(val htmlCode: String, val title: String = "交互式应用") : MarkdownBlock()
-    /** An ```antigem-memory block (Agent memory): shown as a chip; [complete] once its closing fence arrived. */
+    /** An ```agclio-memory block (Agent memory): shown as a chip; [complete] once its closing fence arrived. */
     @androidx.compose.runtime.Immutable
     data class MemoryChip(val body: String, val complete: Boolean) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
@@ -3056,7 +3056,7 @@ fun parseMarkdownBlocks(
             }
             if (lang.equals("math", ignoreCase = true) || lang.equals("latex", ignoreCase = true) || lang.equals("katex", ignoreCase = true)) {
                 addSpecial(MarkdownBlock.Math(latex = codeLines.joinToString("\n"), isDisplay = true))
-            } else if (lang.equals(MemoryBlocks.LANG, ignoreCase = true)) {
+            } else if (MemoryBlocks.isMemoryLang(lang)) {
                 // Agent memory: the bridge saves it, the chat shows a chip
                 addSpecial(MarkdownBlock.MemoryChip(body = codeLines.joinToString("\n"), complete = i < lines.size))
             } else if (lang.equals("a2ui", ignoreCase = true)) {

@@ -509,6 +509,10 @@ object AgentPersistentStorage {
             "$runtimeKey:kimi:$profile",
         )?.verified != false
         AgentScope.MEMORY -> {
+            val r0 = migrateDirectoryNonDestructive(
+                context, File(legacyHome, ".agclio/memory"), hostMemoryRoot(context, profile),
+                "$runtimeKey:shared-memory-agclio:$profile",
+            )
             val r1 = migrateDirectoryNonDestructive(
                 context, File(legacyHome, ".antigem/memory"), hostMemoryRoot(context, profile),
                 "$runtimeKey:shared-memory:$profile",
@@ -517,7 +521,7 @@ object AgentPersistentStorage {
                 context, File(legacyHome, ".antigem_bridge/memory"), hostMemoryBridgeStateDir(context, profile),
                 "$runtimeKey:shared-memory-state:$profile",
             )
-            r1?.verified != false && r2?.verified != false
+            r0?.verified != false && r1?.verified != false && r2?.verified != false
         }
     }
 

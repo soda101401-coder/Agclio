@@ -862,7 +862,7 @@ fn memory_context(state: &SharedStoreState, body: &Value) -> Result<Value> {
             out.push_str(&format!("- {} · {} · {}\n", m.id, one_line(&m.description), date(m.updated)));
         }
         if more > 0 {
-            out.push_str(&format!("(+{more} more memories in ~/.antigem/memory/INDEX.md — use memory_search or read INDEX.md to find them)\n"));
+            out.push_str(&format!("(+{more} more memories in ~/.agclio/memory/INDEX.md — use memory_search or read INDEX.md to find them)\n"));
         }
     }
 
@@ -870,7 +870,7 @@ fn memory_context(state: &SharedStoreState, body: &Value) -> Result<Value> {
     out.push_str("When the user states a lasting preference, corrects your behavior, or establishes a reusable project rule/workflow, save it proactively:\n");
     out.push_str("- If `memory_save` MCP tool is available, call `memory_save` (updating an existing `id` instead of duplicating).\n");
     out.push_str("- Otherwise (or when MCP is unavailable), emit a top-level fenced block at the end of your reply (the app extracts and stores it automatically):\n");
-    out.push_str("```antigem-memory\nfile: short-topic-name.md\nscope: global\nmode: passive\ndescription: One-line summary\n---\nConcise Markdown note\n```\n");
+    out.push_str("```agclio-memory\nfile: short-topic-name.md\nscope: global\nmode: passive\ndescription: One-line summary\n---\nConcise Markdown note\n```\n");
     out.push_str("Use `scope: project` for repo-specific rules, `mode: always` only for concise rules that must apply to every chat, or `delete: true` with `file:` and `scope:` to remove a memory.\n");
 
     Ok(json!({

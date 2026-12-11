@@ -43,14 +43,20 @@ import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
 import kotlinx.coroutines.launch
 
-/** Agent memory: the ```antigem-memory blocks agents write in their replies (the bridge saves them, the chat shows a chip). */
+/** Agent memory: the ```agclio-memory (and legacy ```antigem-memory) blocks agents write in their replies. */
 object MemoryBlocks {
-    const val LANG = "antigem-memory"
+    const val LANG = "agclio-memory"
+    const val LEGACY_LANG = "antigem-memory"
 
-    private val block = Regex("(?m)^[ \\t]*```$LANG[^\\n]*\\n[\\s\\S]*?^[ \\t]*```[ \\t]*$\\n?")
+    fun isMemoryLang(lang: String): Boolean =
+        lang.equals(LANG, ignoreCase = true) || lang.equals(LEGACY_LANG, ignoreCase = true)
+
+    private val block = Regex("(?m)^[ \\t]*```(?:$LANG|$LEGACY_LANG)[^\\n]*\\n[\\s\\S]*?^[ \\t]*```[ \\t]*$\\n?")
 
     /** A reply without its memory blocks (what "Copy" puts on the clipboard). */
-    fun strip(text: String): String = if (!text.contains(LANG)) text else block.replace(text, "").replace(Regex("\\n{3,}"), "\n\n")
+    fun strip(text: String): String =
+        if (!text.contains(LANG) && !text.contains(LEGACY_LANG)) text
+        else block.replace(text, "").replace(Regex("\\n{3,}"), "\n\n")
 
     data class Info(
         val file: String,
@@ -104,7 +110,7 @@ object MemoryBlocks {
 }
 
 /**
- * An ```antigem-memory block in a reply: a full-width chip instead of the raw block, telling what the bridge did
+ * An ```agclio-memory block in a reply: a full-width chip instead of the raw block, telling what the bridge did
  * with it (it gets the chat a moment after the turn). Tap to see what the agent wrote; Undo asks first (it cannot be
  * redone). [complete]: the block's closing fence arrived.
  */

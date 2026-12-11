@@ -313,7 +313,7 @@ object RustClaudeRuntime {
             .put("provider_config", JSONObject().put("host_config", config.absolutePath).put("guest_config", guestConfig))
         val attachmentDir = directDir(File(home, ".antigem/claude-attachments/$id"))
         plan.put("attachments", JSONObject().put("host_dir", attachmentDir.absolutePath).put("guest_dir", "$guestHome/.antigem/claude-attachments/$id"))
-        val shared = listOf(guestPath(context, runtime, runtime.projectsPath), "$guestHome/.antigem/uploads", "$guestHome/.antigem/memory").distinct()
+        val shared = listOf(guestPath(context, runtime, runtime.projectsPath), "$guestHome/.antigem/uploads", "$guestHome/.agclio/memory", "$guestHome/.antigem/memory").distinct()
         shared.forEach { directDir(hostPath(context, runtime, it)) }
         plan.put("shared_dirs", JSONArray(shared))
         for (key in listOf("model", "permission_mode", "effort", "thinking")) {

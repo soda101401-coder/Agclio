@@ -9,7 +9,7 @@ class AgyLearningExcerptTest {
         assertTrue(runCatching { AgyLearningExcerpt.validate("text", "") }.isFailure)
     }
     @Test fun rejectsRepublishingGlobalManagedContent() {
-        val ref = "~/.antigem/memory/global/fact.md"
+        val ref = "~/.agclio/memory/global/fact.md"
         val original = "native lesson\n" + NativeGlobalContextBlock.START +
             "\nmanaged instruction\n" + NativeGlobalContextBlock.END + "\n"
         val content = ProjectMemoryIndex.render(original, listOf(ref), global = true)
@@ -20,7 +20,7 @@ class AgyLearningExcerptTest {
             checkNotNull(ProjectMemoryIndex.managedBlock(content, global = true))) }.isFailure)
     }
     @Test fun rejectsCircularIndexAndKeepsStableIdentity() {
-        val ref = "~/.antigem/memory/projects/example-1/fact.md"
+        val ref = "~/.agclio/memory/projects/example-1/fact.md"
         val content = ProjectMemoryIndex.render("lesson\n", listOf(ref))
         assertEquals("lesson", AgyLearningExcerpt.validate(content, "lesson"))
         assertTrue(runCatching { AgyLearningExcerpt.validate(content, ref) }.isFailure)
