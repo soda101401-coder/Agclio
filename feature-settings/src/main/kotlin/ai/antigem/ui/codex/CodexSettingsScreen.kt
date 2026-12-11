@@ -441,12 +441,19 @@ fun CodexSettingsScreen(
         // ---- server
         if (page == CodexSettingsPage.SERVER) {
             SettingsContentCard {
+                // 版本优先取原生状态，缺失时回退到受管安装记录的版本，避免头部只剩「运行中」。
+                val headerVersion = status?.version
+                    ?: if (nativeJobsAvailable) {
+                        ai.antigem.ui.settings
+                            .managedCliVersion("codex", runtime.id, nativeJob?.inventoryRevision ?: 0L)
+                            ?.takeUnless { it == "已安装" }
+                    } else null
                 AgentSettingsStatusHeader(
                     agent = ai.antigem.domain.model.AgentKind.CODEX,
                     title = "Codex",
                     status = listOfNotNull(
                         if (status?.running == true) stringResource(R.string.agent_secondary_running) else state.label,
-                        status?.version
+                        headerVersion
                     ).joinToString(" · "),
                     statusColor = agentStatusColor(state)
                 )
