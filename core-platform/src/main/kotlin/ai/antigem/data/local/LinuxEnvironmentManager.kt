@@ -616,7 +616,10 @@ object LinuxEnvironmentManager {
         metadataTimeout: Long = 10, transfer: LinuxMirrorTransfer? = null, block: suspend (okhttp3.Response) -> T): T {
         val job = checkNotNull(currentCoroutineContext()[Job])
         val call = (transfer?.client ?: http).newCall(request)
-        if (metadata) call.timeout().timeout(metadataTimeout, TimeUnit.SECONDS)
+        if (metadata) {
+            val effectiveTimeout = if (transfer?.fast == false) maxOf(metadataTimeout, 15L) else metadataTimeout
+            call.timeout().timeout(effectiveTimeout, TimeUnit.SECONDS)
+        }
         synchronized(lock) {
             job.ensureActive()
             check(job !in activeCalls)
@@ -641,7 +644,7 @@ object LinuxEnvironmentManager {
 
     private fun registrySources(repo: String): List<RegistrySource> = listOf(
         RegistrySource("DaoCloud Mirror", "https://docker.m.daocloud.io",
-            "https://m.daocloud.io/auth/token?service=docker.m.daocloud.io&scope=repository:$repo:pull"),
+            "https://docker.m.daocloud.io/auth/token?service=docker.m.daocloud.io&scope=repository:$repo:pull"),
         RegistrySource("Docker Hub", "https://registry-1.docker.io",
             "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull"),
         RegistrySource("GCR Mirror", "https://mirror.gcr.io", null),
@@ -656,30 +659,23 @@ object LinuxEnvironmentManager {
 
     private suspend fun provision(context: Context, distro: LinuxTerminalRuntime, stage: Path): String {
         require(Files.isDirectory(stage, NOFOLLOW_LINKS))
-        val country = runCatching {
-            context.getSystemService(android.telephony.TelephonyManager::class.java)?.networkCountryIso
-        }.getOrNull()
-        val domestic = LinuxImageSources.preferDomestic(country, java.util.Locale.getDefault().country)
         val repo = "library/" + distro.image.substringBefore(':')
         val (localRegistries, globalRegistries) = registrySources(repo).partition {
             it.label in setOf("DaoCloud Mirror", "1ms Mirror")
         }
         val domesticMinimal = LinuxImageSources.domestic(distro)
         val domesticFallback = LinuxImageSources.domesticLxcFallback(distro)
-        val routes: List<suspend (LinuxMirrorTransfer) -> Pair<String, String?>> = buildList {
-            val domesticRoutes: List<suspend (LinuxMirrorTransfer) -> Pair<String, String?>> = buildList {
-                val (major, other) = domesticMinimal.partition { it.label in setOf("Aliyun", "Huawei Cloud") }
-                if (major.isNotEmpty()) add { provisionArchives(context, distro, stage, major, it) }
-                add { provisionRegistry(context, distro, stage, localRegistries, it) to null }
-                if (other.isNotEmpty()) add { provisionArchives(context, distro, stage, other, it) }
-                add { provisionArchives(context, distro, stage, domesticFallback, it) }
-            }
-            val internationalRoutes: List<suspend (LinuxMirrorTransfer) -> Pair<String, String?>> = listOf(
-                { provisionRegistry(context, distro, stage, globalRegistries, it) to null },
-                { provisionArchives(context, distro, stage, LinuxImageSources.international(distro), it) },
-            )
-            addAll(if (domestic) domesticRoutes + internationalRoutes else internationalRoutes + domesticRoutes)
+        val domesticRoutes: List<suspend (LinuxMirrorTransfer) -> Pair<String, String?>> = buildList {
+            val (major, other) = domesticMinimal.partition { it.label in setOf("Aliyun", "Huawei Cloud") }
+            if (major.isNotEmpty()) add { provisionArchives(context, distro, stage, major, it) }
+            add { provisionRegistry(context, distro, stage, localRegistries, it) to null }
+            if (other.isNotEmpty()) add { provisionArchives(context, distro, stage, other, it) }
+            add { provisionArchives(context, distro, stage, domesticFallback, it) }
         }
+        val internationalRoutes: List<suspend (LinuxMirrorTransfer) -> Pair<String, String?>> = listOf(
+            { provisionRegistry(context, distro, stage, globalRegistries, it) to null },
+            { provisionArchives(context, distro, stage, LinuxImageSources.international(distro), it) },
+        )
         var last: Exception? = null
         suspend fun attempt(
             route: suspend (LinuxMirrorTransfer) -> Pair<String, String?>,
@@ -699,23 +695,25 @@ object LinuxEnvironmentManager {
                 null
             }
         }
-        val fast = LinuxMirrorTransfer(http, fast = true)
-        val timedOut = mutableListOf<suspend (LinuxMirrorTransfer) -> Pair<String, String?>>()
-        var result: Pair<String, String?>? = null
-        for (route in routes) {
-            result = attempt(route, fast)
-            if (result != null) break
-            if (fast.takeTimeout()) timedOut += route
-        }
-        // One slow connection must not prevent trying other mirrors. If every fast
-        // route failed, retry only groups which timed out, in the original order.
-        if (result == null && timedOut.isNotEmpty()) {
-            val recovery = LinuxMirrorTransfer(http, fast = false)
-            for (route in timedOut) {
-                result = attempt(route, recovery)
-                if (result != null) break
+        suspend fun runGroup(group: List<suspend (LinuxMirrorTransfer) -> Pair<String, String?>>): Pair<String, String?>? {
+            val fast = LinuxMirrorTransfer(http, fast = true)
+            val timedOut = mutableListOf<suspend (LinuxMirrorTransfer) -> Pair<String, String?>>()
+            for (route in group) {
+                val res = attempt(route, fast)
+                if (res != null) return res
+                if (fast.takeTimeout()) timedOut += route
             }
+            if (timedOut.isNotEmpty()) {
+                val recovery = LinuxMirrorTransfer(http, fast = false)
+                for (route in timedOut) {
+                    val res = attempt(route, recovery)
+                    if (res != null) return res
+                }
+            }
+            return null
         }
+        // Always prioritize domestic mirrors (including recovery retries) before falling back to international sources.
+        val result = runGroup(domesticRoutes) ?: runGroup(internationalRoutes)
         val (image, source) = result ?: throw (last ?: IOException("All image sources failed"))
         finishProvision(context, distro, stage, image, source)
         return image
@@ -903,7 +901,8 @@ object LinuxEnvironmentManager {
     private suspend fun provisionArchives(context: Context, distro: LinuxTerminalRuntime, stage: Path,
         sources: List<LinuxImageSources.Source>, transfer: LinuxMirrorTransfer): Pair<String, String?> {
         if (sources.isEmpty()) throw IOException("No configured image archive sources")
-        update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, detail = "Testing image sources"))
+        val sourceLabels = sources.joinToString(" / ") { it.label }
+        update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, detail = "$sourceLabels · probing"))
         val candidates = coroutineScope {
             val channel = Channel<LinuxImageSources.Candidate?>(sources.size)
             val probeJobs = sources.map { source ->

@@ -11,6 +11,13 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class LinuxMirrorTransferTest {
+    @Test fun defaultFastTimeoutsAllowNormalDomesticMirrorLatency() {
+        val policy = LinuxMirrorTransfer(OkHttpClient(), fast = true)
+        assertEquals(LinuxMirrorTransfer.DEFAULT_FAST_CONNECT_TIMEOUT_MS.toInt(), policy.client.connectTimeoutMillis)
+        assertEquals(LinuxMirrorTransfer.DEFAULT_FAST_READ_TIMEOUT_MS.toInt(), policy.client.readTimeoutMillis)
+        assertEquals(LinuxMirrorTransfer.DEFAULT_FAST_WRITE_TIMEOUT_MS.toInt(), policy.client.writeTimeoutMillis)
+    }
+
     @Test fun stalledTransferMovesToNextMirrorWithoutWaitingForServer() {
         val release = CountDownLatch(1)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -34,7 +41,13 @@ class LinuxMirrorTransferTest {
         }
         server.start()
         try {
-            val policy = LinuxMirrorTransfer(OkHttpClient(), fast = true)
+            val policy = LinuxMirrorTransfer(
+                OkHttpClient(),
+                fast = true,
+                connectTimeoutMs = 1_000L,
+                readTimeoutMs = 1_000L,
+                writeTimeoutMs = 1_000L,
+            )
             fun call(path: String) = policy.client.newCall(Request.Builder()
                 .url("http://127.0.0.1:${server.address.port}/$path").build())
             val start = System.nanoTime()
