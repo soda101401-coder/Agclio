@@ -623,11 +623,6 @@ internal fun ChatComposerArea(
                             val namePressed by workspaceNameInteraction.collectIsPressedAsState()
                             val capsulePressed = dotPressed || namePressed
                             val reducedMotion = AntiGemDesign.reducedMotion
-                            val capsuleScale by animateFloatAsState(
-                                targetValue = if (capsulePressed && !reducedMotion) 0.98f else 1f,
-                                animationSpec = if (reducedMotion) snap() else AppMotion.Springs.pressFeedback(),
-                                label = "workspace_capsule_scale"
-                            )
                             val capsuleOverlayAlpha by animateFloatAsState(
                                 targetValue = if (capsulePressed) 0.055f else 0f,
                                 animationSpec = AppMotion.standardTween(
@@ -644,10 +639,7 @@ internal fun ChatComposerArea(
                                 Surface(
                                     modifier = Modifier
                                         .dsReportButtonAnchor { workspaceAnchor = it }
-                                        .graphicsLayer {
-                                            scaleX = capsuleScale
-                                            scaleY = capsuleScale
-                                        }
+                                        .pressScaleFeedback(pressed = capsulePressed)
                                         .then(if (wsGlass) Modifier.dsMaterialBackdrop(wsShape, wsBase) else Modifier),
                                     shape = wsShape,
                                     color = if (wsGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(wsBase),
@@ -682,7 +674,6 @@ internal fun ChatComposerArea(
                                                     workspaceExpanded = !workspaceExpanded || workspaceRuntimeTab
                                                     workspaceRuntimeTab = false
                                                 }
-                                                .graphicsLayer { alpha = if (namePressed) 0.68f else 1f }
                                                 .padding(start = if (showLocalRuntime) 0.dp else 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             verticalAlignment = Alignment.CenterVertically

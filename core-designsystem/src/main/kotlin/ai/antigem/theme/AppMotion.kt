@@ -489,21 +489,45 @@ fun rememberReducedMotion(): Boolean {
     return reduced.value
 }
 
-/** 统一的轻触按压缩放反馈，支持系统减少动态效果降级。 */
+/** 统一的轻触按压缩放与微透明反馈，支持系统减少动态效果降级。 */
 fun Modifier.pressScaleFeedback(
     interactionSource: InteractionSource,
-    pressedScale: Float = 0.97f
+    pressedScale: Float = 0.95f,
+    pressedAlpha: Float = 0.88f
+): Modifier = composed {
+    val pressed by interactionSource.collectIsPressedAsState()
+    pressScaleFeedback(
+        pressed = pressed,
+        pressedScale = pressedScale,
+        pressedAlpha = pressedAlpha
+    )
+}
+
+/** 状态驱动的轻触按压缩放与微透明反馈，供自定义手势或复合胶囊复用同一手感。 */
+fun Modifier.pressScaleFeedback(
+    pressed: Boolean,
+    pressedScale: Float = 0.95f,
+    pressedAlpha: Float = 0.88f
 ): Modifier = composed {
     val reduced = LocalReducedMotion.current
-    val pressed by interactionSource.collectIsPressedAsState()
-    val target = if (pressed && !reduced) pressedScale else 1f
+    val targetScale = if (pressed && !reduced) pressedScale else 1f
+    val targetAlpha = if (pressed) pressedAlpha else 1f
     val scale by animateFloatAsState(
-        targetValue = target,
+        targetValue = targetScale,
         animationSpec = if (reduced) snap() else AppMotion.Springs.pressFeedback(),
         label = "press_scale"
+    )
+    val alpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = if (reduced) snap() else AppMotion.standardTween(
+            durationMs = if (pressed) 60 else 140,
+            reducedMotion = false
+        ),
+        label = "press_alpha"
     )
     graphicsLayer {
         scaleX = scale
         scaleY = scale
+        this.alpha = alpha
     }
 }

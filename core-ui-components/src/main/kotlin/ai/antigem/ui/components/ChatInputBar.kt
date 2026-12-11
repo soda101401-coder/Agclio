@@ -42,6 +42,8 @@ import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.horizontalScroll
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -484,11 +486,8 @@ fun ChatInputBar(
                         val haptic = LocalHapticFeedback.current
                         var pillCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
                         var isPressingModel by remember { mutableStateOf(false) }
-                        val pressScale by animateFloatAsState(
-                            targetValue = if (isPressingModel) 0.96f else 1f,
-                            animationSpec = AppMotion.Springs.snappy(AntiGemDesign.reducedMotion),
-                            label = "model_pill_press_scale"
-                        )
+                        val modelInteraction = remember { MutableInteractionSource() }
+                        val modelSurfacePressed by modelInteraction.collectIsPressedAsState()
                         val currentOpenModel by rememberUpdatedState(onOpenModelSelector)
                         val currentDragStart by rememberUpdatedState(onQuickModelDragStart)
                         val currentDragMove by rememberUpdatedState(onQuickModelDragMove)
@@ -496,10 +495,7 @@ fun ChatInputBar(
                         val quickEnabled = onQuickModelDragStart != null
                         val modelPillModifier = Modifier
                             .dsReportButtonAnchor(onModelAnchorChanged)
-                            .graphicsLayer {
-                                scaleX = pressScale
-                                scaleY = pressScale
-                            }
+                            .pressScaleFeedback(pressed = if (quickEnabled) isPressingModel else modelSurfacePressed)
                             .onGloballyPositioned { pillCoords = it }
                             .then(
                                 if (!quickEnabled) Modifier
@@ -621,6 +617,7 @@ fun ChatInputBar(
                         } else {
                             Surface(
                                 onClick = onOpenModelSelector,
+                                interactionSource = modelInteraction,
                                 shape = RoundedCornerShape(AntiGemDesign.radii.pill),
                                 color = composerControlFill,
                                 modifier = modelPillModifier,
@@ -678,12 +675,18 @@ fun ChatInputBar(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // [+] Attachment Button (+ -> × feedback when popover is open)
-                        if (showAttachmentButton) Surface(
-                            onClick = onAttachClick,
-                            shape = CircleShape,
-                            color = if (isAttachmentMenuOpen) highContrastBg else composerControlFill,
-                            modifier = Modifier.size(actionBtnSize).dsReportButtonAnchor(onAttachmentAnchorChanged)
-                        ) {
+                        if (showAttachmentButton) {
+                            val attachInteraction = remember { MutableInteractionSource() }
+                            Surface(
+                                onClick = onAttachClick,
+                                interactionSource = attachInteraction,
+                                shape = CircleShape,
+                                color = if (isAttachmentMenuOpen) highContrastBg else composerControlFill,
+                                modifier = Modifier
+                                    .size(actionBtnSize)
+                                    .pressScaleFeedback(attachInteraction)
+                                    .dsReportButtonAnchor(onAttachmentAnchorChanged)
+                            ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = DsRoundedIcons.Add,
@@ -693,6 +696,7 @@ fun ChatInputBar(
                                         .size(20.dp)
                                         .rotate(plusRotation)
                                 )
+                            }
                             }
                         }
 
@@ -712,11 +716,15 @@ fun ChatInputBar(
 
                         val showStop = isStreaming && (!canSend || showStopWhileSending || !allowQueueWhileStreaming)
                         if (showStop) {
+                            val stopInteraction = remember { MutableInteractionSource() }
                             Surface(
                                 onClick = onStopStreaming,
+                                interactionSource = stopInteraction,
                                 shape = CircleShape,
                                 color = highContrastBg,
-                                modifier = Modifier.size(actionBtnSize)
+                                modifier = Modifier
+                                    .size(actionBtnSize)
+                                    .pressScaleFeedback(stopInteraction)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
@@ -736,6 +744,8 @@ fun ChatInputBar(
                             val sendInk = if (activeTurnInput) ThemeTokens.on(sendFill) else highContrastFg
                             val sendBtnColor = if (!isAuth || !isOnline || attachmentsBusy)
                                 sendFill.copy(alpha = 0.45f) else sendFill
+                            val sendInteraction = remember { MutableInteractionSource() }
+                            val sendPressed by sendInteraction.collectIsPressedAsState()
                             Surface(
                                 onClick = {
                                     if (!canSend) return@Surface
@@ -754,9 +764,12 @@ fun ChatInputBar(
                                     // Single-owner clearing: caller clears draft & textFieldState only after validation and submission succeed.
                                     onSendMessage(textFieldState.text.toString().trim())
                                 },
+                                interactionSource = sendInteraction,
                                 shape = CircleShape,
                                 color = sendBtnColor,
-                                modifier = Modifier.size(actionBtnSize)
+                                modifier = Modifier
+                                    .size(actionBtnSize)
+                                    .pressScaleFeedback(pressed = sendPressed && canSend)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(

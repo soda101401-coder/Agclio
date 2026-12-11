@@ -33,7 +33,9 @@ import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.pressScaleFeedback
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
@@ -1264,13 +1266,16 @@ fun ChatHistoryDrawer(
                 onClick = onOpenSettings,
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 10.dp)
             )
+            val newChatInteraction = remember { MutableInteractionSource() }
             Surface(
                 onClick = onNewChat,
+                interactionSource = newChatInteraction,
                 shape = CircleShape,
                 color = dsHighContrastFill(),
                 contentColor = dsOnHighContrastFill(),
                 modifier = Modifier.align(Alignment.BottomEnd)
                     .padding(end = 16.dp, bottom = 10.dp)
+                    .pressScaleFeedback(newChatInteraction)
                     .height(AntiGemDesign.sizes.topBarCircleButton)
             ) {
                 Row(

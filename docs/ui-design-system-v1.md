@@ -157,7 +157,7 @@ AppMotion.Durations：刷新 800ms/圈，状态圆点 850ms/单程（完整呼�
 
 | 编号 | 用途 | 公共入口与现有动效 |
 | --- | --- | --- |
-| M01 | 按压 | pressScaleFeedback；默认 0.95 缩放，Springs.pressFeedback（damping 0.62 / stiffness 680）轻弹恢复；普通点击也可使用公共背景反馈 |
+| M01 | 按压 | pressScaleFeedback（支持 InteractionSource 与 pressed 状态重载）；默认 0.95 缩放 + 0.88 按压透明度收敛，Springs.pressFeedback（damping 0.62 / stiffness 680）轻弹恢复；仅用于悬浮控制层、胶囊与主操作按钮，内容层静态图标与列表行保持无缩放轻反馈 |
 | M02 | 选中与取消 | selectionEnter/Exit（FAST/MICRO）；公共选中色与勾选组件；dsAnimatedSelectionFill 统一选中背景过渡（FAST），菜单、对象列表、选择行、预设卡与模型选择行共享 |
 | M03 | 展开与折叠 | DsExpandableContent / expand、collapse；展开使用可中断弹簧（damping 0.86 / stiffness 650）、收起 FAST、透明度 FAST/MICRO；公共设置行、折叠标题与 Agent 工具调用卡的箭头统一使用 AppMotion.disclosureRotation（0→90°、FAST） |
 | M04 | 胶囊内容切换 | capsuleContent；淡入 FAST、0.96 起始缩放、snappy、淡出 MICRO |
