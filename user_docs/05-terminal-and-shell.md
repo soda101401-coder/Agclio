@@ -1,6 +1,6 @@
 # 05 — Terminal & Linux Shell
 
-Agclio includes a full Linux command-line terminal directly on your Android phone. It is powered by Termux and an isolated Linux container, providing an authentic shell environment with access to standard Unix utilities, package managers, and programming languages.
+Use the terminal in the selected independent Linux environment, or open an SSH tab for a remote host. Install packages using that environment's package manager.
 
 ---
 
@@ -119,8 +119,8 @@ Under **Settings → Terminal & Shell**, you can configure whether the shell exe
 
 ### ❌ Symptom: SSH test fails with "Connection refused".
 - **How to fix**:
-  1. Verify the remote computer or Termux instance has OpenSSH server running (`sshd`).
-  2. Check **SSH Host**, **Port** (e.g. `8022` for Termux or `22` for standard Linux), **User**, and **Password**.
+  1. Verify the remote Linux host has OpenSSH server running (`sshd`).
+  2. Check **SSH Host**, **Port** (e.g. `22` or the port configured on the server), **User**, and **Password**.
   3. Tap **Test SSH Connection** to verify reachability.
 
 ### ❌ Symptom: Text is too small or too large to read comfortably.

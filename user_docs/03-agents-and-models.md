@@ -177,6 +177,6 @@ Claude Code uses dynamic in-chat approval cards rather than abstract mode names:
 ### ❌ Symptom: OpenCode fails to connect to local Ollama server.
 - **What to check**: Check whether you used `localhost` instead of the phone-accessible network IP.
 - **How to fix**:
-  1. `localhost` inside Termux/Android refers to the phone itself, not your PC. Use your computer's local Wi-Fi IP address (e.g. `http://192.168.1.50:11434/v1`).
+  1. `localhost` in a local Android environment refers to the phone itself, not your PC. Use your computer's local Wi-Fi IP address (e.g. `http://192.168.1.50:11434/v1`).
   2. Make sure `/v1` is included at the end of the URL.
   3. Ensure Ollama is configured to listen on all interfaces (`OLLAMA_HOST=0.0.0.0`) on your computer.

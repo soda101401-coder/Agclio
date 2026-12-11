@@ -87,11 +87,11 @@ The **Configured Servers** section lists all active connections:
 ## 🛠️ Troubleshooting MCP Issues
 
 ### ❌ Symptom: The server shows an error or fails to start in Stdio mode.
-- **What to check**: Check if the command binary exists in Termux (e.g. `node`, `python`, or `uvx`).
+- **What to check**: Check if the command exists in the Agent’s selected environment (e.g. `node`, `python`, or `uvx`).
 - **How to fix**:
   1. Open the **Terminal** screen.
   2. Run `which <command>` (for example, `which npx` or `which python3`).
-  3. If missing, install it via Termux (e.g. `pkg install nodejs` or `pkg install python`).
+  3. If missing, install it using that environment’s package manager.
   4. Ensure arguments do not contain syntax errors or invalid paths.
 
 ### ❌ Symptom: Remote SSE server displays connection timeout or HTTP error.

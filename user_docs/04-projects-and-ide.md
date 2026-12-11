@@ -31,7 +31,7 @@ Tapping **Toggle Sidebar** slides out the workspace drawer:
 ### Project Selector Header:
 - Displays the active project name (or **"Select Project"** if none selected) and its filesystem path (or **"No project opened"**).
 - Tapping the header opens the project menu:
-  - **Available Projects**: Lists your registered workspaces (or displays *"No projects found in Termux"*).
+  - **Available Projects**: Lists your registered workspaces.
   - **Remove project**: Tap the trash icon on any project entry to remove it from your workspace list (project files remain safely on disk).
   - **Browse / File Manager...**: Opens the file picker to open any directory on your device.
 

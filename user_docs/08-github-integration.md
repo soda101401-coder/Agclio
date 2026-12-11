@@ -9,7 +9,7 @@ GitHub is the world's most popular platform for hosting and sharing code. Agclio
 
 When you navigate to **Settings → GitHub**, Agclio checks whether the GitHub CLI is available:
 - **Checking**: You will see *"Checking the terminal for the GitHub CLI…"* (or *"Checking the server for the GitHub CLI…"* when connected in Server mode).
-- **Environment Badge**: An indicator pill displays **Runs on: This phone** or **Runs on: Server**, ensuring you know whether commands and credentials live locally in Termux or on your remote server.
+- **Environment Badge**: An indicator pill displays **Runs on: This phone** or **Runs on: Server**, ensuring you know whether commands and credentials live in the selected local Linux environment or on your remote server.
 - **CLI Not Installed**: If `gh` is missing, an **Install GitHub CLI** card appears. On your phone, tap **Install gh** to install the package automatically via `pkg`. On a remote server, commands are suggested (`sudo apt install gh`, `sudo dnf install gh`, or `brew install gh`) alongside an **Install guide** button and a **Refresh** button.
 
 ---

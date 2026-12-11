@@ -75,12 +75,8 @@ Long-press any item to activate **Multi-Selection Mode**:
 
 ## Troubleshooting Files
 
-### ❌ Symptom: The File Explorer cannot see files on my phone's SD card or Downloads folder.
-- **What to check**: Check whether storage permission was granted to Termux/Agclio.
-- **How to fix**:
-  1. Open the Terminal and run `termux-setup-storage`.
-  2. Android will prompt you to grant storage access. Tap **Allow**.
-  3. A new folder named `storage/shared` will appear in your home directory, linking directly to your phone's internal storage and Downloads folder.
+### The file explorer cannot see Downloads or an SD card
+Use the Android file picker or grant storage access in the app's settings if prompted. Do not run legacy terminal setup commands.
 
 ### ❌ Symptom: I accidentally deleted a file in the File Explorer. Can I get it back?
 - **What to check**: Check if your project is managed with Git.

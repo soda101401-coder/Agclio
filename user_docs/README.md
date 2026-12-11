@@ -1,68 +1,18 @@
-# Agclio User Guide & Documentation
+# Agclio User Guide
 
-Welcome to the **Agclio** documentation! Agclio is an all-in-one mobile development environment and AI assistant studio for Android. It combines coding agents, Paseo team sessions, a complete Linux terminal environment, a full-featured code editor (IDE), a run configuration screen and a file manager—running directly on your phone or connected to your computer.
+Start with [First launch](01-getting-started-and-onboarding.md). For errors, open [Troubleshooting](14-troubleshooting-and-diagnostics.md).
 
-This documentation is written for everyday, non-technical users. You do not need to be a software developer or a command-line expert to use Agclio. Every guide explains concepts in plain language, walks you through each screen step-by-step, describes what you should see, and shows you how to fix things when something doesn’t go as expected.
-
-Looking for a chapter's sections at a glance? The full table of contents for every guide is in **[index.md](index.md)**.
-
----
-
-## 🆘 Quick Help: Start Here
-
-If you are experiencing an immediate issue, check these fast solutions:
-
-- **Can't connect or red dot in top bar?**
-  1. Swipe down your Android notification shade: check if the persistent "Agclio Service" notification is active.
-  2. Open Android **Settings → Apps → Agclio → Battery** and set to **Unrestricted** so Android does not kill background processes.
-  3. If running locally on phone, open **Settings → Servers & Connectivity** and ensure **Remote Mode** is turned **OFF**.
-- **The AI agent won't answer or is stuck thinking?**
-  1. Look at the bottom-right corner of the chat input bar: while generating, the send button becomes a **Red Square (Stop button)**. Tap it to stop execution.
-  2. Tap the **Model Selector** at the top of the chat and try selecting another model or tapping the **Refresh (🔄)** icon to reload available models.
-  3. Check **Chat Telemetry & Tokens** in the top bar to ensure your quota window hasn't expired.
-
----
-
-## 🗺️ Documentation Directory
-
-Explore the guides below to learn how each part of Agclio works:
-
-| # | Guide | What You Will Learn |
-|---|---|---|
-| **00** | [Feature Coverage & Verification Proof](00-feature-coverage.md) | Mapping of current app screens and settings to their guides. |
-| **01** | [Getting Started & First Launch](01-getting-started-and-onboarding.md) | Initial setup, app permissions, installing local Linux tools, phone vs. remote mode, and screen navigation. |
-| **02** | [Chat & AI Conversations](02-chat-and-ai-conversations.md) | Chat layout, drawer history & the Active CLI Process dialog, sending messages, photos/files, voice dictation, thinking summaries, and sharing chats (`.antigem`). |
-| **03** | [AI Agents & Models](03-agents-and-models.md) | Understanding Antigravity, Claude Code, and OpenCode; live model lists & quotas; thinking effort pills & controls strip; custom API providers; accounts; and safety approvals. |
-| **04** | [Projects & Code Editor (IDE)](04-projects-and-ide.md) | Managing coding projects, writing code, viewing images, running apps, using Git, reviewing diffs, and viewing daemon logs. |
-| **05** | [Terminal & Linux Shell](05-terminal-and-shell.md) | Using the built-in terminal, managing multiple tabs (tmux), virtual touch keys, running commands, and connecting over SSH. |
-| **06** | [Web Preview](06-browser-and-web-preview.md) | Opening project development servers in the system browser. |
-| **07** | [Files](07-files-and-notes.md) | Browsing and organizing files on your phone and opening files shared from other apps. |
-| **08** | [GitHub Integration](08-github-integration.md) | Signing in to GitHub (web device code or token), downloading (cloning) repositories, and publishing new projects. |
-| **09** | [Tools & MCP Servers](09-mcp-servers-and-tools.md) | Connecting extra capabilities (browser, terminal, device automation) safely using Model Context Protocol (MCP) presets and custom servers. |
-| **10** | [Skills & Plugins](10-plugins-and-skills.md) | Expanding what your AI agents can do with custom skills (`SKILL.md`), plugin repositories, and custom slash commands. |
-| **12** | [Server Mode & Remote Access](12-server-mode-and-remote-access.md) | Running Agclio on your phone while letting a powerful desktop or cloud server handle heavy computing and conserve battery. |
-| **13** | [Complete Settings Reference](13-settings-reference.md) | An exhaustive walkthrough of active settings pages: Themes, Appearance, Servers, Backups, Protection, ADB Connect, Automation, Termux:API, Changelog, and About. |
-| **14** | [Troubleshooting & Diagnostics](14-troubleshooting-and-diagnostics.md) | Plain-language self-help for connection errors, audio/mic issues, terminal freezes, and problem reporting. |
-| **15** | [FAQ & Glossary](15-faq-and-glossary.md) | Answers to common questions and plain-English definitions of technical terms used throughout the app. |
-
----
-
-## 📱 Quick Concept: How Agclio is Organized
-
-Agclio is designed so you can switch between doing different tasks without losing your place:
-
-1. **Persistent Screens**: The app has five main screens: **Chat**, **IDE**, **Terminal**, **Files**, and **Run**. Project web URLs open in the system browser.
-2. **Workspace navigation**: Switch between Chat, IDE, Terminal, Files and Run through the in-app navigation.
-3. **Paseo team sessions**: Create or reopen daemon-managed Agents from the chat drawer, then follow parent and child conversations in the shared chat interface.
-
----
-
-## 🛠️ General Troubleshooting
-
-### ❌ Symptom: The app feels slow, or UI lag occurs after long sessions.
-- **What to check**: Check how many terminal sessions and agent tasks are running.
-- **How to fix**: Close unused terminal sessions by typing `exit`, and navigate to **Android Settings → Apps → Agclio → Storage → "Manage space" → Agclio Space Manager → "Clear Temporary Cache"**.
-
-### ❌ Symptom: An AI agent produced code, but it doesn't appear in my project files.
-- **What to check**: Check if the agent paused waiting for an approval, or if it ran in Sandbox mode outside the active directory.
-- **How to fix**: Look for an approval card in the chat and tap **Approve**, or check the IDE file sidebar and tap the **Refresh (🔄)** icon to reload the file tree.
+| I want to… | Guide |
+| --- | --- |
+| Set up Agclio on my phone | [First launch](01-getting-started-and-onboarding.md) |
+| Chat, send files or find a conversation | [Chat](02-chat-and-ai-conversations.md) |
+| Sign in or choose a model | [Agents & models](03-agents-and-models.md) |
+| Edit, run or commit a project | [Editor & Git](04-projects-and-ide.md) |
+| Use a shell or SSH | [Terminal](05-terminal-and-shell.md) |
+| Open a development server on my phone | [Web preview](06-browser-and-web-preview.md) |
+| Browse or import files | [Files](07-files-and-notes.md) |
+| Connect GitHub | [GitHub](08-github-integration.md) |
+| Connect tools or add skills | [MCP](09-mcp-servers-and-tools.md) · [Skills & plugins](10-plugins-and-skills.md) |
+| Connect to a remote server | [Remote access](12-server-mode-and-remote-access.md) |
+| Find a setting or manage backups | [Settings](13-settings-reference.md) |
+| Look up a term | [FAQ](15-faq-and-glossary.md) |
