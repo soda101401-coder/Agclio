@@ -1295,18 +1295,29 @@ private fun rememberChatLinkHandlers(
     }
 
     // All file-reference actions use the same session directory and runtime binding.
-    suspend fun resolveFileReference(reference: ChatSourceReference): String =
+    suspend fun resolveFileReference(reference: ChatSourceReference, directoryHint: String? = null): String =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             if (!localFileLinks) {
                 val direct = resolveChatFileLink(reference.path, linkWorkspace)
                 val root = linkWorkspace?.removePrefix("file://")?.takeIf { it.isNotBlank() }
                 return@withContext resolveRelativeFallback(reference.path, direct, root)
             }
-            val runtimeId = linkRuntimeId ?: throw java.io.IOException("无法确认文件所属会话的运行环境。")
-            val runtime = ai.antigem.data.local.RuntimeEnvironments.byId(context, runtimeId)
-                ?: throw java.io.IOException("会话所属运行环境不可用。")
-            val home = runtime.homePath
-            val baseDir = linkWorkspace?.ifBlank { home } ?: home
+            val runtimeId = linkRuntimeId
+            val home = runtimeId?.let { ai.antigem.data.local.RuntimeEnvironments.byId(context, it)?.homePath }
+            val baseDir = linkWorkspace?.takeIf { it.isNotBlank() } ?: home.orEmpty()
+            if (home == null && (reference.path == "~" || reference.path.startsWith("~/"))) {
+                throw java.io.IOException("无法确认主目录所属的运行环境。")
+            }
+            // An unbound chat may list the children of a project explicitly named in this paragraph.
+            if (directoryHint != null && (baseDir.isBlank() || baseDir.removePrefix("file://").trimEnd('/') == home) &&
+                reference.path.isNotBlank() && '/' !in reference.path && reference.path !in setOf(".", "..", "~")
+            ) {
+                val hinted = resolveChatFileLink(reference.path, directoryHint, home)
+                val host = ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(context, hinted)
+                if (host != hinted && File(host).exists()) {
+                    return@withContext ai.antigem.data.local.RustPublicServices.chatFilePath(context, hinted, runtimeId)
+                }
+            }
             val resolved = resolveChatFileLink(reference.path, baseDir, home)
             val mapped = ai.antigem.data.local.RustPublicServices.chatFilePath(context, resolved, runtimeId)
             val searchRoot = runCatching {
@@ -1315,11 +1326,11 @@ private fun rememberChatLinkHandlers(
             resolveRelativeFallback(reference.path, mapped, searchRoot)
         }
 
-    fun withChatFile(rawUrl: String, action: (String, ChatSourceReference) -> Unit) {
+    fun withChatFile(rawUrl: String, directoryHint: String? = null, action: (String, ChatSourceReference) -> Unit) {
         scope.launch {
             try {
                 val reference = parseChatSourceReference(rawUrl)
-                val path = resolveFileReference(reference)
+                val path = resolveFileReference(reference, directoryHint)
                 if (path.isNotBlank()) action(path, reference)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -1352,6 +1363,9 @@ private fun rememberChatLinkHandlers(
                 } catch (e: Exception) {
                     Log.e("ChatScreen", "Error opening file link $rawUrl", e)
                 }
+            },
+            onOpenFileInDirectory = { rawUrl, directory ->
+                withChatFile(rawUrl, directory) { path, ref -> fileLinkOpener.open(path, ref.line, ref.column) }
             },
             onOpenWith = { rawUrl -> withChatFile(rawUrl) { path, _ -> fileLinkOpener.openWith(path) } },
             onShowDetails = { rawUrl -> withChatFile(rawUrl) { path, _ -> onShowFileDetails(path) } },

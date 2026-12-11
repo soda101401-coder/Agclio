@@ -10,6 +10,7 @@ data class FileLinkHandler(
     val onOpenAgentDiff: ((eventId: String, entry: FileDiffEntry) -> Unit)? = null,
     val onOpenWith: ((path: String) -> Unit)? = null,
     val onOpenCommit: ((hash: String) -> Unit)? = null,
+    val onOpenFileInDirectory: ((path: String, directory: String) -> Unit)? = null,
     val resolveMediaPath: (suspend (path: String) -> String)? = null
 )
 

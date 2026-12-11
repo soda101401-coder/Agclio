@@ -23,6 +23,8 @@ class ChatReferenceNavigationTest {
         assertFalse(isDirectoryReference("$project/Makefile"))
         assertTrue(PROJECT_REFERENCE.matches(".git"))
         assertFalse(PROJECT_REFERENCE.matches("hello"))
+        assertFalse(PROJECT_REFERENCE.matches("/help"))
+        assertFalse(PROJECT_REFERENCE.matches("**重要**"))
     }
 
     @Test fun recognizesCompilerUrisAndGitHashes() {

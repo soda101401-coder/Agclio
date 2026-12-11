@@ -1995,7 +1995,7 @@ internal val WEB_LINK = Regex("""(?i)(?<![\w@])(?:(?:https?://|www\.)[^\s<>"`\u3
 internal val ARTIFACT_PATH = Regex("""(?<![\w:/@.-])(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)*[\w.%~+@-]+\.(?:md|markdown|mdx|pdf|apk|apks|xapk|zip|tar|gz|7z|docx|xlsx|pptx|txt|log|json|jsonl|xml|yaml|yml|toml|ini|cfg|conf|properties|csv|kt|kts|rs|py|js|ts|tsx|html|css|java|sh|png|jpg|jpeg|webp|gif|svg|mp4|mp3|wav|diff|patch)(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)?(?![\w./-])""", RegexOption.IGNORE_CASE)
 
 // Absolute paths, relative directories and well-known project files.
-internal val PROJECT_REFERENCE = Regex("""(?<![\w:/@.-])(?:~?/(?:[\w.%~+@-]+/)*[\w.%~+@-]+/?(?![\w./-])|(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)+(?![\w./-\u4E00-\u9FFF])|(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)*(?:Dockerfile|Makefile|Jenkinsfile|README|LICENSE|\.gitignore|\.gitattributes|\.editorconfig|\.env|\.npmrc|\.bashrc|\.git|\.cargo|\.github)(?![\w./-]))""", RegexOption.IGNORE_CASE)
+internal val PROJECT_REFERENCE = Regex("""(?<![\w:/@.-])(?:(?:~?/(?:[\w.%~+@-]+/)+[\w.%~+@-]+/?|/(?:root|tmp|home|opt|usr|etc|workspace|storage|sdcard)/?)(?![\w./-])|(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)+(?![\w./-\u4E00-\u9FFF])|(?:/|(?:\.\.?/)*)(?:[\w.%~+@-]+/)*(?:Dockerfile|Makefile|Jenkinsfile|README|LICENSE|\.gitignore|\.gitattributes|\.editorconfig|\.env|\.npmrc|\.bashrc|\.git|\.cargo|\.github)(?![\w./-]))""", RegexOption.IGNORE_CASE)
 internal val FILE_URI_REFERENCE = Regex("""(?i)file:///[^\s<>"`,;，。；：！？、（）【】《》]+""")
 internal val GIT_HASH = Regex("""(?i)(?<![\w#])(?=[a-f0-9]{7,40}(?![\w]))(?=[a-f0-9]*[0-9])(?=[a-f0-9]*[a-f])[a-f0-9]{7,40}(?![\w])""")
 private val OUTPUT_REFERENCE = Regex(
@@ -2309,26 +2309,27 @@ private fun fileTypeIconColor(targetPath: String, isDir: Boolean, isDark: Boolea
 }
 
 /**
- * Renders a clickable local file/directory reference as a unified neutral full-capsule pill
+ * Renders a clickable local file, directory or Git commit reference as a unified neutral full-capsule pill
  * (`AgclioDesign.radii.pill` + `AgclioDesign.borders.hairline`) with a file-type-colored
  * Phosphor Duotone icon, cleanly separating interactive file links from plain inline code.
  * Compact labels retain the original target and copy text.
  */
-private fun appendFilePathPill(
+private fun appendReferencePill(
     builder: AnnotatedString.Builder,
     displayLabel: String,
     targetPath: String,
     isDark: Boolean,
     muted: Boolean,
-    palette: ChatContentColors,
+    directoryHint: String? = null,
+    openCommit: ((String) -> Unit)? = null,
     fileLinkHandler: FileLinkHandler?,
     inlineContentMap: MutableMap<String, InlineTextContent>
 ) {
     val original = displayLabel.trim()
     if (original.isEmpty()) return
-    val trimmed = compactFileLabel(original)
+    val trimmed = if (openCommit != null) original.take(12) else compactFileLabel(original)
     val isDir = isDirectoryReference(targetPath)
-    val pillId = "file_pill_${inlineContentMap.size}_${targetPath}_${original}"
+    val pillId = "file_pill_${openCommit != null}_${inlineContentMap.size}_${directoryHint}_${targetPath}_${original}"
     val widthSp = estimateFilePillWidthSp(trimmed)
     builder.appendInlineContent(pillId, alternateText = original)
     inlineContentMap[pillId] = InlineTextContent(
@@ -2355,14 +2356,20 @@ private fun appendFilePathPill(
                     .background(bg)
                     .border(AgclioDesign.borders.hairline, borderColor, pillShape)
                     .clickable {
+                        if (openCommit != null) {
+                            openCommit(targetPath)
+                            return@clickable
+                        }
                         val handler = fileLinkHandler ?: ActiveFileLinkHandlerHolder.current
-                        handler?.onOpenFile?.invoke(targetPath)
+                        val contextual = handler?.onOpenFileInDirectory
+                        if (contextual != null && directoryHint != null) contextual(targetPath, directoryHint)
+                        else handler?.onOpenFile?.invoke(targetPath)
                     }
                     .padding(horizontal = 8.5.dp, vertical = 2.5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Icon(
+                if (openCommit == null) Icon(
                     imageVector = if (isDir) PhosphorDuotoneIcons.Folder else PhosphorDuotoneIcons.FileText,
                     contentDescription = null,
                     tint = iconTint,
@@ -2441,6 +2448,14 @@ private fun buildRichAnnotatedString(
     val cleanText = if (text.contains("<br", ignoreCase = true)) text.replace(BR_REGEX, "\n") else text
 
     val matcher = INLINE_MARKDOWN_PATTERN.matcher(cleanText)
+    var directoryHint: String? = null
+    fun hintFor(path: String): String? {
+        if (path.startsWith("/")) {
+            directoryHint = path.takeIf { isDirectoryReference(it) }
+            return null
+        }
+        return directoryHint?.takeIf { '/' !in path && path != "." && path != ".." }
+    }
     var lastEnd = 0
 
     while (matcher.find()) {
@@ -2448,7 +2463,9 @@ private fun buildRichAnnotatedString(
         val end = matcher.end()
 
         if (start > lastEnd) {
-            appendPlainTextWithSemanticIcons(builder, cleanText.substring(lastEnd, start), inlineContentMap, muted)
+            val gap = cleanText.substring(lastEnd, start)
+            if ('\n' in gap) directoryHint = null
+            appendPlainTextWithSemanticIcons(builder, gap, inlineContentMap, muted)
         }
 
         val fullMatch = matcher.group()
@@ -2498,13 +2515,12 @@ private fun buildRichAnnotatedString(
                     linkTitle
                 }
 
-                appendFilePathPill(
+                appendReferencePill(
                     builder = builder,
                     displayLabel = displayLabel,
                     targetPath = linkUrl,
                     isDark = isDark,
                     muted = muted,
-                    palette = palette,
                     fileLinkHandler = fileLinkHandler,
                     inlineContentMap = inlineContentMap
                 )
@@ -2559,13 +2575,12 @@ private fun buildRichAnnotatedString(
                 val cleanPath = linkUrl.removePrefix("file://").substringBefore("#")
                 val fileName = java.io.File(cleanPath).name.ifBlank { cleanPath }
                 val displayLabel = if (linkTitle.isBlank() || linkTitle.startsWith("file://", ignoreCase = true) || linkTitle.startsWith("/")) fileName else linkTitle
-                appendFilePathPill(
+                appendReferencePill(
                     builder = builder,
                     displayLabel = displayLabel,
                     targetPath = linkUrl,
                     isDark = isDark,
                     muted = muted,
-                    palette = palette,
                     fileLinkHandler = fileLinkHandler,
                     inlineContentMap = inlineContentMap
                 )
@@ -2619,22 +2634,19 @@ private fun buildRichAnnotatedString(
                 builder.append(fullMatch)
                 builder.pop()
             } else {
-                builder.pushLink(LinkAnnotation.Clickable(fullMatch, linkInteractionListener = { handler(fullMatch) }))
-                builder.pushStyle(SpanStyle(color = palette.reference(muted), textDecoration = TextDecoration.Underline))
-                builder.append(fullMatch)
-                builder.pop()
-                builder.pop()
+                appendReferencePill(builder, fullMatch, fullMatch, isDark, muted, openCommit = handler,
+                    fileLinkHandler = fileLinkHandler, inlineContentMap = inlineContentMap)
             }
         } else if (FILE_URI_REFERENCE.matches(fullMatch) || ARTIFACT_PATH.matches(fullMatch) || PROJECT_REFERENCE.matches(fullMatch)) {
             // Bare file link
             val reference = if (FILE_URI_REFERENCE.matches(fullMatch)) trimBareWebLink(fullMatch) else fullMatch
-            appendFilePathPill(
+            appendReferencePill(
                 builder = builder,
                 displayLabel = reference,
                 targetPath = reference,
+                directoryHint = hintFor(reference),
                 isDark = isDark,
                 muted = muted,
-                palette = palette,
                 fileLinkHandler = fileLinkHandler,
                 inlineContentMap = inlineContentMap
             )
@@ -2645,25 +2657,22 @@ private fun buildRichAnnotatedString(
             val parsedColor = parseHexOrRgbColor(codeContent)
             val fileCandidate = codeContent.trim()
             val isFileReference = (fileCandidate.startsWith("/") && !fileCandidate.startsWith("//") &&
-                fileCandidate.length > 1 && !fileCandidate.contains('\n')) || ARTIFACT_PATH.matches(fileCandidate) || PROJECT_REFERENCE.matches(fileCandidate) ||
+                fileCandidate.indexOf('/', 1) > 1 && !fileCandidate.contains('\n')) || ARTIFACT_PATH.matches(fileCandidate) || PROJECT_REFERENCE.matches(fileCandidate) ||
                 FILE_URI_REFERENCE.matches(fileCandidate)
             if (WEB_LINK.matches(fileCandidate)) {
                 builder.appendWebLink(fileCandidate, fileCandidate, palette.reference(muted))
             } else if (GIT_HASH.matches(fileCandidate) && fileLinkHandler?.onOpenCommit != null) {
-                val openCommit = fileLinkHandler?.onOpenCommit
-                builder.pushLink(LinkAnnotation.Clickable(fileCandidate, linkInteractionListener = { openCommit?.invoke(fileCandidate) }))
-                builder.pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = palette.reference(muted), textDecoration = TextDecoration.Underline))
-                builder.append(fileCandidate)
-                builder.pop()
-                builder.pop()
+                appendReferencePill(builder, fileCandidate, fileCandidate, isDark, muted,
+                    openCommit = fileLinkHandler.onOpenCommit, fileLinkHandler = fileLinkHandler,
+                    inlineContentMap = inlineContentMap)
             } else if (isFileReference) {
-                appendFilePathPill(
+                appendReferencePill(
                     builder = builder,
                     displayLabel = fileCandidate,
                     targetPath = fileCandidate,
+                    directoryHint = hintFor(fileCandidate),
                     isDark = isDark,
                     muted = muted,
-                    palette = palette,
                     fileLinkHandler = fileLinkHandler,
                     inlineContentMap = inlineContentMap
                 )

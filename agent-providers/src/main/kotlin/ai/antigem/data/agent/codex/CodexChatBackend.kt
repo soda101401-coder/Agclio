@@ -1408,7 +1408,11 @@ class CodexChatBackend(
         if (_isStreaming.value || _queuedMessages.value.isNotEmpty()) {
             return application.getString(R.string.agent_working_directory_busy)
         }
-        val updated = conversation.copy(workingDirectory = directory)
+        val updated = conversation.copy(
+            workingDirectory = directory,
+            workspaceUri = if (conversation.id.startsWith("codex-new-")) ai.antigem.data.agent.workspaceUri(directory)
+                else conversation.workspaceUri,
+        )
         validateExecutionDirectory(updated)?.let { return it }
         store.currentConversation.value = updated
         saveWorkingDirectory(updated)

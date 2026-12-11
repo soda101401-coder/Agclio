@@ -11,6 +11,8 @@ When you are on the Chat screen, you will see:
    - **Drawer Icon (☰)**: Opens your chat history drawer, search, previous conversations, and session manager.
    - **New Chat**: Tap the `+` icon or tap **New Chat** to start a clean session with fresh context.
    - **Choose project**: Tap the folder icon (**Choose project**) to open the workspace folder browser (**Choose the project folder**). This tells the AI which folder on your phone or server contains your code.
+     In a new local Codex chat, select an existing shared project or enter its working directory before sending your first message. The IDE and local Git view use the selected project. If you renamed a directory, select its new name.
+   - **File and commit references** appear as tappable capsules. Long labels keep their full target. In a chat at the Linux home directory, a filename listed after a shared project path on the same line can open a direct child of that project. Ordinary emphasis remains text.
    - **Agent Selector**: A pill at the top allowing you to switch between **Antigravity**, **Claude Code**, or **OpenCode**.
    - **Model Selector**: Displays the currently selected model. Tapping it opens the Model Selector bottom sheet with live quotas and thinking effort levels.
    - **Minimize to Bubble**: Tap the bubble icon in the top bar to shrink Agclio into a floating Android overlay window (`FloatingChatActivity`), letting you chat while using other apps.

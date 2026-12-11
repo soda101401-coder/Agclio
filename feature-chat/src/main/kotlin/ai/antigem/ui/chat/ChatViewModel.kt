@@ -934,7 +934,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return when (backendRegistry.ownerOf(target)) {
             AgentBackendRegistry.Owner.ACP -> acpBackend.changeWorkingDirectory(conversationId, path)
             AgentBackendRegistry.Owner.NATIVE -> if (target.agent == AgentKind.CODEX)
-                codexBackend.changeWorkingDirectory(conversationId, path)
+                codexBackend.changeWorkingDirectory(conversationId, path).also { error ->
+                    if (error == null && target.id.startsWith("codex-new-")) {
+                        val app = getApplication<Application>()
+                        val host = RuntimeEnvironments.hostProjectPath(app, path)
+                        val root = ai.antigem.data.local.LocalEnvironmentManager.getProjectsDir(app)
+                        val project = if (host.startsWith(root.absolutePath + "/"))
+                            ai.antigem.data.daemon.ProjectItem(java.io.File(path).name, path) else null
+                        ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(project)
+                    }
+                }
             else getApplication<Application>().getString(R.string.agent_working_directory_unavailable)
             else -> getApplication<Application>().getString(R.string.agent_working_directory_unavailable)
         }
@@ -951,7 +960,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         fun matches(): Boolean = store.currentConversation.value?.let {
             it.id == conversation.id && it.workspaceUri.removePrefix("file://").trimEnd('/') == desired
         } == true
-        if (matches()) return true
+        val nativeCodex = conversation.agent == AgentKind.CODEX &&
+            backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.NATIVE &&
+            codexBackend.canChangeWorkingDirectory()
+        if (matches() && (!nativeCodex || conversation.workingDirectory == null ||
+                conversation.workingDirectory?.trimEnd('/') == desired)) return true
         when (backendRegistry.ownerOf(conversation)) {
             AgentBackendRegistry.Owner.ACP -> return acpBackend.updateWorkspace(conversation.id, projectPath)
             AgentBackendRegistry.Owner.PASEO -> paseoBackend.setDraftProject(projectPath)

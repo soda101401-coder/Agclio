@@ -11,6 +11,14 @@ class ChatFilePathTest {
     }
 
     @Test
+    fun projectChildrenResolveInsideTheNamedDirectory() {
+        val project = "/opt/agclio/projects/Agclio-latest"
+        for (child in listOf("AGENTS.md", ".git", ".cargo")) {
+            assertEquals("$project/$child", resolveChatFileLink(child, "file://$project/", "/root"))
+        }
+    }
+
+    @Test
     fun homeRelativeLinksDoNotUseWorkspace() {
         assertEquals("/root/.gitignore", resolveChatFileLink("~/.gitignore", "/opt/agclio/projects/demo", "/root"))
         assertEquals("/root", resolveChatFileLink("~", "/opt/agclio/projects/demo", "/root"))

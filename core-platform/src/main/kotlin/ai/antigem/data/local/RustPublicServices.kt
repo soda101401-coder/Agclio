@@ -742,17 +742,18 @@ object RustPublicServices {
 
     /** Convert session-native paths to the existing file-service namespace, not the Android root.
      * The shared project mount is common; guest HOME/system paths carry the owning distro and identity. */
-    fun chatFilePath(context: Context, path: String, runtimeId: String): String {
+    fun chatFilePath(context: Context, path: String, runtimeId: String?): String {
         if (AuthPreferences.isRemoteEndpoint()) throw IOException("会话所属本地连接已切换。")
-        val runtime = RuntimeEnvironments.byId(context, runtimeId)
-            ?: throw IOException("会话所属运行环境不可用。")
-        if (!runtime.isInstalled) throw IOException("会话所属运行环境尚未安装。")
         val mapped = RuntimeEnvironments.hostProjectPath(context, path)
         val projectRoot = LocalEnvironmentManager.getProjectsDir(context).absoluteFile.toPath()
         val canonicalProjectRoot = projectRoot.toFile().canonicalFile.toPath()
         val candidate = File(mapped).toPath()
         if (candidate.isAbsolute && candidate == candidate.normalize() &&
             (candidate.startsWith(projectRoot) || candidate.startsWith(canonicalProjectRoot))) return mapped
+        if (runtimeId == null) throw IOException("无法确认文件所属会话的运行环境。")
+        val runtime = RuntimeEnvironments.byId(context, runtimeId)
+            ?: throw IOException("会话所属运行环境不可用。")
+        if (!runtime.isInstalled) throw IOException("会话所属运行环境尚未安装。")
         val linux = runtime as? RuntimeEnvironment.IndependentLinux
         if (linux == null) {
             if (runtime.id != RuntimeEnvironments.current(context).id)
@@ -1065,6 +1066,15 @@ object RustPublicServices {
     private val gitWrites = setOf("init", "config", "checkout", "branch/create", "stage", "unstage", "discard",
         "commit", "push", "pull", "stash", "stash/pop")
 
+    private fun gitProjectPath(context: Context, raw: String): String {
+        val selected = File(projectPath(context, raw.removePrefix("file://"), false))
+        // A user can select the metadata folder in the file browser. Git needs its work tree.
+        val workTree = if (selected.name == ".git" && selected.isDirectory)
+            File(projectPath(context, selected.parentFile!!.absolutePath, false)) else selected
+        if (!workTree.isDirectory) throw IOException("Git 工作区不存在，请重新选择项目：$raw")
+        return workTree.absolutePath
+    }
+
     private fun gitRoute(context: Context, request: Request): Request? {
         val operation = request.url.encodedPath.removePrefix("/api/git/")
         if (request.url.encodedPath != "/api/git/$operation" ||
@@ -1074,7 +1084,7 @@ object RustPublicServices {
         val builder = request.newBuilder()
         if (request.method == "GET") {
             val project = request.url.queryParameter("project") ?: throw IOException("缺少 Git 工作区。")
-            url.setQueryParameter("project", projectPath(context, project, false))
+            url.setQueryParameter("project", gitProjectPath(context, project))
         } else {
             val body = request.body ?: throw IOException("缺少 Git 请求参数。")
             if (body.contentLength() > 2 * 1024 * 1024) throw IOException("Git 请求内容过大。")
@@ -1083,7 +1093,7 @@ object RustPublicServices {
             val json = try { JSONObject(buffer.readUtf8()) } catch (e: Exception) {
                 throw IOException("无效 Git 请求。", e)
             }
-            json.put("project", projectPath(context, json.optString("project"), false))
+            json.put("project", gitProjectPath(context, json.optString("project")))
             builder.method(request.method, json.toString().toRequestBody("application/json".toMediaType()))
         }
         // Both environments use the same Rust Git request generation and
