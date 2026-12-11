@@ -2,6 +2,7 @@
 //! Updated Go holds the same lock for its entire service lifetime. Older
 //! binaries still require an explicit, verified ownership handoff.
 use super::*;
+use super::super::MemoryItem;
 #[path = "checkpoint_git.rs"]
 mod checkpoint_git;
 pub(in crate::services::mcp_memory) use checkpoint_git::checkpoint_scope;

@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Client for Agclio's cross-environment, engine-agnostic unified conversation mirror
- * (`/api/conversations/*`), stored under `<filesDir>/agent-data/profiles/<profile>/conversations/`.
+ * (`/api/conversations` endpoints), stored under `<filesDir>/agent-data/profiles/<profile>/conversations/`.
  *
  * Each CLI keeps its own native session for Prompt Caching and native tool state while this store
  * enables offline unified browsing, cross-engine handoff, and `@thread` cross-conversation references.
