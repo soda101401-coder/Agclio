@@ -3543,6 +3543,9 @@ class CodexChatBackend(
             _toasts.tryEmit("无法解析 Codex 权限参数：${err.message}")
             return null
         }.first
+        ensureMemoryMcpAttached(newSessionBinding).onFailure {
+            Log.w("CodexChatBackend", "Unable to attach shared memory MCP", it)
+        }
         val r = client.rpc("thread/start", buildJsonObject {
             executionDirectory(conv, newSessionBinding?.runtime)?.let { put("cwd", it) }
             _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
@@ -3559,6 +3562,40 @@ class CodexChatBackend(
         remap(conv.id, tid)
         recordEffectivePermission(tid, r.getOrNull().obj(), fromSettings = false, binding = newSessionBinding)
         return tid
+    }
+
+    /** Attach the shared MCP before a new Codex thread is created; keep unrelated names untouched. */
+    private suspend fun ensureMemoryMcpAttached(binding: RustCodexRuntime.Binding?): Result<Boolean> = runCatching {
+        if (AuthPreferences.isRemoteEndpoint() ||
+            !ai.antigem.data.agent.acp.AcpPreferences.get(application).memoryMcpAutoInject
+        ) return@runCatching false
+        val runtimeId = binding?.runtime?.id
+            ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
+        val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(application, runtimeId)
+            ?: return@runCatching false
+        val configured = configuredMcpServers(binding).getOrThrow()
+        val existing = configured[ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME] as? JsonObject
+        if (existing != null) {
+            if (ai.antigem.data.agent.extensions.memoryMcpMatches(endpoint, AgentKind.CODEX, existing)) {
+                return@runCatching false
+            }
+            if (!ai.antigem.data.agent.extensions.memoryMcpLooksLikeAgclio(existing)) {
+                return@runCatching false
+            }
+            return@runCatching addRemoteMcp(
+                ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
+                endpoint.url,
+                endpoint.headers,
+                expectedTarget = mcpSettingsTarget(),
+                editing = true,
+            ).getOrThrow().let { true }
+        }
+        addRemoteMcp(
+            ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
+            endpoint.url,
+            endpoint.headers,
+            expectedTarget = mcpSettingsTarget(),
+        ).getOrThrow().let { true }
     }
 
     /**

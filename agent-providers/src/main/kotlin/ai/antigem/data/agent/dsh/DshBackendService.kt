@@ -1344,16 +1344,10 @@ class DshBackendService(
             ) {
                 return@withRpc false
             }
-            val cfg = buildJsonObject {
-                put("transport", JsonPrimitive("streamable-http"))
-                put("url", JsonPrimitive(endpoint.url))
-                put("enabled", JsonPrimitive(targetEnabled))
-                if (endpoint.headers.isNotEmpty()) {
-                    put("headers", buildJsonObject {
-                        endpoint.headers.forEach { (k, v) -> put(k, JsonPrimitive(v)) }
-                    })
-                }
-            }
+            val cfg = JsonObject(
+                ai.antigem.data.agent.extensions.memoryMcpConfig(endpoint, AgentKind.DSH) +
+                    ("enabled" to JsonPrimitive(targetEnabled))
+            )
             client.mutateSettings(
                 ns = MCP_MANAGER_NAMESPACE,
                 ops = listOf(DshSettingsOp.Set(listOf("servers", AGCLIO_MEMORY_MCP_NAME), cfg)),

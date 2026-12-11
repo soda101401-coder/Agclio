@@ -728,22 +728,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (!AcpPreferences.get(app).memoryMcpAutoInject || AuthPreferences.isRemoteEndpoint() || !client.supportsHttpMcp) {
             return withShared
         }
-        val alreadyPresent = withShared.any { (it as? JsonObject)?.str("name") == "agclio-memory" }
+        val alreadyPresent = withShared.any { (it as? JsonObject)?.str("name") ==
+            ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME }
         if (alreadyPresent) return withShared
         val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(app, runtimeId)
             ?: return withShared
-        val entry = buildJsonObject {
-            put("type", "http")
-            put("name", "agclio-memory")
-            put("url", endpoint.url)
-            put("headers", JsonArray(endpoint.headers.map { (name, value) ->
-                buildJsonObject {
-                    put("name", name)
-                    put("value", value)
-                }
-            }))
-        }
-        return JsonArray(withShared + entry)
+        return JsonArray(withShared + ai.antigem.data.agent.extensions.memoryMcpAcpEntry(endpoint))
     }
 
     private fun launchConfig(

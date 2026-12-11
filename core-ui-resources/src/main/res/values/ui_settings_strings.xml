@@ -45,7 +45,7 @@
     <string name="agent_history_screen_the_agents_can_no_longer_look_it">"The agents can no longer look it up, and this chat is not saved again. The chat itself stays."</string>
     <string name="agent_memory_screen_mcp_auto_attach">Auto-attach shared memory MCP</string>
     <string name="agent_memory_screen_mcp_remote_unavailable">Unavailable with a remote connection. Your local preference is kept.</string>
-    <string name="agent_memory_screen_mcp_local_description">For compatible local ACP sessions (except AGY) and the local DSH engine. This switch does not confirm a connection.</string>
+    <string name="agent_memory_screen_mcp_local_description">For supported local ACP, native CLI, and DSH sessions. This switch does not confirm a connection.</string>
     <string name="agent_memory_screen_access_does_not_attach">Read and write settings do not connect an agent to the memory tool.</string>
     <string name="agent_memory_screen_extract_off">No background extraction model is used.</string>
     <string name="agent_memory_screen_extract_off_local">No background extraction model is used. Legacy memory blocks in replies do not save automatically on this device. Add a memory here or use an agent with the memory tool connected.</string>

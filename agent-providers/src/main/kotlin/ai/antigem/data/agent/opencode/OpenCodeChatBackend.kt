@@ -2028,6 +2028,9 @@ class OpenCodeChatBackend(
                 emitNow()
             }
             if (conv.id !in created) {
+                ensureMemoryMcpAttached(slashLocation).onFailure {
+                    Log.w("OpenCodeChatBackend", "Unable to attach shared memory MCP", it)
+                }
                 conversationCatalog.localRows[conv.id] = updated
                 running.add(conv.id)
                 conversationCatalog.publish()
@@ -2116,6 +2119,39 @@ class OpenCodeChatBackend(
             }
         }
         return true
+    }
+
+    /** Attach the shared MCP before a new OpenCode session is created; never replace an unrelated server. */
+    private suspend fun ensureMemoryMcpAttached(
+        preferredLocation: OpenCodeBridgeClient.McpLocation? = null,
+    ): Result<Boolean> = runCatching {
+        if (AuthPreferences.isRemoteEndpoint() ||
+            !ai.antigem.data.agent.acp.AcpPreferences.get(application).memoryMcpAutoInject
+        ) return@runCatching false
+        val runtimeId = ai.antigem.data.local.RuntimeEnvironments.current(application).id
+        val endpoint = ai.antigem.data.local.RustPublicServices.localMemoryMcpEndpoint(application, runtimeId)
+            ?: return@runCatching false
+        val location = preferredLocation ?: client.catalogLocation(expectedRuntimeId = runtimeId)
+        val existing = client.mcpList(location).getOrThrow()
+            .firstOrNull { it.name == ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME }
+        val current = existing?.config
+        if (current != null) {
+            if (ai.antigem.data.agent.extensions.memoryMcpMatches(endpoint, AgentKind.OPENCODE, current)) {
+                return@runCatching false
+            }
+            if (!ai.antigem.data.agent.extensions.memoryMcpLooksLikeAgclio(current)) {
+                return@runCatching false
+            }
+        } else if (existing != null) {
+            // An uninspectable same-name entry is not safe to replace.
+            return@runCatching false
+        }
+        client.addRemoteMcp(
+            ai.antigem.data.agent.extensions.AGCLIO_MEMORY_MCP_NAME,
+            endpoint.url,
+            endpoint.headers,
+            location = location,
+        ).getOrThrow().let { true }
     }
 
     private fun attachmentPart(a: ChatAttachment, files: MutableList<JsonObject>, notes: MutableList<String>, replay: Boolean = false) {

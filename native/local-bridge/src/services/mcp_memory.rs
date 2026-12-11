@@ -518,6 +518,16 @@ fn mcp_tool_result(id: Value, text: String, is_error: bool) -> Response {
     }))
 }
 
+fn mcp_memory_instructions() -> &'static str {
+    concat!(
+        "Agclio shared local Markdown memory is the single agclio-memory entry point across all CLIs. ",
+        "Use memory_search proactively when starting work that may depend on user preferences, past decisions, or project conventions; ",
+        "use memory_read for the full text of a relevant result. When the user states a lasting preference, corrects your behavior, ",
+        "or establishes a reusable project rule/workflow, call memory_save proactively and update an existing id instead of duplicating it. ",
+        "Use memory_delete only for an explicit deletion or a clearly obsolete memory."
+    )
+}
+
 fn mcp_memory_tools_schema() -> Value {
     json!({
         "tools": [
@@ -593,7 +603,7 @@ pub async fn memory_mcp(
             "protocolVersion": "2025-03-26",
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "agclio-memory", "version": "1.0.0" },
-            "instructions": "Agclio shared local Markdown memory across all CLIs. Proactively call memory_search when starting work that may depend on user preferences, past decisions, or project conventions (use empty query to inspect recent memories). Whenever the user states a lasting preference, corrects your behavior, or establishes a reusable project rule/workflow, proactively call memory_save (updating an existing id if one matches) without waiting to be asked."
+            "instructions": mcp_memory_instructions()
         })),
         "ping" => mcp_json_ok(id, json!({})),
         "tools/list" => mcp_json_ok(id, mcp_memory_tools_schema()),
@@ -680,5 +690,25 @@ pub async fn memory_mcp(
             }
         }
         _ => mcp_json_err(id, -32601, "Method not found"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{mcp_memory_tools_schema, mcp_memory_instructions};
+
+    #[test]
+    fn model_contract_explains_the_single_shared_memory_entry_point() {
+        let instructions = mcp_memory_instructions();
+        assert!(instructions.contains("agclio-memory"));
+        assert!(instructions.contains("memory_search"));
+        assert!(instructions.contains("memory_read"));
+        assert!(instructions.contains("memory_save"));
+        assert!(instructions.contains("memory_delete"));
+        assert!(instructions.contains("lasting preference"));
+
+        let tools = mcp_memory_tools_schema()["tools"].as_array().unwrap();
+        let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
+        assert_eq!(names, vec!["memory_search", "memory_read", "memory_save", "memory_delete"]);
     }
 }
