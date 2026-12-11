@@ -62,4 +62,22 @@ class InteractiveUiSpecTest {
         assertNull(parseInteractiveUiSpec("""{"file":[],"title":{}}""").filePath)
         assertEquals("index.html", parseInteractiveUiSpec("""{"file":"/a/index.html","title":{}}""").title)
     }
+
+    @Test
+    fun injectsThemeTokensAndDataThemeIntoFullAndFragmentDocuments() {
+        val fullDark = buildInteractiveDocument(
+            "<!DOCTYPE html><html><head><title>T</title></head><body><p>ok</p></body></html>",
+            isDark = true
+        )
+        assertTrue(fullDark.contains("id=\"agclio-theme-vars\""))
+        assertTrue(fullDark.contains("--agclio-bg: #18181B"))
+        assertTrue(fullDark.contains("--agclio-accent: #60A5FA"))
+        assertTrue(fullDark.contains("color-scheme: dark"))
+        assertTrue(fullDark.contains("window.AGCLIO_THEME = 'dark'"))
+
+        val fragLight = buildInteractiveDocument("<div>hi</div>", isDark = false)
+        assertTrue(fragLight.contains("data-theme=\"light\""))
+        assertTrue(fragLight.contains("--agclio-bg: #FFFFFF"))
+        assertTrue(fragLight.contains("--agclio-accent: #2563EB"))
+    }
 }

@@ -194,15 +194,44 @@ private fun resolvePreviewFile(context: Context, absolute: String): File {
  * and HTML fragments so inline cards size cleanly to content without nested scroll fighting.
  */
 internal fun buildInteractiveDocument(htmlCode: String, isDark: Boolean): String {
+    val themeName = if (isDark) "dark" else "light"
     val primaryHex = if (isDark) "#60A5FA" else "#2563EB"
     val bgHex = if (isDark) "#18181B" else "#FFFFFF"
     val textHex = if (isDark) "#F4F4F5" else "#111827"
+    val mutedHex = if (isDark) "#94A3B8" else "#64748B"
     val cardBgHex = if (isDark) "#232328" else "#F8FAFC"
     val borderHex = if (isDark) "#2E2E35" else "#E5E7EB"
+    val successHex = if (isDark) "#34D399" else "#10B981"
+    val warningHex = if (isDark) "#FBBF24" else "#D97706"
+    val dangerHex = if (isDark) "#F87171" else "#E11D48"
+
+    val themeVarsStyle = """
+        <style id="agclio-theme-vars">
+        :root {
+            color-scheme: $themeName;
+            --agclio-bg: $bgHex;
+            --agclio-surface: $cardBgHex;
+            --agclio-text: $textHex;
+            --agclio-muted: $mutedHex;
+            --agclio-border: $borderHex;
+            --agclio-accent: $primaryHex;
+            --agclio-success: $successHex;
+            --agclio-warning: $warningHex;
+            --agclio-danger: $dangerHex;
+            --primary: $primaryHex;
+            --bg: $bgHex;
+            --text: $textHex;
+            --card-bg: $cardBgHex;
+            --border: $borderHex;
+        }
+        </style>
+    """.trimIndent()
 
     val bridgeScript = """
         <script>
         (function(){
+          window.AGCLIO_THEME = '$themeName';
+          try { document.documentElement.dataset.theme = '$themeName'; } catch(_) {}
           var lastH = 0;
           function measure(){
             var b = document.body;
@@ -258,32 +287,33 @@ internal fun buildInteractiveDocument(htmlCode: String, isDark: Boolean): String
         trimmed.startsWith("<html", ignoreCase = true)
 
     if (isFullDoc) {
-        val headCloseIdx = htmlCode.indexOf("</head>", ignoreCase = true)
-        return if (headCloseIdx >= 0) {
-            htmlCode.substring(0, headCloseIdx) + "\n$bridgeScript\n" + htmlCode.substring(headCloseIdx)
+        val headOpenMatch = Regex("<head\\b[^>]*>", RegexOption.IGNORE_CASE).find(htmlCode)
+        val withTheme = if (headOpenMatch != null) {
+            val insertAt = headOpenMatch.range.last + 1
+            htmlCode.substring(0, insertAt) + "\n$themeVarsStyle\n" + htmlCode.substring(insertAt)
         } else {
-            "$bridgeScript\n$htmlCode"
+            "$themeVarsStyle\n$htmlCode"
+        }
+        val headCloseIdx = withTheme.indexOf("</head>", ignoreCase = true)
+        return if (headCloseIdx >= 0) {
+            withTheme.substring(0, headCloseIdx) + "\n$bridgeScript\n" + withTheme.substring(headCloseIdx)
+        } else {
+            "$bridgeScript\n$withTheme"
         }
     }
 
     return """
         <!DOCTYPE html>
-        <html>
+        <html data-theme="$themeName">
         <head>
             <meta charset="UTF-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes">
+            $themeVarsStyle
             <style>
-                :root {
-                    --primary: $primaryHex;
-                    --bg: $bgHex;
-                    --text: $textHex;
-                    --card-bg: $cardBgHex;
-                    --border: $borderHex;
-                }
                 * { box-sizing: border-box; margin: 0; padding: 0; }
                 html, body {
                     background-color: transparent;
-                    color: var(--text);
+                    color: var(--agclio-text);
                     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
                     width: 100%;
                     overflow-x: hidden;
