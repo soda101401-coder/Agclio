@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
+import ai.antigem.ui.designsystem.DsChoiceMenuOption
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsIconButton
 import androidx.compose.foundation.layout.Box
@@ -90,6 +92,10 @@ private enum class PaseoSettingsPage(val labelRes: Int) {
  * Few options with very short labels, so this is an anchored menu next to the row it changes —
  * not a page-sized picker that costs more to open than the choice itself.
  */
+/**
+ * Version choices for the local Paseo service: few short labels, so it uses the shared
+ * short-option menu instead of a page-sized picker.
+ */
 @Composable
 private fun PaseoVersionMenu(
     expanded: Boolean,
@@ -100,59 +106,36 @@ private fun PaseoVersionMenu(
     onDismiss: () -> Unit,
 ) {
     var attempts by remember { mutableStateOf(0) }
-    DsAnchoredPopup(
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-        maxMenuWidth = 220.dp,
-        fitContent = true,
-    ) {
-        val choices by produceState<Result<List<String>>?>(null, backend, attempts) {
-            value = null
-            value = runCatching { backend.localServiceVersions() }
-        }
-        val installed by produceState(emptyList<String>(), backend, attempts) {
-            value = runCatching { backend.installedLocalServiceVersions() }.getOrDefault(emptyList())
-        }
-        val result = choices
-        when {
-            result == null -> DsLoadingRow(stringResource(R.string.shared_tools_loading))
-            result.isFailure -> {
-                DsHintBanner(
-                    text = result.exceptionOrNull()?.message.orEmpty(),
-                    tone = DsStatusTone.DANGER,
-                )
-                DsActionItem(
-                    text = { Text(stringResource(R.string.shared_tools_retry)) },
-                    leadingIcon = {
-                        Icon(DsRoundedIcons.Refresh, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    },
-                    onClick = { attempts++ },
-                )
-            }
-            else -> {
-                val releases = (result.getOrNull().orEmpty() + installed + compatible).distinct()
-                releases.forEach { release ->
-                    val isCurrent = release == current
-                    DsActionItem(
-                        text = {
-                            Text(
-                                text = release,
-                                style = AgclioDesign.typography.rowTitle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        selected = isCurrent,
-                        enabled = installReady && !isCurrent,
-                        onClick = {
-                            onDismiss()
-                            backend.installLocalService(release)
-                        },
-                    )
-                }
-            }
-        }
+    val choices by produceState<Result<List<String>>?>(null, backend, attempts) {
+        value = null
+        value = runCatching { backend.localServiceVersions() }
     }
+    val installed by produceState(emptyList<String>(), backend, attempts) {
+        value = runCatching { backend.installedLocalServiceVersions() }.getOrDefault(emptyList())
+    }
+    val result = choices
+    val releases = remember(result, installed, compatible) {
+        (result?.getOrNull().orEmpty() + installed + compatible).distinct()
+    }
+    DsAnchoredChoiceMenu(
+        expanded = expanded,
+        options = releases.map { release ->
+            DsChoiceMenuOption(
+                id = release,
+                label = release,
+                subtitle = if (release in installed) stringResource(R.string.shared_tools_online_installed) else null,
+                enabled = installReady,
+            )
+        },
+        selectedId = current,
+        onSelect = { release -> backend.installLocalService(release) },
+        onDismissRequest = onDismiss,
+        loading = result == null,
+        loadingLabel = stringResource(R.string.shared_tools_loading),
+        errorText = result?.exceptionOrNull()?.message,
+        retryLabel = stringResource(R.string.shared_tools_retry),
+        onRetry = { attempts++ },
+    )
 }
 
 @Composable

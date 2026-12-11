@@ -41,6 +41,7 @@
 按任务选择，不叠同类浮层：
 
 - 就地选择、对象菜单：`DsAnchoredPopup` / `DsActionItem`。
+- **少量短选项（版本、模式、语言等）统一用 `DsAnchoredChoiceMenu`**：锚定在触发它的那一行，自带选中勾、加载/失败/空态；不要为几个字另开页面或整页底部面板。选项多、文字长或需要搜索时改用 `DsContentSheet` + `DsSearchField`。
 - 短确认或短表单：`DsConfirmDialog`；辅助详情：`DsContentDialog`。
 - 长内容或复杂选择：`DsActionSheet` / `DsBottomSheet` / `DsContentSheet`；复杂编辑和多步任务用独立页面。
 - 工作区菜单复用 `ProjectPickerContent`，先显示已有项目；多个添加入口走同一浮层内的子菜单。仅显示调用方支持的动作。
