@@ -79,6 +79,10 @@ import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsSelectionAction
+import ai.antigem.ui.designsystem.DsSelectionToolbar
+import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
@@ -890,6 +894,7 @@ fun FileExplorer(
     val isStandaloneExplorer = !inDialog && onSave == null && onConfirmFolder == null && onPickFiles == null
     val hasActiveClipboard = showClipboard && ExplorerClipboard.entries.isNotEmpty()
     val showFloatingBottomDock = isStandaloneExplorer && !selecting && !searching && loaded && !hasActiveClipboard && busy == null
+    var contentScrolled by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -915,27 +920,9 @@ fun FileExplorer(
                         selecting -> SelectionBar(
                             count = selected.size,
                             allSelected = selected.size == visible.size && visible.isNotEmpty(),
+                            scrolled = contentScrolled,
                             onClear = { selected.clear() },
-                            onSelectAll = { if (selected.size == visible.size) selected.clear() else visible.forEach { selected[it.path] = it } },
-                            onCopy = { ExplorerClipboard.set(selected.values.toList(), move = false, side); selected.clear(); snack(if (phoneTab) context.getString(R.string.workspace_file_copied_tabs) else context.getString(R.string.workspace_file_copied)) },
-                            onCut = { ExplorerClipboard.set(selected.values.toList(), move = true, side); selected.clear(); snack(if (phoneTab) context.getString(R.string.workspace_file_cut_tabs) else context.getString(R.string.workspace_file_cut)) },
-                            onDelete = { deleteTargets = selected.values.toList() },
-                            menuOpen = selMenuOpen,
-                            onMenu = { selMenuOpen = it },
-                            menu = {
-                                val sel = selected.values.toList()
-                                DsActionItem(text = { Text(stringResource(R.string.share_text)) }, leadingIcon = { Icon(DsRoundedIcons.Share, null) }, onClick = { selMenuOpen = false; shareEntries(sel) })
-                                DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_compress_to_zip)) }, leadingIcon = { Icon(DsRoundedIcons.FolderArchive, null) }, onClick = { selMenuOpen = false; compressTargets = sel })
-                                DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_copy_to)) }, leadingIcon = { Icon(DsRoundedIcons.Copy, null) }, onClick = { selMenuOpen = false; destRequest = DestRequest(DestOp.COPY, sel, side) })
-                                DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_move_to)) }, leadingIcon = { Icon(DsRoundedIcons.FolderMove, null) }, onClick = { selMenuOpen = false; destRequest = DestRequest(DestOp.MOVE, sel, side) })
-                                if (sel.size == 1) {
-                                    DsActionItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, leadingIcon = { Icon(DsRoundedIcons.Edit, null) }, onClick = { selMenuOpen = false; renameTarget = sel.first() })
-                                    DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_details)) }, leadingIcon = { Icon(DsRoundedIcons.About, null) }, onClick = { selMenuOpen = false; detailsFor = sel.first() })
-                                }
-                                DsActionItem(text = { Text(stringResource(R.string.file_explorer_copy_paths)) }, leadingIcon = { Icon(DsRoundedIcons.Link, null) }, onClick = {
-                                    selMenuOpen = false; copyText(context, sel.joinToString("\n") { it.path }); snack(context.getString(R.string.workspace_file_paths_copied))
-                                })
-                            }
+                            onSelectAll = { if (selected.size == visible.size) selected.clear() else visible.forEach { selected[it.path] = it } }
                         )
                         searching -> SearchBar(
                             query = query,
@@ -957,101 +944,96 @@ fun FileExplorer(
                                 }
                             }
                         )
-                        else -> Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            DsCircleIconButton(
-                                icon = if (inDialog && history.isEmpty()) DsRoundedIcons.Close else DsRoundedIcons.Back,
-                                contentDescription = stringResource(R.string.agent_approval_panel_back),
-                                onClick = { if (!goBack()) onClose() },
-                                size = 40.dp,
-                                iconSize = 20.dp,
-                                separatedSurface = true
-                            )
-                            Column(Modifier.weight(1f).padding(start = 2.dp)) {
-                                if (title != null) Text(title, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(folderName, style = AgclioDesign.typography.pageTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            if (showFloatingBottomDock) {
-                                DsCircleIconButton(
-                                    icon = DsRoundedIcons.FolderAdd,
-                                    contentDescription = stringResource(R.string.workspace_folder_browser_dialog_create),
-                                    onClick = { createOpen = true },
-                                    size = 40.dp,
-                                    iconSize = 20.dp,
-                                    separatedSurface = true
-                                )
-                            } else {
-                                DsCircleIconButton(
-                                    icon = DsRoundedIcons.Search,
-                                    contentDescription = stringResource(R.string.browser_screen_search),
-                                    onClick = { searching = true },
-                                    size = 40.dp,
-                                    iconSize = 20.dp,
-                                    separatedSurface = true
-                                )
-                            }
-                            // phone-only mode: tabs on demand (server / PC mode always shows them)
-                            if (multiTab && !phoneTab) {
-                                DsCircleIconButton(
-                                    icon = DsRoundedIcons.Tabs,
-                                    contentDescription = if (tabMode) stringResource(R.string.file_explorer_turn_off_tabs) else stringResource(R.string.file_explorer_open_folders_in_tabs),
-                                    onClick = { setTabsOn(!tabMode) },
-                                    size = 40.dp,
-                                    iconSize = 20.dp,
-                                    contentColor = if (tabMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    separatedSurface = true
-                                )
-                            }
-                            DsCircleIconButton(
-                                icon = if (settings.grid) DsRoundedIcons.List else DsRoundedIcons.Grid,
-                                contentDescription = if (settings.grid) stringResource(R.string.file_explorer_list_view) else stringResource(R.string.file_explorer_grid_view),
-                                onClick = { ExplorerPrefs.update { it.copy(grid = !it.grid) } },
-                                size = 40.dp,
-                                iconSize = 20.dp,
-                                separatedSurface = true
-                            )
-                            Box {
-                                DsCircleIconButton(
-                                    icon = DsRoundedIcons.More,
-                                    contentDescription = stringResource(R.string.text_selection_more),
-                                    onClick = { viewOptionsOpen = false; menuOpen = true },
-                                    size = 40.dp,
-                                    iconSize = 20.dp,
-                                    separatedSurface = true
-                                )
-                                DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false; viewOptionsOpen = false },
-                                    fitContent = true) {
-                                    if (viewOptionsOpen) {
-                                        var remembered by remember { mutableIntStateOf(ExplorerPrefs.rememberedExtensions().size) }
-                                        ViewOptionsContent(settings, pickingFolder,
-                                            onChange = { ExplorerPrefs.update(it) },
-                                            rememberedCount = remembered,
-                                            onForgetChoices = { ExplorerPrefs.forgetChoices(); remembered = 0; snack(context.getString(R.string.workspace_file_open_with_cleared)) })
-                                    } else {
-                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_folder)) }, leadingIcon = { Icon(DsRoundedIcons.FolderAdd, null) }, onClick = { menuOpen = false; newIsDir = true })
-                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_file)) }, leadingIcon = { Icon(DsRoundedIcons.Add, null) }, onClick = { menuOpen = false; newIsDir = false })
-                                    DsHairlineDivider()
-                                    if (!pickingFolder) DsActionItem(text = { Text(stringResource(R.string.claude_providers_page_select_all)) }, leadingIcon = { Icon(DsRoundedIcons.SelectAll, null) }, onClick = { menuOpen = false; visible.forEach { selected[it.path] = it } })
-                                    DsActionItem(
-                                        text = { Text(stringResource(R.string.file_explorer_show_hidden_files)) },
-                                        leadingIcon = { Icon(if (settings.showHidden) DsRoundedIcons.Eye else DsRoundedIcons.EyeOff, null) },
-                                        trailingIcon = { DsCheckbox(checked = settings.showHidden, onCheckedChange = null) },
-                                        onClick = { ExplorerPrefs.update { it.copy(showHidden = !it.showHidden) } }
+                        else -> Column(Modifier.fillMaxWidth()) {
+                            if (title != null) {
+                                Text(
+                                    title,
+                                    style = AgclioDesign.typography.sectionTitle,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(
+                                        start = AgclioDesign.spacing.screenHorizontal,
+                                        end = AgclioDesign.spacing.screenHorizontal,
+                                        top = AgclioDesign.spacing.xs
                                     )
-                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_sort_view)) }, leadingIcon = { Icon(DsRoundedIcons.Sort, null) }, onClick = { viewOptionsOpen = true })
-                                    DsActionItem(text = { Text(stringResource(R.string.agent_sheet_ui_refresh)) }, leadingIcon = { Icon(DsRoundedIcons.Refresh, null) }, onClick = { menuOpen = false; reload(silent = false) })
-                                    DsHairlineDivider()
-                                    if (onOpenFolderInIde != null && side == ExplorerSide.BRIDGE) {
-                                        DsActionItem(text = { Text(stringResource(R.string.file_explorer_open_this_folder_in_ide)) }, leadingIcon = { Icon(DsRoundedIcons.Code, null) }, onClick = { menuOpen = false; onOpenFolderInIde(path) })
-                                    }
-                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_copy_folder_path)) }, leadingIcon = { Icon(DsRoundedIcons.Link, null) }, onClick = { menuOpen = false; copyText(context, path); snack(context.getString(R.string.workspace_file_path_copied)) })
-                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_folder_details)) }, leadingIcon = { Icon(DsRoundedIcons.About, null) }, onClick = {
-                                        menuOpen = false
-                                        detailsFor = ExplorerEntry(name = path.trimEnd('/').substringAfterLast('/').ifBlank { "/" }, path = path, isDir = true, childCount = entries.size)
-                                    })
+                                )
+                            }
+                            DsTopBar(
+                                title = folderName,
+                                navigationIcon = if (inDialog && history.isEmpty()) DsRoundedIcons.Close else DsRoundedIcons.Back,
+                                navigationDescription = stringResource(R.string.agent_approval_panel_back),
+                                onNavigateBack = { if (!goBack()) onClose() },
+                                scrolled = contentScrolled
+                            ) {
+                                if (!showFloatingBottomDock) {
+                                    DsIconButton(
+                                        icon = DsRoundedIcons.Search,
+                                        label = stringResource(R.string.browser_screen_search),
+                                        onClick = { searching = true },
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                DsIconButton(
+                                    icon = if (settings.grid) DsRoundedIcons.List else DsRoundedIcons.Grid,
+                                    label = if (settings.grid) stringResource(R.string.file_explorer_list_view) else stringResource(R.string.file_explorer_grid_view),
+                                    onClick = { ExplorerPrefs.update { it.copy(grid = !it.grid) } },
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                                Box {
+                                    DsIconButton(
+                                        icon = DsRoundedIcons.More,
+                                        label = stringResource(R.string.text_selection_more),
+                                        onClick = { viewOptionsOpen = false; menuOpen = true },
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    DsAnchoredPopup(
+                                        expanded = menuOpen,
+                                        onDismissRequest = { menuOpen = false; viewOptionsOpen = false },
+                                        fitContent = true
+                                    ) {
+                                        if (viewOptionsOpen) {
+                                            var remembered by remember { mutableIntStateOf(ExplorerPrefs.rememberedExtensions().size) }
+                                            ViewOptionsContent(
+                                                settings, pickingFolder,
+                                                onChange = { ExplorerPrefs.update(it) },
+                                                rememberedCount = remembered,
+                                                onForgetChoices = { ExplorerPrefs.forgetChoices(); remembered = 0; snack(context.getString(R.string.workspace_file_open_with_cleared)) }
+                                            )
+                                        } else {
+                                            DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_folder)) }, leadingIcon = { Icon(DsRoundedIcons.FolderAdd, null) }, onClick = { menuOpen = false; newIsDir = true })
+                                            DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_file)) }, leadingIcon = { Icon(DsRoundedIcons.Add, null) }, onClick = { menuOpen = false; newIsDir = false })
+                                            if (onProjectCreated != null && side == ExplorerSide.BRIDGE) {
+                                                DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_project_from_template)) }, leadingIcon = { Icon(DsRoundedIcons.Rocket, null) }, onClick = { menuOpen = false; newProjectOpen = true })
+                                            }
+                                            DsHairlineDivider()
+                                            if (multiTab && !phoneTab) {
+                                                DsActionItem(
+                                                    text = { Text(if (tabMode) stringResource(R.string.file_explorer_turn_off_tabs) else stringResource(R.string.file_explorer_open_folders_in_tabs)) },
+                                                    leadingIcon = { Icon(DsRoundedIcons.Tabs, null) },
+                                                    trailingIcon = { DsCheckbox(checked = tabMode, onCheckedChange = null) },
+                                                    onClick = { setTabsOn(!tabMode) }
+                                                )
+                                            }
+                                            if (!pickingFolder) DsActionItem(text = { Text(stringResource(R.string.claude_providers_page_select_all)) }, leadingIcon = { Icon(DsRoundedIcons.SelectAll, null) }, onClick = { menuOpen = false; visible.forEach { selected[it.path] = it } })
+                                            DsActionItem(
+                                                text = { Text(stringResource(R.string.file_explorer_show_hidden_files)) },
+                                                leadingIcon = { Icon(if (settings.showHidden) DsRoundedIcons.Eye else DsRoundedIcons.EyeOff, null) },
+                                                trailingIcon = { DsCheckbox(checked = settings.showHidden, onCheckedChange = null) },
+                                                onClick = { ExplorerPrefs.update { it.copy(showHidden = !it.showHidden) } }
+                                            )
+                                            DsActionItem(text = { Text(stringResource(R.string.file_explorer_sort_view)) }, leadingIcon = { Icon(DsRoundedIcons.Sort, null) }, onClick = { viewOptionsOpen = true })
+                                            DsActionItem(text = { Text(stringResource(R.string.agent_sheet_ui_refresh)) }, leadingIcon = { Icon(DsRoundedIcons.Refresh, null) }, onClick = { menuOpen = false; reload(silent = false) })
+                                            DsHairlineDivider()
+                                            if (onOpenFolderInIde != null && side == ExplorerSide.BRIDGE) {
+                                                DsActionItem(text = { Text(stringResource(R.string.file_explorer_open_this_folder_in_ide)) }, leadingIcon = { Icon(DsRoundedIcons.Code, null) }, onClick = { menuOpen = false; onOpenFolderInIde(path) })
+                                            }
+                                            DsActionItem(text = { Text(stringResource(R.string.file_explorer_copy_folder_path)) }, leadingIcon = { Icon(DsRoundedIcons.Link, null) }, onClick = { menuOpen = false; copyText(context, path); snack(context.getString(R.string.workspace_file_path_copied)) })
+                                            DsActionItem(text = { Text(stringResource(R.string.file_explorer_folder_details)) }, leadingIcon = { Icon(DsRoundedIcons.About, null) }, onClick = {
+                                                menuOpen = false
+                                                detailsFor = ExplorerEntry(name = path.trimEnd('/').substringAfterLast('/').ifBlank { "/" }, path = path, isDir = true, childCount = entries.size)
+                                            })
+                                        }
                                     }
                                 }
                             }
@@ -1130,6 +1112,68 @@ fun FileExplorer(
                                     containerColor = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.14f),
                                     contentColor = MaterialTheme.colorScheme.inverseOnSurface
                                 )
+                            }
+                        }
+                    }
+                }
+                if (selecting && onPickFiles == null) {
+                    val sel = selected.values.toList()
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.sm)
+                    ) {
+                        DsSelectionToolbar(
+                            visible = true,
+                            actions = listOf(
+                                DsSelectionAction(
+                                    icon = DsIconKind.Copy,
+                                    label = stringResource(R.string.copy_text),
+                                    onClick = {
+                                        ExplorerClipboard.set(sel, move = false, side)
+                                        selected.clear()
+                                        snack(if (phoneTab) context.getString(R.string.workspace_file_copied_tabs) else context.getString(R.string.workspace_file_copied))
+                                    }
+                                ),
+                                DsSelectionAction(
+                                    icon = DsIconKind.Cut,
+                                    label = stringResource(R.string.file_explorer_cut),
+                                    onClick = {
+                                        ExplorerClipboard.set(sel, move = true, side)
+                                        selected.clear()
+                                        snack(if (phoneTab) context.getString(R.string.workspace_file_cut_tabs) else context.getString(R.string.workspace_file_cut))
+                                    }
+                                ),
+                                DsSelectionAction(
+                                    icon = DsIconKind.Share,
+                                    label = stringResource(R.string.share_text),
+                                    onClick = { shareEntries(sel) }
+                                ),
+                                DsSelectionAction(
+                                    icon = DsIconKind.Delete,
+                                    label = stringResource(R.string.browser_screen_delete),
+                                    destructive = true,
+                                    onClick = { deleteTargets = sel }
+                                ),
+                                DsSelectionAction(
+                                    icon = DsIconKind.More,
+                                    label = stringResource(R.string.text_selection_more),
+                                    onClick = { selMenuOpen = true }
+                                )
+                            )
+                        )
+                        Box(Modifier.align(Alignment.TopEnd)) {
+                            DsAnchoredPopup(expanded = selMenuOpen, onDismissRequest = { selMenuOpen = false }, fitContent = true) {
+                                DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_compress_to_zip)) }, leadingIcon = { Icon(DsRoundedIcons.FolderArchive, null) }, onClick = { selMenuOpen = false; compressTargets = sel })
+                                DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_copy_to)) }, leadingIcon = { Icon(DsRoundedIcons.Copy, null) }, onClick = { selMenuOpen = false; destRequest = DestRequest(DestOp.COPY, sel, side) })
+                                DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_move_to)) }, leadingIcon = { Icon(DsRoundedIcons.FolderMove, null) }, onClick = { selMenuOpen = false; destRequest = DestRequest(DestOp.MOVE, sel, side) })
+                                if (sel.size == 1) {
+                                    DsActionItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, leadingIcon = { Icon(DsRoundedIcons.Edit, null) }, onClick = { selMenuOpen = false; renameTarget = sel.first() })
+                                    DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_details)) }, leadingIcon = { Icon(DsRoundedIcons.About, null) }, onClick = { selMenuOpen = false; detailsFor = sel.first() })
+                                }
+                                DsActionItem(text = { Text(stringResource(R.string.file_explorer_copy_paths)) }, leadingIcon = { Icon(DsRoundedIcons.Link, null) }, onClick = {
+                                    selMenuOpen = false; copyText(context, sel.joinToString("\n") { it.path }); snack(context.getString(R.string.workspace_file_paths_copied))
+                                })
                             }
                         }
                     }
@@ -1282,6 +1326,7 @@ fun FileExplorer(
                     if (settings.grid) {
                         val gridState = rememberLazyGridState()
                         val gridCanScroll by remember(gridState) { derivedStateOf { gridState.canScrollForward || gridState.canScrollBackward } }
+                        LaunchedEffect(gridState.canScrollBackward) { contentScrolled = gridState.canScrollBackward }
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(108.dp),
                             state = gridState,
@@ -1303,6 +1348,7 @@ fun FileExplorer(
                     } else {
                         val rowsState = rememberLazyListState()
                         val rowsCanScroll by remember(rowsState) { derivedStateOf { rowsState.canScrollForward || rowsState.canScrollBackward } }
+                        LaunchedEffect(rowsState.canScrollBackward) { contentScrolled = rowsState.canScrollBackward }
                         LazyColumn(
                             Modifier.fillMaxSize().bounceWhenNotScrollable(!rowsCanScroll, listBounce),
                             state = rowsState,
@@ -1806,27 +1852,23 @@ private fun PickSelectionBar(
     onSelectAll: () -> Unit,
     onPick: () -> Unit
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        DsIconButton(
-            icon = DsRoundedIcons.Close,
-            label = stringResource(R.string.file_explorer_clear_selection),
-            onClick = onClear,
-            tint = LocalContentColor.current,
-            iconSize = 24.dp
-        )
-        Text(stringResource(R.string.file_explorer_selected, count.toString()), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+    DsTopBar(
+        title = stringResource(R.string.file_explorer_selected, count.toString()),
+        navigationIcon = DsRoundedIcons.Close,
+        navigationDescription = stringResource(R.string.file_explorer_clear_selection),
+        onNavigateBack = onClear
+    ) {
         DsIconButton(
             icon = if (allSelected) DsRoundedIcons.Deselect else DsRoundedIcons.SelectAll,
             label = stringResource(R.string.file_explorer_select_all_files),
             onClick = onSelectAll,
-            tint = LocalContentColor.current,
-            iconSize = 24.dp
+            tint = MaterialTheme.colorScheme.onSurface
         )
         DsButton(
             text = "$label ($count)",
             onClick = onPick,
             enabled = count > 0,
-            modifier = Modifier.padding(end = 8.dp)
+            modifier = Modifier.padding(end = AgclioDesign.spacing.xs)
         )
     }
 }
@@ -1835,62 +1877,23 @@ private fun PickSelectionBar(
 private fun SelectionBar(
     count: Int,
     allSelected: Boolean,
+    scrolled: Boolean,
     onClear: () -> Unit,
-    onSelectAll: () -> Unit,
-    onCopy: () -> Unit,
-    onCut: () -> Unit,
-    onDelete: () -> Unit,
-    menuOpen: Boolean,
-    onMenu: (Boolean) -> Unit,
-    menu: @Composable ColumnScope.() -> Unit
+    onSelectAll: () -> Unit
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        DsIconButton(
-            icon = DsRoundedIcons.Close,
-            label = stringResource(R.string.file_explorer_clear_selection),
-            onClick = onClear,
-            tint = LocalContentColor.current,
-            iconSize = 24.dp
-        )
-        Text(stringResource(R.string.file_explorer_selected, count.toString()), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+    DsTopBar(
+        title = stringResource(R.string.file_explorer_selected, count.toString()),
+        navigationIcon = DsRoundedIcons.Close,
+        navigationDescription = stringResource(R.string.file_explorer_clear_selection),
+        onNavigateBack = onClear,
+        scrolled = scrolled
+    ) {
         DsIconButton(
             icon = if (allSelected) DsRoundedIcons.Deselect else DsRoundedIcons.SelectAll,
             label = stringResource(R.string.claude_providers_page_select_all),
             onClick = onSelectAll,
-            tint = LocalContentColor.current,
-            iconSize = 24.dp
+            tint = MaterialTheme.colorScheme.onSurface
         )
-        DsIconButton(
-            icon = DsRoundedIcons.Copy,
-            label = stringResource(R.string.copy_text),
-            onClick = onCopy,
-            tint = LocalContentColor.current,
-            iconSize = 24.dp
-        )
-        DsIconButton(
-            icon = DsRoundedIcons.Cut,
-            label = stringResource(R.string.file_explorer_cut),
-            onClick = onCut,
-            tint = LocalContentColor.current,
-            iconSize = 24.dp
-        )
-        DsIconButton(
-            icon = DsRoundedIcons.Delete,
-            label = stringResource(R.string.browser_screen_delete),
-            onClick = onDelete,
-            tint = MaterialTheme.colorScheme.error,
-            iconSize = 24.dp
-        )
-        Box {
-            DsIconButton(
-                icon = DsRoundedIcons.More,
-                label = stringResource(R.string.text_selection_more),
-                onClick = { onMenu(true) },
-                tint = LocalContentColor.current,
-                iconSize = 24.dp
-            )
-            DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { onMenu(false) }, fitContent = true, content = menu)
-        }
     }
 }
 
@@ -2072,7 +2075,7 @@ private fun SideTabs(
             val tabShape = RoundedCornerShape(AgclioDesign.radii.md)
             Box(
                 modifier = modifier
-                    .height(38.dp)
+                    .height(AgclioDesign.sizes.topBarCircleButton)
                     .clip(tabShape)
                     .background(if (on) dsSoftSelectedFill() else dsGroupedCardColor())
                     .border(
@@ -2128,7 +2131,7 @@ private fun FolderTabs(
                 val tabShape = RoundedCornerShape(AgclioDesign.radii.md)
                 Box(
                     modifier = Modifier
-                        .height(36.dp)
+                        .height(AgclioDesign.sizes.topBarCircleButton)
                         .clip(tabShape)
                         .background(if (on) dsSoftSelectedFill() else dsGroupedCardColor())
                         .border(
@@ -2161,9 +2164,9 @@ private fun FolderTabs(
                                 icon = DsRoundedIcons.Close,
                                 label = stringResource(R.string.browser_screen_close_tab),
                                 onClick = { onClose(i) },
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(AgclioDesign.sizes.composerActionButton),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                iconSize = 14.dp
+                                iconSize = AgclioDesign.iconSizes.xs
                             )
                         }
                     }

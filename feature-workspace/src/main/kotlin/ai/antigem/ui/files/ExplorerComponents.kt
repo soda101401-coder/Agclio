@@ -53,6 +53,8 @@ import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsObjectRow
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
@@ -205,7 +207,6 @@ private fun SelectionMark(selected: Boolean) {
 
 // ---------------- list row ----------------
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun EntryRow(
     entry: ExplorerEntry,
@@ -219,51 +220,27 @@ internal fun EntryRow(
     onLongClick: () -> Unit,
     onMore: () -> Unit
 ) {
-    val bg = if (selected) dsSoftSelectedFill() else Color.Transparent
-    Row(
+    DsObjectRow(
+        title = entry.name,
+        subtitle = subtitleOverride ?: entrySubtitle(entry),
+        onClick = onClick,
+        onLongClick = onLongClick,
+        selectionMode = selecting,
+        selected = selected,
+        onSelectedChange = { onClick() },
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = 2.dp)
+            .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xxs)
             .clip(RoundedCornerShape(AgclioDesign.radii.md))
-            .background(bg)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .heightIn(min = 57.dp)
-            .padding(start = 5.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)
             .alpha(if (dimmed || cut) 0.45f else if (entry.hidden) 0.5f else 1f),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        EntryIcon(entry, 34.dp, thumbnails)
-        Spacer(Modifier.width(AgclioDesign.spacing.md))
-        Column(Modifier.weight(1f)) {
-            Text(
-                entry.name,
-                style = AgclioDesign.typography.rowTitle,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                subtitleOverride ?: entrySubtitle(entry),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (selecting) {
-            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                DsCheckbox(checked = selected, onCheckedChange = null)
-            }
-        } else {
+        leading = { EntryIcon(entry, 34.dp, thumbnails) },
+        trailing = {
             DsIconButton(
                 icon = DsIconKind.More.vector,
                 label = stringResource(R.string.explorer_components_more_for, entry.name.toString()),
                 onClick = onMore
             )
         }
-    }
+    )
 }
 
 // ---------------- grid tile ----------------
@@ -282,16 +259,16 @@ internal fun EntryTile(
 ) {
     val isDark = isAppInDarkTheme()
     val tileShape = RoundedCornerShape(AgclioDesign.radii.lg)
-    val tileBorderWidth = if (selected) 1.25.dp else AgclioDesign.borders.hairline
+    val tileBorderWidth = if (selected) AgclioDesign.borders.thin else AgclioDesign.borders.hairline
     val tileBorderColor = when {
-        selected -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
+        selected -> MaterialTheme.colorScheme.onSurface.copy(alpha = AgclioDesign.alpha.emphasisBorder)
         isDark -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
     }
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(4.dp)
+            .padding(AgclioDesign.spacing.xs)
             .clip(tileShape)
             .background(if (selected) dsSoftSelectedFill() else dsGroupedCardColor())
             .border(tileBorderWidth, tileBorderColor, tileShape)
@@ -300,23 +277,22 @@ internal fun EntryTile(
     ) {
         Box(Modifier.fillMaxWidth()) {
             // fill the cell: every tile is the same width, so icons and names line up whatever the name's length
-            Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                EntryIcon(entry, 64.dp, thumbnails, corner = 16.dp)
-                Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth().padding(AgclioDesign.spacing.listItemGap), horizontalAlignment = Alignment.CenterHorizontally) {
+                EntryIcon(entry, 64.dp, thumbnails, corner = AgclioDesign.radii.md)
+                Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 Text(
                     entry.name,
-                    fontSize = 12.5.sp,
+                    style = AgclioDesign.typography.sectionTitle,
                     fontWeight = if (entry.isDir) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 2,
                     minLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
-                    lineHeight = 15.sp,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
                     if (entry.isDir) entrySubtitle(entry).substringBefore("  ·") else FileKinds.formatSize(entry.size),
-                    fontSize = 10.5.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -365,20 +341,20 @@ internal fun BreadcrumbBar(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = AgclioDesign.spacing.screenHorizontal, end = AgclioDesign.spacing.screenHorizontal, bottom = 8.dp),
+            .padding(start = AgclioDesign.spacing.screenHorizontal, end = AgclioDesign.spacing.screenHorizontal, bottom = AgclioDesign.spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(AgclioDesign.sizes.topBarCircleButton)
                 .clip(CircleShape)
                 .background(dsSoftSelectedFill())
                 .clickable(onClick = onPlaces),
             contentAlignment = Alignment.Center
         ) {
-            Icon(DsRoundedIcons.SdCard, contentDescription = stringResource(R.string.explorer_components_places), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
+            Icon(DsRoundedIcons.SdCard, contentDescription = stringResource(R.string.explorer_components_places), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(AgclioDesign.iconSizes.sm))
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(AgclioDesign.spacing.sm))
         Box(Modifier.weight(1f)) {
             Row(
                 Modifier
@@ -396,12 +372,12 @@ internal fun BreadcrumbBar(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         c.icon?.let {
-                            Icon(it, null, modifier = Modifier.size(15.dp), tint = if (last) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.width(5.dp))
+                            Icon(it, null, modifier = Modifier.size(AgclioDesign.iconSizes.sm), tint = if (last) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(AgclioDesign.spacing.xs))
                         }
                         Text(
                             c.label,
-                            fontSize = 13.sp,
+                            style = AgclioDesign.typography.sectionTitle,
                             fontWeight = if (last) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (last) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
@@ -429,13 +405,14 @@ internal fun Modifier.combinedClickableCompat(onClick: () -> Unit, onLongClick: 
 
 @Composable
 internal fun SectionLabel(text: String) {
-    Text(
-        text.uppercase(),
-        fontSize = 11.sp,
-        letterSpacing = 0.8.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 22.dp, top = 12.dp, bottom = 4.dp)
+    DsSectionHeader(
+        title = text,
+        modifier = Modifier.padding(
+            start = AgclioDesign.spacing.md,
+            end = AgclioDesign.spacing.md,
+            top = AgclioDesign.spacing.md,
+            bottom = AgclioDesign.spacing.xs
+        )
     )
 }
 

@@ -761,7 +761,7 @@ fun ChatHistoryDrawer(
                             }
                             DrawerShortcut(DsRoundedIcons.Terminal, stringResource(R.string.settings_section_terminal_title),
                                 shortcutIndex++, shortcutCount, onClick = onTerminal)
-                            onFiles?.let { DrawerShortcut(DsRoundedIcons.Copy, stringResource(R.string.chat_history_drawer_files),
+                            onFiles?.let { DrawerShortcut(DsRoundedIcons.Folder, stringResource(R.string.chat_history_drawer_files),
                                 shortcutIndex++, shortcutCount, onClick = it) }
                             onOpenUnifiedHistory?.let { DrawerShortcut(DsRoundedIcons.History, stringResource(R.string.thread_history_title),
                                 shortcutIndex++, shortcutCount, onClick = it) }
