@@ -149,7 +149,9 @@ sealed interface StructuredBlock {
         /** True when reliably known to be intermediate narration before tool calls; false when final or uncertain. */
         val isIntermediate: Boolean = false,
         val isFinal: Boolean = false,
-        val isStreaming: Boolean = false
+        val isStreaming: Boolean = false,
+        /** Explicitly identified protocol commentary may be folded into execution records. */
+        val foldAsProcess: Boolean = false
     ) : StructuredBlock
 
     @Serializable

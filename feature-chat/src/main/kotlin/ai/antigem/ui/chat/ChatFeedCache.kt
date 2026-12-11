@@ -40,7 +40,8 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
         val block: MarkdownBlock,
         val isFirst: Boolean,
         val isLast: Boolean,
-        val isIntermediate: Boolean = false
+        val isIntermediate: Boolean = false,
+        val foldAsProcess: Boolean = false
     ) : ChatFeedItem("block_${messageId}_$blockIndex", block.javaClass.simpleName)
     @Immutable
     data class Structured(
@@ -210,6 +211,7 @@ private fun foldableMessageId(item: ChatFeedItem): String? = when (item) {
     is ChatFeedItem.AssistantThinking -> item.messageId
     is ChatFeedItem.AssistantBlock -> {
         if (item.block is MarkdownBlock.AgentThought ||
+            (item.foldAsProcess && item.block is MarkdownBlock.Paragraph) ||
             (item.block as? MarkdownBlock.AgentTool)?.toolCall?.isGroupableProcess() == true) item.messageId else null
     }
     is ChatFeedItem.Structured -> if (item.isFoldableStep()) item.messageId else null
@@ -594,7 +596,8 @@ object ChatFeedCache {
                                     block = parsed[i],
                                     isFirst = blockIdx == 1,
                                     isLast = false,
-                                    isIntermediate = sb.isIntermediate
+                                    isIntermediate = sb.isIntermediate,
+                                    foldAsProcess = sb.foldAsProcess && !sb.isStreaming && !sb.isFinal
                                 )
                             )
                         }

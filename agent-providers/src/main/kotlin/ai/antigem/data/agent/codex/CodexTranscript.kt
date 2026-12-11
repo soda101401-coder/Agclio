@@ -201,6 +201,7 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
         for (t in stored) {
             val turn = turnOf(t)
             previous[turn.id]?.let { p ->
+                restoreAgentMessagePhases(turn, p)
                 turn.usage = p.usage
                 turn.turnUsage = p.turnUsage
                 turn.requestCount = p.requestCount
@@ -226,9 +227,6 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
                         turn.items[itemId] = live
                     } else {
                         if (stored.text.isEmpty() && live.text.isNotEmpty()) stored.text.append(live.text)
-                        if (stored.json.str("phase") == null && live.json.str("phase") != null) {
-                            stored.json = JsonObject(stored.json + ("phase" to live.json["phase"]!!))
-                        }
                         if (stored.summary.all { it.isEmpty() } && live.summary.any { it.isNotEmpty() }) {
                             stored.summary.clear(); stored.summary.addAll(live.summary)
                         }
@@ -258,6 +256,7 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
             previous.status == "inProgress" || stored.a("items") == null) return false
         val replacement = turnOf(stored)
         if (!replacement.items.keys.containsAll(previous.items.keys)) return false
+        restoreAgentMessagePhases(replacement, previous)
         replacement.usage = previous.usage
         replacement.turnUsage = previous.turnUsage
         replacement.requestCount = previous.requestCount
@@ -271,6 +270,16 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
         turns[id] = replacement
         localPrompts.keys.removeAll(replacement.items.values.mapNotNull { it.json.str("clientId") }.toSet())
         return true
+    }
+
+    /** A history snapshot can omit phase even when the same native item had it live. */
+    private fun restoreAgentMessagePhases(snapshot: Turn, previous: Turn) {
+        for ((id, stored) in snapshot.items) {
+            if (stored.type != "agentMessage" || stored.json.str("phase") != null) continue
+            val live = previous.items[id]?.takeIf { it.type == "agentMessage" } ?: continue
+            val phase = live.json.str("phase") ?: continue
+            stored.json = JsonObject(stored.json + ("phase" to JsonPrimitive(phase)))
+        }
     }
 
     private fun turnOf(t: JsonObject): Turn {
@@ -836,6 +845,24 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
             checkpointKey = t.id, nativeTurnId = t.id, nativeEventId = item.id)
     }
 
+    /** Some replies repeat the terminal answer verbatim at the end of the preceding item.
+     * Remove only that exact overlap in the display projection, never a distinct partial answer. */
+    private fun messageTextForDisplay(item: Item, next: Item?, legacyTerminal: Boolean): String {
+        val text = item.text.toString().trim()
+        if (item.type != "agentMessage" || next == null || next.type != "agentMessage" || next.streaming) return text
+        val previousPhase = item.json.str("phase")
+        val nextPhase = next.json.str("phase")
+        if (previousPhase != null && previousPhase != "commentary") return text
+        if (nextPhase != "final_answer" && !(legacyTerminal && nextPhase == null)) return text
+        val finalText = next.text.toString().trim()
+        if (finalText.isEmpty() || !text.endsWith(finalText)) return text
+        val prefix = text.dropLast(finalText.length)
+        // For phase-less output, only collapse a full repeated tail embedded in a longer item.
+        if (nextPhase == null && (finalText.length < 16 || prefix.isBlank())) return text
+        if (prefix.isNotEmpty() && !prefix.last().isWhitespace() && prefix.last() !in ".!?。！？") return text
+        return prefix.trimEnd()
+    }
+
     private fun assistantMessage(conversationId: String, t: Turn, items: List<Item>, turnEnd: Boolean, awaiting: Set<String>, question: Question?): ChatMessage {
         val content = mutableListOf<String>()
         val thoughts = mutableListOf<String>()
@@ -864,7 +891,9 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
         for ((idx, item) in items.withIndex()) {
             val itemTs = item.startedAt ?: t.startedAt ?: 0L
             when (item.type) {
-                "agentMessage", "plan" -> item.text.toString().trim().takeIf { it.isNotBlank() }?.let { txt ->
+                "agentMessage", "plan" -> messageTextForDisplay(
+                    item, items.getOrNull(idx + 1), !running && turnEnd && idx + 1 == items.lastIndex
+                ).takeIf { it.isNotBlank() }?.let { txt ->
                     content.add(txt)
                     val msgPhase = if (item.type == "agentMessage") item.json.str("phase") else null
                     val (isIntermediate, isFinal) = when (msgPhase) {
@@ -883,7 +912,8 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
                             markdown = txt,
                             isIntermediate = isIntermediate,
                             isFinal = isFinal,
-                            isStreaming = item.streaming && running
+                            isStreaming = item.streaming && running,
+                            foldAsProcess = msgPhase == "commentary"
                         )
                     )
                 }
