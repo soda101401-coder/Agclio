@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.abs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyListState
@@ -90,8 +89,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsConfirmDialog
-
-enum class ScrollDirection { UP, DOWN }
 
 private val AGY_MODEL_SUFFIX_REGEX =
     Regex("\\s*\\((Extra Low|Extra High|XHigh|Extra|Max|High|Medium|Low|Med|Thinking)\\)", RegexOption.IGNORE_CASE)
@@ -321,12 +318,9 @@ private fun rememberChatTailWorkingRow(
     activeRunState: ai.antigem.domain.model.AgentRunSnapshot,
     isActivelyRunning: Boolean,
     feedItems: List<ChatFeedItem>,
-    shouldAutoScroll: Boolean,
-    isUserDragging: Boolean,
-    listState: LazyListState,
     pendingNativeInteraction: Boolean,
 ): Boolean {
-    // Smart auto-scroll during streaming & tool execution: follows live stream and tool calls smoothly without getting stuck
+    // The working row follows the actual run state; the timeline owns scrolling.
     val lastMsg = messages.lastOrNull()
     val lastToolCalls = lastMsg?.toolCalls.orEmpty()
     val isRunningOrStreaming = if (activeRunState.phase.isTerminal) {
@@ -336,7 +330,7 @@ private fun rememberChatTailWorkingRow(
     }
 
     // The end of a turn is one step: the working row stays until the reply's footer (tokens, actions) exists, then
-    // the two cross-fade in place while the end of the chat stays pinned (no animated scroll afterwards)
+    // the footer replaces it in place without a separate scroll animation
     val lastIsAssistantWithText = lastMsg?.role == ai.antigem.domain.model.MessageRole.ASSISTANT && lastMsg.content.isNotEmpty()
     val footerShown = feedItems.lastOrNull() is ChatFeedItem.AssistantFooter
     var tailFinishing by remember(convKey) { mutableStateOf(false) }
@@ -354,19 +348,10 @@ private fun rememberChatTailWorkingRow(
     }
     LaunchedEffect(tailFinishing, footerShown, lastIsAssistantWithText) {
         if (tailFinishing && (footerShown || !lastIsAssistantWithText)) {
-            // keep pinning for the frames in which the footer is laid out and fades in
-            delay(300)
             tailFinishing = false
         }
     }
     val holdingTail = tailFinishing && lastIsAssistantWithText && !footerShown
-
-    // Applied in the same layout pass as the new content (not a frame later), so the end of the chat (the working
-    // row) never drops below the screen while the reply grows: the output grows above it
-    val followTail = feedItems.isNotEmpty() && (isRunningOrStreaming || tailFinishing) && shouldAutoScroll && !isUserDragging
-    if (followTail) {
-        SideEffect { listState.requestScrollToItem(feedItems.size) }
-    }
 
     // The Claude Code-style working row: under the reply for as long as the agent works, but not while it waits for
     // the user (an approval or a question)
@@ -1103,12 +1088,10 @@ private class ChatListScrollState(
     val emptyScrollState: androidx.compose.foundation.ScrollState,
     val chatInputFocusRequester: androidx.compose.ui.focus.FocusRequester,
     val isAtBottom: Boolean,
-    val isAtTop: Boolean,
-    val scrollDirection: ScrollDirection,
     val showScrollButton: Boolean,
     val shouldAutoScroll: Boolean,
     val isUserDragging: Boolean,
-    val onHideScrollButton: () -> Unit,
+    val onResumeFollowTail: () -> Unit,
     val onPauseFollowTail: () -> Unit,
     val onUserSentMessage: () -> Unit,
 )
@@ -1121,40 +1104,28 @@ private fun rememberChatListScrollState(
     val focusManager = LocalFocusManager.current
     val hasFeedItems = feedItems.isNotEmpty()
     val initialSavedPos = remember(convKey) { ConversationScrollCache.get(convKey) }
-    val listState = remember(convKey, hasFeedItems) {
-        val savedPos = ConversationScrollCache.get(convKey)
-        if (savedPos != null) {
-            LazyListState(
-                firstVisibleItemIndex = savedPos.index.coerceIn(0, maxOf(0, feedItems.size)),
-                firstVisibleItemScrollOffset = savedPos.offset
-            )
-        } else {
-            LazyListState(firstVisibleItemIndex = if (feedItems.isNotEmpty()) feedItems.size else 0)
-        }
+    // Keep the same scroll state while the asynchronous feed is prepared. The first real
+    // layout clamps a restored index; the timeline owns any subsequent tail positioning.
+    val listState = remember(convKey) {
+        LazyListState(
+            firstVisibleItemIndex = initialSavedPos?.index?.coerceAtLeast(0) ?: 0,
+            firstVisibleItemScrollOffset = initialSavedPos?.offset?.coerceAtLeast(0) ?: 0
+        )
     }
     val isAtBottom by remember(listState) {
-        derivedStateOf {
-            val layoutInfo = listState.layoutInfo
-            val totalItems = layoutInfo.totalItemsCount
-            if (totalItems <= 1) true
-            else {
-                val lastVisibleItem = layoutInfo.visibleItemsInfo.lastOrNull()
-                lastVisibleItem != null && lastVisibleItem.index >= totalItems - 2
-            }
-        }
+        derivedStateOf { listState.layoutInfo.totalItemsCount > 0 && !listState.canScrollForward }
     }
-    val isAtTop by remember(listState) {
-        derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
-    }
-    var scrollDirection by remember { mutableStateOf(ScrollDirection.DOWN) }
-    var showScrollButton by remember { mutableStateOf(false) }
+    var showScrollButton by remember(convKey) { mutableStateOf(false) }
     var shouldAutoScroll by remember(convKey) { mutableStateOf(initialSavedPos?.isNearBottom ?: true) }
-    var isUserDragging by remember { mutableStateOf(false) }
-    var isKeyboardAnimating by remember { mutableStateOf(false) }
-    var userSentMessageTrigger by remember { mutableIntStateOf(0) }
+    var isUserDragging by remember(convKey) { mutableStateOf(false) }
+    var pendingSendFeed by remember(convKey) {
+        mutableStateOf<List<ChatFeedItem>?>(null, referentialEqualityPolicy())
+    }
+    val latestFeed by rememberUpdatedState(feedItems)
+    LaunchedEffect(feedItems) {
+        if (pendingSendFeed !== feedItems) pendingSendFeed = null
+    }
 
-    val density = LocalDensity.current
-    val imeInsets = WindowInsets.ime
     val focusCoordinator = ai.antigem.ui.components.LocalAppFocusCoordinator.current
     val chatInputFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
     val emptyScrollState = rememberScrollState()
@@ -1171,50 +1142,25 @@ private fun rememberChatListScrollState(
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect { interaction ->
             when (interaction) {
-                is DragInteraction.Start -> isUserDragging = true
-                is DragInteraction.Stop, is DragInteraction.Cancel -> isUserDragging = false
+                is DragInteraction.Start -> {
+                    isUserDragging = true
+                    shouldAutoScroll = false
+                    pendingSendFeed = null
+                    showScrollButton = true
+                }
+                is DragInteraction.Stop, DragInteraction.Cancel -> isUserDragging = false
             }
         }
     }
-    LaunchedEffect(imeInsets, density, listState, emptyScrollState) {
-        var previousIme = imeInsets.getBottom(density)
-        snapshotFlow { imeInsets.getBottom(density) }.collect { currentIme ->
-            val delta = currentIme - previousIme
-            if (delta > 0) {
-                isKeyboardAnimating = true
-                if (hasFeedItems) listState.scrollBy(delta.toFloat())
-                else emptyScrollState.scrollBy(delta.toFloat())
-            }
-            if (currentIme == 0) {
-                isKeyboardAnimating = false
-                if (!hasFeedItems) emptyScrollState.scrollTo(0)
-            }
-            previousIme = currentIme
+    // Do not resume while a drag or its fling is still moving the viewport.
+    LaunchedEffect(isAtBottom, isUserDragging, listState.isScrollInProgress) {
+        if (isAtBottom && !isUserDragging && !listState.isScrollInProgress) {
+            shouldAutoScroll = true
+            showScrollButton = false
         }
     }
-    LaunchedEffect(listState) {
-        var prevIdx = listState.firstVisibleItemIndex
-        var prevOff = listState.firstVisibleItemScrollOffset
-        snapshotFlow {
-            Triple(listState.isScrollInProgress, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-        }.collect { (isScrolling, currentIndex, currentOffset) ->
-            if (isScrolling && !isKeyboardAnimating) {
-                showScrollButton = true
-                val newDir = if (currentIndex < prevIdx || (currentIndex == prevIdx && currentOffset < prevOff)) {
-                    ScrollDirection.UP
-                } else if (currentIndex > prevIdx || (currentIndex == prevIdx && currentOffset > prevOff)) {
-                    ScrollDirection.DOWN
-                } else null
-                if (newDir != null && newDir != scrollDirection) scrollDirection = newDir
-                if (isUserDragging && newDir == ScrollDirection.UP) shouldAutoScroll = false
-                prevIdx = currentIndex
-                prevOff = currentOffset
-            }
-        }
-    }
-    LaunchedEffect(isAtBottom) { if (isAtBottom) shouldAutoScroll = true }
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (!listState.isScrollInProgress && showScrollButton) {
+    LaunchedEffect(listState.isScrollInProgress, isUserDragging, showScrollButton) {
+        if (!listState.isScrollInProgress && !isUserDragging && showScrollButton) {
             delay(4000)
             showScrollButton = false
         }
@@ -1224,26 +1170,31 @@ private fun rememberChatListScrollState(
             if (convKey != "empty") saveVisibleConversationScroll(convKey, hasFeedItems, listState, isAtBottom)
         }
     }
-    LaunchedEffect(userSentMessageTrigger) {
-        if (userSentMessageTrigger > 0 && feedItems.isNotEmpty()) {
-            shouldAutoScroll = true
-            listState.scrollToItem(feedItems.size)
-        }
-    }
-
     return ChatListScrollState(
         listState = listState,
         emptyScrollState = emptyScrollState,
         chatInputFocusRequester = chatInputFocusRequester,
         isAtBottom = isAtBottom,
-        isAtTop = isAtTop,
-        scrollDirection = scrollDirection,
         showScrollButton = showScrollButton,
-        shouldAutoScroll = shouldAutoScroll,
+        shouldAutoScroll = shouldAutoScroll && pendingSendFeed !== feedItems,
         isUserDragging = isUserDragging,
-        onHideScrollButton = { showScrollButton = false },
-        onPauseFollowTail = { shouldAutoScroll = false; showScrollButton = false },
-        onUserSentMessage = { userSentMessageTrigger++ },
+        onResumeFollowTail = {
+            pendingSendFeed = null
+            shouldAutoScroll = true
+            showScrollButton = false
+        },
+        onPauseFollowTail = {
+            pendingSendFeed = null
+            shouldAutoScroll = false
+            showScrollButton = false
+        },
+        // When sending from history, wait for the projected message rather than jumping
+        // to the old tail first. Already-following and empty chats need no extra request.
+        onUserSentMessage = {
+            if (!shouldAutoScroll && latestFeed.isNotEmpty()) pendingSendFeed = latestFeed
+            shouldAutoScroll = true
+            showScrollButton = false
+        },
     )
 }
 
@@ -2123,9 +2074,6 @@ fun ChatScreen(
         activeRunState = activeRunState,
         isActivelyRunning = isActivelyRunning,
         feedItems = feedItems,
-        shouldAutoScroll = scrollState.shouldAutoScroll,
-        isUserDragging = scrollState.isUserDragging,
-        listState = scrollState.listState,
         pendingNativeInteraction = (mode.isClaude && statuses.claudePending.isNotEmpty()) ||
             (mode.isOpenCode && statuses.openCodePending.isNotEmpty()) ||
             (mode.isCodex && statuses.codexPending.isNotEmpty()) ||
@@ -2272,10 +2220,10 @@ fun ChatScreen(
         slashTrigger = draftState.slashTrigger,
         mentionTrigger = draftState.mentionTrigger,
         isAtBottom = scrollState.isAtBottom,
-        isAtTop = scrollState.isAtTop,
+        shouldAutoScroll = scrollState.shouldAutoScroll,
+        isUserDragging = scrollState.isUserDragging,
         showScrollButton = scrollState.showScrollButton,
         showWorkingRow = showWorkingRow && !isReadOnlyChat,
-        scrollDirection = scrollState.scrollDirection,
         visibleRunSnapshot = visibleRunSnapshot,
         dockedQuestionId = dockedQuestionId,
         showToolResults = chatDisplayPolicy.showToolResults,
@@ -2291,7 +2239,7 @@ fun ChatScreen(
         onOpenArtifactsDrawer = { showArtifactsDrawer = true },
         onSetExpandedToolRuns = { expandedToolRuns = it },
         onUserSentMessage = scrollState.onUserSentMessage,
-        onHideScrollButton = scrollState.onHideScrollButton,
+        onResumeFollowTail = scrollState.onResumeFollowTail,
         onPauseFollowTail = scrollState.onPauseFollowTail,
         onOpenBackgroundTasks = when {
             reviewConversationId != null -> { { nativeTerminalsOpen = true } }
@@ -2485,7 +2433,7 @@ fun ChatScreen(
                     agyBackend = viewModel.agyBackend,
                     onForwardLoginCallback = { url, cb -> viewModel.forwardLoginCallback(url, cb) }
                 )
-                val overlayHeader = messages.isNotEmpty() && (!mode.isPaseo || conversationError.isNullOrBlank())
+                val overlayHeader = feedItems.isNotEmpty() && (!mode.isPaseo || conversationError.isNullOrBlank())
                 val isGestureSwipeNav = contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE
                 val isDarkTheme = isAppInDarkTheme()
                 val topBarActiveAgent = if (mode.isPaseo) {
@@ -2613,13 +2561,14 @@ fun ChatScreen(
                         contentWindowInsets = WindowInsets.statusBars
                     ) { paddingValues ->
                         val layoutDirection = LocalLayoutDirection.current
+                        val hasPaseoError = mode.isPaseo && !conversationError.isNullOrBlank()
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(
                                     start = paddingValues.calculateStartPadding(layoutDirection),
                                     end = paddingValues.calculateEndPadding(layoutDirection),
-                                    top = if (overlayHeader) 0.dp else paddingValues.calculateTopPadding(),
+                                    top = if (hasPaseoError) paddingValues.calculateTopPadding() else 0.dp,
                                     bottom = paddingValues.calculateBottomPadding()
                                 )
                         ) {
@@ -2654,7 +2603,7 @@ fun ChatScreen(
                                     state = timelineUiState,
                                     callbacks = timelineCallbacks,
                                     bottomOverlayPadding = overlayPadding,
-                                    topOverlayPadding = if (overlayHeader) paddingValues.calculateTopPadding() else 0.dp
+                                    topOverlayPadding = if (hasPaseoError) 0.dp else paddingValues.calculateTopPadding()
                                 )
                                 Column(
                                     modifier = Modifier

@@ -107,10 +107,10 @@ internal data class ChatTimelineUiState(
     val slashTrigger: SlashTrigger?,
     val mentionTrigger: MentionTrigger?,
     val isAtBottom: Boolean,
-    val isAtTop: Boolean,
+    val shouldAutoScroll: Boolean,
+    val isUserDragging: Boolean,
     val showScrollButton: Boolean,
     val showWorkingRow: Boolean,
-    val scrollDirection: ScrollDirection,
     val backgroundTaskCount: Int? = null,
     val visibleRunSnapshot: ai.antigem.domain.model.AgentRunSnapshot? = null,
     val dockedQuestionId: String? = null,
@@ -128,7 +128,7 @@ internal class ChatTimelineCallbacks(
     val onOpenArtifactsDrawer: () -> Unit,
     val onSetExpandedToolRuns: (Set<String>) -> Unit,
     val onUserSentMessage: () -> Unit,
-    val onHideScrollButton: () -> Unit,
+    val onResumeFollowTail: () -> Unit,
     val onPauseFollowTail: () -> Unit,
     val onQuote: (String) -> Unit,
     val onOpenAgyNativeChild: (String) -> Unit = {},
@@ -191,11 +191,9 @@ internal fun ChatTimeline(
     val conversationError = state.conversationError
     val paseoSubmissions = state.paseoSubmissions
     val isAtBottom = state.isAtBottom
-    val isAtTop = state.isAtTop
     val showScrollButton = state.showScrollButton
     val showWorkingRow = state.showWorkingRow
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
-    val scrollDirection = state.scrollDirection
 
     fun rejectTool(toolCall: ToolCall, messageId: String) {
         if (toolCall.toolType == ToolType.ASK_CHOICE) viewModel.cancelUserChoices(toolCall, messageId)
@@ -212,11 +210,13 @@ internal fun ChatTimeline(
 
                     val loadError = conversationError?.takeIf { it.isNotBlank() && currentConv != null }
 
-                    if (engineStatus == null && loadError == null && messages.isEmpty() && isExistingChat) {
-                        ai.antigem.ui.components.ConversationLoadingSkeleton()
-                    } else if (messages.isEmpty()) {
+                    // The feed is projected asynchronously. Never mount an empty message list
+                    // between accepting a message and receiving its first renderable item.
+                    if (engineStatus == null && loadError == null && feedItems.isEmpty() && isExistingChat) {
+                        ai.antigem.ui.components.ConversationLoadingSkeleton(Modifier.padding(top = topOverlayPadding))
+                    } else if (feedItems.isEmpty()) {
                         BoxWithConstraints(
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize().padding(top = topOverlayPadding)
                         ) {
                             val minHeight = maxHeight
                             Column(
@@ -282,6 +282,19 @@ internal fun ChatTimeline(
                             }
                         }
                     } else {
+                        val bottomIndex = feedItems.size + (if (showWorkingRow) 1 else 0) +
+                            (if ((state.backgroundTaskCount ?: 0) > 0) 1 else 0)
+                        val tailAnchor = remember(listState) { ChatTailAnchorRequests() }
+                        // One layout-time owner for initial open, send, streaming, footer replacement
+                        // and composer/IME insets. Unrelated recompositions never cancel a scroll.
+                        SideEffect {
+                            if (tailAnchor.shouldRequest(
+                                    feedItems, bottomIndex, topOverlayPadding, bottomOverlayPadding,
+                                    chatFontScale, state.shouldAutoScroll && !state.isUserDragging
+                                )) {
+                                listState.requestScrollToItem(bottomIndex)
+                            }
+                        }
                         val currentDensity = androidx.compose.ui.platform.LocalDensity.current
                         val customDensity = remember(currentDensity, chatFontScale) {
                             androidx.compose.ui.unit.Density(
@@ -576,7 +589,7 @@ internal fun ChatTimeline(
                         }
                     }
 
-                    if (messages.isNotEmpty()) {
+                    if (feedItems.isNotEmpty()) {
                         MessageAnchorScrubber(
                             feedItems = feedItems, listState = listState,
                             onJump = { key ->
@@ -605,8 +618,7 @@ internal fun ChatTimeline(
                             icon = DsRoundedIcons.ArrowDown,
                             contentDescription = stringResource(R.string.chat_screen_jump_to_bottom),
                             onClick = {
-                                callbacks.onHideScrollButton()
-                                scope.launch { listState.scrollToItem(feedItems.size) }
+                                callbacks.onResumeFollowTail()
                             }
                         )
                     }

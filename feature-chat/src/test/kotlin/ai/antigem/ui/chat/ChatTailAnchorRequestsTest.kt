@@ -1,0 +1,49 @@
+package ai.antigem.ui.chat
+
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ChatTailAnchorRequestsTest {
+    private val first = listOf(ChatFeedItem.Divider("day", "Today"))
+    private val revised = listOf(ChatFeedItem.Divider("day", "Today (updated)"))
+
+    @Test
+    fun waitsForRenderableFeedAndDeduplicatesUnrelatedRecompositions() {
+        val requests = ChatTailAnchorRequests()
+        assertFalse(requests.shouldRequest(emptyList(), 0, 80.dp, 96.dp, 1f, true))
+        assertTrue(requests.shouldRequest(first, 1, 80.dp, 96.dp, 1f, true))
+        assertFalse(requests.shouldRequest(first, 1, 80.dp, 96.dp, 1f, true))
+    }
+
+    @Test
+    fun followsStreamingRevisionEvenWhenItemCountIsUnchanged() {
+        val requests = ChatTailAnchorRequests()
+        assertTrue(requests.shouldRequest(first, 1, 80.dp, 96.dp, 1f, true))
+        assertTrue(requests.shouldRequest(revised, 1, 80.dp, 96.dp, 1f, true))
+        assertFalse(requests.shouldRequest(revised, 1, 80.dp, 96.dp, 1f, true))
+    }
+
+    @Test
+    fun followsActualBottomAnchorAndComposerInsets() {
+        val requests = ChatTailAnchorRequests()
+        assertTrue(requests.shouldRequest(first, 1, 80.dp, 96.dp, 1f, true))
+        assertTrue(requests.shouldRequest(first, 2, 80.dp, 96.dp, 1f, true))
+        assertTrue(requests.shouldRequest(first, 3, 80.dp, 96.dp, 1f, true))
+        assertTrue(requests.shouldRequest(first, 3, 80.dp, 320.dp, 1f, true))
+        assertTrue(requests.shouldRequest(first, 3, 80.dp, 320.dp, 1.2f, true))
+        assertTrue(requests.shouldRequest(first, 1, 80.dp, 320.dp, 1.2f, true))
+        assertFalse(requests.shouldRequest(first, 1, 80.dp, 320.dp, 1.2f, true))
+    }
+
+    @Test
+    fun pausedHistoryNeverMovesAndExplicitResumeRequestsOnce() {
+        val requests = ChatTailAnchorRequests()
+        assertFalse(requests.shouldRequest(first, 1, 80.dp, 96.dp, 1f, false))
+        assertTrue(requests.shouldRequest(first, 1, 80.dp, 96.dp, 1f, true))
+        assertFalse(requests.shouldRequest(revised, 2, 80.dp, 320.dp, 1f, false))
+        assertTrue(requests.shouldRequest(revised, 2, 80.dp, 320.dp, 1f, true))
+        assertFalse(requests.shouldRequest(revised, 2, 80.dp, 320.dp, 1f, true))
+    }
+}
