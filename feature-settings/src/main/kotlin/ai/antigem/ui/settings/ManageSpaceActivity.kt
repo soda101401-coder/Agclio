@@ -1,8 +1,8 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.files.AppStorageCleaner
 import ai.antigem.data.files.AttachedFiles
-import ai.antigem.data.files.CacheJanitor
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.HubMediaResolver
 import ai.antigem.theme.GeminiTheme
@@ -11,15 +11,18 @@ import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsStatusTone
 import android.app.ActivityManager
 import android.app.usage.StorageStatsManager
 import android.content.ComponentName
@@ -56,166 +59,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.nio.file.Files
-
-private data class ResidualStorageItem(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    val bytes: Long,
-    val target: File
-)
-
-private fun safeDirSize(root: File?): Long {
-    if (root == null || !root.exists()) return 0L
-    if (root.isFile) {
-        return runCatching { if (Files.isSymbolicLink(root.toPath())) 0L else root.length() }.getOrDefault(0L)
-    }
-    var total = 0L
-    runCatching {
-        root.walkTopDown()
-            .onEnter { dir -> runCatching { !Files.isSymbolicLink(dir.toPath()) }.getOrDefault(false) }
-            .forEach { f ->
-                runCatching {
-                    if (f.isFile && !Files.isSymbolicLink(f.toPath())) total += f.length()
-                }
-            }
-    }
-    return total
-}
-
-private fun resolveActiveReleaseName(targetDir: File): String? = runCatching {
-    val active = File(targetDir, "active")
-    if (!active.exists() && !Files.isSymbolicLink(active.toPath())) return null
-    if (Files.isSymbolicLink(active.toPath())) {
-        Files.readSymbolicLink(active.toPath()).fileName?.toString()?.takeIf { it.isNotBlank() }
-    } else if (active.isFile) {
-        active.readText().trim().takeIf { it.isNotBlank() }
-    } else {
-        active.canonicalFile.name.takeIf { it.isNotBlank() }
-    }
-}.getOrNull()
-
-/** Scans app-private directories for removable residual CLI releases, download caches, and temp staging files. */
-private fun scanResidualItems(context: Context): List<ResidualStorageItem> {
-    val found = mutableListOf<ResidualStorageItem>()
-    val filesDir = context.filesDir ?: return emptyList()
-
-    // 1. Managed CLIs & shared tools under files/components
-    val componentsRoot = File(filesDir, "components")
-    if (componentsRoot.isDirectory) {
-        componentsRoot.listFiles().orEmpty().forEach { componentDir ->
-            if (!componentDir.isDirectory) return@forEach
-            val compName = componentDir.name
-            // Download cache under component
-            val compCache = File(componentDir, "cache")
-            if (compCache.exists()) {
-                val sz = safeDirSize(compCache)
-                if (sz > 0L) {
-                    found += ResidualStorageItem(
-                        id = compCache.absolutePath,
-                        title = "$compName 下载缓存",
-                        subtitle = "components/$compName/cache",
-                        bytes = sz,
-                        target = compCache
-                    )
-                }
-            }
-            // Temp/partial files directly inside component
-            componentDir.listFiles().orEmpty().forEach { child ->
-                val cname = child.name
-                if (cname.endsWith(".tmp") || cname.endsWith(".part") || cname.startsWith("staging")) {
-                    val sz = safeDirSize(child)
-                    if (sz > 0L) {
-                        found += ResidualStorageItem(
-                            id = child.absolutePath,
-                            title = "$compName 临时安装残留",
-                            subtitle = "components/$compName/$cname",
-                            bytes = sz,
-                            target = child
-                        )
-                    }
-                    return@forEach
-                }
-                if (!child.isDirectory || cname == "cache") return@forEach
-                // Target dir (e.g., linux-arm64 / android-arm64): check inactive old releases
-                val releasesDir = File(child, "releases")
-                if (releasesDir.isDirectory) {
-                    val activeName = resolveActiveReleaseName(child)
-                    releasesDir.listFiles().orEmpty().forEach { rel ->
-                        val rname = rel.name
-                        val isTemp = rname.endsWith(".tmp") || rname.endsWith(".part")
-                        val isInactiveRelease = activeName != null && rname != activeName
-                        if (isTemp || isInactiveRelease) {
-                            val sz = safeDirSize(rel)
-                            if (sz > 0L) {
-                                found += ResidualStorageItem(
-                                    id = rel.absolutePath,
-                                    title = if (isTemp) "$compName 临时版本残留" else "$compName 旧版本 ($rname)",
-                                    subtitle = if (isTemp) "中断的安装包残留" else "非当前激活版本（当前：$activeName）",
-                                    bytes = sz,
-                                    target = rel
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 2. Render bundle cache & partial downloads under files/render-bundle
-    val renderRoot = File(filesDir, "render-bundle")
-    if (renderRoot.isDirectory) {
-        val renderCache = File(renderRoot, "cache")
-        if (renderCache.exists()) {
-            val sz = safeDirSize(renderCache)
-            if (sz > 0L) {
-                found += ResidualStorageItem(
-                    id = renderCache.absolutePath,
-                    title = "STEM 渲染缓存",
-                    subtitle = "render-bundle/cache",
-                    bytes = sz,
-                    target = renderCache
-                )
-            }
-        }
-        renderRoot.listFiles().orEmpty().forEach { child ->
-            if (child.name.endsWith(".part") || child.name.endsWith(".tmp")) {
-                val sz = safeDirSize(child)
-                if (sz > 0L) {
-                    found += ResidualStorageItem(
-                        id = child.absolutePath,
-                        title = "渲染包临时下载残留",
-                        subtitle = "render-bundle/${child.name}",
-                        bytes = sz,
-                        target = child
-                    )
-                }
-            }
-        }
-    }
-
-    // 3. Stale temp archives/downloads in filesDir root
-    filesDir.listFiles().orEmpty().forEach { child ->
-        val n = child.name
-        if (n.endsWith(".part") || n.endsWith(".tmp") || n.startsWith("tmp-")) {
-            val sz = safeDirSize(child)
-            if (sz > 0L) {
-                found += ResidualStorageItem(
-                    id = child.absolutePath,
-                    title = "临时文件 ($n)",
-                    subtitle = "应用目录残留临时文件",
-                    bytes = sz,
-                    target = child
-                )
-            }
-        }
-    }
-
-    return found.sortedByDescending { it.bytes }
-}
 
 class ManageSpaceActivity : ComponentActivity() {
 
@@ -283,34 +126,42 @@ class ManageSpaceActivity : ComponentActivity() {
     }
 }
 
+private fun emptyStorageReport(): AppStorageCleaner.FullStorageReport =
+    AppStorageCleaner.FullStorageReport(
+        linuxRuntimesBytes = 0L,
+        sharedComponentsBytes = 0L,
+        agentPersistentBytes = 0L,
+        chatAttachmentsBytes = 0L,
+        acpHistoryBytes = 0L,
+        safeCache = AppStorageCleaner.SafeCacheSummary(0L, 0L, 0L, 0L, 0L, 0L),
+        orphanFilesCount = 0,
+        orphanFilesBytes = 0L,
+        redundantTools = emptyList(),
+        agentHistories = emptyList(),
+        historyOlderThan30DaysBytes = 0L,
+        historyOlderThan90DaysBytes = 0L,
+    )
+
 @Composable
 internal fun ManageSpaceScreen(
     onBack: () -> Unit,
     onFactoryReset: () -> Unit,
-    showHeader: Boolean = true
+    showHeader: Boolean = true,
+    applyPageGutter: Boolean = showHeader,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
 
     var totalDataBytes by remember { mutableLongStateOf(0L) }
-    var breakdown by remember {
-        mutableStateOf(
-            CacheJanitor.StorageBreakdown(
-                agentPersistentBytes = 0L,
-                chatAttachmentsBytes = 0L,
-                previewCacheBytes = 0L,
-                transferCacheBytes = 0L,
-                agentCacheBytes = 0L,
-                orphanFilesCount = 0,
-                orphanFilesBytes = 0L,
-            )
-        )
-    }
+    var report by remember { mutableStateOf(emptyStorageReport()) }
     var isCalculating by remember { mutableStateOf(true) }
-    var residualItems by remember { mutableStateOf<List<ResidualStorageItem>>(emptyList()) }
-    var pendingDeleteItem by remember { mutableStateOf<ResidualStorageItem?>(null) }
-    var confirmCleanAllResiduals by remember { mutableStateOf(false) }
+    var lastActionMessage by remember { mutableStateOf<String?>(null) }
+
+    var pendingDeleteTool by remember { mutableStateOf<AppStorageCleaner.RedundantToolItem?>(null) }
+    var confirmCleanAllTools by remember { mutableStateOf(false) }
     var confirmCleanOrphans by remember { mutableStateOf(false) }
+    var pendingPruneHistoryDays by remember { mutableStateOf<Int?>(null) }
+    var pendingClearAgentHistory by remember { mutableStateOf<AppStorageCleaner.AgentHistorySummary?>(null) }
     var showResetConfirmation by remember { mutableStateOf(false) }
     var resetCountdown by remember { mutableIntStateOf(5) }
 
@@ -339,25 +190,23 @@ internal fun ManageSpaceScreen(
 
             if (!calculatedViaStats) {
                 try {
-                    val cache = safeDirSize(context.cacheDir) + safeDirSize(context.codeCacheDir)
+                    val cache = AppStorageCleaner.safeDirSize(context.cacheDir) +
+                        AppStorageCleaner.safeDirSize(context.codeCacheDir)
                     val dataDir = context.dataDir
                     total = if (dataDir != null && dataDir.exists()) {
-                        safeDirSize(dataDir)
+                        AppStorageCleaner.safeDirSize(dataDir)
                     } else {
-                        safeDirSize(context.filesDir) + cache
+                        AppStorageCleaner.safeDirSize(context.filesDir) + cache
                     }
                 } catch (_: Exception) {}
             }
 
-            val inspected = runCatching { CacheJanitor.inspectStorage(context) }.getOrElse {
-                CacheJanitor.StorageBreakdown(0L, 0L, 0L, 0L, 0L, 0, 0L)
-            }
-            val scanned = runCatching { scanResidualItems(context) }.getOrDefault(emptyList())
+            val fullReport = runCatching { AppStorageCleaner.inspectAll(context) }
+                .getOrElse { emptyStorageReport() }
 
             withContext(Dispatchers.Main) {
                 totalDataBytes = total
-                breakdown = inspected
-                residualItems = scanned
+                report = fullReport
                 isCalculating = false
             }
         }
@@ -375,7 +224,13 @@ internal fun ManageSpaceScreen(
         }
     }
 
-    val residualTotalBytes = remember(residualItems) { residualItems.sumOf { it.bytes } }
+    val safeCacheTotal = report.safeCache.totalBytes
+    val redundantTools = report.redundantTools
+    val redundantTotalBytes = report.totalRedundantToolsBytes
+    val nonEmptyAgentHistories = remember(report.agentHistories) {
+        report.agentHistories.filter { it.bytes > 0L }
+    }
+
     val scroll = rememberScrollState()
     val content: @Composable () -> Unit = {
         Column(
@@ -383,113 +238,156 @@ internal fun ManageSpaceScreen(
                 .fillMaxSize()
                 .verticalScroll(scroll)
                 .navigationBarsPadding()
-                .then(if (showHeader) Modifier.padding(SettingsDesign.PageGutter) else Modifier),
+                .then(if (applyPageGutter) Modifier.padding(SettingsDesign.PageGutter) else Modifier),
             verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
         ) {
-            DsSectionHeader(stringResource(R.string.manage_space_activity_total_app_footprint))
+            lastActionMessage?.let { msg ->
+                DsHintBanner(
+                    text = msg,
+                    tone = DsStatusTone.SUCCESS,
+                )
+            }
+
+            // ================================================================
+            // Layer 1: Full App Storage Breakdown
+            // ================================================================
+            DsSectionHeader("存储占用总览")
             DsSettingsGroup(6) { index ->
                 when (index) {
                     0 -> DsSettingsRow(
                         title = stringResource(R.string.manage_space_activity_total_app_footprint),
+                        subtitle = "包含应用本体、Linux 环境、工具链、模型数据与缓存",
                         icon = DsRoundedIcons.Storage,
                         trailingText = if (isCalculating) stringResource(R.string.manage_space_activity_calculating_storage)
                         else Formatter.formatFileSize(context, totalDataBytes)
                     )
                     1 -> DsSettingsRow(
+                        title = "Linux 运行环境",
+                        subtitle = "已安装的独立 Linux 发行版、Termux 与用户主目录",
+                        icon = DsRoundedIcons.Terminal,
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, report.linuxRuntimesBytes)
+                    )
+                    2 -> DsSettingsRow(
+                        title = "共享组件与 CLI 工具",
+                        subtitle = "各模型 CLI、本地引擎、渲染包与 ACP 工具链",
+                        icon = DsRoundedIcons.Download,
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, report.sharedComponentsBytes)
+                    )
+                    3 -> DsSettingsRow(
                         title = stringResource(R.string.manage_space_activity_agent_persistent_data),
                         subtitle = stringResource(R.string.manage_space_activity_agent_persistent_data_sub),
                         icon = DsRoundedIcons.Agent,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, breakdown.agentPersistentBytes)
-                    )
-                    2 -> DsSettingsRow(
-                        title = stringResource(R.string.manage_space_activity_chat_attachments),
-                        subtitle = stringResource(R.string.manage_space_activity_chat_attachments_sub),
-                        icon = DsRoundedIcons.File,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, breakdown.chatAttachmentsBytes)
-                    )
-                    3 -> DsSettingsRow(
-                        title = stringResource(R.string.manage_space_activity_preview_cache),
-                        icon = DsRoundedIcons.Brush,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, breakdown.previewCacheBytes)
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, report.agentPersistentBytes)
                     )
                     4 -> DsSettingsRow(
-                        title = stringResource(R.string.manage_space_activity_transfer_cache),
-                        icon = DsRoundedIcons.Download,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, breakdown.transferCacheBytes)
+                        title = "聊天附件与 ACP 历史",
+                        subtitle = "去重附件（${Formatter.formatFileSize(context, report.chatAttachmentsBytes)}）与 ACP 记录（${Formatter.formatFileSize(context, report.acpHistoryBytes)}）",
+                        icon = DsRoundedIcons.File,
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, report.chatAttachmentsBytes + report.acpHistoryBytes)
                     )
                     else -> DsSettingsRow(
-                        title = stringResource(R.string.manage_space_activity_agent_cache),
-                        icon = DsRoundedIcons.Terminal,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, breakdown.agentCacheBytes)
+                        title = "可安全清理的缓存与残留",
+                        subtitle = "包含应用缓存、镜像下载包、Linux 包管理缓存与安装残留",
+                        icon = DsRoundedIcons.Brush,
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, safeCacheTotal)
                     )
                 }
             }
-            val safeActionsCount = if (breakdown.orphanFilesCount > 0) 2 else 1
-            DsSettingsGroup(safeActionsCount) { index ->
-                when (index) {
-                    0 -> DsSettingsRow(
-                        title = stringResource(R.string.manage_space_activity_clear_temporary_cache),
-                        icon = DsRoundedIcons.Brush,
-                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, breakdown.totalSafeCacheBytes),
-                        enabled = !isCalculating,
+
+            // ================================================================
+            // Layer 2: One-Click Comprehensive Safe Cleanup
+            // ================================================================
+            DsSectionHeader("一键全面安全清理")
+            DsActionGroup(
+                actions = listOf(
+                    DsAction(
+                        label = if (isCalculating) "正在扫描可清理空间…"
+                        else "一键安全清理（可释放 ${Formatter.formatFileSize(context, safeCacheTotal)}）",
                         onClick = {
                             isCalculating = true
                             scope.launch(Dispatchers.IO) {
-                                runCatching {
-                                    CacheJanitor.clearSafeCache(
-                                        context,
+                                val reclaimed = runCatching {
+                                    AppStorageCleaner.clearAllSafeStorage(
+                                        context = context,
                                         onClearRamCache = { HubMediaResolver.clearRamCache() },
                                     )
+                                }.getOrDefault(0L)
+                                withContext(Dispatchers.Main) {
+                                    lastActionMessage = "已完成全面安全清理，本次释放 ${Formatter.formatFileSize(context, reclaimed)}。"
                                 }
                                 refreshSizes()
                             }
-                        }
+                        },
+                        kind = DsButtonKind.PRIMARY,
+                        enabled = !isCalculating && safeCacheTotal > 0L,
+                    )
+                )
+            )
+            DsSettingsGroup(5) { index ->
+                val sc = report.safeCache
+                when (index) {
+                    0 -> DsSettingsRow(
+                        title = "预览图、传输与 DSH 附件缓存",
+                        subtitle = "图片缩略图、临时传输文件、DSH 历史图与日志",
+                        icon = DsRoundedIcons.Brush,
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, sc.previewCacheBytes + sc.transferCacheBytes)
+                    )
+                    1 -> DsSettingsRow(
+                        title = "CLI 运行与编译缓存",
+                        subtitle = "XDG 缓存、Node 编译缓存与代码缓存（保留活跃锁文件）",
+                        icon = DsRoundedIcons.Terminal,
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, sc.agentCliCacheBytes)
+                    )
+                    2 -> DsSettingsRow(
+                        title = "Linux 镜像下载缓存",
+                        subtitle = "安装发行版时留下的 rootfs 压缩包（已安装环境不受影响）",
+                        icon = DsRoundedIcons.Download,
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, sc.linuxImageCacheBytes)
+                    )
+                    3 -> DsSettingsRow(
+                        title = "Linux / Termux 包管理缓存",
+                        subtitle = "apt / npm / pip / uv / yarn / pnpm / cargo 缓存与过期 tmp",
+                        icon = DsRoundedIcons.Storage,
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, sc.linuxPackageCacheBytes)
                     )
                     else -> DsSettingsRow(
-                        title = stringResource(R.string.manage_space_activity_orphan_files),
-                        subtitle = stringResource(
-                            R.string.manage_space_activity_orphan_files_sub,
-                            breakdown.orphanFilesCount,
-                            Formatter.formatFileSize(context, breakdown.orphanFilesBytes)
-                        ),
+                        title = "安装、回滚与组件下载残留",
+                        subtitle = "中断的临时安装包、usr.rollback 与组件下载缓存",
                         icon = DsRoundedIcons.Warning,
-                        trailing = {
-                            DsButton(
-                                text = stringResource(R.string.manage_space_activity_clean_item),
-                                kind = DsButtonKind.TEXT,
-                                size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                                enabled = !isCalculating,
-                                onClick = { confirmCleanOrphans = true }
-                            )
-                        }
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, sc.installStagingBytes)
                     )
                 }
             }
-            Hint(stringResource(R.string.manage_space_activity_safe_to_clear_removes_temporary_logs_and))
+            Hint("一键安全清理绝不会删除你的登录凭证、API 配置、项目代码、聊天历史或正在使用的模型工具。")
 
-            DsSectionHeader(stringResource(R.string.manage_space_activity_cleanup_title))
-            if (residualItems.isNotEmpty()) {
-                DsActionGroup(actions = listOf(
-                    DsAction(
-                        stringResource(R.string.manage_space_activity_clean_all_size, Formatter.formatFileSize(context, residualTotalBytes)),
-                        { confirmCleanAllResiduals = true },
-                        DsButtonKind.SECONDARY,
-                        enabled = !isCalculating
+            // ================================================================
+            // Layer 3: Redundant Tools & Unused Environments
+            // ================================================================
+            DsSectionHeader("多余工具与闲置环境")
+            if (redundantTools.isNotEmpty()) {
+                DsActionGroup(
+                    actions = listOf(
+                        DsAction(
+                            label = "清理全部多余工具与环境（${Formatter.formatFileSize(context, redundantTotalBytes)}）",
+                            onClick = { confirmCleanAllTools = true },
+                            kind = DsButtonKind.SECONDARY,
+                            enabled = !isCalculating,
+                        )
                     )
-                ))
+                )
             }
-            if (isCalculating && residualItems.isEmpty()) {
+            if (isCalculating && redundantTools.isEmpty()) {
                 DsLoadingRow(label = stringResource(R.string.manage_space_activity_scanning))
-            } else if (residualItems.isEmpty()) {
+            } else if (redundantTools.isEmpty()) {
                 DsEmptyState(
                     icon = DsRoundedIcons.Storage,
-                    title = stringResource(R.string.manage_space_activity_empty),
-                    subtitle = stringResource(R.string.manage_space_activity_review),
+                    title = "未发现多余工具或闲置环境",
+                    subtitle = "旧版 CLI、已禁用模型的工具包及未选中的 Linux 发行版会显示在这里。",
                     kind = DsEmptyStateKind.INLINE
                 )
             } else {
-                DsSettingsGroup(residualItems.size) { index ->
-                    val item = residualItems[index]
+                DsSettingsGroup(redundantTools.size) { index ->
+                    val item = redundantTools[index]
                     DsSettingsRow(
                         title = item.title,
                         subtitle = "${item.subtitle} · ${Formatter.formatFileSize(context, item.bytes)}",
@@ -498,15 +396,99 @@ internal fun ManageSpaceScreen(
                             DsButton(
                                 text = stringResource(R.string.manage_space_activity_clean_item),
                                 kind = DsButtonKind.TEXT,
-                                size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
+                                size = DsButtonSize.COMPACT,
                                 enabled = !isCalculating,
-                                onClick = { pendingDeleteItem = item }
+                                onClick = { pendingDeleteTool = item }
                             )
                         }
                     )
                 }
             }
 
+            // ================================================================
+            // Layer 4: History & Attachment Governance
+            // ================================================================
+            DsSectionHeader("历史记录与附件管理")
+            val historyGovernanceRows = buildList {
+                if (report.orphanFilesCount > 0) add("orphans")
+                add("prune30")
+                add("prune90")
+            }
+            DsSettingsGroup(historyGovernanceRows.size) { index ->
+                when (historyGovernanceRows[index]) {
+                    "orphans" -> DsSettingsRow(
+                        title = stringResource(R.string.manage_space_activity_orphan_files),
+                        subtitle = stringResource(
+                            R.string.manage_space_activity_orphan_files_sub,
+                            report.orphanFilesCount,
+                            Formatter.formatFileSize(context, report.orphanFilesBytes)
+                        ),
+                        icon = DsRoundedIcons.Warning,
+                        trailing = {
+                            DsButton(
+                                text = stringResource(R.string.manage_space_activity_clean_item),
+                                kind = DsButtonKind.TEXT,
+                                size = DsButtonSize.COMPACT,
+                                enabled = !isCalculating,
+                                onClick = { confirmCleanOrphans = true }
+                            )
+                        }
+                    )
+                    "prune30" -> DsSettingsRow(
+                        title = "清理 30 天前的对话历史与日志",
+                        subtitle = "预计可释放 ${Formatter.formatFileSize(context, report.historyOlderThan30DaysBytes)}（保留最近 30 天记录与所有登录配置）",
+                        icon = DsRoundedIcons.History,
+                        trailing = {
+                            DsButton(
+                                text = stringResource(R.string.manage_space_activity_clean_item),
+                                kind = DsButtonKind.TEXT,
+                                size = DsButtonSize.COMPACT,
+                                enabled = !isCalculating && report.historyOlderThan30DaysBytes > 0L,
+                                onClick = { pendingPruneHistoryDays = 30 }
+                            )
+                        }
+                    )
+                    else -> DsSettingsRow(
+                        title = "清理 90 天前的对话历史与日志",
+                        subtitle = "预计可释放 ${Formatter.formatFileSize(context, report.historyOlderThan90DaysBytes)}（保留最近 90 天记录与所有登录配置）",
+                        icon = DsRoundedIcons.History,
+                        trailing = {
+                            DsButton(
+                                text = stringResource(R.string.manage_space_activity_clean_item),
+                                kind = DsButtonKind.TEXT,
+                                size = DsButtonSize.COMPACT,
+                                enabled = !isCalculating && report.historyOlderThan90DaysBytes > 0L,
+                                onClick = { pendingPruneHistoryDays = 90 }
+                            )
+                        }
+                    )
+                }
+            }
+
+            if (nonEmptyAgentHistories.isNotEmpty()) {
+                DsSettingsGroup(nonEmptyAgentHistories.size) { index ->
+                    val entry = nonEmptyAgentHistories[index]
+                    DsSettingsRow(
+                        title = "按模型清理历史：${entry.target.displayName}",
+                        subtitle = "${entry.fileCount} 个历史/日志文件 · ${Formatter.formatFileSize(context, entry.bytes)}",
+                        icon = DsRoundedIcons.Agent,
+                        trailing = {
+                            DsButton(
+                                text = stringResource(R.string.manage_space_activity_clean_item),
+                                kind = DsButtonKind.TEXT,
+                                size = DsButtonSize.COMPACT,
+                                enabled = !isCalculating,
+                                onClick = { pendingClearAgentHistory = entry }
+                            )
+                        }
+                    )
+                }
+            }
+            Hint("历史记录清理仅针对各模型的会话与日志子目录，严格保留登录态、API 密钥、配置文件与共享记忆。")
+
+            // ================================================================
+            // Danger Zone: Factory Reset
+            // ================================================================
             DsSectionHeader(stringResource(R.string.manage_space_activity_danger_zone_factory_reset))
             DsSettingsGroup(1) {
                 DsSettingsRow(
@@ -523,14 +505,28 @@ internal fun ManageSpaceScreen(
             Hint(stringResource(R.string.manage_space_activity_performs_a_complete_wipe_of_all_app))
         }
     }
-    if (showHeader) DsPageFrame(
-        header = { SettingsTopBar(stringResource(R.string.settings_dialog_open_space_manager_preview), onBack, scrolled = scroll.value > 0) }
-    ) { content() }
-    else content()
+
+    if (showHeader) {
+        DsPageFrame(
+            header = {
+                SettingsTopBar(
+                    stringResource(R.string.settings_dialog_open_space_manager_preview),
+                    onBack,
+                    scrolled = scroll.value > 0
+                )
+            }
+        ) { content() }
+    } else {
+        content()
+    }
+
+    // ========================================================================
+    // Confirmation Dialogs
+    // ========================================================================
 
     if (confirmCleanOrphans) {
-        val orphanCount = breakdown.orphanFilesCount
-        val orphanBytes = breakdown.orphanFilesBytes
+        val orphanCount = report.orphanFilesCount
+        val orphanBytes = report.orphanFilesBytes
         DsConfirmDialog(
             title = stringResource(R.string.manage_space_activity_confirm_orphans),
             message = stringResource(
@@ -546,6 +542,9 @@ internal fun ManageSpaceScreen(
                 isCalculating = true
                 scope.launch(Dispatchers.IO) {
                     runCatching { AttachedFiles.pruneOrphans(context) }
+                    withContext(Dispatchers.Main) {
+                        lastActionMessage = "已清理 $orphanCount 个孤立附件（约 ${Formatter.formatFileSize(context, orphanBytes)}）。"
+                    }
                     refreshSizes()
                 }
             },
@@ -553,42 +552,95 @@ internal fun ManageSpaceScreen(
         )
     }
 
-    pendingDeleteItem?.let { item ->
+    pendingDeleteTool?.let { item ->
         DsConfirmDialog(
-            title = stringResource(R.string.manage_space_activity_confirm_item, item.title),
-            message = stringResource(R.string.manage_space_activity_confirm_item_body, item.subtitle, Formatter.formatFileSize(context, item.bytes)),
+            title = "确认清理：${item.title}",
+            message = "${item.subtitle}\n\n预计释放：${Formatter.formatFileSize(context, item.bytes)}",
             confirmLabel = stringResource(R.string.manage_space_activity_clean_item),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onConfirm = {
-                pendingDeleteItem = null
+                pendingDeleteTool = null
                 isCalculating = true
                 scope.launch(Dispatchers.IO) {
-                    runCatching { item.target.deleteRecursively() }
+                    val reclaimed = runCatching { AppStorageCleaner.deleteRedundantTool(item) }.getOrDefault(0L)
+                    withContext(Dispatchers.Main) {
+                        lastActionMessage = "已清理「${item.title}」，释放 ${Formatter.formatFileSize(context, reclaimed)}。"
+                    }
                     refreshSizes()
                 }
             },
-            onDismiss = { pendingDeleteItem = null }
+            onDismiss = { pendingDeleteTool = null }
         )
     }
 
-    if (confirmCleanAllResiduals) {
-        val snapshot = residualItems
+    if (confirmCleanAllTools) {
+        val snapshot = redundantTools
         DsConfirmDialog(
-            title = stringResource(R.string.manage_space_activity_confirm_all),
-            message = stringResource(R.string.manage_space_activity_confirm_all_body, snapshot.size, Formatter.formatFileSize(context, residualTotalBytes)),
+            title = "清理全部多余工具与闲置环境",
+            message = "将删除共 ${snapshot.size} 项多余工具/旧版本/未选中环境，预计释放 ${Formatter.formatFileSize(context, redundantTotalBytes)}。当前启用的模型与活动 Linux 环境不受影响。",
             confirmLabel = stringResource(R.string.manage_space_activity_clean_all),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onConfirm = {
-                confirmCleanAllResiduals = false
+                confirmCleanAllTools = false
                 isCalculating = true
                 scope.launch(Dispatchers.IO) {
-                    snapshot.forEach { runCatching { it.target.deleteRecursively() } }
+                    val reclaimed = snapshot.sumOf {
+                        runCatching { AppStorageCleaner.deleteRedundantTool(it) }.getOrDefault(0L)
+                    }
+                    withContext(Dispatchers.Main) {
+                        lastActionMessage = "已清理 ${snapshot.size} 项多余工具与环境，共释放 ${Formatter.formatFileSize(context, reclaimed)}。"
+                    }
                     refreshSizes()
                 }
             },
-            onDismiss = { confirmCleanAllResiduals = false }
+            onDismiss = { confirmCleanAllTools = false }
+        )
+    }
+
+    pendingPruneHistoryDays?.let { days ->
+        val expectedBytes = if (days == 30) report.historyOlderThan30DaysBytes else report.historyOlderThan90DaysBytes
+        DsConfirmDialog(
+            title = "清理 $days 天前的历史记录",
+            message = "将删除各模型超过 $days 天未更新的会话历史与运行日志（预计释放 ${Formatter.formatFileSize(context, expectedBytes)}）。\n\n登录凭证、API 配置、项目代码与共享记忆将被严格保留。",
+            confirmLabel = stringResource(R.string.manage_space_activity_clean_item),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = {
+                pendingPruneHistoryDays = null
+                isCalculating = true
+                scope.launch(Dispatchers.IO) {
+                    val reclaimed = runCatching { AppStorageCleaner.pruneHistoryOlderThanDays(context, days) }.getOrDefault(0L)
+                    withContext(Dispatchers.Main) {
+                        lastActionMessage = "已清理 $days 天前的历史记录，释放 ${Formatter.formatFileSize(context, reclaimed)}。"
+                    }
+                    refreshSizes()
+                }
+            },
+            onDismiss = { pendingPruneHistoryDays = null }
+        )
+    }
+
+    pendingClearAgentHistory?.let { entry ->
+        DsConfirmDialog(
+            title = "清空 ${entry.target.displayName} 历史记录",
+            message = "${entry.description}\n\n将清理 ${entry.fileCount} 个文件，预计释放 ${Formatter.formatFileSize(context, entry.bytes)}。此操作不可撤销。",
+            confirmLabel = stringResource(R.string.manage_space_activity_clean_item),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = {
+                pendingClearAgentHistory = null
+                isCalculating = true
+                scope.launch(Dispatchers.IO) {
+                    val reclaimed = runCatching { AppStorageCleaner.clearAgentHistory(context, entry.target) }.getOrDefault(0L)
+                    withContext(Dispatchers.Main) {
+                        lastActionMessage = "已清空「${entry.target.displayName}」历史记录，释放 ${Formatter.formatFileSize(context, reclaimed)}。"
+                    }
+                    refreshSizes()
+                }
+            },
+            onDismiss = { pendingClearAgentHistory = null }
         )
     }
 

@@ -319,6 +319,11 @@ internal fun DataAndSecurityMenuScreen(
             ),
             listOf(
                 SettingsRowItem(
+                    DsRoundedIcons.Storage,
+                    c.info,
+                    stringResource(SettingsSection.STORAGE_MANAGEMENT.titleRes)
+                ) { onNavigate(SettingsSection.STORAGE_MANAGEMENT) },
+                SettingsRowItem(
                     DsRoundedIcons.Security,
                     c.success,
                     stringResource(SettingsSection.DATA_PROTECTION.titleRes)

@@ -31,7 +31,13 @@ object CacheJanitor {
     val PREVIEW_FOLDERS = listOf("attachment-preview", "image_cache", "shared_open")
 
     /** Temporary downloads, media transfers, and attachment staging copies. */
-    val TRANSFER_FOLDERS = listOf("bridge-media", "claude-attachments", "explorer_open", "attach-images")
+    val TRANSFER_FOLDERS = listOf(
+        "bridge-media",
+        "claude-attachments",
+        "dsh-attachments",
+        "explorer_open",
+        "attach-images",
+    )
 
     /** Rebuildable CLI caches (XDG_CACHE_HOME, Node compile cache). */
     val AGENT_CACHE_FOLDERS = listOf(AgentPersistentStorage.HOST_CACHE_DIR_NAME)
@@ -59,10 +65,27 @@ object CacheJanitor {
     internal fun isProtectedCacheEntry(name: String): Boolean =
         name in PROTECTED_DIRS || (name.startsWith("rust-bridge-") && name.endsWith(".token"))
 
+    internal fun isActiveLockOrSocket(name: String): Boolean {
+        val lower = name.lowercase()
+        return lower == "lock" ||
+            lower.endsWith(".lock") ||
+            lower.endsWith(".pid") ||
+            lower.endsWith(".sock") ||
+            lower.endsWith(".socket")
+    }
+
     internal fun isLooseTempFile(name: String): Boolean =
         !isProtectedCacheEntry(name) && (
             name.endsWith(".part") ||
                 name.endsWith(".tmp") ||
+                name.endsWith(".log") ||
+                name.endsWith(".deb") ||
+                (name.startsWith("bootstrap-") && name.endsWith(".zip")) ||
+                name == "inner_bootstrap.zip" ||
+                name == "debs.tar.gz" ||
+                name.startsWith("agy-feedback-") ||
+                (name.startsWith("agy_marketplace_") && name.endsWith(".json")) ||
+                name == "linux-probe-hints-v1" ||
                 (name.startsWith("camera_") && name.endsWith(".jpg")) ||
                 (name.startsWith("restore_payload_") && name.endsWith(".zip")) ||
                 (name.startsWith("project_restore_payload_") && name.endsWith(".zip")) ||
@@ -239,16 +262,30 @@ object CacheJanitor {
                 }
             }
             // Keep agent-xdg-cache root directory intact (it may be bind-mounted into Linux).
-            // Skip clearing CLI cache children while local CLIs/daemons are actively running.
-            if (!skipActiveCliCache) {
-                AGENT_CACHE_FOLDERS.forEach { folder ->
-                    val dir = File(cacheDir, folder)
-                    if (dir.isDirectory) {
-                        dir.listFiles().orEmpty().forEach { child ->
-                            reclaimed += safeDirSize(child)
-                            child.deleteRecursively()
-                        }
+            // When local CLIs are active, still reclaim stale non-lock cache files instead of skipping everything.
+            AGENT_CACHE_FOLDERS.forEach { folder ->
+                val dir = File(cacheDir, folder)
+                if (!dir.isDirectory) return@forEach
+                if (!skipActiveCliCache) {
+                    dir.listFiles().orEmpty().forEach { child ->
+                        reclaimed += safeDirSize(child)
+                        child.deleteRecursively()
                     }
+                } else {
+                    dir.walkBottomUp()
+                        .onEnter { sub -> runCatching { !Files.isSymbolicLink(sub.toPath()) }.getOrDefault(false) }
+                        .forEach { entry ->
+                            if (entry == dir) return@forEach
+                            if (entry.isFile &&
+                                !runCatching { Files.isSymbolicLink(entry.toPath()) }.getOrDefault(true) &&
+                                !isActiveLockOrSocket(entry.name) &&
+                                !isRecentlyModified(entry)
+                            ) {
+                                val sz = entry.length()
+                                if (entry.delete()) reclaimed += sz
+                            }
+                        }
+                    pruneEmptyDirs(dir)
                 }
             }
             cacheDir.listFiles().orEmpty().forEach { entry ->

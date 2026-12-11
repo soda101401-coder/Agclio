@@ -88,6 +88,7 @@ enum class SettingsSection(
     DATA_SECURITY("Data & Security", "Backups, project checkpoints, legacy chat archive & data protection", R.string.settings_section_data_security_title, R.string.settings_section_data_security_subtitle),
     BACKUPS("Backups & Restore", "Backup rootfs environment and AGY chat histories", R.string.settings_section_backups_title, R.string.settings_section_backups_subtitle),
     DATA_PROTECTION("Data Loss Protection", "Uninstall shield & App Info clear data protection", R.string.settings_section_data_protection_title, R.string.settings_section_data_protection_subtitle),
+    STORAGE_MANAGEMENT("Space manager", "Storage breakdown, one-click cache cleanup, redundant tools & history", R.string.settings_dialog_open_space_manager_preview, R.string.manage_space_activity_total_app_footprint),
     PROJECT_CHECKPOINTS("Project checkpoints", "Go back to before any chat message: files restored with a preview", R.string.settings_section_project_checkpoints_title, R.string.settings_section_project_checkpoints_subtitle),
     COMMANDS("Commands & Permissions", "Auto-run policy, sandbox mode, and tool approvals", R.string.settings_section_commands_title, R.string.settings_section_commands_subtitle),
     ANTIGRAVITY("Antigravity", "Account & CLI, MCP servers, skills & plugins, commands & permissions", R.string.settings_section_antigravity_title, R.string.settings_section_antigravity_subtitle),
@@ -127,7 +128,7 @@ enum class SettingsSection(
         CODEX_PAGE -> CODEX
         DSH_PAGE -> DSH
         UBUNTU_CHROOT -> SERVERS
-        BACKUPS, PROJECT_CHECKPOINTS, DATA_PROTECTION, AGENT_HISTORY -> DATA_SECURITY
+        BACKUPS, PROJECT_CHECKPOINTS, DATA_PROTECTION, STORAGE_MANAGEMENT, AGENT_HISTORY -> DATA_SECURITY
         else -> MAIN
     }
 }
@@ -476,6 +477,15 @@ fun SettingsDialog(
                         )
 
                         SettingsSection.DATA_PROTECTION -> DataProtectionSubScreen(cardBg = cardBg)
+
+                        SettingsSection.STORAGE_MANAGEMENT -> ManageSpaceScreen(
+                            onBack = { currentSection = SettingsSection.STORAGE_MANAGEMENT.parent },
+                            onFactoryReset = {
+                                (context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.clearApplicationUserData()
+                            },
+                            showHeader = false,
+                            applyPageGutter = true,
+                        )
 
                         SettingsSection.COMMANDS -> if (agySettingsUseAcp ?: usesNativeAgySettings()) {
                             AgyNativeConfigScreen(ai.antigem.data.agent.agy.AgyNativeConfigKind.SETTINGS,
