@@ -8,6 +8,8 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.designsystem.DsContentSheet
+import ai.antigem.ui.designsystem.DsObjectRow
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsAnchoredPopup
@@ -106,41 +108,67 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 value = Result.failure(failure)
             }
         }
-        DsContentDialog(
+        DsContentSheet(
+            title = stringResource(R.string.shared_tools_online_versions, "Paseo"),
+            closeLabel = stringResource(R.string.accounts_ui_close),
             onDismiss = { showVersions = false },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp)
-            ) {
-                DsSectionHeader(
-                    stringResource(R.string.shared_tools_online_versions, "Paseo"),
-                    modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter)
+            Text(
+                text = "GitHub Releases · @getpaseo/cli",
+                style = AgclioDesign.typography.rowSubtitle,
+                modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter),
+            )
+            val result = choices
+            when {
+                result == null -> DsLoadingRow(
+                    stringResource(R.string.shared_tools_loading),
+                    modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter),
                 )
-                Text("GitHub Releases · @getpaseo/cli", modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter, vertical = 4.dp),
-                    style = AgclioDesign.typography.rowSubtitle)
-                val result = choices
-                if (result == null) DsLoadingRow(stringResource(R.string.shared_tools_loading), modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
-                if (result?.isFailure == true) {
+                result.isFailure -> {
                     DsHintBanner(
                         text = result.exceptionOrNull()?.message.orEmpty(),
                         tone = DsStatusTone.DANGER,
-                        modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter)
+                        modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter),
                     )
-                    DsActionItem(text = { Text(stringResource(R.string.shared_tools_retry)) }, onClick = { attempts++ })
+                    DsActionItem(
+                        text = { Text(stringResource(R.string.shared_tools_retry)) },
+                        leadingIcon = { Icon(DsRoundedIcons.Refresh, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        onClick = { attempts++ },
+                    )
                 }
-                val releases = (result?.getOrNull().orEmpty() + installed + localService.compatibleVersion).distinct()
-                releases.forEach { release ->
-                    DsActionItem(text = {
-                        Column {
-                            Text(release)
-                            if (release in installed) Text(stringResource(R.string.shared_tools_online_installed),
-                                style = AgclioDesign.typography.rowSubtitle)
+                else -> {
+                    val releases = (result.getOrNull().orEmpty() + installed + localService.compatibleVersion).distinct()
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = SettingsDesign.PageGutter),
+                    ) {
+                        DsSettingsGroup(releases.size) { index ->
+                            val release = releases[index]
+                            val current = localService.version == release
+                            val installedRelease = release in installed
+                            DsObjectRow(
+                                title = release,
+                                subtitle = when {
+                                    current -> "当前使用"
+                                    installedRelease -> stringResource(R.string.shared_tools_online_installed)
+                                    else -> null
+                                },
+                                onClick = {
+                                    showVersions = false
+                                    backend.installLocalService(release)
+                                },
+                                enabled = localService.prerequisitesReady && !localService.installing && !current,
+                                trailing = if (current) {
+                                    { DsSelectionCheck() }
+                                } else {
+                                    null
+                                },
+                            )
                         }
-                    }, selected = localService.version == release,
-                        enabled = localService.prerequisitesReady && !localService.installing && localService.version != release,
-                        onClick = { showVersions = false; backend.installLocalService(release) })
+                    }
                 }
             }
         }
