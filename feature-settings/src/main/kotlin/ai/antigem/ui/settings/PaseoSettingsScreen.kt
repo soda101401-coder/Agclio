@@ -7,9 +7,6 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsContentDialog
-import ai.antigem.ui.designsystem.DsContentSheet
-import ai.antigem.ui.designsystem.DsObjectRow
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsAnchoredPopup
@@ -30,7 +27,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -88,91 +84,82 @@ private enum class PaseoSettingsPage(val labelRes: Int) {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+/**
+ * Version choices for the local Paseo service.
+ *
+ * Few options with very short labels, so this is an anchored menu next to the row it changes —
+ * not a page-sized picker that costs more to open than the choice itself.
+ */
+@Composable
+private fun PaseoVersionMenu(
+    expanded: Boolean,
+    current: String?,
+    compatible: String,
+    installReady: Boolean,
+    backend: PaseoChatBackend,
+    onDismiss: () -> Unit,
+) {
+    var attempts by remember { mutableStateOf(0) }
+    DsAnchoredPopup(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        maxMenuWidth = 220.dp,
+        fitContent = true,
+    ) {
+        val choices by produceState<Result<List<String>>?>(null, backend, attempts) {
+            value = null
+            value = runCatching { backend.localServiceVersions() }
+        }
+        val installed by produceState(emptyList<String>(), backend, attempts) {
+            value = runCatching { backend.installedLocalServiceVersions() }.getOrDefault(emptyList())
+        }
+        val result = choices
+        when {
+            result == null -> DsLoadingRow(stringResource(R.string.shared_tools_loading))
+            result.isFailure -> {
+                DsHintBanner(
+                    text = result.exceptionOrNull()?.message.orEmpty(),
+                    tone = DsStatusTone.DANGER,
+                )
+                DsActionItem(
+                    text = { Text(stringResource(R.string.shared_tools_retry)) },
+                    leadingIcon = {
+                        Icon(DsRoundedIcons.Refresh, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                    onClick = { attempts++ },
+                )
+            }
+            else -> {
+                val releases = (result.getOrNull().orEmpty() + installed + compatible).distinct()
+                releases.forEach { release ->
+                    val isCurrent = release == current
+                    DsActionItem(
+                        text = {
+                            Text(
+                                text = release,
+                                style = AgclioDesign.typography.rowTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        selected = isCurrent,
+                        enabled = installReady && !isCurrent,
+                        onClick = {
+                            onDismiss()
+                            backend.installLocalService(release)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     val saved by backend.connectionConfig.collectAsState()
     val localService by backend.localService.collectAsState()
     var showVersions by remember { mutableStateOf(false) }
-    if (showVersions) {
-        var attempts by remember { mutableStateOf(0) }
-        val installed by produceState(emptyList<String>(), backend, localService.runtimeId, localService.version) {
-            value = backend.installedLocalServiceVersions()
-        }
-        val choices by produceState<Result<List<String>>?>(null, backend, attempts) {
-            value = null
-            try {
-                value = Result.success(backend.localServiceVersions())
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                value = Result.failure(failure)
-            }
-        }
-        DsContentSheet(
-            title = stringResource(R.string.shared_tools_online_versions, "Paseo"),
-            closeLabel = stringResource(R.string.accounts_ui_close),
-            onDismiss = { showVersions = false },
-        ) {
-            Text(
-                text = "GitHub Releases · @getpaseo/cli",
-                style = AgclioDesign.typography.rowSubtitle,
-                modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter),
-            )
-            val result = choices
-            when {
-                result == null -> DsLoadingRow(
-                    stringResource(R.string.shared_tools_loading),
-                    modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter),
-                )
-                result.isFailure -> {
-                    DsHintBanner(
-                        text = result.exceptionOrNull()?.message.orEmpty(),
-                        tone = DsStatusTone.DANGER,
-                        modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter),
-                    )
-                    DsActionItem(
-                        text = { Text(stringResource(R.string.shared_tools_retry)) },
-                        leadingIcon = { Icon(DsRoundedIcons.Refresh, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                        onClick = { attempts++ },
-                    )
-                }
-                else -> {
-                    val releases = (result.getOrNull().orEmpty() + installed + localService.compatibleVersion).distinct()
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = SettingsDesign.PageGutter),
-                    ) {
-                        DsSettingsGroup(releases.size) { index ->
-                            val release = releases[index]
-                            val current = localService.version == release
-                            val installedRelease = release in installed
-                            DsObjectRow(
-                                title = release,
-                                subtitle = when {
-                                    current -> "当前使用"
-                                    installedRelease -> stringResource(R.string.shared_tools_online_installed)
-                                    else -> null
-                                },
-                                onClick = {
-                                    showVersions = false
-                                    backend.installLocalService(release)
-                                },
-                                enabled = localService.prerequisitesReady && !localService.installing && !current,
-                                trailing = if (current) {
-                                    { DsSelectionCheck() }
-                                } else {
-                                    null
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
     LaunchedEffect(backend, localService.runtimeId) { backend.refreshLocalService() }
     val diagnostic by backend.diagnostic.collectAsState()
     val connectionTest by backend.connectionTest.collectAsState()
@@ -297,6 +284,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             if (saved.mode == PaseoConnectionMode.AUTO) {
                 DsHairlineDivider()
                 val version = localService.version
+                Box {
                 DsSettingsRow(
                     title = stringResource(when {
                         localService.installing -> R.string.paseo_local_service_installing
@@ -323,6 +311,15 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                     showChevron = !localService.installing,
                     onClick = { showVersions = true }
                 )
+                PaseoVersionMenu(
+                    expanded = showVersions,
+                    current = localService.version,
+                    compatible = localService.compatibleVersion,
+                    installReady = localService.prerequisitesReady && !localService.installing,
+                    backend = backend,
+                    onDismiss = { showVersions = false },
+                )
+                }
             }
             DsHairlineDivider()
             DsSettingsRow(
