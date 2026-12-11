@@ -1410,6 +1410,7 @@ class OpenCodeChatBackend(
                             _allModels.value = updatedModels
                             defaultModelId = actualDefault
                             publishModels()
+                            saveCachedModels(origin, updatedModels, actualDefault)
                         }
                     }
                     .onFailure { fail(it.message) }

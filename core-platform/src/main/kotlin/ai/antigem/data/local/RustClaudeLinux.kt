@@ -69,13 +69,16 @@ printf agclio-boundary
     fun executable(runtime: RuntimeEnvironment.IndependentLinux): String =
         RuntimeEnvironments.resolveManagedCli(runtime, "claude") ?: runtime.resolveExecutable("claude", runtime.homePath)
 
-    fun launch(runtime: RuntimeEnvironment.IndependentLinux, guestCwd: String): JSONObject {
+    fun launch(context: Context, runtime: RuntimeEnvironment.IndependentLinux, guestCwd: String): JSONObject {
         val executable = executable(runtime)
         require(executable.startsWith("/"))
-        val native = runtime.plan(RuntimeLaunchRequest(listOf(executable), guestCwd,
-            runtime.processEnvironmentDefaults()))
+        val directNode = GuestNodeLauncher.resolveDirectNodeLaunch(context, runtime, executable, "claude")
+        val launchArgv = if (directNode != null) listOf(directNode.first, directNode.second) else listOf(executable)
+        val env = runtime.processEnvironmentDefaults() +
+            ("NODE_COMPILE_CACHE" to AgentPersistentStorage.guestClaudeNodeCompileCacheDir(context, runtime))
+        val native = runtime.plan(RuntimeLaunchRequest(launchArgv, guestCwd, env))
         val argv = native.execArgv
-        check(argv.lastOrNull() == executable && argv.count { it == executable } == 1) {
+        check(argv.size >= launchArgv.size && argv.takeLast(launchArgv.size) == launchArgv) {
             "Claude Linux executor plan cannot append CLI arguments."
         }
         return protocolPlan(native)

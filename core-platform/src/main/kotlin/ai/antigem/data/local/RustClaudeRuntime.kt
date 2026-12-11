@@ -294,7 +294,7 @@ object RustClaudeRuntime {
             ?: error("Cannot inspect Claude project history.")
         check(matches.all { it == transcriptDir } && matches.size <= 1) { "Claude session belongs to another project." }
         check(!nativeFile.exists() || nativeFile.isFile && nativeFile.canonicalFile == nativeFile.absoluteFile)
-        val plan = if (linux != null) RustClaudeLinux.launch(linux, cwd)
+        val plan = if (linux != null) RustClaudeLinux.launch(context, linux, cwd)
         else RustClaudeLinux.protocolPlan(runtime.buildLaunchPlan(RuntimeLaunchRequest(
             listOf(termuxClaudeExecutable(context)), directory.absolutePath)))
         plan.optJSONObject("env")?.let { env ->
@@ -306,6 +306,9 @@ object RustClaudeRuntime {
             // Claude Code v2.1.268+ disables TaskCreate/TaskUpdate/TodoWrite by default on newer/custom models.
             if (!env.has("CLAUDE_CODE_ENABLE_TODO_TOOLS")) {
                 env.put("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1")
+            }
+            if (!env.has("NODE_COMPILE_CACHE")) {
+                env.put("NODE_COMPILE_CACHE", AgentPersistentStorage.guestClaudeNodeCompileCacheDir(context, runtime))
             }
         }
         val guestHome = if (linux != null) runtime.homePath else home.absolutePath
@@ -499,7 +502,7 @@ object RustClaudeRuntime {
                 }
                 fun plan(): JSONObject {
                     val dir = if (cwd.isNullOrBlank()) home else workspace()
-                    if (linux != null) return RustClaudeLinux.launch(linux,
+                    if (linux != null) return RustClaudeLinux.launch(context, linux,
                         guestPath(context, runtime, cwd?.takeIf { it.isNotBlank() } ?: runtime.homePath))
                     return RustClaudeLinux.protocolPlan(runtime.buildLaunchPlan(RuntimeLaunchRequest(
                         listOf(termuxClaudeExecutable(context)), dir.absolutePath)))
@@ -766,7 +769,7 @@ object RustClaudeRuntime {
                         if (operation == "settings") return@withLock host.call("/api/local/claude/control/settings/read",
                             JSONObject().put("config_dir", config.absolutePath)).toString()
                         val guestCwd = guestPath(context, runtime, cwd?.takeIf { it.isNotBlank() } ?: runtime.homePath)
-                        val plan = RustClaudeLinux.launch(runtime, guestCwd)
+                        val plan = RustClaudeLinux.launch(context, runtime, guestCwd)
                         val result = RustClaudeLinux.management(context, runtime, host, plan) {
                             host.call("/api/local/claude/control/query/$operation", it, 110)
                         }
