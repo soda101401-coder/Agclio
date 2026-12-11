@@ -97,7 +97,7 @@ internal fun parseInteractiveUiSpec(raw: String, fallbackTitle: String = "交互
         val file = obj?.get("file")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
             ?: obj?.get("path")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
         if (file != null) {
-            val customTitle = obj["title"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            val customTitle = obj?.get("title")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
             return InteractiveUiSpec(
                 htmlCode = "",
                 title = customTitle ?: File(file).name.ifBlank { fallbackTitle },

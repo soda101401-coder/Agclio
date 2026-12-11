@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.draw.rotate
+import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import androidx.compose.foundation.BorderStroke
@@ -716,25 +717,17 @@ fun ChatInputBar(
 
                         val showStop = isStreaming && (!canSend || showStopWhileSending || !allowQueueWhileStreaming)
                         if (showStop) {
-                            val stopInteraction = remember { MutableInteractionSource() }
-                            Surface(
+                            DsCircleIconButton(
+                                icon = DsRoundedIcons.Stop,
+                                contentDescription = stringResource(R.string.chat_input_bar_stop),
                                 onClick = onStopStreaming,
-                                interactionSource = stopInteraction,
-                                shape = CircleShape,
-                                color = highContrastBg,
-                                modifier = Modifier
-                                    .size(actionBtnSize)
-                                    .pressScaleFeedback(stopInteraction)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        DsRoundedIcons.Stop,
-                                        contentDescription = stringResource(R.string.chat_input_bar_stop),
-                                        tint = highContrastFg,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
+                                size = actionBtnSize,
+                                iconSize = 18.dp,
+                                containerColor = highContrastBg,
+                                contentColor = highContrastFg,
+                                shadowElevation = 0.dp,
+                                border = null
+                            )
                             if (canSend && allowQueueWhileStreaming) Spacer(Modifier.width(8.dp))
                         }
                         if (!showStop || (canSend && allowQueueWhileStreaming)) {
@@ -744,42 +737,34 @@ fun ChatInputBar(
                             val sendInk = if (activeTurnInput) ThemeTokens.on(sendFill) else highContrastFg
                             val sendBtnColor = if (!isAuth || !isOnline || attachmentsBusy)
                                 sendFill.copy(alpha = 0.45f) else sendFill
-                            val sendInteraction = remember { MutableInteractionSource() }
-                            val sendPressed by sendInteraction.collectIsPressedAsState()
-                            Surface(
+                            DsCircleIconButton(
+                                icon = DsRoundedIcons.Send,
+                                contentDescription = stringResource(R.string.chat_input_bar_send),
                                 onClick = {
-                                    if (!canSend) return@Surface
+                                    if (!canSend) return@DsCircleIconButton
                                     if (!isAuth) {
                                         AppToastHelper.showToast(context.getString(R.string.main_ui_please_sign_in_first_to_send_messages))
-                                        return@Surface
+                                        return@DsCircleIconButton
                                     }
                                     if (attachmentsBusy) {
                                         AppToastHelper.showToast(context.getString(R.string.main_ui_wait_until_the_attachments_are_ready))
-                                        return@Surface
+                                        return@DsCircleIconButton
                                     }
                                     if (!isOnline) {
                                         AppToastHelper.showToast(offlineMessage, ChatToastType.ERROR)
-                                        return@Surface
+                                        return@DsCircleIconButton
                                     }
                                     // Single-owner clearing: caller clears draft & textFieldState only after validation and submission succeed.
                                     onSendMessage(textFieldState.text.toString().trim())
                                 },
-                                interactionSource = sendInteraction,
-                                shape = CircleShape,
-                                color = sendBtnColor,
-                                modifier = Modifier
-                                    .size(actionBtnSize)
-                                    .pressScaleFeedback(pressed = sendPressed && canSend)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        DsRoundedIcons.Send,
-                                        contentDescription = stringResource(R.string.chat_input_bar_send),
-                                        tint = sendInk,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                            }
+                                size = actionBtnSize,
+                                iconSize = 19.dp,
+                                containerColor = sendBtnColor,
+                                contentColor = sendInk,
+                                shadowElevation = 0.dp,
+                                border = null,
+                                animatePress = canSend
+                            )
                         }
                     }
 

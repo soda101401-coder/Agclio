@@ -2271,7 +2271,7 @@ private fun appendFilePathPill(
     targetPath: String,
     isDark: Boolean,
     muted: Boolean,
-    palette: ChatVisualPalette,
+    palette: ChatContentColors,
     fileLinkHandler: FileLinkHandler?,
     inlineContentMap: MutableMap<String, InlineTextContent>
 ) {

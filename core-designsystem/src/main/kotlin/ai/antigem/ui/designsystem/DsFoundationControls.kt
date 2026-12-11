@@ -164,6 +164,7 @@ fun DsContentDialog(
 }
 
 /** Expanded reader sheet for long supplementary content. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun DsContentSheet(
     title: String,

@@ -363,7 +363,8 @@ fun DsCircleIconButton(
     border: BorderStroke? = if (isAppInDarkTheme()) BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) else null,
     onLongClick: (() -> Unit)? = null,
     longClickLabel: String? = null,
-    separatedSurface: Boolean = false
+    separatedSurface: Boolean = false,
+    animatePress: Boolean = true
 ) {
     val isDark = isAppInDarkTheme()
     val foreground = dsReadableForeground(containerColor, contentColor, 3f)
@@ -385,10 +386,11 @@ fun DsCircleIconButton(
         Modifier.clip(CircleShape).background(containerColor.copy(alpha = 1f)).dsMaterialBackdrop(CircleShape, containerColor)
     } else Modifier
     val interaction = remember { MutableInteractionSource() }
+    val pressModifier = if (animatePress) Modifier.pressScaleFeedback(interaction) else Modifier
     if (onLongClick != null) {
         Surface(
             shape = CircleShape, color = surfaceColor, shadowElevation = 0.dp, border = border,
-            modifier = modifier.size(size).pressScaleFeedback(interaction).then(shadowMod).then(backdropMod)
+            modifier = modifier.size(size).then(pressModifier).then(shadowMod).then(backdropMod)
         ) {
             Box(Modifier.fillMaxSize().combinedClickable(
                 interactionSource = interaction, indication = LocalIndication.current, role = Role.Button,
@@ -406,7 +408,7 @@ fun DsCircleIconButton(
         color = surfaceColor,
         shadowElevation = 0.dp,
         border = border,
-        modifier = modifier.size(size).pressScaleFeedback(interaction).then(shadowMod).then(backdropMod)
+        modifier = modifier.size(size).then(pressModifier).then(shadowMod).then(backdropMod)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
