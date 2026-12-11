@@ -1,5 +1,6 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.designsystem.DsGroupedCard
 
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -1101,7 +1102,7 @@ private fun RawResponseDialog(raw: ClaudeFetchRaw, onDismiss: () -> Unit) {
             }
             if (raw.paging_error.isNotBlank()) Text(stringResource(R.string.claude_providers_page_stopped_early, raw.paging_error.toString()), style = AntiGemDesign.typography.rowSubtitle, color = QuotaAmber)
             Text(stringResource(R.string.claude_providers_page_the_body_below_is_the_first_page), style = AntiGemDesign.typography.rowSubtitle, color = muted)
-            Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+            SettingsInsetBlock(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
                 Column(Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(8.dp)) {
                     Text(raw.body.ifBlank { "（空响应体）" } + if (raw.truncated) "\n…（已截断）" else "", style = AntiGemDesign.typography.codeInline)
                 }

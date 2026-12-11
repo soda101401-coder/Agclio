@@ -27,6 +27,7 @@ import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.AgentCliPath
 import ai.antigem.ui.settings.AgentModeSetting
 import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.settings.SettingsInsetBlock
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Logout
 import ai.antigem.theme.AntiGemDesign
@@ -751,7 +752,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
             if (target.isNotBlank() || !srv.error.isNullOrBlank() || srv.tools.isNotEmpty()) {
             Column(Modifier.padding(start = SettingsDesign.PageGutter, end = SettingsDesign.PageGutter, bottom = AntiGemDesign.spacing.sm)) {
             if (target.isNotBlank()) {
-                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
+                SettingsInsetBlock(Modifier.fillMaxWidth()) {
                     Text(if (transport == "stdio") "> $target" else stringResource(R.string.claude_settings_screen_url, target.toString()), style = AntiGemDesign.typography.codeInline,
                         maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
@@ -780,7 +781,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.mo
                 DsExpandableContent(expanded = open) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         srv.tools.forEach { tool ->
-                            Surface(shape = RoundedCornerShape(AntiGemDesign.radii.xs), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
+                            SettingsInsetBlock(radius = AntiGemDesign.radii.xs) {
                                 Text(tool.name, style = AntiGemDesign.typography.codeInline, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                             }
                         }
@@ -1435,7 +1436,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                         )
                     }
                     if (open) {
-                        Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), modifier = Modifier.fillMaxWidth()) {
+                        SettingsInsetBlock(Modifier.fillMaxWidth()) {
                             Text(f.content, style = AntiGemDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(AntiGemDesign.spacing.sm))
                         }
                         if (cwd != null && cwd.startsWith("/") && cwd != "/" && f.content.isNotBlank() &&

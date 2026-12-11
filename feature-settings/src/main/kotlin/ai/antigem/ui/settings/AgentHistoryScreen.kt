@@ -458,12 +458,8 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
                 tooLarge -> {
                     Text(stringResource(R.string.agent_history_screen_too_large_to_edit_here), style = AntiGemDesign.typography.rowSubtitle, color = muted)
                     Spacer(Modifier.height(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.md)) {
+                    SettingsGroupCard {
+                        Box(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.md)) {
                             Text(original, style = AntiGemDesign.typography.codeBlock)
                         }
                     }

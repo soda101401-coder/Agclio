@@ -991,11 +991,7 @@ private fun AddPermissionRuleDialog(
 
             // Preview
             if (patternText.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                SettingsInsetBlock(Modifier.fillMaxWidth()) {
                     Text(
                         text = stringResource(R.string.settings_dialog_rule, selectedAction.toString(), (patternText.trim()).toString(), selectedDecision.toString()),
                         style = AntiGemDesign.typography.codeInline,

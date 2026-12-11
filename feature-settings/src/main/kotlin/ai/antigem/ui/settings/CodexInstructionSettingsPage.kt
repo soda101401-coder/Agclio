@@ -122,9 +122,9 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                     style = AntiGemDesign.typography.rowTitle)
                 if (field.flag) {
                     if (field.reported) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DsButton(text = if (draft == "true") "开启 ✓" else "开启", kind = DsButtonKind.SECONDARY,
+                        DsButton(text = "开启", kind = if (draft == "true") DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
                             enabled = !busy, onClick = { draft = "true" })
-                        DsButton(text = if (draft == "false") "关闭 ✓" else "关闭", kind = DsButtonKind.SECONDARY,
+                        DsButton(text = "关闭", kind = if (draft == "false") DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
                             enabled = !busy, onClick = { draft = "false" })
                     } else Text("此版本未声明原生状态，暂不提供开关。", style = AntiGemDesign.typography.rowSubtitle)
                 } else {

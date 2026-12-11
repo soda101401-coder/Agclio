@@ -1,5 +1,6 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.designsystem.DsContentDialog
 import androidx.compose.ui.window.DialogProperties
 
@@ -635,10 +636,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                     if (code != null) {
                         Text(stringResource(R.string.open_code_providers_page_enter_this_code_on_the_sign_in), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(AntiGemDesign.radii.md), color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth()
-                        ) {
+                        SettingsInsetBlock(modifier = Modifier.fillMaxWidth(), radius = AntiGemDesign.radii.md) {
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(code, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp,
                                     modifier = Modifier.weight(1f), textAlign = TextAlign.Center)

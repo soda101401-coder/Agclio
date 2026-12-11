@@ -872,12 +872,7 @@ private fun ProjectsBackupRestorePage(
                         }
 
                         if (manifestProjects.isNotEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
+                            SettingsGroupCard {
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1150,11 +1145,11 @@ private fun ExecutionStatusDialog(
                     DsLogPanel(lines = logs) { line ->
                                 val cleanLine = line.replace(Regex("\u001B\\[[;?0-9]*[a-zA-Z]"), "")
                                 val lineColor = when {
-                                    cleanLine.startsWith("❌") || cleanLine.contains("error", ignoreCase = true) ||
+                                    cleanLine.startsWith("\u274C") || cleanLine.contains("error", ignoreCase = true) ||
                                         cleanLine.contains("failed", ignoreCase = true) -> AppColors.danger
-                                    cleanLine.startsWith("✅") || cleanLine.startsWith("🎉") ||
-                                        cleanLine.contains("success", ignoreCase = true) || cleanLine.contains("✓") -> AppColors.success
-                                    cleanLine.startsWith("⚠️") || cleanLine.contains("warning:", ignoreCase = true) -> AppColors.warning
+                                    cleanLine.startsWith("\u2705") || cleanLine.startsWith("\uD83C\uDF89") ||
+                                        cleanLine.contains("success", ignoreCase = true) || cleanLine.contains("\u2713") -> AppColors.success
+                                    cleanLine.startsWith("\u26A0\uFE0F") || cleanLine.contains("warning:", ignoreCase = true) -> AppColors.warning
                                     else -> MaterialTheme.colorScheme.onSurface
                                 }
                                 Text(

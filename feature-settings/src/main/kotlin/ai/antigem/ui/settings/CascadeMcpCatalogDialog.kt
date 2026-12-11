@@ -2,6 +2,7 @@ package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
+import ai.antigem.ui.designsystem.DsGroupedListRow
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsHintBanner
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -86,8 +87,7 @@ fun CascadeMcpCatalogDialog(
                     val logoUrl = remember(plugin.id, plugin.title, plugin.link, plugin.remote?.template?.serverUrl, officialLogos) {
                         resolveCascadeMcpLogoUrl(plugin, officialLogos)
                     }
-                    Surface(shape = SettingsDesign.groupShape(index, availablePlugins.size),
-                        color = dsGroupedCardColor(), modifier = Modifier.fillMaxWidth()) {
+                    DsGroupedListRow(index = index, count = availablePlugins.size) {
                         DsSettingsRow(
                             title = displayTitle,
                             subtitle = listOfNotNull(

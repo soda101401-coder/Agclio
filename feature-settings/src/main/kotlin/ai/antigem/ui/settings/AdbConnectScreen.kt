@@ -514,7 +514,7 @@ internal fun Hint(text: String) =
     Text(text, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-internal fun Mono(text: String) = Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)) {
+internal fun Mono(text: String) = SettingsInsetBlock(Modifier.fillMaxWidth()) {
     Text(text, style = AntiGemDesign.typography.codeInline, modifier = Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.sm))
 }
 

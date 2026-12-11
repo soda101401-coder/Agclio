@@ -253,13 +253,11 @@ internal fun McpPresetTile(
     addedLabel: String = "已添加 · 点按编辑",
     onClick: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(AntiGemDesign.radii.md),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.clip(RoundedCornerShape(AntiGemDesign.radii.md)).clickable(enabled = enabled, onClick = onClick)
-    ) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    SettingsGroupCard {
+        Row(
+            modifier = modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Icon(icon, contentDescription = null, tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.settingsSize))
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {

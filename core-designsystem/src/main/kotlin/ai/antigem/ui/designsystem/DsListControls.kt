@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -226,4 +227,69 @@ fun DsKeyValueRow(
             overflow = TextOverflow.Ellipsis
         )
     }
+}
+
+data class DsKeyValueItem(
+    val label: String,
+    val value: String,
+    val monospace: Boolean = false
+)
+
+/** Unified static key-value summary card for account, status, diagnostics, and metadata rows. */
+@Composable
+fun DsKeyValueCard(
+    rows: List<DsKeyValueItem>,
+    modifier: Modifier = Modifier,
+    containerColor: Color = dsGroupedCardColor()
+) {
+    if (rows.isEmpty()) return
+    DsGroupedCard(modifier = modifier, containerColor = containerColor) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.xs)
+        ) {
+            rows.forEachIndexed { index, item ->
+                if (index > 0) DsHairlineDivider()
+                DsKeyValueRow(
+                    label = item.label,
+                    value = item.value,
+                    monospaceValue = item.monospace
+                )
+            }
+        }
+    }
+}
+
+/** Unified inset block inside a static card (command, device code, rule preview, or readonly text). */
+@Composable
+fun DsInsetBlock(
+    modifier: Modifier = Modifier,
+    radius: Dp = AntiGemDesign.radii.sm,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(radius))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)),
+        content = content
+    )
+}
+
+/** Unified static grouped row container for LazyColumn lists (matches DsSettingsGroup geometry and card color). */
+@Composable
+fun DsGroupedListRow(
+    index: Int,
+    count: Int,
+    modifier: Modifier = Modifier,
+    containerColor: Color = dsGroupedCardColor(),
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(dsGroupedRowShape(index, count))
+            .background(containerColor),
+        content = content
+    )
 }

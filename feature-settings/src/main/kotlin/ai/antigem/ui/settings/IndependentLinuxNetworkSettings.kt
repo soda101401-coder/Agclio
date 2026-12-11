@@ -5,6 +5,8 @@ import ai.antigem.data.local.*
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -66,11 +68,16 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
             LinuxNetworkStatus.VALIDATED -> R.string.linux_dns_validated
             LinuxNetworkStatus.BLOCKED -> R.string.linux_dns_blocked
         })
-        Text(selected.title + " · " + networkLabel + " · " + net.transports.joinToString { it.name } + " · " + s.mode.name,
-            style = AntiGemDesign.typography.rowSubtitle)
-        Text(stringResource(R.string.linux_dns_details, s.configuration.name, s.resolver.name,
-            net.privateDns.name, s.servers.joinToString(", ").ifBlank { "—" }),
-            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val transportLabel = net.transports.joinToString(", ") { it.name }.ifBlank { "—" }
+        SettingsKeyValueCard(
+            rows = listOf(
+                SettingsKeyValueItem(selected.title, "$networkLabel · $transportLabel"),
+                SettingsKeyValueItem("DNS", "${s.mode.name} · ${s.configuration.name}", monospace = true),
+                SettingsKeyValueItem(s.resolver.name, net.privateDns.name, monospace = true),
+                SettingsKeyValueItem("Servers", s.servers.joinToString(", ").ifBlank { "—" }, monospace = true)
+            ),
+            color = cardBg
+        )
         if (!s.listening) DsHintBanner(text = stringResource(R.string.linux_dns_listener), tone = DsStatusTone.WARNING)
         if (!net.directAllowed && net.present == true && s.mode != LinuxDnsMode.ANDROID && !s.automaticHttps) DsHintBanner(
             text = stringResource(R.string.linux_dns_policy), tone = DsStatusTone.WARNING)
@@ -87,8 +94,16 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
                 4 -> stringResource(R.string.linux_dns_takeover)
                 else -> stringResource(R.string.linux_dns_restore)
             }
+            val selectedMode = when (index) {
+                0 -> s.mode == LinuxDnsMode.AUTO
+                1 -> s.mode == LinuxDnsMode.MANUAL
+                2 -> s.mode == LinuxDnsMode.GUEST
+                3 -> s.mode == LinuxDnsMode.ANDROID
+                else -> false
+            }
             DsSettingsRow(title = title, icon = DsRoundedIcons.Ethernet,
-                enabled = !busy && (index != 5 || s.originalSaved), showChevron = false, onClick = {
+                enabled = !busy && (index != 5 || s.originalSaved), showChevron = false,
+                trailing = if (selectedMode) ({ DsSelectionCheck(enabled = !busy) }) else null, onClick = {
                     when (index) {
                         0 -> action = DnsAction.AUTO
                         1 -> { manual = s.requestedServers.joinToString(", "); action = DnsAction.MANUAL }
@@ -114,18 +129,24 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
             }
         }
     }
-    if (busy) Text(stringResource(R.string.linux_tool_probe_running))
+    if (busy) DsLoadingRow(stringResource(R.string.linux_tool_probe_running))
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
     report?.let { (backend, value) ->
-        Text(selected.title + " · " + backend + " · " + value.configuration.name)
         val checks = listOf("Android A" to value.systemA, "Android AAAA" to value.systemAAAA,
             "Guest DNS" to value.guestDns, "HTTPS" to value.https,
             "OpenAI OAuth" to value.openAiAuth, "Google OAuth" to value.googleAuth)
-        for ((name, observation) in checks) {
-            Text(name + " · " + observation.status.name + " · " + observation.detail,
-                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SettingsSection(
+            title = "${selected.title} · $backend · ${value.configuration.name}",
+            footer = stringResource(R.string.linux_dns_probe_boundary)
+        ) {
+            SettingsKeyValueCard(
+                rows = checks.map { (name, observation) ->
+                    val detail = observation.detail.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                    SettingsKeyValueItem(name, observation.status.name + detail, monospace = true)
+                },
+                color = cardBg
+            )
         }
-        Text(stringResource(R.string.linux_dns_probe_boundary), style = AntiGemDesign.typography.rowSubtitle)
     }
     action?.let { selectedAction ->
         val target = selected

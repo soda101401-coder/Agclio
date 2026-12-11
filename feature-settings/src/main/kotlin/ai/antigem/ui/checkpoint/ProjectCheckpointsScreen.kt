@@ -6,6 +6,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.GroupedSettingsSurface
+import ai.antigem.ui.settings.SettingsGroupCard
 import ai.antigem.ui.settings.SettingsDetailRow
 import ai.antigem.ui.settings.SettingsRadioGroup
 import ai.antigem.ui.settings.SettingsSectionTitle
@@ -146,7 +147,10 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Surface(shape = RoundedCornerShape(AntiGemDesign.radii.lg), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)) {
+                        Box(
+                            Modifier.clip(RoundedCornerShape(AntiGemDesign.radii.lg))
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        ) {
                             Icon(DsRoundedIcons.History, null, Modifier.padding(14.dp).size(28.dp))
                         }
                         Text(stringResource(R.string.settings_checkpoint_restore_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -190,7 +194,7 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
 
                 if (!managing && s != null) {
                     if (!storageLimits) SectionLabel(stringResource(R.string.settings_checkpoint_retention))
-                    Surface(shape = RoundedCornerShape(SettingsDesign.LargeCorner), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+                    SettingsGroupCard {
                         Column(Modifier.padding(vertical = 6.dp)) {
                             if (storageLimits) {
                                 ChoiceRow("每个项目占用空间", s.maxProjectMb, listOf(200 to "200 MB", 500 to "500 MB", 1024 to "1 GB", 2048 to "2 GB", 0 to "不限制")) {
@@ -217,7 +221,7 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
 
                 if (!managing && !storageLimits) {
                         Spacer(Modifier.height(SettingsDesign.GroupSpacing))
-                        GroupedSettingsSurface(1, MaterialTheme.colorScheme.surface) {
+                        GroupedSettingsSurface(1) {
                             SettingsDetailRow(
                                 stringResource(R.string.settings_checkpoint_manage),
                                 icon = DsRoundedIcons.Folder, onClick = { managing = true }
@@ -236,7 +240,7 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
                                     else if (mode == CheckpointSettings.MODE_OFF) stringResource(R.string.project_checkpoints_screen_turn_checkpoints_on_above_then_start_a)
                                     else stringResource(R.string.project_checkpoints_screen_no_project_has_checkpoints_yet_they_appear),
                                 kind = DsEmptyStateKind.INLINE)
-                            else -> GroupedSettingsSurface(list.size, MaterialTheme.colorScheme.surface) { index ->
+                            else -> GroupedSettingsSurface(list.size) { index ->
                                 val p = list[index]
                                 ProjectCard(
                                         p = p,
@@ -252,8 +256,8 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
 
                 if (!managing && !storageLimits) {
                     SectionLabel(stringResource(R.string.workspace_checkpoint_good_to_know))
-                    Surface(shape = RoundedCornerShape(AntiGemDesign.radii.md), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsGroupCard {
+                        Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(
                                 "只还原项目内的文件。智能体安装的软件包、项目外的文件、它启动的服务或发送的内容都不会被撤销。",
                                 "被 .gitignore 忽略的文件（以及 node_modules、.gradle、缓存）不会保存，还原时也从不会改动它们。",
@@ -471,8 +475,11 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, storage: String, o
 private fun HistoryRow(cp: CheckpointSummary, onClick: () -> Unit) {
     val agent = agentOf(cp.agent)
     val color = if (cp.isPreRestore) AppColors.info else MaterialTheme.colorScheme.primary
-    Surface(onClick = onClick, shape = RoundedCornerShape(AntiGemDesign.radii.md), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    SettingsGroupCard {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(Modifier.size(34.dp).clip(RoundedCornerShape(AntiGemDesign.radii.sm)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
                 Icon(if (cp.isPreRestore) DsRoundedIcons.Undo else DsRoundedIcons.History, null, tint = color, modifier = Modifier.size(18.dp))
             }

@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsAction
@@ -1352,8 +1354,8 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
         })
         DsSettingsRow(title = f.name.ifBlank { stringResource(R.string.forward_port_name, f.serverPort) },
             subtitle = stringResource(R.string.forward_summary, f.serverPort, f.localPort, state),
-            leading = { Surface(Modifier.size(8.dp), shape = CircleShape,
-                color = when { active && f.enabled -> QuotaGreen; failed && f.enabled -> AppColors.danger; f.enabled -> AppColors.warning; else -> subtle }) {} },
+            leading = { Box(Modifier.size(8.dp).clip(CircleShape).background(
+                when { active && f.enabled -> QuotaGreen; failed && f.enabled -> AppColors.danger; f.enabled -> AppColors.warning; else -> subtle })) },
             trailing = { DsSwitch(checked = f.enabled, onCheckedChange = { on ->
                 persist(list.toMutableList().also { it[index] = f.copy(enabled = on) })
             }) }, showChevron = true, onClick = { edit(index) })

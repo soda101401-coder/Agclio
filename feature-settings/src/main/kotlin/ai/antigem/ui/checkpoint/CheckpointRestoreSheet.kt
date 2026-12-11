@@ -48,6 +48,7 @@ import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import kotlinx.coroutines.launch
@@ -293,7 +294,7 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
             if (pv.deleted > 0) CountChip(DsRoundedIcons.Remove, AppColors.danger, "${pv.deleted} 个被删除")
         }
         Spacer(Modifier.height(10.dp))
-        Surface(shape = RoundedCornerShape(AntiGemDesign.radii.md), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                 pv.files.forEachIndexed { i, f ->
                     if (i > 0) DsHairlineDivider()

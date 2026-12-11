@@ -17,7 +17,10 @@ import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsSlider
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -116,7 +120,7 @@ internal fun TerminalSettingsScreen(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             SettingsSectionTitle("会话与连接")
-            GroupedSettingsSurface(1, MaterialTheme.colorScheme.surface) {
+            GroupedSettingsSurface(1) {
                 if (remoteMode) {
                     SettingsDetailRow(
                         title = stringResource(R.string.agclio_terminal_connection_mode),
@@ -190,20 +194,21 @@ internal fun TerminalSettingsScreen(
         Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             SettingsSectionTitle("外观与缓冲")
             SettingsContentCard {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.md),
-                    color = ai.antigem.theme.AppColors.terminalBg,
-                    contentColor = ai.antigem.theme.AppColors.terminalFg
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.md))
+                        .background(ai.antigem.theme.AppColors.terminalBg)
                 ) {
                     val cursor = when (cursorStyleState) {
-                        "BLOCK" -> "█"
+                        "BLOCK" -> "\u2588"
                         "UNDERLINE" -> "_"
-                        else -> "▏"
+                        else -> "\u258F"
                     }
                     Text(
-                        "❯ pwd\n~/projects\n❯ $cursor",
+                        "\u276F pwd\n~/projects\n\u276F $cursor",
                         modifier = Modifier.padding(SettingsDesign.PageGutter),
+                        color = ai.antigem.theme.AppColors.terminalFg,
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                         fontSize = fontSizeState.sp,
                         lineHeight = (fontSizeState + 6).sp
@@ -249,6 +254,6 @@ internal fun TerminalSettingsScreen(
             }
         }
 
-        TerminalLauncherSettings(authPrefs, MaterialTheme.colorScheme.surface)
+        TerminalLauncherSettings(authPrefs, dsGroupedCardColor())
     }
 }

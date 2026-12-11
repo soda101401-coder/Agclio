@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.foundation.layout.BoxScope
 import ai.antigem.ui.designsystem.DsTextLogPanel
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
@@ -36,6 +37,9 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsInsetBlock
+import ai.antigem.ui.designsystem.DsKeyValueCard
+import ai.antigem.ui.designsystem.DsKeyValueItem
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsSearchField
@@ -292,19 +296,15 @@ internal fun SettingsSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
     ) {
-        if (!title.isNullOrBlank() || action != null) {
+        if (!title.isNullOrBlank()) {
+            DsSectionHeader(title = title, trailing = action)
+        } else if (action != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                if (!title.isNullOrBlank()) {
-                    DsSectionHeader(title = title, modifier = Modifier.weight(1f))
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-                action?.invoke(this)
-            }
+                horizontalArrangement = Arrangement.End,
+                content = action
+            )
         }
         content()
         if (!footer.isNullOrBlank()) {
@@ -396,6 +396,22 @@ internal fun SettingsGroupCard(
 ) {
     DsGroupedCard(containerColor = color, content = content)
 }
+
+internal typealias SettingsKeyValueItem = DsKeyValueItem
+
+@Composable
+internal fun SettingsKeyValueCard(
+    rows: List<SettingsKeyValueItem>,
+    modifier: Modifier = Modifier,
+    color: Color = dsGroupedCardColor()
+) = DsKeyValueCard(rows = rows, modifier = modifier, containerColor = color)
+
+@Composable
+internal fun SettingsInsetBlock(
+    modifier: Modifier = Modifier,
+    radius: Dp = AntiGemDesign.radii.sm,
+    content: @Composable BoxScope.() -> Unit
+) = DsInsetBlock(modifier = modifier, radius = radius, content = content)
 
 /** Consistent brand and state for CLI account, engine and installation pages. */
 @Composable

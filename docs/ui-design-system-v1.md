@@ -9,6 +9,17 @@ Agclio 的正式视觉与交互标准；按当前任务阅读对应章节，组�
 - [第三批：反馈、加载、折叠、执行过程](#反馈加载折叠与-agent-执行-v1)
 - [第四、五批：专用交互、内容与应用容器](#agclio-ui-v1--专用交互内容和应用容器)
 
+## 四层解耦管理架构（单一数据源总纲）
+
+为避免材质、几何样式与动效耦合导致「改一处破全局」或业务页漏改，Agclio 设计系统按四层正交管理，**总开关全部收口在 `core-designsystem`**：
+
+| 层级 | 职责边界 | 核心单一数据源（`core-designsystem`） |
+| --- | --- | --- |
+| **1. 表面与材质层（Surface & Material）** | 仅定义 **4 级表面角色** 与透光/模糊策略：`Canvas`（画布）→ `Card`（静态实色卡片）→ `Inset`（卡内嵌块）→ `Floating`（悬浮胶囊/浮层/顶底边缘）。**硬规则：仅 `Floating` 层吃毛玻璃与模糊；`Card` 与 `Inset` 永远是静态实色**，切换材质参数不得影响静态设置页。 | `DsMaterial.kt`、`ThemeManager.kt`、`dsGroupedCanvasColor`、`dsGroupedCardColor`、`dsEdgeMaterial` |
+| **2. 结构与排版层（Geometry & Typography）** | 仅管几何尺寸、圆角（`cardGroup = 22.dp`）、留白、行高（`54.dp`）、字号层级、分割线与 V2 图标，不关心深浅色、毛玻璃或动画。 | `DesignTokens.kt`、`Type.kt`、`DsIcon.kt`、`DsRoundedIcons`、`DsHairlineDivider`、`DsInsetDivider` |
+| **3. 交互与动效层（Interaction & Motion）** | 仅管 **3 档交互手感** 与减少动效兜底：静态列表行仅裁剪高亮不缩放；悬浮控制胶囊高亮并微缩 `0.95`；浮层与折叠走统一弹簧曲线。不关心内部业务内容。 | `AppMotion.kt`、`DsPressIndication.kt`、`DsExpandableContent`、`pressScaleFeedback` |
+| **4. 场景装配层（Shells & Patterns）** | 把前三层按三分边界拼成现成页面壳：通用管理壳（设置、文件管理、常规弹窗）、独立终端壳（终端与 PTY 输出）、独立特化区（聊天主舞台、代码编辑器、播放器——只消费前三层原子，不强套通用壳）。 | `DsPageFrame`、`DsSettingsGroup`、`DsGroupedListRow`、`DsKeyValueCard`、`DsInsetBlock`、`DsContentSheet`、`DsLogPanel` |
+
 ## 公共组件引用索引
 
 按场景查找公共组件和对应标准；业务层提供真实内容、状态与回调。
@@ -17,7 +28,7 @@ Agclio 的正式视觉与交互标准；按当前任务阅读对应章节，组�
 | --- | --- | --- |
 | 主题、布局、颜色、字体 | AntiGemDesign、ThemeTokens（core-designsystem） | 本文全局令牌 |
 | 动效、缓动、手势与减少动效 | AppMotion、各公共动效组件及专用宿主 | [全局动效标准](#agclio-motion-system-v1) |
-| 卡片、设置、标题 | DsCard、DsGroupedCard、DsSettingsGroup、DsSettingsRow、DsSectionHeader（支持右侧 trailing）、DsKeyValueRow | [基础控件](#基础控件-v1设计定稿) |
+| 卡片、设置、标题 | DsCard、DsGroupedCard、DsSettingsGroup、DsGroupedListRow、DsSettingsRow、DsSectionHeader（支持右侧 trailing）、DsKeyValueRow、DsKeyValueCard、DsInsetBlock | [基础控件](#基础控件-v1设计定稿) |
 | 按钮与确认 | DsButton、DsActionPair、DsJoinedActionPair、DsConfirmDialog、DsContentDialog、DsContentSheet | [基础控件](#基础控件-v1设计定稿) |
 | 输入、搜索、密码 | DsTextField、DsStateTextField、DsSearchField、DsPasswordField | [基础控件](#基础控件-v1设计定稿) |
 | 开关、选择、滑块 | DsSwitch、DsCheckbox、DsRadioButton、DsSlider、DsSlidingSelector | [基础控件](#基础控件-v1设计定稿) |
@@ -56,10 +67,14 @@ Agclio 的 UI 体系按交互职责分为两层，**不以同一套列表/设置
 - **工作区/Git/运行常规界面**：FileExplorer、RunScreen、GitSourceControlView 的导航、切换条、按钮、列表与弹窗外框。
 - 使用公共 Ds* 与 AntiGemDesign 默认规格；专项变体在公共层集中定义。
 
-### 2. 独立特化区（单独维护，不套通用列表/设置标准）
+### 2. 独立终端标准区（单独一套终端壳标准，不混入静态设置卡）
+以下终端、PTY 与命令执行输出界面统一复用终端视觉基准（`terminalBg` / `terminalFg`、等宽排版、顶栏状态胶囊、底栏快捷按键/操作条及 `DsLogPanel`），不套用常规设置卡片模板：
+- **主终端与命令执行**：`core-terminal-view`（`LocalTerminalDialog`）、`TerminalActivity`、`IdeExecutionRunner`、`ChatCommandRunDialog`、`LocalServerOutputDialog`。
+- **后台 PTY 面板**：`OpenCodeNativePtyPanel`、`AgyHubTerminalsSheet`、`CodexBackgroundTerminalsSheet`。
+
+### 3. 独立特化区（单独维护，不套通用列表/设置标准）
 以下界面拥有专属的手势物理、空间层级、高密度排版或领域渲染协议，**不属于通用设置/列表标准**；仅复用底层的主题语义色、基础图标、字体与动效基准，不因“与通用页面不同”而被强行标准化：
 - **聊天主舞台**：feature-chat 的聊天、输入胶囊、流式消息、历史/产物侧栏、结构化执行、运行胶囊及专属手势。
-- **终端与 PTY**：core-terminal-view、原生 CLI/TUI、TerminalActivity。
 - **专业渲染**：编辑器、Diff、Markdown、代码、公式、交互 WebView 和原生交付物预览。
 - **媒体**：视频、音频、浮层播放及全屏图片。
 - **主题预览**：ChatPaletteControls、AppearanceSettingsScreen 的专用可视化控件。
