@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,7 +75,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
 
 internal data class InteractiveUiSpec(
@@ -95,10 +96,10 @@ internal fun parseInteractiveUiSpec(raw: String, fallbackTitle: String = "交互
     val trimmed = raw.trim()
     if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
         val obj = runCatching { interactiveSpecJson.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
-        val file = obj?.get("file")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-            ?: obj?.get("path")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        val file = (obj?.get("file") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            ?: (obj?.get("path") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
         if (file != null) {
-            val customTitle = obj?.get("title")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            val customTitle = (obj?.get("title") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
             return InteractiveUiSpec(
                 htmlCode = "",
                 title = customTitle ?: File(file).name.ifBlank { fallbackTitle },
@@ -175,16 +176,14 @@ private class InteractiveWebPageView(
 }
 
 /** Maps a guest/shared-project path (or a workspace-relative one) to the app-readable host file. */
-private fun resolvePreviewFile(context: android.content.Context, raw: String): File {
-    val trimmed = raw.removePrefix("file://").trim().trim('"', '\'')
-    val absolute = if (trimmed.startsWith("/")) {
-        trimmed
-    } else {
-        val workspace = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path
-            ?.removePrefix("file://")
-            ?.trimEnd('/')
-        if (workspace.isNullOrBlank()) trimmed else "$workspace/$trimmed"
-    }
+internal fun previewPath(raw: String, workspace: String?): String {
+    val path = raw.trim().trim('"', '\'').removePrefix("file://")
+    val base = workspace?.removePrefix("file://")?.trimEnd('/')
+    val resolved = if (path.startsWith("/") || base.isNullOrBlank()) path else "$base/$path"
+    return File(resolved).normalize().path
+}
+
+private fun resolvePreviewFile(context: Context, absolute: String): File {
     val host = runCatching {
         ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(context, absolute)
     }.getOrDefault(absolute)
@@ -345,23 +344,26 @@ fun InteractiveUiView(
     var isFullscreen by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Preview, 1 = Code
     var reloadKey by remember { mutableIntStateOf(0) }
-    var runtimeError by remember(spec.filePath, htmlCode) { mutableStateOf<String?>(null) }
-
-    // Zero-token local file watcher (FileObserver + mtime fallback for FUSE/PRoot mounts)
-    var watchedHtml by remember(spec.filePath) { mutableStateOf<String?>(null) }
-    var fileMissing by remember(spec.filePath) { mutableStateOf(false) }
-    var fileTick by remember(spec.filePath) { mutableIntStateOf(0) }
-
-    // 预览块里的 file: 是运行环境里的路径（guest），直接 File() 在 App 侧读不到；
-    // 先映射回 App 可读的宿主路径，否则永远停在「等待本地文件」。
-    val watchedFile = remember(spec.filePath, context) {
-        spec.filePath?.let { resolvePreviewFile(context, it) }
+    val chatWorkspace = LocalFileLinkHandler.current.previewWorkspace
+    val path = spec.filePath?.let { raw ->
+        val workspace = if (chatWorkspace.isNullOrBlank() && !raw.removePrefix("file://").startsWith("/")) {
+            ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState().value?.path
+        } else chatWorkspace
+        previewPath(raw, workspace)
     }
+    val watchedFile = remember(path, context) { path?.let { resolvePreviewFile(context, it) } }
+    var runtimeError by remember(watchedFile, htmlCode) { mutableStateOf<String?>(null) }
+    var watchedHtml by remember(watchedFile) { mutableStateOf<String?>(null) }
+    var fileMissing by remember(watchedFile) { mutableStateOf(false) }
+    var loadedRevision by remember(watchedFile) { mutableIntStateOf(0) }
+    var fileTick by remember(watchedFile) { mutableIntStateOf(0) }
+
     if (watchedFile != null) {
         DisposableEffect(watchedFile.absolutePath) {
             val parent = watchedFile.parentFile
             val observer: FileObserver? = if (parent != null && parent.isDirectory) {
-                val mask = FileObserver.CLOSE_WRITE or FileObserver.MODIFY or FileObserver.MOVED_TO or FileObserver.CREATE
+                val mask = FileObserver.CLOSE_WRITE or FileObserver.MODIFY or FileObserver.MOVED_TO or FileObserver.CREATE or
+                    FileObserver.DELETE or FileObserver.MOVED_FROM
                 val onFsEvent: (String?) -> Unit = { name ->
                     val ext = name?.substringAfterLast('.', "")?.lowercase().orEmpty()
                     if (name == null || name == watchedFile.name || ext in watchedAssetExts) {
@@ -408,8 +410,11 @@ fun InteractiveUiView(
             if (loaded != null) {
                 fileMissing = false
                 watchedHtml = loaded
+                loadedRevision++
                 runtimeError = null
             } else {
+                watchedHtml = null
+                runtimeError = null
                 fileMissing = true
             }
         }
@@ -418,7 +423,7 @@ fun InteractiveUiView(
     val effectiveRawHtml = watchedHtml ?: spec.htmlCode
     val baseUrl = remember(watchedFile) {
         val dir = watchedFile?.parentFile
-        if (dir != null) "file://${dir.absolutePath}/" else "https://antigravity.local/"
+        if (dir != null) android.net.Uri.fromFile(dir).toString().trimEnd('/') + "/" else "https://antigravity.local/"
     }
     val allowLocalFileAccess = watchedFile != null
     val fullHtml = remember(effectiveRawHtml, isDark) {
@@ -558,7 +563,7 @@ fun InteractiveUiView(
                         html = fullHtml,
                         baseUrl = baseUrl,
                         allowFileAccess = allowLocalFileAccess,
-                        reloadKey = reloadKey * 31 + fileTick,
+                        reloadKey = if (watchedFile == null) reloadKey else loadedRevision,
                         isDark = isDark,
                         fill = false,
                         onError = { runtimeError = it }
@@ -676,7 +681,7 @@ fun InteractiveUiView(
                         html = fullHtml,
                         baseUrl = baseUrl,
                         allowFileAccess = allowLocalFileAccess,
-                        reloadKey = reloadKey * 31 + fileTick,
+                        reloadKey = if (watchedFile == null) reloadKey else loadedRevision,
                         isDark = isDark,
                         fill = true,
                         onError = { runtimeError = it },
@@ -756,6 +761,7 @@ private fun InteractiveWebCanvas(
                     it.onHeight = onHeight
                     it.onError = onError
                 }
+                view.settings.allowFileAccess = allowFileAccess
                 val pageKey = "$reloadKey:$isDark:$baseUrl:${html.hashCode()}:${html.length}"
                 if (view.tag != pageKey) {
                     view.tag = pageKey

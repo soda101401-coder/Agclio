@@ -1346,6 +1346,7 @@ private fun rememberChatLinkHandlers(
     val gitLinkScope = ai.antigem.data.local.RustPublicServices.gitConnectionScope()
     val fileLinkHandler = remember(scope, conversations, currentConv?.id, linkWorkspace, linkRuntimeId, localFileLinks, commitWorkspace, gitLinkScope, listState, feedSize, isAtBottom) {
         FileLinkHandler(
+            previewWorkspace = if (localFileLinks) linkWorkspace else null,
             resolveMediaPath = if (localFileLinks) { raw -> resolveFileReference(parseChatSourceReference(raw)) } else null,
             onOpenCommit = commitWorkspace?.let { project -> { hash: String ->
                 if (gitLinkScope == ai.antigem.data.local.RustPublicServices.gitConnectionScope()) {

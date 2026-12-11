@@ -51,4 +51,15 @@ class InteractiveUiSpecTest {
         assertTrue(frag.contains("#60A5FA"))
         assertTrue(frag.contains("ResizeObserver"))
     }
+
+    @Test fun relativeFileTracksTheConversationProject() {
+        assertEquals("/a/index.html", previewPath("index.html", "file:///a/"))
+        assertEquals("/b/index.html", previewPath("./index.html", "/b"))
+        assertEquals("/a/index.html", previewPath("file:///a/index.html", "/b"))
+    }
+
+    @Test fun malformedDirectiveFallsBackWithoutThrowing() {
+        assertNull(parseInteractiveUiSpec("""{"file":[],"title":{}}""").filePath)
+        assertEquals("index.html", parseInteractiveUiSpec("""{"file":"/a/index.html","title":{}}""").title)
+    }
 }

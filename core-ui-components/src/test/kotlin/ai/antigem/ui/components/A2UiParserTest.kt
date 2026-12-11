@@ -356,4 +356,16 @@ class A2UiParserTest {
         assertEquals(listOf(70.0, 30.0), donut.series.single().values)
     }
 
+
+    @Test fun percentageAndProgressLabelFollowTheCardContract() {
+        assertEquals(0.01f, gaugeFraction(1.0), 0.00001f)
+        assertEquals(0.005f, gaugeFraction(0.5), 0.00001f)
+        assertEquals(1f, gaugeFraction(100.0), 0f)
+        val doc = parseA2UiDocument("""{"blocks":[
+          {"type":"progress","items":[{"label":"同步","value":2,"max":3,"displayText":"剩余一项"}]},
+          {"type":"gauge","value":"NaN"}
+        ]}""")!!
+        val progress = doc.blocks.single() as A2UiNode.ProgressList
+        assertEquals("剩余一项", progress.items.single().displayText)
+    }
 }

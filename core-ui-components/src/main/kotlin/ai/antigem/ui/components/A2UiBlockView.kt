@@ -748,9 +748,7 @@ private fun parseCompactNode(obj: JsonObject, dataModel: JsonObject): A2UiNode? 
                 ?.let { A2UiNode.Diff(it, resolveString(obj["title"], dataModel)) }
         }
         "gauge", "ring" -> {
-            val value = (obj["value"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
-                ?: (obj["percent"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
-                ?: return null
+            val value = resolveDouble(obj["value"] ?: obj["percent"], dataModel) ?: return null
             A2UiNode.Gauge(
                 value = value,
                 label = resolveString(obj["label"] ?: obj["title"], dataModel) ?: "进度",
@@ -771,7 +769,7 @@ private fun parseCompactNode(obj: JsonObject, dataModel: JsonObject): A2UiNode? 
         "heatmap", "heat" -> {
             val arr = (obj["values"] ?: obj["items"]) as? JsonArray
             val values = arr?.mapNotNull { el ->
-                ((el as? JsonPrimitive)?.contentOrNull)?.toDoubleOrNull()
+                resolveDouble(el, dataModel)
             }.orEmpty()
             values.takeIf { it.isNotEmpty() }?.let {
                 A2UiNode.Heatmap(
@@ -822,7 +820,7 @@ private fun parseProgressItem(obj: JsonObject, dataModel: JsonObject): ProgressI
     val label = resolveString(obj["label"] ?: obj["title"] ?: obj["name"], dataModel) ?: return null
     val value = resolveDouble(obj["value"] ?: obj["current"] ?: obj["done"], dataModel) ?: return null
     val maxVal = resolveDouble(obj["max"] ?: obj["total"], dataModel) ?: 100.0
-    val displayText = resolveString(obj["display"] ?: obj["text"], dataModel)
+    val displayText = resolveString(obj["displayText"] ?: obj["display"] ?: obj["text"], dataModel)
     val tone = A2UiTone.parse(obj.str("tone") ?: obj.str("status") ?: "success")
     return ProgressItem(
         label = label,
@@ -1134,8 +1132,7 @@ private fun resolveString(el: JsonElement?, dataModel: JsonObject): String? {
 
 private fun resolveDouble(el: JsonElement?, dataModel: JsonObject): Double? {
     val resolved = resolveElement(el, dataModel) ?: return null
-    return (resolved as? JsonPrimitive)?.doubleOrNull
-        ?: (resolved as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+    return (resolved as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
 }
 
 private fun resolveLiveText(
@@ -2642,10 +2639,12 @@ private fun A2UiTimelineView(node: A2UiNode.Timeline) {
     }
 }
 
+internal fun gaugeFraction(percent: Double): Float = (percent.coerceIn(0.0, 100.0) / 100.0).toFloat()
+
 @Composable
 private fun A2UiGaugeView(node: A2UiNode.Gauge) {
     val scheme = MaterialTheme.colorScheme
-    val fraction = (if (node.value > 1.0) node.value / 100.0 else node.value).coerceIn(0.0, 1.0).toFloat()
+    val fraction = gaugeFraction(node.value)
     val tint = when (node.tone) {
         A2UiTone.SUCCESS -> AppColors.success
         A2UiTone.WARNING -> AppColors.warning
