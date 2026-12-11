@@ -20,6 +20,8 @@ import java.util.UUID
  *
  * - The built-in context, written by the app: where the agent runs and how to
  *   show images, videos and files in this chat. Editable template, on by default, can be turned off.
+ *   It renders as sub-sections of one “App context” chapter, directly followed by the
+ *   user's global entries so the two layers read as one.
  * - The user's own entries. Each goes either into the first message of a chat or into every message, and is sent to
  *   every message when requested, otherwise only when a chat's first message is sent.
  *
@@ -223,11 +225,15 @@ object GlobalContext {
         (if (e.title.isNotBlank()) "### ${e.title.trim()}\n" else "") + e.text.trim()
     }
 
-    private fun appendPrioritizedUserSections(parts: MutableList<String>, list: List<Entry>) {
+    private fun appendPrioritizedUserSections(
+        parts: MutableList<String>,
+        list: List<Entry>,
+        includeGlobal: Boolean = true,
+    ) {
         val global = list.filter { !it.isProjectScoped && !it.isTargetScoped }
         val targeted = list.filter { it.isTargetScoped }
         val project = list.filter { it.isProjectScoped }
-        if (global.isNotEmpty()) {
+        if (includeGlobal && global.isNotEmpty()) {
             parts += "## Global user instructions\n" + entriesBlock(global)
         }
         if (targeted.isNotEmpty()) {
@@ -256,14 +262,24 @@ object GlobalContext {
         includeMemoryWrite: Boolean = includeBuiltIn,
     ): String? {
         val parts = mutableListOf<String>()
-        if (includeBuiltIn && _builtInEnabled.value) parts += builtInText("##", facts)
+        val own = active(agent, modelId, workspaceUri).filter { !it.everyMessage }
+        // 应用内置说明与用户自己的全局条目是同一层：内置降为子标题，条目紧随其后，
+        // 只保留一个 “App context” 章节，用户看到的、模型读到的都是同一份结构。
+        val builtIn = if (includeBuiltIn && _builtInEnabled.value) builtInText("###", facts) else null
+        val globalEntries = own.filter { !it.isProjectScoped && !it.isTargetScoped }
+        if (builtIn != null || globalEntries.isNotEmpty()) {
+            parts += buildString {
+                append("## App context")
+                if (builtIn != null) append("\n").append(builtIn)
+                if (globalEntries.isNotEmpty()) append("\n").append(entriesBlock(globalEntries))
+            }
+        }
         // Settings → STEM & diagrams: the extra blocks this chat renders.
         if (includeBuiltIn) ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = facts?.canReadAppFiles == true)?.let { parts += it }
         if (includeMemoryWrite) ai.antigem.data.memory.AgentMemory.writePrompt(
             agent?.let { runCatching { ai.antigem.domain.model.AgentKind.valueOf(it) }.getOrNull() }
         )?.let { parts += it }
-        val own = active(agent, modelId, workspaceUri).filter { !it.everyMessage }
-        appendPrioritizedUserSections(parts, own)
+        appendPrioritizedUserSections(parts, own, includeGlobal = false)
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
     }
 
