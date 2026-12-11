@@ -2862,7 +2862,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 store.currentConversation
                     .map { backendRegistry.nativeAgentOf(it) }
                     .distinctUntilChanged()
-                    .collectLatest {
+                    .collectLatest { focusedAgent ->
+                        if (focusedAgent != null) {
+                            ai.antigem.data.agent.AgentPreferences.recordFocusedAgent(application, focusedAgent)
+                        }
                         kotlinx.coroutines.delay(180_000L)
                         evictIdleBackgroundDaemons()
                     }

@@ -885,59 +885,89 @@ object LocalServerManager {
             host
         }
         val startingAgyHub = RuntimeExecutionAgent.AGY in services && supportsAgyHub(app, runtime)
-        if (startingAgyHub) {
-            launchAgyHubStart(app, runtime.id, restart, warmupHost, runtime)
-        }
-        if (!runtime.supportsStdio) return
-        val startingCodex = RuntimeExecutionAgent.CODEX in services &&
+        val supportsStdio = runtime.supportsStdio
+        val startingCodex = supportsStdio && RuntimeExecutionAgent.CODEX in services &&
             RustCodexRuntime.managesLocal(app) && RustCodexRuntime.isAgentEnabled(app)
-        val startingOpenCode = RuntimeExecutionAgent.OPENCODE in services &&
+        val startingOpenCode = supportsStdio && RuntimeExecutionAgent.OPENCODE in services &&
             (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux) &&
             RustOpenCodeRuntime.isAgentEnabled(app)
-        if (startingCodex) {
-            managerScope.launch {
-                try {
-                    if (startingAgyHub) delay(600L)
-                    RustCodexRuntime.bind(app, restart, runtime.id, warmupHost, runtime)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (missing: RustCodexRuntime.CliNotInstalled) {
-                    Log.d(TAG, "Codex is not installed in ${runtime.id}")
-                } catch (failure: Exception) {
-                    Log.w(TAG, "Codex startup failed in ${runtime.id}", failure)
-                }
-            }
-        }
-        if (startingOpenCode) {
-            managerScope.launch {
-                try {
-                    val openCodeDelayMs = when {
-                        startingAgyHub && startingCodex -> 1_200L
-                        startingAgyHub || startingCodex -> 600L
-                        else -> 0L
-                    }
-                    if (openCodeDelayMs > 0L) delay(openCodeDelayMs)
-                    RustOpenCodeRuntime.bind(app, restart, runtime.id, warmupHost, runtime)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    Log.w(TAG, "OpenCode startup failed in ${runtime.id}", failure)
-                }
-            }
-        }
-        if (RuntimeExecutionAgent.DSH in services &&
+        val startingDsh = supportsStdio && RuntimeExecutionAgent.DSH in services &&
             (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux) &&
             DshLocalRuntime.isAgentEnabled(app) &&
-            !DshLocalRuntime.usesRemoteEndpoint(app)) {
-            managerScope.launch {
-                try {
-                    if (startingAgyHub) delay(300L)
-                    DshLocalRuntime.prewarmIfInstalled(app, restart = restart, hostProvider = warmupHost)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    Log.w(TAG, "DSH prewarm failed in ${runtime.id}", failure)
+            !DshLocalRuntime.usesRemoteEndpoint(app)
+
+        val focusedExec = when (ai.antigem.data.agent.AgentPreferences.lastFocusedAgentSync(app)) {
+            ai.antigem.domain.model.AgentKind.AGY -> RuntimeExecutionAgent.AGY
+            ai.antigem.domain.model.AgentKind.CODEX -> RuntimeExecutionAgent.CODEX
+            ai.antigem.domain.model.AgentKind.OPENCODE -> RuntimeExecutionAgent.OPENCODE
+            ai.antigem.domain.model.AgentKind.DSH -> RuntimeExecutionAgent.DSH
+            else -> null
+        }
+        val defaultOrder = buildList {
+            if (startingAgyHub) add(RuntimeExecutionAgent.AGY)
+            if (startingDsh) add(RuntimeExecutionAgent.DSH)
+            if (startingCodex) add(RuntimeExecutionAgent.CODEX)
+            if (startingOpenCode) add(RuntimeExecutionAgent.OPENCODE)
+        }
+        // Start the last focused Agent immediately (0ms) so it gets clean CPU/IO on launch,
+        // and stagger remaining enabled daemons by 1.5s each so switching Agents stays warm without reconnects.
+        val ordered = if (focusedExec != null && focusedExec in defaultOrder) {
+            listOf(focusedExec) + defaultOrder.filterNot { it == focusedExec }
+        } else {
+            defaultOrder
+        }
+        ordered.forEachIndexed { index, agent ->
+            val delayMs = index * 1_500L
+            when (agent) {
+                RuntimeExecutionAgent.AGY -> {
+                    if (delayMs == 0L) {
+                        launchAgyHubStart(app, runtime.id, restart, warmupHost, runtime)
+                    } else {
+                        managerScope.launch {
+                            delay(delayMs)
+                            launchAgyHubStart(app, runtime.id, restart, warmupHost, runtime)
+                        }
+                    }
                 }
+                RuntimeExecutionAgent.CODEX -> {
+                    managerScope.launch {
+                        try {
+                            if (delayMs > 0L) delay(delayMs)
+                            RustCodexRuntime.bind(app, restart, runtime.id, warmupHost, runtime)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (missing: RustCodexRuntime.CliNotInstalled) {
+                            Log.d(TAG, "Codex is not installed in ${runtime.id}")
+                        } catch (failure: Exception) {
+                            Log.w(TAG, "Codex startup failed in ${runtime.id}", failure)
+                        }
+                    }
+                }
+                RuntimeExecutionAgent.OPENCODE -> {
+                    managerScope.launch {
+                        try {
+                            if (delayMs > 0L) delay(delayMs)
+                            RustOpenCodeRuntime.bind(app, restart, runtime.id, warmupHost, runtime)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            Log.w(TAG, "OpenCode startup failed in ${runtime.id}", failure)
+                        }
+                    }
+                }
+                RuntimeExecutionAgent.DSH -> {
+                    managerScope.launch {
+                        try {
+                            if (delayMs > 0L) delay(delayMs)
+                            DshLocalRuntime.prewarmIfInstalled(app, restart = restart, hostProvider = warmupHost)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            Log.w(TAG, "DSH prewarm failed in ${runtime.id}", failure)
+                        }
+                    }
+                }
+                else -> Unit
             }
         }
     }

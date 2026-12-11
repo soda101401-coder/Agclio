@@ -34,6 +34,7 @@ class AgentPreferences(context: Context) {
     companion object {
         private const val PREFS = "agent_prefs"
         private const val KEY_CHOSEN = "agents_chosen"
+        private const val KEY_LAST_FOCUSED_AGENT = "last_focused_agent"
 
         private fun key(agent: AgentKind) = "enabled_" + agent.name.lowercase()
 
@@ -49,5 +50,18 @@ class AgentPreferences(context: Context) {
         /** Enabled agents, read synchronously (bridge launch). */
         fun enabledSync(context: Context): Set<AgentKind> =
             read(context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
+
+        /** Records the most recently focused Agent so cold-start prewarm prioritizes it first. */
+        fun recordFocusedAgent(context: Context, agent: AgentKind) {
+            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_LAST_FOCUSED_AGENT, agent.name).apply()
+        }
+
+        /** Reads the last focused Agent synchronously for cold-start prewarm ordering. */
+        fun lastFocusedAgentSync(context: Context): AgentKind? {
+            val raw = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_LAST_FOCUSED_AGENT, null) ?: return null
+            return runCatching { AgentKind.valueOf(raw) }.getOrNull()
+        }
     }
 }
