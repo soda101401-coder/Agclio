@@ -1126,10 +1126,7 @@ private fun ExecutionStatusDialog(
                     })
                 }
                 if (isRunning) {
-                    DsIndeterminateTrack(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = dsHighContrastFill()
-                    )
+                    DsLoadingRow("备份执行中…", modifier = Modifier.fillMaxWidth())
                 }
                 DsSettingsRow(
                     title = stringResource(R.string.agclio_ui_backup_logs),

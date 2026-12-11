@@ -471,8 +471,7 @@ fun ChatInputBar(
                                                         maxLines = 1
                                                     )
                                                     DsProgress(progress = copyProgress,
-                                                        modifier = Modifier.width(110.dp).padding(top = 2.dp),
-                                                        trackHeight = 3.dp)
+                                                        modifier = Modifier.width(110.dp).padding(top = 2.dp))
                                                 } else if (att.reference && att.size > 0) {
                                                     Text(
                                                         text = ai.antigem.data.files.FileKinds.formatSize(att.size),

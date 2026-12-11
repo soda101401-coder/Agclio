@@ -388,7 +388,7 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
                 when {
                     f.binary -> Text(stringResource(R.string.checkpoint_restore_sheet_a_binary_file_it_is_put_back), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     diffError != null -> DsHintBanner(text = diffError.orEmpty(), tone = DsStatusTone.DANGER)
-                    diff == null -> DsIndeterminateTrack(Modifier.fillMaxWidth().height(2.dp))
+                    diff == null -> DsLoadingRow("正在读取差异…")
                     else -> DiffBlock(diff!!)
                 }
             }

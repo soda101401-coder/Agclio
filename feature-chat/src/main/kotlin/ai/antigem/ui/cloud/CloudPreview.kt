@@ -225,7 +225,7 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
                         )
                     }
                 }
-                Box(Modifier.height(2.dp).fillMaxWidth()) { if (loading) DsIndeterminateTrack(Modifier.fillMaxWidth(), color = AppColors.info) }
+                Box(Modifier.height(2.dp).fillMaxWidth()) { if (loading) ai.antigem.ui.designsystem.DsProgress(progress = 0f, modifier = Modifier.fillMaxWidth()) }
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->

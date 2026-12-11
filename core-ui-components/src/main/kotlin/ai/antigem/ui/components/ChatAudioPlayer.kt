@@ -313,7 +313,6 @@ fun ChatAudioPlayer(
                 DsProgress(
                     progress = progress,
                     modifier = Modifier.fillMaxWidth(),
-                    trackHeight = 4.dp,
                     color = AppColors.primary
                 )
             }

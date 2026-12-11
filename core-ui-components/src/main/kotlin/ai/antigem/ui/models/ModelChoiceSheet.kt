@@ -378,7 +378,7 @@ fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
             modifier = Modifier.widthIn(min = 26.dp),
             softWrap = false
         )
-        DsProgress(progress = window.remaining, modifier = Modifier.weight(1f), trackHeight = 3.dp, color = color)
+        DsProgress(progress = window.remaining, modifier = Modifier.weight(1f), color = color)
         Text(
             text = pctText,
             fontSize = 13.sp,

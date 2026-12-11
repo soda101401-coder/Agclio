@@ -206,7 +206,6 @@ internal fun CodexGoalCardContent(
             DsProgress(
                 progress = ratio,
                 tone = tone,
-                trackHeight = 3.dp,
                 modifier = Modifier.fillMaxWidth()
             )
         }

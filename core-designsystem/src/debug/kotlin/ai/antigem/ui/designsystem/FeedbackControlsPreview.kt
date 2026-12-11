@@ -48,7 +48,7 @@ private fun FeedbackControlsPreview() {
                             DsActivityIndicator(diameter = 28.dp)
                             DsActivityIndicator(diameter = 36.dp)
                         }
-                        DsIndeterminateTrack()
+                        DsIndeterminateProgress(label = "加载中…")
                         Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
                             DsProgressRing(progress)
                             DsProgressRing(progress, diameter = 68.dp, strokeWidth = 5.dp, showPercent = true)

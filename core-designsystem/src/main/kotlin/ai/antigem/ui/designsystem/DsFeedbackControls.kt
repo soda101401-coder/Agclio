@@ -314,7 +314,7 @@ fun DsActivityIndicator(
 fun DsIndeterminateTrack(
     modifier: Modifier = Modifier,
     color: Color = dsHighContrastFill(),
-    trackHeight: Dp = 3.dp
+    trackHeight: Dp = 5.dp
 ) {
     val trackColor = dsSoftSelectedFill()
     val phase = AppMotion.repeatingPhase(true, AppMotion.Durations.INDETERMINATE_TRACK_CYCLE, "ds_indeterminate_track")

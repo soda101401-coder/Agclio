@@ -1078,8 +1078,8 @@ fun FileExplorer(
                     }
                     if (busy != null || loading || deepLoading) {
                         val p = busyProgress
-                        if (p != null) DsProgress(progress = p, modifier = Modifier.fillMaxWidth(), trackHeight = 3.dp)
-                        else DsIndeterminateTrack(Modifier.fillMaxWidth())
+                        if (p != null) DsProgress(progress = p, modifier = Modifier.fillMaxWidth())
+                        else ai.antigem.ui.designsystem.DsLoadingRow("加载中…", modifier = Modifier.fillMaxWidth())
                     } else {
                         DsHairlineDivider()
                     }
