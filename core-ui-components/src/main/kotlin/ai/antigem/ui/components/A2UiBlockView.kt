@@ -2343,70 +2343,26 @@ private fun A2UiKeyValueView(items: List<Pair<String, String>>) {
     }
 }
 
-/**
- * 表格块：表头 + 数据行，等宽列。
- * 单元格单行省略，避免长文本折行把整张卡片撑高。
- */
+/** Structured cells are literal data, rendered with the same scrollable table as chat. */
 @Composable
 private fun A2UiTableView(node: A2UiNode.Table) {
-    val scheme = MaterialTheme.colorScheme
     val columnCount = maxOf(node.columns.size, node.rows.maxOfOrNull { it.size } ?: 0)
     if (columnCount == 0) return
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (node.columns.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                node.columns.forEachIndexed { i, column ->
-                    Text(
-                        text = column,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = if (i == 0) TextAlign.Start else TextAlign.End,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 2.dp)
-                    )
-                }
-            }
-            DsHairlineDivider()
-        }
-        node.rows.forEachIndexed { rowIndex, row ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                for (i in 0 until columnCount) {
-                    Text(
-                        text = row.getOrNull(i).orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = if (i == 0) FontWeight.Medium else FontWeight.Normal,
-                        color = if (i == 0) scheme.onSurface else scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = if (i == 0) TextAlign.Start else TextAlign.End,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 2.dp)
-                    )
-                }
-            }
-            if (rowIndex < node.rows.lastIndex) DsHairlineDivider()
-        }
+        MarkdownTableView(
+            table = MarkdownBlock.Table(
+                headers = node.columns,
+                rows = node.rows,
+                alignments = List(columnCount) { if (it == 0) TableAlignment.LEFT else TableAlignment.RIGHT }
+            ),
+            literalCells = true
+        )
         node.caption?.takeIf { it.isNotBlank() }?.let { caption ->
             Spacer(Modifier.height(AntiGemDesign.spacing.xs))
             Text(
                 text = caption,
                 style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

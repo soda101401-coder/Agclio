@@ -1694,7 +1694,8 @@ fun YouTubeVideoView(
 @Composable
 fun MarkdownTableView(
     table: MarkdownBlock.Table,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    literalCells: Boolean = false
 ) {
     val isDark = isAppInDarkTheme()
     val density = LocalDensity.current
@@ -1730,15 +1731,17 @@ fun MarkdownTableView(
     // Keep table cells in sync with the same chat-only inline style and active semantic palette.
     val muted = LocalChatContentMuted.current
     val palette = chatContentColors()
-    val cachedHeaders = remember(normalizedHeaders, isDark, palette, density, muted) {
+    val cachedHeaders = remember(normalizedHeaders, isDark, palette, density, muted, literalCells) {
         normalizedHeaders.map { header ->
-            buildRichAnnotatedString(header, false, isDark, density, muted = muted, palette = palette)
+            if (literalCells) FormattedInlineResult(AnnotatedString(header), emptyMap())
+            else buildRichAnnotatedString(header, false, isDark, density, muted = muted, palette = palette)
         }
     }
-    val cachedRows = remember(normalizedRows, isDark, palette, density, muted) {
+    val cachedRows = remember(normalizedRows, isDark, palette, density, muted, literalCells) {
         normalizedRows.map { row ->
             row.map { cell ->
-                buildRichAnnotatedString(cell, false, isDark, density, muted = muted, palette = palette)
+                if (literalCells) FormattedInlineResult(AnnotatedString(cell), emptyMap())
+                else buildRichAnnotatedString(cell, false, isDark, density, muted = muted, palette = palette)
             }
         }
     }
@@ -1802,54 +1805,56 @@ fun MarkdownTableView(
                     .horizontalScroll(rememberScrollState())
                     .width(tableTotalWidth)
             ) {
-                // Table Header Row
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = style?.tableHeaderFill ?: 0.75f))
-                ) {
-                    cachedHeaders.forEachIndexed { colIdx, headerResult ->
-                        if (grid && colIdx > 0) {
+                if (table.headers.isNotEmpty()) {
+                    // Table Header Row
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = style?.tableHeaderFill ?: 0.75f))
+                    ) {
+                        cachedHeaders.forEachIndexed { colIdx, headerResult ->
+                            if (grid && colIdx > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .width(1.dp)
+                                        .background(dividerColor)
+                                )
+                            }
+
+                            val colWidth = finalWidths.getOrElse(colIdx) { 100.dp }
+                            val alignment = table.alignments.getOrElse(colIdx) { TableAlignment.LEFT }
+                            val textAlign = when (alignment) {
+                                TableAlignment.CENTER -> TextAlign.Center
+                                TableAlignment.RIGHT -> TextAlign.End
+                                TableAlignment.LEFT -> TextAlign.Start
+                            }
+
                             Box(
                                 modifier = Modifier
+                                    .width(colWidth)
                                     .fillMaxHeight()
-                                    .width(1.dp)
-                                    .background(dividerColor)
-                            )
-                        }
-
-                        val colWidth = finalWidths.getOrElse(colIdx) { 100.dp }
-                        val alignment = table.alignments.getOrElse(colIdx) { TableAlignment.LEFT }
-                        val textAlign = when (alignment) {
-                            TableAlignment.CENTER -> TextAlign.Center
-                            TableAlignment.RIGHT -> TextAlign.End
-                            TableAlignment.LEFT -> TextAlign.Start
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .width(colWidth)
-                                .fillMaxHeight()
-                                .padding(horizontal = 12.dp, vertical = cellPadding),
-                            contentAlignment = Alignment.TopStart
-                        ) {
-                            Text(
-                                text = headerResult.annotatedString,
-                                inlineContent = headerResult.inlineContent,
-                                modifier = Modifier.fillMaxWidth(),
-                                style = TextStyle(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    textAlign = textAlign
+                                    .padding(horizontal = 12.dp, vertical = cellPadding),
+                                contentAlignment = Alignment.TopStart
+                            ) {
+                                Text(
+                                    text = headerResult.annotatedString,
+                                    inlineContent = headerResult.inlineContent,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    style = TextStyle(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        textAlign = textAlign
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
-                }
 
-                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
+                    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
+                }
 
                 // Table Data Rows
                 cachedRows.forEachIndexed { rowIdx, rowCells ->
