@@ -355,10 +355,14 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             historyResult?.let { DsHintBanner(text = it) }
         }
         if (account?.canLogout == true && account?.state != "unauthenticated") {
-            DsSettingsGroup(1) {
-                DsSettingsRow(title = "退出登录", icon = DsRoundedIcons.Logout,
-                    enabled = !busy && !installing && terminal == null, destructive = true, onClick = { confirmLogout = true })
-            }
+            DsButton(
+                text = "退出登录",
+                onClick = { confirmLogout = true },
+                modifier = Modifier.fillMaxWidth(),
+                kind = DsButtonKind.DANGER,
+                enabled = !busy && !installing && terminal == null,
+                leadingIcon = DsRoundedIcons.Logout
+            )
         }
         DsHintBanner(text = "使用官方 AGY CLI 认证，凭据由 AGY 管理。登录状态查询不会创建会话。")
     }

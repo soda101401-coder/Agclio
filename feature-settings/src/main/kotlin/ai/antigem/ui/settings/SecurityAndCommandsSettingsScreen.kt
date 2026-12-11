@@ -487,113 +487,87 @@ private fun CommandsSubScreen(
             }
         }
 
-        // 2. Security Presets (single grouped card)
+        // 2. Security Presets (anchored animated choice popups — zero truncation or accordion clutter)
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             DsSectionHeader(title = stringResource(R.string.settings_dialog_security_presets))
+            val activePresetKey = when {
+                customExpanded || catalog?.customPreset == true -> "CUSTOM"
+                selectedPreset == "manual" -> "DEFAULT"
+                selectedPreset == "wide" -> "FULL_MACHINE"
+                selectedPreset == "auto" -> "TURBO"
+                else -> visiblePresets.firstOrNull().orEmpty()
+            }
+            val presetOptions = visiblePresets.map { presetKey ->
+                val label = when (presetKey) {
+                    "DEFAULT" -> stringResource(R.string.review_ui_mode_default_title)
+                    "FULL_MACHINE" -> "手动·全盘"
+                    "TURBO" -> stringResource(R.string.review_ui_mode_turbo_title)
+                    else -> stringResource(R.string.review_ui_mode_custom_title)
+                }
+                ai.antigem.ui.designsystem.DsSegmentOption(presetKey, label)
+            }
+            val activePresetDesc = when (activePresetKey) {
+                "DEFAULT" -> stringResource(R.string.review_ui_mode_default_description)
+                "FULL_MACHINE" -> stringResource(R.string.review_ui_mode_full_machine_description)
+                "TURBO" -> stringResource(R.string.review_ui_mode_turbo_description)
+                else -> stringResource(R.string.review_ui_mode_custom_description)
+            }
+            val showCustomPolicies = activePresetKey == "CUSTOM"
             SettingsGroupCard(color = cardBg) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    visiblePresets.forEachIndexed { index, presetKey ->
-                        if (index > 0) {
-                            DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
-                        }
-                        val (title, desc) = when (presetKey) {
-                            "DEFAULT" -> stringResource(R.string.review_ui_mode_default_title) to stringResource(R.string.review_ui_mode_default_description)
-                            "FULL_MACHINE" -> "手动·全盘" to stringResource(R.string.review_ui_mode_full_machine_description)
-                            "TURBO" -> stringResource(R.string.review_ui_mode_turbo_title) to stringResource(R.string.review_ui_mode_turbo_description)
-                            else -> stringResource(R.string.review_ui_mode_custom_title) to stringResource(R.string.review_ui_mode_custom_description)
-                        }
-                        val isSelected = when (presetKey) {
-                            "DEFAULT" -> selectedPreset == "manual"
-                            "FULL_MACHINE" -> selectedPreset == "wide"
-                            "TURBO" -> selectedPreset == "auto"
-                            "CUSTOM" -> catalog?.customPreset == true
-                            else -> false
-                        }
-                        val selectPreset: () -> Unit = {
+                    ai.antigem.ui.designsystem.DsAnchoredChoiceRow(
+                        title = stringResource(R.string.settings_dialog_security_presets),
+                        options = presetOptions,
+                        selected = activePresetKey,
+                        onSelect = { presetKey ->
                             when (presetKey) {
                                 "DEFAULT" -> { customExpanded = false; onSetGlobalSecurityPreset("manual") }
                                 "FULL_MACHINE" -> { customExpanded = false; onSetGlobalSecurityPreset("wide") }
                                 "TURBO" -> { customExpanded = false; onSetGlobalSecurityPreset("auto") }
-                                "CUSTOM" -> { customExpanded = !customExpanded }
+                                "CUSTOM" -> { customExpanded = true }
                             }
                         }
-                        DsSettingsRow(
-                            title = title,
-                            subtitle = desc,
-                            trailing = {
-                                if (isSelected) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface)
-                                else Spacer(Modifier.size(24.dp))
-                            },
-                            expanded = if (presetKey == "CUSTOM") (customExpanded || isSelected) else null,
-                            onClick = selectPreset
+                    )
+                    Text(
+                        text = activePresetDesc,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(
+                            start = AgclioDesign.spacing.lg,
+                            end = AgclioDesign.spacing.lg,
+                            bottom = AgclioDesign.spacing.md
                         )
-
-                        if (presetKey == "CUSTOM") {
-                            DsExpandableContent(expanded = customExpanded || isSelected) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(
-                                            start = AgclioDesign.spacing.lg,
-                                            end = AgclioDesign.spacing.lg,
-                                            bottom = AgclioDesign.spacing.lg
-                                        ),
-                                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                                ) {
-                                    DsHairlineDivider()
-                                    Text(
-                                        text = stringResource(R.string.settings_dialog_terminal_command_execution),
-                                        style = AgclioDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    ai.antigem.ui.designsystem.DsSlidingSelector(
-                                        options = listOf(
-                                            ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", stringResource(R.string.settings_dialog_ask_every_time)),
-                                            ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "智能"),
-                                            ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX", "沙箱"),
-                                            ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", stringResource(R.string.settings_dialog_auto_run_eager))
-                                        ),
-                                        selected = activeAutoExec,
-                                        onSelect = onSetGlobalCustomTerminalPolicy,
-                                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                                        equalWidth = true,
-                                        contentPadding = PaddingValues(3.dp),
-                                        itemSpacing = 4.dp,
-                                        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                        minItemHeight = 36.dp,
-                                        textStyle = MaterialTheme.typography.labelMedium
-                                    )
-
-                                    Text(
-                                        text = stringResource(R.string.settings_dialog_files_outside_workspace),
-                                        style = AgclioDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    val selectedFilePolicy = when {
-                                        activeFileAccess.contains("ALLOW", ignoreCase = true) -> "AGENT_SETTING_POLICY_ALLOW"
-                                        activeFileAccess.contains("DENY", ignoreCase = true) -> "AGENT_SETTING_POLICY_DENY"
-                                        activeFileAccess.contains("ASK", ignoreCase = true) -> "AGENT_SETTING_POLICY_ASK"
-                                        else -> ""
-                                    }
-                                    ai.antigem.ui.designsystem.DsSlidingSelector(
-                                        options = listOf(
-                                            ai.antigem.ui.designsystem.DsSegmentOption("AGENT_SETTING_POLICY_ASK", stringResource(R.string.settings_dialog_ask)),
-                                            ai.antigem.ui.designsystem.DsSegmentOption("AGENT_SETTING_POLICY_ALLOW", stringResource(R.string.settings_dialog_allow)),
-                                            ai.antigem.ui.designsystem.DsSegmentOption("AGENT_SETTING_POLICY_DENY", stringResource(R.string.settings_dialog_deny))
-                                        ),
-                                        selected = selectedFilePolicy,
-                                        onSelect = onSetGlobalCustomFileAccessPolicy,
-                                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                                        equalWidth = true,
-                                        contentPadding = PaddingValues(3.dp),
-                                        itemSpacing = 4.dp,
-                                        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                        minItemHeight = 36.dp,
-                                        textStyle = MaterialTheme.typography.labelMedium
-                                    )
-                                }
-                            }
+                    )
+                    if (showCustomPolicies) {
+                        DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                        ai.antigem.ui.designsystem.DsAnchoredChoiceRow(
+                            title = stringResource(R.string.settings_dialog_terminal_command_execution),
+                            options = listOf(
+                                ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", stringResource(R.string.settings_dialog_ask_every_time)),
+                                ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "智能"),
+                                ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX", "沙箱"),
+                                ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", stringResource(R.string.settings_dialog_auto_run_eager))
+                            ),
+                            selected = activeAutoExec,
+                            onSelect = onSetGlobalCustomTerminalPolicy
+                        )
+                        DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.lg))
+                        val selectedFilePolicy = when {
+                            activeFileAccess.contains("ALLOW", ignoreCase = true) -> "AGENT_SETTING_POLICY_ALLOW"
+                            activeFileAccess.contains("DENY", ignoreCase = true) -> "AGENT_SETTING_POLICY_DENY"
+                            activeFileAccess.contains("ASK", ignoreCase = true) -> "AGENT_SETTING_POLICY_ASK"
+                            else -> ""
                         }
+                        ai.antigem.ui.designsystem.DsAnchoredChoiceRow(
+                            title = stringResource(R.string.settings_dialog_files_outside_workspace),
+                            options = listOf(
+                                ai.antigem.ui.designsystem.DsSegmentOption("AGENT_SETTING_POLICY_ASK", stringResource(R.string.settings_dialog_ask)),
+                                ai.antigem.ui.designsystem.DsSegmentOption("AGENT_SETTING_POLICY_ALLOW", stringResource(R.string.settings_dialog_allow)),
+                                ai.antigem.ui.designsystem.DsSegmentOption("AGENT_SETTING_POLICY_DENY", stringResource(R.string.settings_dialog_deny))
+                            ),
+                            selected = selectedFilePolicy,
+                            onSelect = onSetGlobalCustomFileAccessPolicy
+                        )
                     }
                 }
             }

@@ -494,9 +494,15 @@ internal fun AgentSettingsDetails(
 @Composable
 internal fun AgentSettingAction(title: String, icon: ImageVector, enabled: Boolean = true,
     busy: Boolean = false, destructive: Boolean = false, onClick: () -> Unit) {
-    DsSettingsRow(title = title, icon = icon,
-        trailing = if (busy) { { DsActivityIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) } } else null,
-        showChevron = false, destructive = destructive, enabled = enabled && !busy, onClick = onClick)
+    DsButton(
+        text = title,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.xxs),
+        kind = if (destructive) DsButtonKind.DANGER else DsButtonKind.SECONDARY,
+        enabled = enabled && !busy,
+        loading = busy,
+        leadingIcon = icon
+    )
 }
 
 @Composable
@@ -563,7 +569,13 @@ internal fun AgentMcpHeader(count: Int, onAdd: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.codex_mcp_page_servers, count.toString()),
             style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-        DsIconButton(icon = DsRoundedIcons.Add, label = stringResource(R.string.browser_screen_add), onClick = onAdd)
+        DsButton(
+            text = stringResource(R.string.browser_screen_add),
+            onClick = onAdd,
+            kind = DsButtonKind.SECONDARY,
+            leadingIcon = DsRoundedIcons.Add,
+            size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT
+        )
     }
 }
 
@@ -582,7 +594,7 @@ internal fun ComponentUpdateActions(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     // Keep each query's result in its original component/environment, independent of recomposition.
     val check = rememberComponentUpdateCheck(owner, installedVersion, revision, busy)
-    AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Refresh,
+    AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
         enabled = enabled && !busy && !check.checking, busy = check.checking) {
         if (isCurrent()) check.start(scope, queryLatest) else check.targetChanged()
     }
