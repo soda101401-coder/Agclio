@@ -1025,8 +1025,31 @@ class CodexChatBackend(
             ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
     }
 
+    private val bootCache = CodexBootCache(application)
     private val modelReadRevision = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var modelCatalogOwner: Pair<String, String?>? = null
+
+    private fun restoreCachedCatalog(origin: String): Boolean {
+        val cached = bootCache.loadCatalog(origin) ?: return false
+        modelEfforts = cached.efforts
+        modelEffortDescriptions = cached.effortDescriptions
+        modelDefaultEffort = cached.defaultEfforts
+        _availableModels.value = cached.models
+        val cur = _selectedModelId.value
+        if (cur.isBlank() || cached.models.none { it.id == cur }) {
+            _selectedModelId.value = prefs.model.value.takeIf { p -> cached.models.any { it.id == p } }
+                ?: cached.models.firstOrNull { it.isDefault }?.id.orEmpty()
+        }
+        syncEfforts()
+        return true
+    }
+
+    init {
+        val origin = defaultAccountScope()
+        if (restoreCachedCatalog(origin)) {
+            modelCatalogOwner = origin to null
+        }
+    }
 
     private fun modelCatalogThreadId(): String? = store.currentConversation.value?.takeIf {
         isFocusedNativeChat(it) && !it.id.startsWith("codex-new-")
@@ -1059,12 +1082,15 @@ class CodexChatBackend(
         val revision = modelReadRevision.incrementAndGet()
         if (modelCatalogOwner != owner) {
             modelCatalogOwner = owner
-            _availableModels.value = emptyList()
-            modelEfforts = emptyMap()
-            modelDefaultEffort = emptyMap()
-            _efforts.value = emptyList()
             nativeModePresets.value = emptyList()
             publishNativeServiceTiers(emptyMap())
+            if (threadId != null || !restoreCachedCatalog(origin)) {
+                _availableModels.value = emptyList()
+                modelEfforts = emptyMap()
+                modelEffortDescriptions = emptyMap()
+                modelDefaultEffort = emptyMap()
+                _efforts.value = emptyList()
+            }
         }
         backendScope.launch {
             _isRefreshingModels.value = true
@@ -1123,6 +1149,9 @@ class CodexChatBackend(
                         modelEffortDescriptions = nextEffortDescriptions
                         modelDefaultEffort = nextDefaults
                         _availableModels.value = list
+                        if (threadId == null && list.isNotEmpty()) {
+                            bootCache.saveCatalog(origin, list, nextEfforts, nextEffortDescriptions, nextDefaults)
+                        }
                         publishNativeServiceTiers(tiers)
                         _modelsError.value = if (list.isEmpty()) "没有可用的模型：请在 设置 → Codex 里登录 Codex。" else null
                         val cur = _selectedModelId.value

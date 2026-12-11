@@ -157,9 +157,45 @@ class AgyChatBackend(
     private val _quotaSummary = MutableStateFlow<ai.antigem.domain.model.QuotaSummaryResponse?>(null)
     val quotaSummary: StateFlow<ai.antigem.domain.model.QuotaSummaryResponse?> = _quotaSummary.asStateFlow()
 
+    private val bootCache = AgyBootCache(application)
+
+    private fun cacheOriginKey(origin: QueueOrigin? = null): String {
+        val runtimeId = origin?.runtimeId
+        if (!runtimeId.isNullOrBlank()) return "local:$runtimeId"
+        if (origin != null) return "remote:${origin.hub}"
+        return if (AuthPreferences.isRemoteEndpoint()) {
+            "remote:" + AuthPreferences.currentHubUrl
+        } else {
+            val id = runCatching {
+                ai.antigem.data.local.RuntimeEnvironments.current(application).id
+            }.getOrDefault("default")
+            "local:$id"
+        }
+    }
+
+    private fun restoreBootCache(origin: QueueOrigin? = null) {
+        val key = cacheOriginKey(origin)
+        if (_availableModels.value.isEmpty()) {
+            bootCache.loadCatalog(key)?.let { cached ->
+                _availableModels.value = cached.models
+                ai.antigem.data.remote.AgyHubClient.updateModelRegistry(cached.models)
+                if (_selectedModelId.value.isBlank() && cached.selectedModelId.isNotBlank()) {
+                    _selectedModelId.value = cached.selectedModelId
+                } else if (_selectedModelId.value.isBlank()) {
+                    _selectedModelId.value = (cached.models.firstOrNull { it.isDefault } ?: cached.models.first()).id
+                }
+                recomputeEnabledModels()
+            }
+        }
+        if (_userEmail.value.isNullOrBlank()) {
+            bootCache.loadUserEmail(key)?.let { _userEmail.value = it }
+        }
+    }
+
     init {
         // moving a model to another quota group, or switching the pill between 5h and 7d, updates the pill right away
         ai.antigem.domain.model.ModelGroupPrefs.init(application)
+        restoreBootCache()
         backendScope.launch {
             combine(
                 ai.antigem.domain.model.ModelGroupPrefs.overrides(ai.antigem.domain.model.QuotaAgent.AGY),
@@ -431,6 +467,7 @@ class AgyChatBackend(
                     refreshQuotas(force = accountChanged)
                 } else {
                     resetQuotaState()
+                    bootCache.clearOrigin(cacheOriginKey(origin))
                     _availableModels.value = emptyList()
                     recomputeEnabledModels()
                     if (userInitiated) _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_not_signed_in))
@@ -931,11 +968,12 @@ class AgyChatBackend(
         authReadRevision.incrementAndGet()
         resetQuotaState()
         val saved = origin.runtimeId?.let { accountPresentations[it] }?.takeIf { it.first == origin }?.second
-        _availableModels.value = saved?.models.orEmpty()
+        val diskCatalog = if (saved == null) bootCache.loadCatalog(cacheOriginKey(origin)) else null
+        _availableModels.value = saved?.models ?: diskCatalog?.models.orEmpty()
         _agyAuthInfo.value = saved?.auth ?: ai.antigem.data.remote.AgyHubClient.AgyAuthInfo(
             status = ai.antigem.data.remote.AgyHubClient.AgyAuthStatus.CHECKING)
-        _userEmail.value = saved?.username
-        _selectedModelId.value = saved?.modelId.orEmpty()
+        _userEmail.value = saved?.username ?: bootCache.loadUserEmail(cacheOriginKey(origin))
+        _selectedModelId.value = saved?.modelId ?: diskCatalog?.selectedModelId.orEmpty()
         recomputeEnabledModels()
         saved?.summary?.let(::applyQuotaSummary)
     }
@@ -2855,6 +2893,7 @@ class AgyChatBackend(
                     val result = agyHubClient.getLocalUserInfo(hubUrl)
                     if (current()) result.getOrNull()?.first?.takeIf { it.isNotBlank() }?.let {
                         _userEmail.value = it
+                        bootCache.saveUserEmail(cacheOriginKey(origin), it)
                     }
                 }
 
@@ -2898,6 +2937,9 @@ class AgyChatBackend(
                         }
                     } else {
                         _selectedModelId.value = ""
+                    }
+                    if (models.isNotEmpty()) {
+                        bootCache.saveCatalog(cacheOriginKey(origin), models, _selectedModelId.value)
                     }
                     recomputeEnabledModels()
                     recomputeQuotas()
