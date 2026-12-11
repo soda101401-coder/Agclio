@@ -86,8 +86,26 @@ private fun FoundationControlsPreview() {
                 DsSectionHeader("弹窗")
                 DsPrimaryPillButton("重命名对话", onClick = { dialog = "rename" })
                 DsPrimaryPillButton("删除对话", onClick = { dialog = "delete" })
+                DsPrimaryPillButton("项目指令", onClick = { dialog = "content" })
+                DsPrimaryPillButton("记忆预览", onClick = { dialog = "reader" })
             }
             when (dialog) {
+                "content" -> DsContentDialog(
+                    title = "项目指令", closeLabel = "关闭", onDismiss = { dialog = null }
+                ) {
+                    DsSettingsGroup(count = 2) { index ->
+                        DsSettingsRow(if (index == 0) "AGENTS.md" else "CLAUDE.md", icon = DsRoundedIcons.File)
+                    }
+                }
+                "reader" -> DsContentSheet(
+                    title = "记忆预览", closeLabel = "关闭", onDismiss = { dialog = null }
+                ) {
+                    Text("常驻 0 条 · 索引 1 条", style = AntiGemDesign.typography.rowSubtitle)
+                    DsGroupedCard(containerColor = dsGroupedCanvasColor()) {
+                        Text("global/preferences.md", Modifier.padding(AntiGemDesign.spacing.md),
+                            style = AntiGemDesign.typography.codeBlock)
+                    }
+                }
                 "rename" -> DsConfirmDialog(
                     title = "重命名对话", confirmLabel = "保存", dismissLabel = "取消",
                     onConfirm = { dialog = null }, onDismiss = { dialog = null }, confirmEnabled = draft.isNotBlank()

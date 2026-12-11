@@ -8,9 +8,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -26,13 +28,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
-import androidx.compose.animation.AnimatedVisibility
 import ai.antigem.theme.isAppInDarkTheme
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -66,6 +71,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -140,6 +148,83 @@ fun DsContentDialog(
     }
 }
 
+/** Titled content dialogs share a fixed header and a single scrollable body. */
+@Composable
+fun DsContentDialog(
+    title: String,
+    closeLabel: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    properties: DialogProperties = DialogProperties(),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    DsContentDialog(onDismiss = onDismiss, modifier = modifier, properties = properties) {
+        DsContentPanel(title, closeLabel, onDismiss, content = content)
+    }
+}
+
+/** Expanded reader sheet for long supplementary content. */
+@Composable
+fun DsContentSheet(
+    title: String,
+    closeLabel: String,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true,
+        containerColor = dsGroupedCardColor()
+    ) {
+        DsContentPanel(title, closeLabel, onDismiss, modifier = Modifier.fillMaxHeight(0.82f), content = content)
+    }
+}
+
+@Composable
+private fun DsContentPanel(
+    title: String,
+    closeLabel: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        ) {
+            Text(
+                text = title,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            DsCircleIconButton(
+                icon = DsRoundedIcons.Close,
+                contentDescription = closeLabel,
+                onClick = onDismiss,
+                size = 44.dp,
+                iconSize = AntiGemDesign.iconSizes.sm,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                shadowElevation = 0.dp,
+                border = null
+            )
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
+            content = content
+        )
+    }
+}
+
 /** Standard confirmation and compact form dialog. The caller owns business state and callbacks. */
 @Composable
 fun DsConfirmDialog(
@@ -183,17 +268,27 @@ fun DsConfirmDialog(
     )
 }
 
-/** Shared filled field palette. Keep native focus/error border animation without a permanent outline. */
+@Composable
+private fun dsFocusedFieldFill(fill: Color): Color =
+    lerp(fill, MaterialTheme.colorScheme.onSurface, AntiGemDesign.alpha.subtleBg)
+
+@Composable
+private fun dsKeyboardFocusBorder(): Color =
+    if (LocalInputModeManager.current.inputMode == InputMode.Touch) Color.Transparent
+    else dsHighContrastFill()
+
+/** Shared filled palette: touch focus changes tone; keyboard focus retains a visible outline. */
 @Composable
 fun dsTextFieldColors(containerColor: Color = dsGroupedCanvasColor()): TextFieldColors {
     val colors = MaterialTheme.colorScheme
+    val focusedFill = dsFocusedFieldFill(containerColor)
     val errorFill = lerp(containerColor, colors.errorContainer, AntiGemDesign.alpha.emphasisBorder)
     val text = dsReadableForeground(containerColor, colors.onSurface)
     val hint = dsReadableForeground(containerColor, colors.onSurfaceVariant)
     val disabledFill = dsDisabledActionFill(containerColor, colors.surface, AntiGemDesign.alpha.secondaryText)
     val disabledText = dsReadableForeground(disabledFill, colors.onSurfaceVariant.copy(alpha = AntiGemDesign.alpha.disabled), 3f)
     return OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = containerColor,
+        focusedContainerColor = focusedFill,
         unfocusedContainerColor = containerColor,
         disabledContainerColor = disabledFill,
         disabledTextColor = disabledText,
@@ -201,23 +296,23 @@ fun dsTextFieldColors(containerColor: Color = dsGroupedCanvasColor()): TextField
         disabledLeadingIconColor = disabledText,
         disabledTrailingIconColor = disabledText,
         errorContainerColor = errorFill,
-        focusedTextColor = text,
+        focusedTextColor = dsReadableForeground(focusedFill, colors.onSurface),
         unfocusedTextColor = text,
         errorTextColor = dsReadableForeground(errorFill, colors.onSurface),
-        focusedPlaceholderColor = hint,
+        focusedPlaceholderColor = dsReadableForeground(focusedFill, colors.onSurfaceVariant),
         unfocusedPlaceholderColor = hint,
         errorPlaceholderColor = dsReadableForeground(errorFill, colors.onSurfaceVariant),
         errorLeadingIconColor = dsReadableForeground(errorFill, colors.onSurfaceVariant, 3f),
         errorTrailingIconColor = dsReadableForeground(errorFill, colors.error, 3f),
-        focusedLeadingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
+        focusedLeadingIconColor = dsReadableForeground(focusedFill, colors.onSurface, 3f),
         unfocusedLeadingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
-        focusedTrailingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
+        focusedTrailingIconColor = dsReadableForeground(focusedFill, colors.onSurfaceVariant, 3f),
         unfocusedTrailingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
-        focusedBorderColor = dsHighContrastFill(),
-        unfocusedBorderColor = colors.outlineVariant.copy(alpha = if (isAppInDarkTheme()) 0.65f else 0.50f),
-        disabledBorderColor = colors.outlineVariant.copy(alpha = 0.25f),
+        focusedBorderColor = dsKeyboardFocusBorder(),
+        unfocusedBorderColor = Color.Transparent,
+        disabledBorderColor = Color.Transparent,
         errorBorderColor = colors.error,
-        cursorColor = dsReadableForeground(containerColor, dsHighContrastFill(), 3f),
+        cursorColor = dsReadableForeground(focusedFill, dsHighContrastFill(), 3f),
         errorCursorColor = dsReadableForeground(errorFill, colors.error, 3f)
     )
 }
@@ -337,7 +432,6 @@ fun DsSearchField(
     enabled: Boolean = true,
     onSearch: (() -> Unit)? = null
 ) {
-    val colors = MaterialTheme.colorScheme
     val surface = dsGroupedCardColor()
     DsTextField(
         value = value,
@@ -347,7 +441,7 @@ fun DsSearchField(
         enabled = enabled,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
-        leadingIcon = { Icon(DsRoundedIcons.Search, contentDescription = null, tint = colors.onSurfaceVariant) },
+        leadingIcon = { Icon(DsRoundedIcons.Search, contentDescription = null) },
         trailingIcon = if (value.isNotEmpty()) {
             {
                 IconButton(onClick = { onValueChange("") }, enabled = enabled) {
@@ -372,13 +466,17 @@ fun DsPillSearchField(
     onSearch: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val fill = containerColor
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val fill = if (focused) dsFocusedFieldFill(containerColor) else containerColor
+    val focusBorder = if (focused) dsKeyboardFocusBorder() else Color.Transparent
     val text = dsReadableForeground(fill, colors.onSurface)
     val muted = dsReadableForeground(fill, colors.onSurfaceVariant)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier,
+        interactionSource = interaction,
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = text),
         cursorBrush = SolidColor(text),
@@ -387,11 +485,11 @@ fun DsPillSearchField(
         decorationBox = { input ->
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape)
-                    .background(fill).padding(start = 12.dp, end = if (value.isBlank()) 12.dp else 2.dp),
+                    .background(fill).border(2.dp, focusBorder, CircleShape).padding(start = 12.dp, end = if (value.isBlank()) 12.dp else 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(DsRoundedIcons.Search, null, Modifier.size(22.dp), tint = muted)
+                Icon(DsRoundedIcons.Search, null, Modifier.size(22.dp), tint = if (focused) text else muted)
                 Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
                     if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = muted)
                     input()
@@ -428,14 +526,20 @@ fun DsCompactSearchField(
     cursorColor: Color = MaterialTheme.colorScheme.primary,
     textStyle: TextStyle = MaterialTheme.typography.bodySmall
 ) {
-    val readableText = dsReadableForeground(containerColor, textColor)
-    val readableMuted = dsReadableForeground(containerColor, mutedColor)
-    val readableCursor = dsReadableForeground(containerColor, cursorColor, 3f)
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val fill = if (focused) dsFocusedFieldFill(containerColor) else containerColor
+    val focusBorder = if (focused) dsKeyboardFocusBorder() else Color.Transparent
+    val shape = RoundedCornerShape(AntiGemDesign.radii.sm)
+    val readableText = dsReadableForeground(fill, textColor)
+    val readableMuted = dsReadableForeground(fill, mutedColor)
+    val readableCursor = dsReadableForeground(fill, cursorColor, 3f)
     Row(
         modifier = modifier
             .height(34.dp)
-            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
-            .background(containerColor)
+            .clip(shape)
+            .background(fill)
+            .border(2.dp, focusBorder, shape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -446,7 +550,7 @@ fun DsCompactSearchField(
     ) {
         Icon(
             DsRoundedIcons.Search, contentDescription = null,
-            tint = readableMuted, modifier = Modifier.size(16.dp)
+            tint = if (focused) readableText else readableMuted, modifier = Modifier.size(16.dp)
         )
         Spacer(Modifier.width(6.dp))
         BasicTextField(
@@ -456,6 +560,7 @@ fun DsCompactSearchField(
             singleLine = true,
             cursorBrush = SolidColor(readableCursor),
             modifier = Modifier.weight(1f).then(inputModifier),
+            interactionSource = interaction,
             decorationBox = { innerTextField ->
                 Box {
                     if (value.isEmpty()) {

@@ -6,12 +6,9 @@ import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigTarget
 import ai.antigem.data.context.GlobalContext
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -22,14 +19,11 @@ import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -145,95 +139,99 @@ fun ProjectContextSheet(
     val moreConfigsTitle = stringResource(R.string.project_context_more_configs)
     val insetSurfaceColor = dsGroupedCanvasColor()
 
-    DsContentDialog(
+    if (editing == null && editingProjectEntry == null) DsContentDialog(
+        title = titleText,
+        closeLabel = stringResource(R.string.accounts_ui_close),
         onDismiss = onDismiss,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
+        Surface(
+            shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+            color = insetSurfaceColor,
             modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(AntiGemDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+                .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                .clickable {
+                    clipboard.setText(AnnotatedString(cleanWorkspace))
+                    pathCopied = true
+                }
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = titleText,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = if (pathCopied) copiedLabel else cleanWorkspace,
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f, fill = false)
                 )
-                DsIconButton(
-                    icon = DsRoundedIcons.Close,
-                    label = stringResource(R.string.accounts_ui_close),
-                    onClick = onDismiss,
-                    modifier = Modifier.size(36.dp),
-                    iconSize = DsRoundedIcons.popoverSize
+                Icon(
+                    imageVector = if (pathCopied) DsRoundedIcons.Check else DsRoundedIcons.Copy,
+                    contentDescription = copyPathDesc,
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                color = insetSurfaceColor,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
-                    .clickable {
-                        clipboard.setText(AnnotatedString(cleanWorkspace))
-                        pathCopied = true
+        }
+        if (projectEntries.isNotEmpty()) {
+            DsSectionHeader(
+                title = "已保存的项目上下文（旧版）",
+                subtitle = "推荐优先维护下方工作区原生 AGENTS.md 指令文件"
+            )
+            DsSettingsGroup(projectEntries.size, containerColor = insetSurfaceColor) { index ->
+                val entry = projectEntries[index]
+                DsSettingsRow(
+                    title = entry.title.ifBlank { stringResource(R.string.agclio_chat_untitled) },
+                    subtitle = if (entry.everyMessage) stringResource(R.string.agclio_chat_every_message)
+                        else stringResource(R.string.agclio_chat_first_message),
+                    icon = DsRoundedIcons.Context,
+                    trailing = {
+                        DsSwitch(
+                            checked = entry.enabled,
+                            onCheckedChange = { GlobalContext.upsert(entry.copy(enabled = it)) }
+                        )
+                    },
+                    showChevron = true,
+                    onClick = { editingProjectEntry = entry }
+                )
+            }
+        }
+        DsSectionHeader(title = "工作区原生指令文件")
+        DsSettingsGroup(primaryFiles.size, containerColor = insetSurfaceColor) { index ->
+            val item = primaryFiles[index]
+            val status = statuses[item.kind]
+            DsSettingsRow(
+                title = item.fileName,
+                subtitle = item.agents,
+                icon = DsRoundedIcons.File,
+                trailing = status?.let { st ->
+                    {
+                        DsStatusPill(
+                            label = if (st.exists) {
+                                stringResource(R.string.project_context_configured_lines, st.lineCount)
+                            } else {
+                                notCreatedLabel
+                            },
+                            tone = if (st.exists) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
+                        )
                     }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = if (pathCopied) copiedLabel else cleanWorkspace,
-                        style = AntiGemDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Icon(
-                        imageVector = if (pathCopied) DsRoundedIcons.Check else DsRoundedIcons.Copy,
-                        contentDescription = copyPathDesc,
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            if (projectEntries.isNotEmpty()) {
-                DsSectionHeader(
-                    title = "已保存的项目上下文（旧版）",
-                    subtitle = "推荐优先维护下方工作区原生 AGENTS.md 指令文件"
-                )
-                DsSettingsGroup(projectEntries.size, containerColor = insetSurfaceColor) { index ->
-                    val entry = projectEntries[index]
-                    DsSettingsRow(
-                        title = entry.title.ifBlank { stringResource(R.string.agclio_chat_untitled) },
-                        subtitle = if (entry.everyMessage) stringResource(R.string.agclio_chat_every_message)
-                            else stringResource(R.string.agclio_chat_first_message),
-                        icon = DsRoundedIcons.Context,
-                        trailing = {
-                            DsSwitch(
-                                checked = entry.enabled,
-                                onCheckedChange = { GlobalContext.upsert(entry.copy(enabled = it)) }
-                            )
-                        },
-                        showChevron = true,
-                        onClick = { editingProjectEntry = entry }
-                    )
-                }
-            }
-            DsSectionHeader(title = "工作区原生指令文件")
-            DsSettingsGroup(primaryFiles.size, containerColor = insetSurfaceColor) { index ->
-                val item = primaryFiles[index]
+                },
+                showChevron = true,
+                onClick = { editing = item.fileName to AgyNativeConfigTarget(item.kind, workspace = workspace) }
+            )
+        }
+        DsDisclosureHeader(
+            title = moreConfigsTitle,
+            expanded = showMoreConfigs,
+            onToggle = { showMoreConfigs = !showMoreConfigs },
+            compact = true
+        )
+        DsExpandableContent(expanded = showMoreConfigs) {
+            DsSettingsGroup(extraFiles.size, containerColor = insetSurfaceColor) { index ->
+                val item = extraFiles[index]
                 val status = statuses[item.kind]
                 DsSettingsRow(
                     title = item.fileName,
@@ -254,37 +252,6 @@ fun ProjectContextSheet(
                     showChevron = true,
                     onClick = { editing = item.fileName to AgyNativeConfigTarget(item.kind, workspace = workspace) }
                 )
-            }
-            DsDisclosureHeader(
-                title = moreConfigsTitle,
-                expanded = showMoreConfigs,
-                onToggle = { showMoreConfigs = !showMoreConfigs },
-                compact = true
-            )
-            DsExpandableContent(expanded = showMoreConfigs) {
-                DsSettingsGroup(extraFiles.size, containerColor = insetSurfaceColor) { index ->
-                    val item = extraFiles[index]
-                    val status = statuses[item.kind]
-                    DsSettingsRow(
-                        title = item.fileName,
-                        subtitle = item.agents,
-                        icon = DsRoundedIcons.File,
-                        trailing = status?.let { st ->
-                            {
-                                DsStatusPill(
-                                    label = if (st.exists) {
-                                        stringResource(R.string.project_context_configured_lines, st.lineCount)
-                                    } else {
-                                        notCreatedLabel
-                                    },
-                                    tone = if (st.exists) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
-                                )
-                            }
-                        },
-                        showChevron = true,
-                        onClick = { editing = item.fileName to AgyNativeConfigTarget(item.kind, workspace = workspace) }
-                    )
-                }
             }
         }
     }

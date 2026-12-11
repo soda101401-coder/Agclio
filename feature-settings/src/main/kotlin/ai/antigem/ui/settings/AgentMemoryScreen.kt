@@ -39,7 +39,7 @@ import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.designsystem.DsContentSheet
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -692,48 +692,41 @@ private fun AgentMemoryScopedScreen(storageScope: String,
     if (showPreview) {
         val ctx = previewContext
         val error = previewError
-        DsContentDialog(onDismiss = { showPreview = false }) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
-            ) {
-                Text(stringResource(R.string.agent_memory_screen_preview_title), style = MaterialTheme.typography.titleLarge)
-                Column(
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
-                        .heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
-                ) {
+        DsContentSheet(
+            title = stringResource(R.string.agent_memory_screen_preview_title),
+            closeLabel = stringResource(R.string.accounts_ui_close),
+            onDismiss = { showPreview = false }
+        ) {
+            Text(
+                stringResource(R.string.agent_memory_screen_preview_scope),
+                style = AntiGemDesign.typography.rowSubtitle,
+                color = muted
+            )
+            when {
+                previewLoading -> DsLoadingRow(stringResource(R.string.agent_memory_screen_preview_loading))
+                error != null -> ErrorText(error)
+                ctx == null || ctx.text.isBlank() -> Text(
+                    stringResource(R.string.agent_memory_screen_preview_empty),
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = muted
+                )
+                else -> {
+                    val more = if (ctx.more > 0) {
+                        stringResource(R.string.agent_memory_screen_preview_more, ctx.more)
+                    } else ""
                     Text(
-                        stringResource(R.string.agent_memory_screen_preview_scope),
+                        stringResource(R.string.agent_memory_screen_preview_summary, ctx.always, ctx.listed, ctx.text.length, more),
                         style = AntiGemDesign.typography.rowSubtitle,
                         color = muted
                     )
-                    when {
-                        previewLoading -> DsLoadingRow(stringResource(R.string.agent_memory_screen_preview_loading))
-                        error != null -> ErrorText(error)
-                        ctx == null || ctx.text.isBlank() -> Text(
-                            stringResource(R.string.agent_memory_screen_preview_empty),
-                            style = AntiGemDesign.typography.rowSubtitle,
-                            color = muted
+                    DsGroupedCard(containerColor = ai.antigem.ui.designsystem.dsGroupedCanvasColor()) {
+                        Text(
+                            ctx.text,
+                            modifier = Modifier.padding(AntiGemDesign.spacing.md),
+                            style = AntiGemDesign.typography.codeBlock
                         )
-                        else -> {
-                            val more = if (ctx.more > 0) {
-                                stringResource(R.string.agent_memory_screen_preview_more, ctx.more)
-                            } else ""
-                            Text(
-                                stringResource(R.string.agent_memory_screen_preview_summary, ctx.always, ctx.listed, ctx.text.length, more),
-                                style = AntiGemDesign.typography.rowSubtitle,
-                                color = muted
-                            )
-                            Text(ctx.text, style = AntiGemDesign.typography.codeBlock)
-                        }
                     }
                 }
-                DsButton(
-                    text = stringResource(R.string.accounts_ui_close),
-                    onClick = { showPreview = false },
-                    modifier = Modifier.align(Alignment.End)
-                )
             }
         }
     }
