@@ -26,9 +26,9 @@ git fetch upstream --tags
 构建直接使用 `ANTIGEM_KEYSTORE` 指向的密钥文件；未设置时兼容仓库忽略的 `app/release.jks`。密钥别名默认 `antigem`，可用 `RELEASE_KEY_ALIAS` 指定，口令取自 `RELEASE_KEYSTORE_PASSWORD` / `RELEASE_KEY_PASSWORD`。
 请保留同一签名密钥以供后续构建，并妥善备份。Android 只允许同包名、同证书的 APK 原地升级；本地与 CI 构建须共享同一密钥，换一次密钥就意味着所有用户卸载重装。严禁将密钥文件、Base64 内容或口令提交到 Git、Issue 或发布附件。完整规则见 [`SIGNING.md`](SIGNING.md)。
 
-云端日常验证使用 `CI Verification`（`.github/workflows/ci-verify.yml`），完整 APK 使用 `Android ARM64 APK Build & Release`（`.github/workflows/android-apk.yml`），低频原生组件（PRoot、Crest、Termux JNI）由 `Native Executors & Rust JNI`（`.github/workflows/native-executors.yml`）独立构建与版本化锁定。
+云端日常验证使用 `CI Verification`（`.github/workflows/ci-verify.yml`），完整 APK 使用 `Android ARM64 APK Build & Release`（`.github/workflows/android-apk.yml`），低频原生组件（PRoot、Crest、Burrow、Termux JNI）由 `Native Executors & Rust JNI`（`.github/workflows/native-executors.yml`）独立构建与版本化锁定。
 
-ARM64 正式本地打包统一通过 `cargo xtask` 编排（源码位于 `native/xtask`）。两个自研 Rust 组件均继承根目录 `rust-toolchain.toml`（Rust 1.99.1），共享 `native/Cargo.lock` 和 `native/target`。低频原生组件（Crest、Termux JNI、PRoot）通过 `native/native-executors-lock.json` 与内容寻址指纹锁定，日常构建直接复用已校验的预编译包或缓存，仅在源码、补丁、ABI、`minSdk` 或工具链变化时重新构建。
+ARM64 正式本地打包统一通过 `cargo xtask` 编排（源码位于 `native/xtask`）。两个自研 Rust 组件均继承根目录 `rust-toolchain.toml`（Rust 1.99.1），共享 `native/Cargo.lock` 和 `native/target`。低频原生组件（Crest、Termux JNI、PRoot、Burrow）通过 `native/native-executors-lock.json` 与内容寻址指纹锁定，日常构建直接复用已校验的预编译包或缓存，仅在源码、补丁、ABI、`minSdk` 或工具链变化时重新构建。
 
 在支持锁定 NDK 的 Linux x86_64 宿主上，统一构建入口为：
 
@@ -50,7 +50,7 @@ cargo xtask apk --mode release-fast --rust-jni-dir /absolute/path/to/jniLibs --p
 
 - `AGCLIO_NATIVE_JOBS=2` 可限制 Cargo、Crest 和 PRoot 的编译并发；高性能 Linux 宿主可按内存提高。Gradle 默认 5 GiB 堆、Kotlin in-process、最多 4 个 worker，用户级 Gradle 属性可按实际内存覆盖。CI 当前 APK 构建限制为 2 workers 并关闭并行；根据同一 runner 的实测结果调整。
 - 可选 `AGCLIO_USE_SCCACHE=1`，要求宿主已安装 sccache；启用时关闭该 Rust 调用的增量编译模式。默认复用 Cargo 的本地 target，不自动安装 sccache。
-- 正式与调试 APK 共用 [原生输入工作流](../.github/workflows/native-executors.yml) 准备 Rust、Crest、PRoot、Termux JNI 产物，正式发布额外执行 Rust 单测和进程 smoke；源码、锁、相关构建器或锁定工具链身份变化才使相应缓存失效。正式构建与普通构建分别保存 Rust JNI 产物；精确命中时跳过 Android 交叉编译，正式宿主测试仍执行。Termux JNI 本地构建按源码、脚本、校验器与 NDK 工具链指纹复用未变化的产物，保留文件时间戳。命中仍校验来源、ELF 和 APK。
+- 正式与调试 APK 共用 [原生输入工作流](../.github/workflows/native-executors.yml) 准备 Rust、Crest、PRoot、Burrow、Termux JNI 产物，正式发布额外执行 Rust 单测和进程 smoke；源码、锁、相关构建器或锁定工具链身份变化才使相应缓存失效。正式构建与普通构建分别保存 Rust JNI 产物；精确命中时跳过 Android 交叉编译，正式宿主测试仍执行。Termux JNI 本地构建按源码、脚本、校验器与 NDK 工具链指纹复用未变化的产物，保留文件时间戳。命中仍校验来源、ELF 和 APK。
 - 本地脚本接受 `--max-workers=4`、`--offline`、`--profile`、`--[no-]configuration-cache`、`--[no-]build-cache`；只在依赖已齐备时使用离线模式。阶段日志分别记录签名前置检查、原生输入、Gradle 和产物验证。Changelog 和 Termux AM 资产复制任务允许 Gradle Build Cache 按真实输入复用；Debug 与 Release 共用同一份脚本和扩展文档生成资产。AM 自身仍由对应 variant 的 Gradle 增量构建负责（两个目标包名不同），原生输入和最终 APK 校验保持完整，Rust/PRoot APK 内容不再重复通过 unzip/cmp 比对。Gradle 任务图可先用 `./gradlew tasks --all` 检查，不触发完整 APK 构建。
 
 正式包加 `--release`。脚本也接受 `AGCLIO_RUST_JNI_DIR`，由构建宿主设置。脚本启动 Gradle 前检查原生输入及来源摘要，正式包复制前校验 APK 内实际 ELF、PRoot provenance/license、禁止 Go Bridge 资产；保留对应 PRoot 源码归档。直接 Gradle 打包须传 `-PrustRuntimeJniDir`、`-PprootProfile=enhanced`、`-PprootCandidateDir`、`-PprootProvenanceSha256`。Android APK 只支持 ARM64，PRoot 只接受锁定源码产物（enhanced 或供调试比较的 upstream）；Linux 服务的 x86_64 构建不受影响。所有静态校验不代表设备验收。
@@ -127,7 +127,7 @@ CI 使用[CI Verification](../.github/workflows/ci-verify.yml) 进行分阶段�
 
 - 使用现有版本目录与 Wrapper 统一版本；将真正重复的 Android Library、JVM、Compose 配置收敛为最小的 Gradle convention plugins 或等效公共配置，保留模块自身差异。优先采用惰性任务注册、精确输入输出和可缓存任务，避免新增重复构建编排。
 - 以 GitHub Actions runner 实际 CPU、内存为依据，实测 Kotlin Daemon/in-process、worker 数和 GC 后选型；不为手机建立编译参数体系。保留 Build Cache、Configuration Cache 和有效增量编译，日常不执行 clean。
-- 复用原生输入工作流、Rust Workspace 和 `cargo xtask apk` 共用入口。Rust、Crest、PRoot、Termux JNI 按各自产物的完整输入指纹复用，Kotlin/UI 修改不使未变化的原生组件重新编译。Rust 宿主测试与 Android 交叉编译按验证目的分别执行；正式发布继续执行必要的回归与产物完整性校验。Linux rootfs 与 CLI 独立更新。
+- 复用原生输入工作流、Rust Workspace 和 `cargo xtask apk` 共用入口。Rust、Crest、PRoot、Burrow、Termux JNI 按各自产物的完整输入指纹复用，Kotlin/UI 修改不使未变化的原生组件重新编译。Rust 宿主测试与 Android 交叉编译按验证目的分别执行；正式发布继续执行必要的回归与产物完整性校验。Linux rootfs 与 CLI 独立更新。
 - 缓存命中仍校验来源及兼容性；新仓库首次冷构建与同仓库热缓存构建分别统计。sccache 等辅助工具仅在实测有收益且不重复现有缓存能力时启用。
 
 ### 实施和验收
@@ -145,7 +145,7 @@ CI 使用[CI Verification](../.github/workflows/ci-verify.yml) 进行分阶段�
 
 GitHub Actions 收敛为 4 个工作流：
 1. `android-apk.yml`：ARM64 APK 构建与正式发布（支持 `signed-fast`、`signed-release`、`debug`、`isolated-preview` 与按需 `publish`）。
-2. `native-executors.yml`：Rust JNI 及解耦原生组件（PRoot、Crest、Termux JNI）独立构建、缓存与版本化预编译 Release 发布。
+2. `native-executors.yml`：Rust JNI 及解耦原生组件（PRoot、Crest、Burrow、Termux JNI）独立构建、缓存与版本化预编译 Release 发布。
 3. `linux-server.yml`：Linux x86_64 / aarch64 服务端产物构建与打包（调用 `cargo xtask linux-server`）。
 4. `ci-verify.yml`：工程验证（Kotlin 编译/单测、Rust Workspace 边界/单测/Android check、UI 设计系统回归）。
 

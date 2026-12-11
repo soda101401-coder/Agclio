@@ -83,7 +83,7 @@ git submodule update --init --depth 1 termux-am
 
 - `version.json` 的 `version_code` 单调递增，`release_tag` 与 `v<version_name>-zh-cn.<序号>` 格式对应；应用内更新读取该文件的 changelog。
 - 正式发布走 `Android ARM64 APK Build & Release`（`.github/workflows/android-apk.yml`），需填写发布开关；标签重复会被拒绝。
-- 低频原生组件（PRoot、Crest、Termux JNI）由 `Native Executors & Rust JNI`（`.github/workflows/native-executors.yml`）构建并按指纹锁定；Linux 服务器产物由 `.github/workflows/linux-server.yml` 独立构建，不复用 Android ELF。
+- 低频原生组件（PRoot、Crest、Burrow、Termux JNI）由 `Native Executors & Rust JNI`（`.github/workflows/native-executors.yml`）构建并按指纹锁定；Linux 服务器产物由 `.github/workflows/linux-server.yml` 独立构建，不复用 Android ELF。
 - APK 必须使用同一签名密钥以保证原地升级，密钥保存在仓库外，规则见 [SIGNING.md](SIGNING.md)。
 - 正式发布须获得用户授权，并通过实际构建、签名与功能回归验证。
 
