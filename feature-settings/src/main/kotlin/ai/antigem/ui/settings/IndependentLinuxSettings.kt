@@ -368,7 +368,15 @@ private fun IndependentLinuxDetail(
                                     pendingForceExecutor = choice
                                 }
                                 catch (failure: Exception) {
-                                    executorError = executorFailureMessage(failure)
+                                    val needsMigration = failure is IllegalArgumentException &&
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, choice)
+                                        }
+                                    if (needsMigration) {
+                                        pendingMigrateExecutor = choice
+                                    } else {
+                                        executorError = executorFailureMessage(failure)
+                                    }
                                     refresh++
                                 }
                                 finally { savingExecutor = false }
@@ -581,7 +589,15 @@ private fun IndependentLinuxDetail(
                             executorError = executorFailureMessage(busyFailure)
                             refresh++
                         } catch (failure: Exception) {
-                            executorError = executorFailureMessage(failure)
+                            val needsMigration = failure is IllegalArgumentException &&
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    LinuxEnvironmentManager.requiresHardlinkMigration(context, selected, targetChoice)
+                                }
+                            if (needsMigration) {
+                                pendingMigrateExecutor = targetChoice
+                            } else {
+                                executorError = executorFailureMessage(failure)
+                            }
                             refresh++
                         } finally {
                             savingExecutor = false
