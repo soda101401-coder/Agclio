@@ -1324,6 +1324,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private suspend fun nativeAccountOperation(runtime: RuntimeEnvironment, provider: AcpProvider,
         selection: String, action: String, applyPermissionMode: Boolean = true,
         authMethod: String = "oauth-personal",
+        onAuthUrl: (String) -> Unit = {},
         onDiagnostic: (String) -> Unit = {}): JsonObject {
         val transport = launch(runtime, provider, selection, applyPermissionMode = applyPermissionMode,
             accountMutation = action == "login" || action == "logout")
@@ -1334,6 +1335,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 val method = envelope.str("method")
                 if (method == "auth/status_update" || method == "_auth/status_update") {
                     envelope.obj("params")?.let { pushedAuthStatus = it }
+                }
+                if (action == "login") {
+                    extractSignInUrlFromJson(envelope)?.let(onAuthUrl)
                 }
             },
             onPermission = { permissionResult(null) },
@@ -1353,6 +1357,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 else -> null
             }
             if (action == "login") {
+                authRpcResult?.let(::extractSignInUrlFromJson)?.let(onAuthUrl)
                 val authObj = authRpcResult as? JsonObject
                 if (authObj?.get("success") == JsonPrimitive(false)) {
                     val detail = authObj.str("message")
@@ -1544,16 +1549,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         )
     }
 
-    private fun extractSignInUrl(line: String): String? {
-        val pattern = Regex("""https?://[^\s"'<>\u001b\])}]+""")
-        return pattern.findAll(line).map { it.value.trimEnd('.', ',', ';') }.firstOrNull { url ->
-            val uri = runCatching { java.net.URI(url) }.getOrNull()
-            val scheme = uri?.scheme
-            val host = uri?.host
-            uri != null && uri.userInfo == null && !host.isNullOrBlank() &&
-                (scheme == "https" || (scheme == "http" && host in setOf("127.0.0.1", "localhost")))
-        }
-    }
+    private fun extractSignInUrl(line: String): String? = extractAcpSignInUrl(line)
+
+    private fun extractSignInUrlFromJson(element: JsonElement): String? = extractAcpSignInUrl(element)
 
     private suspend fun resolveCliFallback(
         runtime: RuntimeEnvironment,
@@ -1601,7 +1599,17 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     ): Probe = withContext(Dispatchers.IO) {
         val runtime = RuntimeEnvironments.current(app)
         executionUnavailable(runtime)?.let { error(it) }
+        val urlLock = Any()
         var lastUrl: String? = null
+        fun emitUrl(url: String) {
+            val shouldEmit = synchronized(urlLock) {
+                if (url != lastUrl) {
+                    lastUrl = url
+                    true
+                } else false
+            }
+            if (shouldEmit) onAuthUrl(url)
+        }
         val result = nativeAccountOperation(
             runtime = runtime,
             provider = provider,
@@ -1609,13 +1617,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             action = "login",
             applyPermissionMode = false,
             authMethod = methodId,
+            onAuthUrl = ::emitUrl,
         ) { line ->
-            extractSignInUrl(line)?.let { url ->
-                if (url != lastUrl) {
-                    lastUrl = url
-                    onAuthUrl(url)
-                }
-            }
+            extractSignInUrl(line)?.let(::emitUrl)
         }
         val fallback = resolveCliFallback(runtime, provider, result)
         cacheProbe(runtime.id, provider.id, parseProbeResult(result, fallback))
@@ -3915,5 +3919,58 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             if (isEmpty()) this else transform(last()).let { next ->
                 if (next == last()) this else toMutableList().apply { this[lastIndex] = next }
             }
+    }
+}
+
+private val ACP_AUTH_URL_KEYS = listOf(
+    "authUrl",
+    "auth_url",
+    "loginUrl",
+    "login_url",
+    "authorizeUrl",
+    "authorize_url",
+    "verificationUriComplete",
+    "verification_uri_complete",
+    "verificationUri",
+    "verification_uri",
+    "url",
+    "uri",
+    "link",
+)
+
+internal fun extractAcpSignInUrl(line: String): String? {
+    val pattern = Regex("""https?://[^\s"'<>\u001b\])}]+""")
+    return pattern.findAll(line).map { it.value.trimEnd('.', ',', ';') }.firstOrNull { url ->
+        val uri = runCatching { java.net.URI(url) }.getOrNull()
+        val scheme = uri?.scheme
+        val host = uri?.host
+        uri != null && uri.userInfo == null && !host.isNullOrBlank() &&
+            (scheme == "https" || (scheme == "http" && host in setOf("127.0.0.1", "localhost")))
+    }
+}
+
+internal fun extractAcpSignInUrl(element: JsonElement, depth: Int = 0): String? {
+    if (depth > 8) return null
+    return when (element) {
+        is JsonPrimitive -> if (element.isString) extractAcpSignInUrl(element.content) else null
+        is JsonObject -> {
+            for (key in ACP_AUTH_URL_KEYS) {
+                element[key]?.let { value ->
+                    extractAcpSignInUrl(value, depth + 1)?.let { return it }
+                }
+            }
+            for ((key, value) in element) {
+                if (key == "jsonrpc" || key == "method" || key == "id" || key in ACP_AUTH_URL_KEYS) continue
+                extractAcpSignInUrl(value, depth + 1)?.let { return it }
+            }
+            null
+        }
+        is JsonArray -> {
+            for (item in element) {
+                extractAcpSignInUrl(item, depth + 1)?.let { return it }
+            }
+            null
+        }
+        else -> null
     }
 }

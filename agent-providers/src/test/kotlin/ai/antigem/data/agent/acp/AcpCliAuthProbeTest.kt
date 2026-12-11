@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.acp
 
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -91,5 +92,36 @@ class AcpCliAuthProbeTest {
                 resolvedBin = "/usr/bin/codebuddy",
             ),
         )
+    }
+
+    @Test
+    fun `extractAcpSignInUrl extracts oauth url from async json-rpc notification payloads`() {
+        val payload = Json.parseToJsonElement(
+            """
+            {
+              "jsonrpc": "2.0",
+              "method": "auth/url",
+              "params": {
+                "authUrl": "https://copilot.tencent.com/login?state=abc123&callback=http%3A%2F%2F127.0.0.1%3A9000",
+                "message": "Open browser to complete sign in"
+              }
+            }
+            """.trimIndent(),
+        )
+        assertEquals(
+            "https://copilot.tencent.com/login?state=abc123&callback=http%3A%2F%2F127.0.0.1%3A9000",
+            extractAcpSignInUrl(payload),
+        )
+
+        val nested = Json.parseToJsonElement(
+            """{"params":{"data":{"verificationUriComplete":"https://auth.example.com/device?code=XYZ"}}}""",
+        )
+        assertEquals(
+            "https://auth.example.com/device?code=XYZ",
+            extractAcpSignInUrl(nested),
+        )
+
+        val noUrl = Json.parseToJsonElement("""{"jsonrpc":"2.0","method":"auth/status_update","params":{"state":"pending"}}""")
+        assertNull(extractAcpSignInUrl(noUrl))
     }
 }

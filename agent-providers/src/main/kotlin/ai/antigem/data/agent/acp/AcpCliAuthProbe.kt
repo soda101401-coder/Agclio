@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.acp
 
+import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
@@ -61,29 +62,44 @@ internal object AcpCliAuthProbe {
         mergedEnv: Map<String, String>,
         context: Context? = null,
     ): CliAuthStatus? = withContext(Dispatchers.IO) {
+        val effectiveEnv = if (context != null) {
+            runCatching { AgentPersistentStorage.guestAgentEnvironment(context, runtime) }
+                .getOrDefault(emptyMap()) + mergedEnv
+        } else {
+            mergedEnv
+        }
         val family = identifyCli(provider)
         if (family == null) {
-            val hasEnvKey = mergedEnv.entries.any { (k, v) ->
+            val hasEnvKey = effectiveEnv.entries.any { (k, v) ->
                 v.isNotBlank() && (k.endsWith("_API_KEY") || k.endsWith("_AUTH_TOKEN"))
             }
             return@withContext if (hasEnvKey) CliAuthStatus("authenticated", "环境变量 API Key") else null
         }
 
-        envKeyStatus(family, mergedEnv)?.let { return@withContext it }
+        envKeyStatus(family, effectiveEnv)?.let { return@withContext it }
 
         if (context != null) {
-            probeHostFiles(context, runtime, family, mergedEnv)?.let { return@withContext it }
+            probeHostFiles(context, runtime, family, effectiveEnv)?.let { return@withContext it }
         }
 
         val checkCmd = when (family) {
             CliFamily.CODEBUDDY -> {
-                val customDir = mergedEnv["CODEBUDDY_CONFIG_DIR"]?.takeIf { it.isNotBlank() }
-                val baseExpr = if (customDir != null) shellQuote(customDir) else "\"\$HOME/.codebuddy\""
+                val customDir = effectiveEnv["CODEBUDDY_CONFIG_DIR"]?.takeIf { it.isNotBlank() }
+                val dirsExpr = if (customDir != null) {
+                    "${shellQuote(customDir)} \"\$HOME/.codebuddy\""
+                } else {
+                    "\"\$HOME/.codebuddy\""
+                }
                 """
-                dir=$baseExpr
-                if [ -d "${'$'}dir/auth" ] && [ -n "${'$'}(ls -A "${'$'}dir/auth" 2>/dev/null)" ]; then
-                  echo "AUTH:CodeBuddy 本地账号"
-                elif [ -s "${'$'}dir/auth.json" ] || [ -s "${'$'}dir/credentials.json" ]; then
+                found=0
+                for dir in $dirsExpr; do
+                  if [ -d "${'$'}dir/auth" ] && [ -n "${'$'}(ls -A "${'$'}dir/auth" 2>/dev/null)" ]; then
+                    found=1; break
+                  elif [ -s "${'$'}dir/auth.json" ] || [ -s "${'$'}dir/credentials.json" ] || [ -s "${'$'}dir/.credentials.json" ] || [ -s "${'$'}dir/oauth.json" ] || [ -s "${'$'}dir/token.json" ]; then
+                    found=1; break
+                  fi
+                done
+                if [ "${'$'}found" -eq 1 ]; then
                   echo "AUTH:CodeBuddy 本地账号"
                 else
                   echo "UNAUTH"
@@ -91,7 +107,7 @@ internal object AcpCliAuthProbe {
                 """.trimIndent()
             }
             CliFamily.DEEPSEEK -> {
-                val customHome = mergedEnv["DSH_HOME"]?.takeIf { it.isNotBlank() }
+                val customHome = effectiveEnv["DSH_HOME"]?.takeIf { it.isNotBlank() }
                 val fileExpr = if (customHome != null) "${shellQuote(customHome)}/.credentials.yaml" else "\"\$HOME/.dsh/.credentials.yaml\""
                 """
                 cred=$fileExpr
@@ -103,7 +119,7 @@ internal object AcpCliAuthProbe {
                 """.trimIndent()
             }
             CliFamily.CLAUDE -> {
-                val customDir = mergedEnv["CLAUDE_CONFIG_DIR"]?.takeIf { it.isNotBlank() }
+                val customDir = effectiveEnv["CLAUDE_CONFIG_DIR"]?.takeIf { it.isNotBlank() }
                 val baseExpr = if (customDir != null) shellQuote(customDir) else "\"\$HOME/.claude\""
                 """
                 dir=$baseExpr
@@ -122,7 +138,7 @@ internal object AcpCliAuthProbe {
                 fi
             """.trimIndent()
             CliFamily.CODEX -> {
-                val customHome = mergedEnv["CODEX_HOME"]?.takeIf { it.isNotBlank() }
+                val customHome = effectiveEnv["CODEX_HOME"]?.takeIf { it.isNotBlank() }
                 val baseExpr = if (customHome != null) shellQuote(customHome) else "\"\$HOME/.codex\""
                 """
                 dir=$baseExpr
@@ -179,7 +195,7 @@ internal object AcpCliAuthProbe {
                 command = checkCmd,
                 timeoutSeconds = 5,
                 workingDir = runtime.homePath,
-                customEnv = mergedEnv,
+                customEnv = effectiveEnv,
             )
         }.getOrNull() ?: return@withContext null
 
@@ -245,36 +261,47 @@ internal object AcpCliAuthProbe {
             }
         }
 
+        fun candidateBases(customDir: String?, defaultRel: String): List<String> =
+            listOf(resolveGuest(customDir, defaultRel), "$homeGuest/$defaultRel").distinct()
+
         return when (family) {
             CliFamily.CODEBUDDY -> {
-                val base = resolveGuest(mergedEnv["CODEBUDDY_CONFIG_DIR"], ".codebuddy")
-                val authDir = hostFile(context, runtime, "$base/auth")
-                val hasAuthDir = authDir != null && authDir.isDirectory &&
-                    (authDir.listFiles()?.isNotEmpty() == true)
-                val hasAuthFile = nonEmptyFile(hostFile(context, runtime, "$base/auth.json")) ||
-                    nonEmptyFile(hostFile(context, runtime, "$base/credentials.json")) ||
-                    nonEmptyFile(hostFile(context, runtime, "$base/.credentials.json"))
-                val hasCustomModels = fileMatches(
-                    hostFile(context, runtime, "$base/models.json"),
-                    Regex("\"(apiKey|models)\"\\s*:"),
-                )
+                val bases = candidateBases(mergedEnv["CODEBUDDY_CONFIG_DIR"], ".codebuddy")
+                val hasAccountCreds = bases.any { base ->
+                    val authDir = hostFile(context, runtime, "$base/auth")
+                    val hasAuthDir = authDir != null && authDir.isDirectory &&
+                        (authDir.listFiles()?.isNotEmpty() == true)
+                    val hasAuthFile = nonEmptyFile(hostFile(context, runtime, "$base/auth.json")) ||
+                        nonEmptyFile(hostFile(context, runtime, "$base/credentials.json")) ||
+                        nonEmptyFile(hostFile(context, runtime, "$base/.credentials.json")) ||
+                        nonEmptyFile(hostFile(context, runtime, "$base/oauth.json")) ||
+                        nonEmptyFile(hostFile(context, runtime, "$base/token.json"))
+                    hasAuthDir || hasAuthFile
+                }
+                val hasCustomModels = !hasAccountCreds && bases.any { base ->
+                    fileMatches(
+                        hostFile(context, runtime, "$base/models.json"),
+                        Regex("\"(apiKey|models)\"\\s*:"),
+                    )
+                }
                 when {
-                    hasAuthDir || hasAuthFile -> CliAuthStatus("authenticated", "CodeBuddy 本地账号")
+                    hasAccountCreds -> CliAuthStatus("authenticated", "CodeBuddy 本地账号")
                     hasCustomModels -> CliAuthStatus("authenticated", "CodeBuddy 自定义模型")
                     else -> CliAuthStatus("unauthenticated", null)
                 }
             }
             CliFamily.DEEPSEEK -> {
-                val base = resolveGuest(mergedEnv["DSH_HOME"], ".dsh")
-                val cred = hostFile(context, runtime, "$base/.credentials.yaml")
-                val hasCred = fileMatches(cred, Regex("(?m)^\\s*[^#\\s]+:\\s*\\S+"))
+                val hasCred = candidateBases(mergedEnv["DSH_HOME"], ".dsh").any { base ->
+                    fileMatches(hostFile(context, runtime, "$base/.credentials.yaml"), Regex("(?m)^\\s*[^#\\s]+:\\s*\\S+"))
+                }
                 if (hasCred) CliAuthStatus("authenticated", "DSH 凭据")
                 else CliAuthStatus("unauthenticated", null)
             }
             CliFamily.CLAUDE -> {
-                val base = resolveGuest(mergedEnv["CLAUDE_CONFIG_DIR"], ".claude")
-                val cred = hostFile(context, runtime, "$base/.credentials.json")
-                if (fileMatches(cred, Regex("accessToken|oauth"))) CliAuthStatus("authenticated", "Claude 账号")
+                val hasCred = candidateBases(mergedEnv["CLAUDE_CONFIG_DIR"], ".claude").any { base ->
+                    fileMatches(hostFile(context, runtime, "$base/.credentials.json"), Regex("accessToken|oauth"))
+                }
+                if (hasCred) CliAuthStatus("authenticated", "Claude 账号")
                 else CliAuthStatus("unauthenticated", null)
             }
             CliFamily.GEMINI -> {
@@ -283,9 +310,10 @@ internal object AcpCliAuthProbe {
                 else CliAuthStatus("unauthenticated", null)
             }
             CliFamily.CODEX -> {
-                val base = resolveGuest(mergedEnv["CODEX_HOME"], ".codex")
-                val cred = hostFile(context, runtime, "$base/auth.json")
-                if (fileMatches(cred, Regex("tokens|OPENAI_API_KEY|access_token"))) CliAuthStatus("authenticated", "Codex 账号")
+                val hasCred = candidateBases(mergedEnv["CODEX_HOME"], ".codex").any { base ->
+                    fileMatches(hostFile(context, runtime, "$base/auth.json"), Regex("tokens|OPENAI_API_KEY|access_token"))
+                }
+                if (hasCred) CliAuthStatus("authenticated", "Codex 账号")
                 else CliAuthStatus("unauthenticated", null)
             }
             CliFamily.QWEN -> {
@@ -299,9 +327,10 @@ internal object AcpCliAuthProbe {
                 else CliAuthStatus("unauthenticated", null)
             }
             CliFamily.OPENCODE -> {
-                val xdg = resolveGuest(mergedEnv["XDG_DATA_HOME"], ".local/share")
-                val cred = hostFile(context, runtime, "$xdg/opencode/auth.json")
-                if (fileMatches(cred, Regex("\"key\"|\"access\"|\"refresh\""))) CliAuthStatus("authenticated", "OpenCode 本地凭据")
+                val hasCred = candidateBases(mergedEnv["XDG_DATA_HOME"], ".local/share").any { xdg ->
+                    fileMatches(hostFile(context, runtime, "$xdg/opencode/auth.json"), Regex("\"key\"|\"access\"|\"refresh\""))
+                }
+                if (hasCred) CliAuthStatus("authenticated", "OpenCode 本地凭据")
                 else CliAuthStatus("unauthenticated", null)
             }
             CliFamily.COPILOT -> {

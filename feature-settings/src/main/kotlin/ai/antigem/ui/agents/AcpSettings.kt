@@ -1363,7 +1363,9 @@ private fun AcpAccountDialog(
         val selected = RuntimeEnvironments.current(context)
         val cmd = backend.buildTerminalLoginCommand(selected, provider, method)
         val sessionId = "acp-login-${provider.id}-${UUID.randomUUID()}"
-        val workdir = provider.directory.takeIf { it.startsWith("/") } ?: selected.homePath
+        val workdir = provider.directory.takeIf { it.startsWith("/") }
+            ?: selected.projectsPath.takeIf { it.startsWith("/") }
+            ?: selected.homePath
         terminal = LocalTerminalManager.openDedicatedSession(
             context = context.applicationContext,
             id = sessionId,
@@ -1436,13 +1438,29 @@ private fun AcpAccountDialog(
             if (busy) {
                 DsLoadingRow(busyLabel)
                 if (signingIn && loginUrl != null) {
-                    DsButton(
-                        text = "打开浏览器授权页面",
-                        kind = DsButtonKind.SECONDARY,
-                        minHeight = 34.dp,
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        onClick = { loginUrl?.let { openAgentSignInBrowser(context, it) } }
-                    )
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        DsButton(
+                            text = "打开浏览器授权页面",
+                            kind = DsButtonKind.SECONDARY,
+                            minHeight = 34.dp,
+                            modifier = Modifier.weight(1f),
+                            onClick = { loginUrl?.let { openAgentSignInBrowser(context, it) } }
+                        )
+                        DsButton(
+                            text = "复制链接",
+                            kind = DsButtonKind.TEXT,
+                            minHeight = 34.dp,
+                            onClick = {
+                                loginUrl?.let { url ->
+                                    context.getSystemService(android.content.ClipboardManager::class.java)
+                                        ?.setPrimaryClip(android.content.ClipData.newPlainText("ACP login URL", url))
+                                }
+                            }
+                        )
+                    }
                 }
                 DsButton(
                     text = "取消",
