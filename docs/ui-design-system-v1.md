@@ -200,7 +200,7 @@ AppMotion.Durations：刷新 800ms/圈，状态圆点 850ms/单程（完整呼�
 | M19 | 确定进度（横条、圆环） | DsProgress / DsProgressRing；上下文胶囊轮廓保留专用几何 | [进度规范](#横向进度与确定进度圆环已确认)：平滑追随真实进度 |
 | M20 | 骨架屏 | dsSkeletonBrush / DsSkeletonLine | [骨架屏](#骨架屏已确认)：同区域共享流光与时钟 |
 
-### 4. 专用动效（7 类）及原生边界
+### 4. 专用动效（8 类）及原生边界
 
 | 编号 | 用途 | 归属与行为 |
 | --- | --- | --- |
@@ -211,6 +211,7 @@ AppMotion.Durations：刷新 800ms/圈，状态圆点 850ms/单程（完整呼�
 | S05 | 悬浮导航拖动与吸附 | FloatingSwitcherWidget；跟手移动、吸附与取消 |
 | S06 | 消息右滑引用 | ChatGestures；真实拖动、阈值触感、弹性归位 |
 | S07 | 消息侧边定位器 | 聊天手势导航；滚动显隐、拖动预览（固定宽度、顶部锚定、FAST 高度过渡、文字即时更新）、稳定节点跳转 |
+| S08 | 聊天顶部环境光 | `rememberDsAmbientGlow` / `AppMotion.Durations.TOP_AMBIENT_GLOW_CYCLE`；品牌主光与暖灰辅光双椭圆弥散，AGSL 连续衰减及静态微量抖色，18 秒往复；空白页和执行中流动，阅读时停在当前相位，减少动效时静态；不改变顶栏布局与手势联动 |
 
 普通开关、滑杆、单选、输入焦点、键盘、ModalBottomSheet、AlertDialog、SnackbarHost、下拉刷新、媒体/编辑器/终端保留原生交互和无障碍机制。崩溃页吉祥物保留专用绘制，使用 AppMotion.Durations.CRASH_*。
 
