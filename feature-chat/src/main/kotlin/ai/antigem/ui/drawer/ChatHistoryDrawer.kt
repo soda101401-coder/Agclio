@@ -5,6 +5,10 @@ import ai.antigem.navigation.rememberAppPredictiveBackProgress
 import androidx.activity.compose.BackHandler
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsEdge
+import ai.antigem.ui.designsystem.DsMaterialHost
+import ai.antigem.ui.designsystem.dsEdgeMaterial
+import ai.antigem.ui.designsystem.dsMaterialSource
 
 import ai.antigem.theme.AppColors
 
@@ -630,20 +634,18 @@ fun ChatHistoryDrawer(
         drawerShape = RectangleShape,
         drawerContainerColor = canvas,
         drawerContentColor = colors.onBackground,
-        drawerTonalElevation = 0.dp
+        drawerTonalElevation = 0.dp,
+        windowInsets = DrawerDefaults.windowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
     ) {
         MaterialTheme(colorScheme = colors) {
+        DsMaterialHost {
         Box(Modifier.fillMaxSize().imePadding()) {
+            val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val topEdgeHeight = statusBarTop + 18.dp
+            val topSolidFraction = if (statusBarTop > 0.dp) {
+                (statusBarTop / topEdgeHeight).coerceIn(0.4f, 0.85f)
+            } else 0f
             val bottomFadeHeight = 144.dp
-            val bottomFade = remember(canvas) {
-                Brush.verticalGradient(
-                    0f to canvas.copy(alpha = 0f),
-                    0.25f to canvas.copy(alpha = 0.10f),
-                    0.50f to canvas.copy(alpha = 0.48f),
-                    0.75f to canvas.copy(alpha = 0.88f),
-                    1f to canvas
-                )
-            }
             val isEngineConnecting = agyEnabled && (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.STARTING ||
                     systemConnectionState.status == ai.antigem.data.remote.SystemStatus.ACQUIRING_CSRF ||
                     (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.OFFLINE && isInitialGracePeriod)) && conversations.isEmpty()
@@ -661,8 +663,8 @@ fun ChatHistoryDrawer(
             }
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(bottom = bottomFadeHeight),
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)
+                contentPadding = PaddingValues(top = statusBarTop, bottom = bottomFadeHeight),
+                modifier = Modifier.fillMaxSize().dsMaterialSource(isOpen).padding(horizontal = 16.dp)
             ) {
                 item("history-intro") {
                     val reducedMotion = AntiGemDesign.reducedMotion
@@ -1230,13 +1232,28 @@ fun ChatHistoryDrawer(
                     }
                 }
             }
-            // The list scrolls behind a non-interactive, full-width edge fade.
-            // Its end padding keeps the last row readable above the floating actions.
+            // Top & bottom edge materials share the unified DsMaterial settings-driven blur/fade.
+            Box(
+                Modifier.align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(topEdgeHeight)
+                    .dsEdgeMaterial(
+                        base = canvas,
+                        edge = DsEdge.Top,
+                        backdrop = isOpen,
+                        solidFraction = topSolidFraction
+                    )
+            )
             Box(
                 Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .height(bottomFadeHeight)
-                    .background(bottomFade)
+                    .dsEdgeMaterial(
+                        base = canvas,
+                        edge = DsEdge.Bottom,
+                        backdrop = isOpen,
+                        solidFraction = 0.28f
+                    )
             )
             DsCircleIconButton(
                 icon = DsRoundedIcons.Settings,
@@ -1283,6 +1300,7 @@ fun ChatHistoryDrawer(
                     onDismiss = { advancedQuery = null }
                 )
             }
+        }
         }
     }
     }

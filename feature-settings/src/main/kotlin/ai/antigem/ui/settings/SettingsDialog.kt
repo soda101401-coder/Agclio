@@ -19,6 +19,10 @@ import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.designsystem.DsEdge
+import ai.antigem.ui.designsystem.DsMaterialHost
+import ai.antigem.ui.designsystem.dsEdgeMaterial
+import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.annotation.StringRes
 import ai.antigem.navigation.AppPageNavDisplay
@@ -34,6 +38,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -351,6 +356,7 @@ fun SettingsDialog(
                         )
                     }
     
+                    DsMaterialHost {
                     Box(Modifier.fillMaxWidth().weight(1f)) {
                     // pages that use the Termux environment's tools: a notice while the Ubuntu chroot runs this phone
                     val termuxOnly = section in TERMUX_ONLY_SECTIONS && chrootRunsPhone()
@@ -380,13 +386,15 @@ fun SettingsDialog(
                             }
                         )
 
-                        SettingsSection.MAIN -> MainSettingsMenuScreen(
-                            authPrefs = authPreferences,
-                            cardBg = cardBg,
-                            scrollState = mainMenuScrollState,
-                            enabledAgents = enabledAgents,
-                            onNavigate = { currentSection = it }
-                        )
+                        SettingsSection.MAIN -> Box(Modifier.fillMaxSize().dsMaterialSource(isActive)) {
+                            MainSettingsMenuScreen(
+                                authPrefs = authPreferences,
+                                cardBg = cardBg,
+                                scrollState = mainMenuScrollState,
+                                enabledAgents = enabledAgents,
+                                onNavigate = { currentSection = it }
+                            )
+                        }
 
                         SettingsSection.PASEO -> if (paseo != null) {
                             PaseoSettingsScreen(paseo)
@@ -758,6 +766,20 @@ fun SettingsDialog(
                         )
 
                         SettingsSection.ABOUT -> AboutSubScreen(cardBg = cardBg)
+                    }
+                        if (isRoot) {
+                            Box(
+                                Modifier.align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(22.dp)
+                                    .dsEdgeMaterial(
+                                        base = canvasBg,
+                                        edge = DsEdge.Top,
+                                        backdrop = isActive,
+                                        solidFraction = 0f
+                                    )
+                            )
+                        }
                     }
                     }
                 }

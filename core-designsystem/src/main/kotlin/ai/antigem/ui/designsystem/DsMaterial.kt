@@ -100,21 +100,91 @@ fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color): Modifier {
     )
 }
 
-/** A single masked backdrop for a separated header. Keep all controls outside its source.
- * In standard mode the same gradient uses the canvas color without capturing any content.
+enum class DsEdge { Top, Bottom }
+
+/** Shared masked edge backdrop (top or bottom) driven by [ThemeManager] glass/blur settings.
+ * Keep floating controls outside the captured [dsMaterialSource].
+ * In standard mode the same gradient uses [base] without capturing any content.
  */
 @Composable
-fun Modifier.dsTopEdgeMaterial(base: Color, backdrop: Boolean): Modifier {
+fun Modifier.dsEdgeMaterial(
+    base: Color,
+    edge: DsEdge = DsEdge.Top,
+    backdrop: Boolean = true,
+    solidFraction: Float = 0.72f
+): Modifier {
     val state = LocalMaterialBackdrop.current
     val glass = backdrop && ThemeManager.frostedGlassEnabled && state != null
-    val fade = remember(base) {
-        Brush.verticalGradient(0f to base, 0.72f to base, 1f to base.copy(alpha = 0f))
+    val clampedSolid = solidFraction.coerceIn(0f, 0.95f)
+    val fade = remember(base, edge, clampedSolid) {
+        when (edge) {
+            DsEdge.Top -> if (clampedSolid > 0f) {
+                Brush.verticalGradient(0f to base, clampedSolid to base, 1f to base.copy(alpha = 0f))
+            } else {
+                Brush.verticalGradient(
+                    0f to base,
+                    0.35f to base.copy(alpha = 0.72f),
+                    0.70f to base.copy(alpha = 0.24f),
+                    1f to base.copy(alpha = 0f)
+                )
+            }
+            DsEdge.Bottom -> {
+                val solidStart = (1f - clampedSolid).coerceIn(0.05f, 1f)
+                if (clampedSolid > 0f) {
+                    Brush.verticalGradient(
+                        0f to base.copy(alpha = 0f),
+                        solidStart * 0.45f to base.copy(alpha = 0.24f),
+                        solidStart to base,
+                        1f to base
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        0f to base.copy(alpha = 0f),
+                        0.30f to base.copy(alpha = 0.24f),
+                        0.65f to base.copy(alpha = 0.72f),
+                        1f to base
+                    )
+                }
+            }
+        }
     }
     if (!glass || state == null) return background(fade)
     val radius = ThemeManager.glassBlurRadius.dp
     val tintAlpha = dsMaterialCardColor(base).alpha
     val useProgressive = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
-    val style = remember(base, radius, tintAlpha, useProgressive) {
+    val maskBrush = remember(edge, clampedSolid) {
+        when (edge) {
+            DsEdge.Top -> if (clampedSolid > 0f) {
+                Brush.verticalGradient(0f to Color.Black, clampedSolid to Color.Black, 1f to Color.Transparent)
+            } else {
+                Brush.verticalGradient(
+                    0f to Color.Black,
+                    0.35f to Color.Black.copy(alpha = 0.72f),
+                    0.70f to Color.Black.copy(alpha = 0.24f),
+                    1f to Color.Transparent
+                )
+            }
+            DsEdge.Bottom -> {
+                val solidStart = (1f - clampedSolid).coerceIn(0.05f, 1f)
+                if (clampedSolid > 0f) {
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        solidStart * 0.45f to Color.Black.copy(alpha = 0.24f),
+                        solidStart to Color.Black,
+                        1f to Color.Black
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.30f to Color.Black.copy(alpha = 0.24f),
+                        0.65f to Color.Black.copy(alpha = 0.72f),
+                        1f to Color.Black
+                    )
+                }
+            }
+        }
+    }
+    val style = remember(base, radius, tintAlpha, useProgressive, edge, maskBrush) {
         HazeBlurStyle {
             backgroundColor(base.copy(alpha = 1f))
             colorEffects(listOf(HazeColorEffect.tint(base.copy(alpha = tintAlpha))))
@@ -123,12 +193,12 @@ fun Modifier.dsTopEdgeMaterial(base: Color, backdrop: Boolean): Modifier {
             if (useProgressive) {
                 progressive(
                     HazeProgressive.verticalGradient(
-                        startIntensity = 1f,
-                        endIntensity = 0f,
+                        startIntensity = if (edge == DsEdge.Top) 1f else 0f,
+                        endIntensity = if (edge == DsEdge.Top) 0f else 1f,
                     )
                 )
             }
-            mask(Brush.verticalGradient(0f to Color.Black, 0.72f to Color.Black, 1f to Color.Transparent))
+            mask(maskBrush)
             fallbackColorEffect(HazeColorEffect.tint(base.copy(alpha = 1f)))
         }
     }
@@ -137,3 +207,8 @@ fun Modifier.dsTopEdgeMaterial(base: Color, backdrop: Boolean): Modifier {
         style = style
     )
 }
+
+/** A single masked backdrop for a separated header. Delegates to [dsEdgeMaterial]. */
+@Composable
+fun Modifier.dsTopEdgeMaterial(base: Color, backdrop: Boolean): Modifier =
+    dsEdgeMaterial(base = base, edge = DsEdge.Top, backdrop = backdrop)
