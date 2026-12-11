@@ -115,12 +115,11 @@ fun DshModelSheet(
             }
         }
         item("dsh_settings") {
-            val actionLabel = if (accountState.phase == DshAccountManager.Phase.SIGNED_OUT) {
-                "前往登录 DeepSeek 官方账号"
-            } else {
-                "管理 DeepSeek DSH 账号、API Key 与引擎"
-            }
-            ModelChoiceAction(actionLabel) {
+            val signedOut = accountState.phase == DshAccountManager.Phase.SIGNED_OUT
+            ModelChoiceAction(
+                title = if (signedOut) "前往登录 DeepSeek 官方账号" else "管理账号与引擎",
+                subtitle = if (signedOut) null else "DeepSeek 账号 · API Key · 运行参数",
+            ) {
                 onDismiss()
                 onOpenSettings()
             }

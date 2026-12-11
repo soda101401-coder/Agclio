@@ -4,6 +4,7 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsModalDialog
+import ai.antigem.ui.designsystem.DsObjectRow
 import ai.antigem.ui.designsystem.DsPillSearchField
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
@@ -308,21 +309,43 @@ fun ModelChoiceRow(
     }
 }
 
+/**
+ * Trailing navigation row of a model picker ("manage account", "configure providers").
+ *
+ * It is a destination, not an add action: render it as the shared object row after a hairline,
+ * so it carries the same weight as the model rows instead of competing with them.
+ */
 @Composable
-fun ModelChoiceAction(label: String, icon: ImageVector = DsRoundedIcons.Add, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.md)
-            .clip(RoundedCornerShape(AgclioDesign.radii.md)).background(dsGroupedCanvasColor())
-            .clickable(role = Role.Button, onClick = onClick).heightIn(min = AgclioDesign.sizes.listRow)
-            .padding(horizontal = AgclioDesign.spacing.md, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, Modifier.size(AgclioDesign.iconSizes.lg))
-        Text(label, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 21.sp)
-        Icon(DsRoundedIcons.Right, null, Modifier.size(AgclioDesign.iconSizes.md),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+fun ModelChoiceAction(
+    title: String,
+    subtitle: String? = null,
+    icon: ImageVector = DsRoundedIcons.Settings,
+    onClick: () -> Unit,
+) {
+    DsHairlineDivider(
+        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm)
+    )
+    DsObjectRow(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        leading = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(AgclioDesign.iconSizes.md),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        trailing = {
+            Icon(
+                imageVector = DsRoundedIcons.Right,
+                contentDescription = null,
+                modifier = Modifier.size(AgclioDesign.iconSizes.md),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+    )
 }
 
 @Composable
