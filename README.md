@@ -71,20 +71,9 @@
 
 ---
 
-## 模块化工程结构
+## 工程架构
 
-自研生产架构采用 Kotlin + Rust：Kotlin 负责 Android UI、应用业务、系统 API、宿主生命周期、运行环境与本地 CLI 组件管理；Rust 负责 CLI 执行与原生协议适配、必要的进程和连接管理，以及可复用的文件、Git、持久化等底层服务。APP 统一管理工作区、文件、编辑器、预览、备份、扩展和用户操作；共享项目文件服务独立于 Agent CLI 启动及登录状态。本地 APK 与受管 SSH 服务统一使用 Rust Bridge；旧 Go 工程从现行源码树退役，历史实现可通过 Git 历史查阅。保留已部署旧服务器的协议兼容，远程功能与真机验收仍按实际结果记录。第三方原生组件、用户开发工具及必要构建验证脚本独立于自研生产语言约束。
-
-项目采用多模块 Gradle 架构，职责边界清晰：
-
-- **核心层**：`:core-domain`、`:core-prefs`、`:core-platform`、`:core-bridge`
-  - `:core-platform` 统一 Android 系统能力、运行环境、路径映射与 SSH 等网络能力及 Android 宿主回调；`:core-bridge` 统一后端连接、应用侧协议适配与数据转换；`:core-prefs` 独立维护用户设置和持久化配置。
-- **协议与 Agent 层**：`:core-protocol`、`:protocol-agy-proto`、`:agent-paseo`、`:agent-providers`
-- **UI 基础层**：`:core-ui-resources`、`:core-designsystem`、`:core-navigation`、`:core-ui-components`、`:core-terminal-view`
-- **功能模块层**：`:feature-chat`、`:feature-settings`、`:feature-ide`、`:feature-workspace`
-- **宿主壳工程**：`:app`
-
-完整的模块依赖、原生层职责与运行链路见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；开发环境、提交规范与验证矩阵见 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)。
+自研生产代码采用 Kotlin + Rust，围绕简洁、解耦、高性能与统一体验持续优化。当前模块、运行链路与职责边界见 [架构规范](docs/ARCHITECTURE.md)；开发与提交见 [开发规范](docs/CONTRIBUTING.md)。
 
 ---
 
