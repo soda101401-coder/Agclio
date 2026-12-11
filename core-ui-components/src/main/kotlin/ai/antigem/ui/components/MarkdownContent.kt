@@ -2201,7 +2201,9 @@ private fun appendPlainTextWithSemanticIcons(
         val raw = match.value
         val spec = resolveSemanticEmoji(raw)
         if (spec != null) {
-            val iconId = "sem_emoji_${inlineContentMap.size}"
+            // 递归嵌套（加粗/斜体里的 emoji）会合并各自的 inlineContentMap，
+            // 用 size 生成 id 会与外层撞号，导致两个不同 emoji 渲染成同一个图标。
+            val iconId = "sem_emoji_${raw.hashCode()}_$start"
             builder.appendInlineContent(iconId, alternateText = raw)
             inlineContentMap[iconId] = InlineTextContent(
                 placeholder = Placeholder(
