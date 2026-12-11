@@ -196,6 +196,24 @@ sealed class A2UiNode {
         val rows: List<List<String>> = emptyList(),
         val caption: String? = null
     ) : A2UiNode()
+
+    /** Two values side by side: a headline number, its replacement, and the delta between them. */
+    data class Compare(
+        val items: List<CompareItem>,
+        val title: String? = null,
+    ) : A2UiNode()
+
+    /** Per-file added/removed counts with proportional bars, like a git diff summary. */
+    data class Diff(
+        val items: List<DiffItem>,
+        val title: String? = null,
+    ) : A2UiNode()
+
+    /** Vertical commit/history timeline: dot, title, meta line, optional status tag. */
+    data class Timeline(
+        val items: List<TimelineItem>,
+        val title: String? = null,
+    ) : A2UiNode()
     data class TextBlock(
         val text: String,
         val style: String = "body",
@@ -581,6 +599,25 @@ private fun extractChildIds(comp: JsonObject): List<String> {
     return emptyList()
 }
 
+data class CompareItem(
+    val label: String,
+    val before: String,
+    val after: String,
+    val delta: String? = null,
+)
+
+data class DiffItem(
+    val name: String,
+    val added: Int = 0,
+    val removed: Int = 0,
+)
+
+data class TimelineItem(
+    val title: String,
+    val meta: String? = null,
+    val status: String? = null,
+)
+
 private fun parseCompactNode(obj: JsonObject, dataModel: JsonObject): A2UiNode? {
     val type = (obj.str("type") ?: obj.str("component")).orEmpty().lowercase()
     return when (type) {
@@ -655,6 +692,43 @@ private fun parseCompactNode(obj: JsonObject, dataModel: JsonObject): A2UiNode? 
             val caption = resolveString(obj["caption"], dataModel)
             if (columns.isEmpty() && rows.isEmpty()) null
             else A2UiNode.Table(columns = columns, rows = rows, caption = caption)
+        }
+        "compare", "before_after" -> {
+            val arr = (obj["items"] ?: obj["rows"]) as? JsonArray
+            val items = arr?.mapNotNull { el ->
+                val o = el as? JsonObject ?: return@mapNotNull null
+                val label = resolveString(o["label"] ?: o["title"], dataModel) ?: return@mapNotNull null
+                val before = resolveString(o["before"] ?: o["from"], dataModel) ?: return@mapNotNull null
+                val after = resolveString(o["after"] ?: o["to"], dataModel) ?: return@mapNotNull null
+                CompareItem(label, before, after, resolveString(o["delta"], dataModel))
+            }.orEmpty()
+            items.takeIf { it.isNotEmpty() }
+                ?.let { A2UiNode.Compare(it, resolveString(obj["title"], dataModel)) }
+        }
+        "diff", "changes" -> {
+            val arr = (obj["items"] ?: obj["rows"]) as? JsonArray
+            val items = arr?.mapNotNull { el ->
+                val o = el as? JsonObject ?: return@mapNotNull null
+                val name = resolveString(o["name"] ?: o["path"] ?: o["file"], dataModel)
+                    ?: return@mapNotNull null
+                DiffItem(name, o.str("added")?.toIntOrNull() ?: 0, o.str("removed")?.toIntOrNull() ?: 0)
+            }.orEmpty()
+            items.takeIf { it.isNotEmpty() }
+                ?.let { A2UiNode.Diff(it, resolveString(obj["title"], dataModel)) }
+        }
+        "timeline", "commits", "history" -> {
+            val arr = (obj["items"] ?: obj["rows"]) as? JsonArray
+            val items = arr?.mapNotNull { el ->
+                val o = el as? JsonObject ?: return@mapNotNull null
+                val title = resolveString(o["title"] ?: o["name"], dataModel) ?: return@mapNotNull null
+                TimelineItem(
+                    title = title,
+                    meta = resolveString(o["meta"] ?: o["subtitle"], dataModel),
+                    status = resolveString(o["status"] ?: o["tag"], dataModel),
+                )
+            }.orEmpty()
+            items.takeIf { it.isNotEmpty() }
+                ?.let { A2UiNode.Timeline(it, resolveString(obj["title"], dataModel)) }
         }
         "text", "paragraph", "note" -> parseTextNode(obj, dataModel)
         "icon" -> parseIconNode(obj, dataModel)
@@ -1214,6 +1288,9 @@ private fun A2UiNodeView(
         is A2UiNode.Callout -> A2UiCalloutView(node)
         is A2UiNode.KeyValue -> A2UiKeyValueView(node.items)
         is A2UiNode.Table -> A2UiTableView(node)
+        is A2UiNode.Compare -> A2UiCompareView(node)
+        is A2UiNode.Diff -> A2UiDiffView(node)
+        is A2UiNode.Timeline -> A2UiTimelineView(node)
         is A2UiNode.TextBlock -> A2UiTextView(
             node = node,
             resolvedText = resolveLiveText(node.template, node.text, initialDataModel, formValues)
@@ -1515,6 +1592,9 @@ private fun A2UiNode.isMajorVisualSection(): Boolean =
         this is A2UiNode.ProgressList ||
         this is A2UiNode.StatusList ||
         this is A2UiNode.Table ||
+        this is A2UiNode.Compare ||
+        this is A2UiNode.Diff ||
+        this is A2UiNode.Timeline ||
         this is A2UiNode.KeyValue
 
 @Composable
@@ -2364,6 +2444,126 @@ private fun A2UiTableView(node: A2UiNode.Table) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun A2UiCompareView(node: A2UiNode.Compare) {
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+        node.items.forEach { item ->
+            Text(
+                text = item.label,
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg),
+            ) {
+                Text(
+                    text = item.before,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = item.after,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = AppColors.success,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            item.delta?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun A2UiDiffView(node: A2UiNode.Diff) {
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        node.items.forEach { item ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "+${item.added}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AppColors.success,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "−${item.removed}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.error,
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth().height(6.dp)) {
+                Box(
+                    Modifier
+                        .weight(item.added.toFloat().coerceAtLeast(0.05f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(AppColors.success.copy(alpha = 0.75f))
+                )
+                Spacer(Modifier.width(2.dp))
+                Box(
+                    Modifier
+                        .weight(item.removed.toFloat().coerceAtLeast(0.05f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(scheme.error.copy(alpha = 0.55f))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun A2UiTimelineView(node: A2UiNode.Timeline) {
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        node.items.forEach { item ->
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
+                    Modifier
+                        .padding(top = 5.dp)
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(scheme.onSurfaceVariant)
+                )
+                Spacer(Modifier.width(AntiGemDesign.spacing.sm))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    item.meta?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                    }
+                }
+                item.status?.let {
+                    Spacer(Modifier.width(AntiGemDesign.spacing.sm))
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = AppColors.success)
+                }
+            }
         }
     }
 }
