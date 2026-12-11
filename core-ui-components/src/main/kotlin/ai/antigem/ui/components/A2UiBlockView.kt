@@ -24,6 +24,8 @@ import android.content.ClipboardManager
 import android.os.PersistableBundle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -65,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -1235,6 +1238,7 @@ fun A2UiBlockView(
 
     val scheme = MaterialTheme.colorScheme
     A2UiAppCard(modifier) {
+        A2UiCardEnter {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1722,6 +1726,7 @@ private fun A2UiMetricsRow(items: List<MetricItem>) {
                     }
                 }
             }
+        }
         }
     }
 }
@@ -2761,6 +2766,28 @@ private fun A2UiHeatmapView(node: A2UiNode.Heatmap) {
             Text(it, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
         }
     }
+}
+
+@Composable
+/**
+ * One shared entrance for every structured card: fade plus a 12dp rise, once, honoring the
+ * app's reduced-motion policy. Nothing animates on later recompositions.
+ */
+@Composable
+private fun A2UiCardEnter(content: @Composable () -> Unit) {
+    val reduced = AgclioDesign.reducedMotion
+    val progress = remember { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!reduced && progress.value < 1f) {
+            progress.animateTo(1f, animationSpec = tween(durationMillis = 220))
+        }
+    }
+    Box(
+        Modifier.graphicsLayer {
+            alpha = progress.value
+            translationY = (1f - progress.value) * 12.dp.toPx()
+        }
+    ) { content() }
 }
 
 @Composable
