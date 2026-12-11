@@ -351,8 +351,10 @@ internal object AcpCliAuthProbe {
     ): CliLoginSpec? = withContext(Dispatchers.IO) {
         val family = identifyCli(provider) ?: return@withContext null
         val rawBin = provider.command.firstOrNull().orEmpty()
+        val isIndependentLinux = runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX
         val resolvedBin = when {
             rawBin.isBlank() -> ""
+            isIndependentLinux -> rawBin
             rawBin.startsWith("/") && context != null &&
                 hostFile(context, runtime, rawBin)?.exists() == true -> rawBin
             else -> runCatching { runtime.resolveExecutable(rawBin, workdir, env) }.getOrDefault(rawBin)
@@ -362,7 +364,10 @@ internal object AcpCliAuthProbe {
         when (family) {
             CliFamily.CODEBUDDY -> {
                 val cmd = baseCmd.ifEmpty {
-                    listOf(runCatching { runtime.resolveExecutable("codebuddy", workdir, env) }.getOrDefault("codebuddy"))
+                    listOf(
+                        if (isIndependentLinux) "codebuddy"
+                        else runCatching { runtime.resolveExecutable("codebuddy", workdir, env) }.getOrDefault("codebuddy")
+                    )
                 }
                 CliLoginSpec(
                     command = cmd,
@@ -370,7 +375,7 @@ internal object AcpCliAuthProbe {
                 )
             }
             CliFamily.DEEPSEEK -> {
-                val dshAcp = runCatching { runtime.resolveExecutable("dsh-acp", workdir, env) }.getOrNull()
+                val dshAcp = resolveOptionalLoginExecutable(runtime, "dsh-acp", workdir, env, context)
                 if (!dshAcp.isNullOrBlank()) {
                     CliLoginSpec(
                         command = listOf(dshAcp, "login"),
@@ -404,10 +409,35 @@ internal object AcpCliAuthProbe {
                 command = baseCmd.ifEmpty { listOf("qwen") },
             )
             CliFamily.COPILOT -> {
-                val gh = runCatching { runtime.resolveExecutable("gh", workdir, env) }.getOrNull()
+                val gh = resolveOptionalLoginExecutable(runtime, "gh", workdir, env, context)
                 if (!gh.isNullOrBlank()) CliLoginSpec(command = listOf(gh, "auth", "login")) else null
             }
         }
+    }
+
+    private fun resolveOptionalLoginExecutable(
+        runtime: RuntimeEnvironment,
+        name: String,
+        workdir: String,
+        env: Map<String, String>,
+        context: Context?,
+    ): String? {
+        if (runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX && context != null) {
+            val guestPath = buildList {
+                env["PATH"]?.split(':')?.filter { it.startsWith("/") }?.let(::addAll)
+                runCatching { runtime.processEnvironmentDefaults()["PATH"] }
+                    .getOrNull()
+                    ?.split(':')
+                    ?.filter { it.startsWith("/") }
+                    ?.let(::addAll)
+            }.distinct()
+            for (dir in guestPath) {
+                val candidate = "${dir.trimEnd('/')}/$name"
+                val host = hostFile(context, runtime, candidate) ?: continue
+                if (host.isFile && host.canExecute()) return candidate
+            }
+        }
+        return runCatching { runtime.resolveExecutable(name, workdir, env) }.getOrNull()
     }
 
     fun manualTerminalHint(provider: AcpProvider): String {

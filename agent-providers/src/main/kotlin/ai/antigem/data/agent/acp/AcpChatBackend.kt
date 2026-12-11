@@ -1662,7 +1662,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (method != null && (method.command.isNotEmpty() || provider.command.isNotEmpty())) {
             val targetCommand = if (method.command.isNotEmpty()) method.command else provider.command
             val rawBin = targetCommand.first()
-            val resolvedBin = if (rawBin.startsWith("/") &&
+            val resolvedBin = if (runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX) {
+                // Independent Linux launches via `/bin/sh -c` with full guest PATH already injected;
+                // avoid spawning an extra PRoot/Crest container solely for `command -v`.
+                rawBin
+            } else if (rawBin.startsWith("/") &&
                 runCatching { RuntimeEnvironments.guestHostFile(app, runtime, rawBin)?.exists() == true }.getOrDefault(false)
             ) {
                 rawBin

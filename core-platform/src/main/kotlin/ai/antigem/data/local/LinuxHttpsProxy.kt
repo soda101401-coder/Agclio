@@ -4,6 +4,7 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.DataInputStream
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -91,6 +92,7 @@ internal class LinuxHttpsProxy private constructor(private val listener: ServerS
         // java.net resolves via the Android app's default network (including VPN and
         // Private DNS), not through the guest's glibc resolv.conf or a public DNS.
         val addresses = InetAddress.getAllByName(host)
+            .sortedBy { if (it is Inet4Address) 0 else 1 }
         val deadline = System.nanoTime() + 10_000_000_000L
         for (address in addresses) {
             val remaining = (deadline - System.nanoTime()) / 1_000_000L
