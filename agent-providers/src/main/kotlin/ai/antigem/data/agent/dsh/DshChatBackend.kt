@@ -406,11 +406,12 @@ class DshChatBackend(
     }
 
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
+        // Agent presets are chosen from the composer attachment menu, so they are not
+        // projected as a fourth pill above the input.
         combine(
             combine(modelCatalog, reasoningEffort) { a, b -> a to b },
-            combine(permissionPresets, activePermissionPreset) { a, b -> a to b },
-            combine(agentPresets, activeAgentPreset) { a, b -> a to b }
-        ) { (catalog, selectedEffort), (permPresets, activePerm), (aPresets, activeAgent) ->
+            combine(permissionPresets, activePermissionPreset) { a, b -> a to b }
+        ) { (catalog, selectedEffort), (permPresets, activePerm) ->
             val controls = ArrayList<AgentControl>(3)
             val allModels = catalog.providers.asSequence().flatMap { it.models.asSequence() }
             val spec = allModels.firstOrNull { it.compositeId.equals(modelId, ignoreCase = true) }
@@ -462,24 +463,6 @@ class DshChatBackend(
                     category = "permission"
                 )
             }
-            if (aPresets.size > 1) {
-                val active = activeAgent.takeIf { id -> aPresets.any { it.id == id } }
-                    ?: aPresets.firstOrNull { it.isDefault }?.id
-                    ?: aPresets.firstOrNull()?.id
-                controls += AgentControl(
-                    id = "agent_preset",
-                    label = "预设",
-                    selectedId = active,
-                    choices = aPresets.map { preset ->
-                        AgentControlChoice(
-                            id = preset.id,
-                            label = agentPresetLabel(preset),
-                            description = preset.description.orEmpty()
-                        )
-                    },
-                    category = "mode"
-                )
-            }
             controls
         }
 
@@ -491,12 +474,18 @@ class DshChatBackend(
         else -> preset.label.ifBlank { preset.id }
     }
 
-    private fun agentPresetLabel(preset: DshAgentPreset): String = when (preset.id.lowercase()) {
+    /** Localized preset label shared by the composer menu picker. */
+    fun agentPresetLabel(preset: DshAgentPreset): String = when (preset.id.lowercase()) {
         "standard" -> "标准"
         "ptc", "code" -> "PTC"
         "minimal" -> "极简"
         "cordis", "creator" -> "创造"
         else -> preset.name.ifBlank { preset.id }
+    }
+
+    /** Applies a host agent preset; the picker lives in the composer attachment menu. */
+    suspend fun selectAgentPreset(presetId: String) {
+        service.selectAgentPreset(presetId)
     }
 
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
@@ -512,9 +501,6 @@ class DshChatBackend(
                 service.setPermissionPreset(choiceId).onFailure { err ->
                     android.util.Log.w("DshChatBackend", "setPermissionPreset($choiceId) failed: ${err.message}")
                 }
-            }
-            "agent_preset" -> scope.launch {
-                service.selectAgentPreset(choiceId)
             }
         }
     }
