@@ -1,5 +1,6 @@
 package ai.antigem.ui.agents
 
+import androidx.compose.ui.draw.clip
 import ai.antigem.theme.chatContentColors
 
 import ai.antigem.theme.AppMotion
@@ -349,6 +350,7 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(RoundedCornerShape(AgclioDesign.radii.sm))
                     .clickable(enabled = isLongPreview || !item.reason.isNullOrBlank()) {
                         previewExpanded = !previewExpanded
                     }

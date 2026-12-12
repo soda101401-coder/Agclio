@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import androidx.compose.foundation.LocalIndication
+import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ContextWindowState
@@ -414,11 +416,17 @@ internal fun TopBarMorphingContextHudOverlay(
                                     }
                                 }
                                 if (state.canCompact) {
+                                    val compactInteraction = remember { MutableInteractionSource() }
                                     Box(
                                         modifier = Modifier
+                                            .pressScaleFeedback(compactInteraction)
                                             .clip(RoundedCornerShape(999.dp))
                                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
-                                            .clickable(enabled = !ctx.isCompacting) {
+                                            .clickable(
+                                                interactionSource = compactInteraction,
+                                                indication = LocalIndication.current,
+                                                enabled = !ctx.isCompacting
+                                            ) {
                                                 dismissHud()
                                                 state.onCompact()
                                             }
@@ -524,12 +532,19 @@ private fun HudQuickChip(
     val isDark = isAppInDarkTheme()
     val bg = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.06f)
     val fg = MaterialTheme.colorScheme.onSurface
+    val chipInteraction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .height(34.dp)
+            .pressScaleFeedback(chipInteraction)
             .clip(RoundedCornerShape(12.dp))
             .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(
+                interactionSource = chipInteraction,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                onClick = onClick
+            )
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {

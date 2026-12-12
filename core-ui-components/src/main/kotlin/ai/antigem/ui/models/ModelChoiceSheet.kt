@@ -1,5 +1,6 @@
 package ai.antigem.ui.models
 
+import androidx.compose.foundation.LocalIndication
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -255,7 +256,6 @@ fun ModelChoiceRow(
         Row(
             Modifier.fillMaxWidth()
                 .padding(vertical = 1.dp)
-                .pressScaleFeedback(interaction, pressedScale = ai.antigem.theme.AppMotion.Press.SURFACE_SCALE)
                 .clip(RoundedCornerShape(AgclioDesign.radii.md))
                 .background(selectedFill)
                 .selectable(
@@ -263,7 +263,7 @@ fun ModelChoiceRow(
                     enabled = enabled,
                     role = Role.RadioButton,
                     interactionSource = interaction,
-                    indication = null,
+                    indication = LocalIndication.current,
                     onClick = {
                         if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelect()

@@ -269,6 +269,7 @@ internal fun QuestionnaireRequestPanel(
                 questions.forEachIndexed { i, q ->
                     Box(
                         Modifier.heightIn(min = 32.dp)
+                            .clip(CircleShape)
                             .clickable(enabled = !submitted, onClick = { snoozed = true; page = i })
                             .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.Center

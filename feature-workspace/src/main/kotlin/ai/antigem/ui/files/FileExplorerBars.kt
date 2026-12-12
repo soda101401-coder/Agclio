@@ -1,5 +1,8 @@
 package ai.antigem.ui.files
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
+import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.core.resources.R
 import ai.antigem.data.files.*
 import ai.antigem.theme.AgclioDesign
@@ -1070,8 +1073,9 @@ internal fun FileExplorerFloatingBottomDock(
                 }
             }
         }
+        val searchInteraction = remember { MutableInteractionSource() }
         DsFloatingPopover(
-            modifier = Modifier.size(dockHeight),
+            modifier = Modifier.size(dockHeight).pressScaleFeedback(searchInteraction),
             cornerRadius = 999.dp,
             contentPadding = PaddingValues(0.dp),
             backdrop = true
@@ -1080,7 +1084,11 @@ internal fun FileExplorerFloatingBottomDock(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CircleShape)
-                    .clickable(role = Role.Button) { state.searching = true },
+                    .clickable(
+                        interactionSource = searchInteraction,
+                        indication = LocalIndication.current,
+                        role = Role.Button
+                    ) { state.searching = true },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

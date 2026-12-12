@@ -5,6 +5,10 @@
 
 package ai.antigem.ui.chat
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
+import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.agent.AgentConnection
@@ -240,17 +244,25 @@ private fun PlanModeStatusBar(
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val interaction = remember { MutableInteractionSource() }
+        val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
         Surface(
-            shape = RoundedCornerShape(AgclioDesign.radii.pill),
+            modifier = Modifier.pressScaleFeedback(interaction),
+            shape = pillShape,
             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
             border = BorderStroke(
                 AgclioDesign.borders.hairline,
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
             )
         ) {
             Row(
                 modifier = Modifier
-                    .clickable(onClick = onExit)
+                    .clip(pillShape)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = LocalIndication.current,
+                        onClick = onExit
+                    )
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)

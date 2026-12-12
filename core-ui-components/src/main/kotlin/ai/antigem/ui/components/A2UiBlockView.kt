@@ -1,5 +1,8 @@
 package ai.antigem.ui.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
+import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
@@ -550,11 +553,19 @@ private fun A2UiNodeView(
                 ) {
                     node.options.forEach { opt ->
                         val isSelected = opt.value in selected
+                        val pillInteraction = remember { MutableInteractionSource() }
+                        val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
                         Surface(
-                            shape = RoundedCornerShape(AgclioDesign.radii.pill),
+                            shape = pillShape,
                             color = if (isSelected) dsHighContrastFill() else Color.Transparent,
                             border = if (isSelected) null else BorderStroke(AgclioDesign.borders.hairline, scheme.outlineVariant),
-                            modifier = Modifier.clickable {
+                            modifier = Modifier
+                                .pressScaleFeedback(pillInteraction)
+                                .clip(pillShape)
+                                .clickable(
+                                    interactionSource = pillInteraction,
+                                    indication = LocalIndication.current
+                                ) {
                                 selected = if (node.multiSelect) {
                                     if (isSelected) selected - opt.value else selected + opt.value
                                 } else {

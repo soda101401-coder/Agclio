@@ -210,12 +210,14 @@ internal fun ChatTopBarCollapsibleCapsule(
                     onDismiss = { onShowAgentDropdownChange(false) }
                 )
             }
+            val capsuleInteraction = remember { MutableInteractionSource() }
             DsTopBarCapsuleSurface(
                 color = topControlFill,
                 border = topControlBorder,
                 shadowElevation = topControlShadow,
                 backdropBase = topControlBase,
                 modifier = Modifier
+                    .then(if (!capsuleExpanded) Modifier.pressScaleFeedback(capsuleInteraction) else Modifier)
                     .onSizeChanged { size ->
                         if (contextHudState != null && !capsuleExpanded && size.width > 0) {
                             contextHudState.collapsedWidthDp = with(capsuleDensity) { size.width.toDp() }
@@ -269,15 +271,13 @@ internal fun ChatTopBarCollapsibleCapsule(
                             }
                         }
                     } else {
-                        val interaction = remember { MutableInteractionSource() }
                         Row(
                             modifier = Modifier
                                 .heightIn(min = 40.dp)
-                                .pressScaleFeedback(interaction)
                                 .then(if (showTopContext) Modifier.capsuleContextProgress(contextState) else Modifier)
                                 .clip(CircleShape)
                                 .combinedClickable(
-                                    interactionSource = interaction,
+                                    interactionSource = capsuleInteraction,
                                     indication = LocalIndication.current,
                                     role = Role.Button,
                                     onLongClickLabel = stringResource(if (longPressOpensModel) R.string.agclio_capsule_action_model else R.string.agclio_context_long_press),
@@ -510,6 +510,7 @@ internal fun ChatTopBarGestureSwipeCapsule(
                 shadowElevation = topControlShadow,
                 backdropBase = topControlBase,
                 modifier = Modifier
+                    .pressScaleFeedback(interaction)
                     .onSizeChanged { size ->
                         if (contextHudState != null && size.width > 0) {
                             contextHudState.collapsedWidthDp = with(density) { size.width.toDp() }
@@ -587,7 +588,6 @@ internal fun ChatTopBarGestureSwipeCapsule(
                 Row(
                     modifier = Modifier
                         .height(40.dp)
-                        .pressScaleFeedback(interaction)
                         .then(if (showTopContext) Modifier.capsuleContextProgress(contextState) else Modifier)
                         .clip(CircleShape)
                         .combinedClickable(

@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -125,6 +127,7 @@ internal fun ChatWelcome() {
             contentDescription = stringResource(R.string.app_name),
             modifier = Modifier
                 .size(64.dp)
+                .clip(RoundedCornerShape(AgclioDesign.radii.lg))
                 .clickable {
                     if (revealed) {
                         revealed = false

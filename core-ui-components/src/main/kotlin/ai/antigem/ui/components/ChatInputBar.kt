@@ -407,6 +407,7 @@ fun ChatInputBar(
                                         // Clickable preview + name container
                                         Row(
                                             modifier = Modifier
+                                                .clip(RoundedCornerShape(AgclioDesign.radii.md))
                                                 .clickable {
                                                     if (att.reference && !isImg) {
                                                         // a file on the agent's machine: opened like any file link (encoded, the handler decodes);

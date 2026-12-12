@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalServerManager
@@ -262,7 +263,9 @@ private fun WorkspaceRuntimeRow(
 ) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 36.dp)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .clip(RoundedCornerShape(AgclioDesign.radii.md))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
     ) {
