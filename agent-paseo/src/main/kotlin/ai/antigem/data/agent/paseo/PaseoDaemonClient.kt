@@ -297,7 +297,6 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
         request(PaseoProtocol.legacyAgentCreate(input))
     }
 
-    suspend fun getAgentActivity(agentId: String, limit: Int = 50) = request(PaseoProtocol.agentActivity(agentId, limit))
     suspend fun sendPrompt(
         agentId: String,
         prompt: String,

@@ -184,14 +184,6 @@ class DshAccountManager(
         }
     }
 
-    /** Re-opens the current authorization URL in the system browser if the user closed it. */
-    fun reopenAuthorizationBrowser(): Boolean {
-        val url = _state.value.authorizeUrl ?: return false
-        val opened = browserOpener(context, url)
-        _state.value = _state.value.copy(browserOpened = opened)
-        return opened
-    }
-
     suspend fun cancelSignIn(): Result<Unit> {
         val client = rpc ?: return Result.success(Unit)
         val id = _state.value.attemptId ?: return Result.success(Unit)

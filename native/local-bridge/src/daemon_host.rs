@@ -41,12 +41,6 @@ const MAX_LINE_BUFFER_BYTES: usize = 16 * 1024;
 pub(crate) enum ReusePolicy {
     /// Reuse any live daemon for the same `runtime_id`, sealing the new `execution_id` if different.
     ReuseLive,
-    /// Reuse only if `execution_id` matches; reject a different `execution_id` while live.
-    #[allow(dead_code)]
-    SameExecutionOnly,
-    /// Retire the existing live daemon before starting a fresh execution.
-    #[allow(dead_code)]
-    Restart,
 }
 
 /// Metadata produced by a [`ReadinessProbe`] and attached to a live daemon entry.
@@ -191,53 +185,6 @@ impl ReadinessProbe for RegexLineProbe {
 
     fn wait_ready<'a>(&'a self, ctx: ProbeContext) -> BoxFuture<'a, io::Result<Self::Output>> {
         self.inner.wait_ready(ctx)
-    }
-}
-
-/// Readiness probe that polls an HTTP endpoint until it returns a 2xx response.
-#[allow(dead_code)]
-pub(crate) struct HttpHealthProbe {
-    url: String,
-    initial_delay: Duration,
-    max_delay: Duration,
-    request_timeout: Duration,
-}
-
-#[allow(dead_code)]
-impl HttpHealthProbe {
-    pub(crate) fn new(url: impl Into<String>) -> Self {
-        Self {
-            url: url.into(),
-            initial_delay: Duration::from_millis(30),
-            max_delay: Duration::from_millis(150),
-            request_timeout: Duration::from_secs(2),
-        }
-    }
-}
-
-impl ReadinessProbe for HttpHealthProbe {
-    type Output = ();
-
-    fn wait_ready<'a>(&'a self, _ctx: ProbeContext) -> BoxFuture<'a, io::Result<Self::Output>> {
-        let url = self.url.clone();
-        let mut delay = self.initial_delay;
-        let max_delay = self.max_delay;
-        let request_timeout = self.request_timeout;
-        Box::pin(async move {
-            let client = reqwest::Client::builder()
-                .timeout(request_timeout)
-                .build()
-                .map_err(io::Error::other)?;
-            loop {
-                if let Ok(resp) = client.get(&url).send().await {
-                    if resp.status().is_success() {
-                        return Ok(());
-                    }
-                }
-                tokio::time::sleep(delay).await;
-                delay = (delay * 2).min(max_delay);
-            }
-        })
     }
 }
 
@@ -447,26 +394,6 @@ impl<M: DaemonMetadata> DaemonHost<M> {
                         }
                     }
                 }
-                ReusePolicy::SameExecutionOnly => {
-                    if daemon.execution_id == spec.execution_id {
-                        if daemon.live() {
-                            if let Some(bound) = daemon.bound(&spec.runtime_id) {
-                                return Ok(bound);
-                            }
-                        }
-                        return Err(io::Error::other(format!(
-                            "Original {} execution is no longer active",
-                            spec.service_label
-                        )));
-                    }
-                    if daemon.live() {
-                        return Err(io::Error::other(format!(
-                            "{} is already running in this environment",
-                            spec.service_label
-                        )));
-                    }
-                }
-                ReusePolicy::Restart => {}
             }
         }
 
@@ -776,12 +703,6 @@ pub(crate) fn verify_port_ownership(expected_port: u16, observed_port: u16) -> i
             "Daemon port ownership mismatch: expected {expected}, observed {observed}"
         ))),
     }
-}
-
-/// Returns `true` if `host` refers to the local loopback interface.
-#[allow(dead_code)]
-pub(crate) fn is_loopback_host(host: &str) -> bool {
-    matches!(host, "127.0.0.1" | "localhost" | "::1" | "[::1]")
 }
 
 /// Strips ANSI CSI, OSC, and single-character ESC sequences from a terminal output string.

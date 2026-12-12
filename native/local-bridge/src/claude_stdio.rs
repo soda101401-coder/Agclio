@@ -309,7 +309,6 @@ struct Instance {
     reaped: watch::Receiver<bool>,
     changed: watch::Sender<u64>,
     history: Option<Transcript>,
-    attachments: Option<feedback::AttachmentMapping>,
 }
 
 
@@ -369,7 +368,6 @@ impl Instance {
         let mut history = plan.transcript_dir.as_deref().map(|dir| Transcript::bind(dir,id,plan.resume)).transpose()?;
         if let (Some(h),Some((marker,at)))=(&mut history,pending){h.cut=Some(at);h.rewind_marker=Some(marker);}
         let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history,overlay,record.as_deref()).await?;
-        instance.attachments=plan.attachments;
         if let Some(config)=official_config {
             if let Err(error)=native_storage::set_session_model(&config,id,"") {
                 let _=instance.stop().await;
@@ -391,7 +389,7 @@ impl Instance {
         let mut stream = Stream::new();
         stream.session_id = session_id;
         let instance = Self { generation:generation(), stream:Arc::new(Mutex::new(stream)),
-            writer:Arc::new(Mutex::new(Some(input))), stop, reaped, changed, history, attachments:None };
+            writer:Arc::new(Mutex::new(Some(input))), stop, reaped, changed, history };
         let owner = instance.clone();
         tokio::spawn(async move {
             // Own the private provider settings for exactly this process lifetime.
@@ -543,11 +541,7 @@ pub(crate) struct Host {
 }
 
 #[derive(Deserialize)]
-struct SendFrame { generation:u64, frame:Value }
-#[derive(Deserialize)]
 struct SessionControl { generation:u64, request:Value, timeout_ms:Option<u64> }
-#[derive(Deserialize)]
-struct Cursor { generation:u64, since:u64 }
 #[derive(Deserialize)]
 struct Generation { generation:u64 }
 #[derive(Deserialize)]
@@ -703,16 +697,6 @@ async fn bind(State(host): State<Host>, Path(id): Path<String>, Json(plan): Json
         _ => fail(StatusCode::CONFLICT,"Claude bind failed; check session, runtime or prior cleanup"),
     }
 }
-async fn send(State(host): State<Host>, Path(id): Path<String>, Json(req): Json<SendFrame>) -> Response {
-    let Some(instance) = host.instance(&id,req.generation).await else {
-        return fail(StatusCode::CONFLICT,"Claude generation changed");
-    };
-    match tokio::spawn(async move { instance.send(req.frame).await }).await {
-        Ok(Ok(())) => response(StatusCode::OK,json!({"success":true,"written":true})),
-        Ok(Err(error)) => fail(StatusCode::CONFLICT,&error.to_string()),
-        Err(_) => fail(StatusCode::CONFLICT,"Claude write outcome unknown"),
-    }
-}
 async fn session_control(State(host): State<Host>, Path(id): Path<String>, Json(req): Json<SessionControl>) -> Response {
     let Some(instance) = host.instance(&id,req.generation).await else {
         return fail(StatusCode::CONFLICT,"Claude generation changed");
@@ -722,36 +706,6 @@ async fn session_control(State(host): State<Host>, Path(id): Path<String>, Json(
         Ok(native)=>response(StatusCode::OK,json!({"success":true,"response":native})),
         Err(error)=>fail(StatusCode::CONFLICT,&error.to_string()),
     }
-}
-async fn events(State(host): State<Host>, Path(id): Path<String>, Query(req): Query<Cursor>) -> Response {
-    let Some(instance) = host.instance(&id,req.generation).await else {
-        return fail(StatusCode::CONFLICT,"Claude generation changed");
-    };
-    let (snapshot, frames, next) = {
-        let s = instance.stream.lock().await;
-        let snapshot = s.snapshot(instance.generation,*instance.reaped.borrow());
-        if req.since < s.first() || req.since > s.next {
-            return response(StatusCode::CONFLICT,json!({"success":false,"replayGap":true,"state":snapshot}));
-        }
-        let mut bytes = 0;
-        let mut next = req.since;
-        let mut frames = Vec::new();
-        for (seq,size,v) in s.replay.iter().filter(|e| e.0 >= req.since) {
-            if !frames.is_empty() && (bytes + size > 4 * 1024 * 1024 || frames.len() >= 128) { break; }
-            frames.push((*seq, v.clone()));
-            bytes += size;
-            next = seq + 1;
-        }
-        (snapshot, frames, next)
-    };
-    // Hold only shared frame references while constructing the HTTP payload.
-    // Serialize outside the stream lock so new native output can keep arriving.
-    #[derive(serde::Serialize)]
-    struct ReplayFrame<'a> { seq: u64, line: &'a Value }
-    #[derive(serde::Serialize)]
-    struct ReplayResponse<'a> { success: bool, state: Value, events: Vec<ReplayFrame<'a>>, cursor: u64 }
-    let events = frames.iter().map(|(seq, v)| ReplayFrame { seq: *seq, line: v.as_ref() }).collect();
-    response(StatusCode::OK, ReplayResponse { success: true, state: snapshot, events, cursor: next })
 }
 async fn restart(State(host): State<Host>, Path(id): Path<String>, Json(req): Json<Generation>) -> Response {
     let Some(instance) = host.instance(&id,req.generation).await else {
@@ -871,14 +825,6 @@ async fn stop(State(host): State<Host>, Path(id): Path<String>, Json(req): Json<
         Err(_) => fail(StatusCode::CONFLICT,"Claude cleanup not confirmed"),
     }
 }
-async fn forget(State(host): State<Host>, Path(id): Path<String>, Json(req): Json<Generation>) -> Response {
-    let mut sessions = host.sessions.lock().await;
-    if !sessions.get(&id).is_some_and(|i| i.generation == req.generation && *i.reaped.borrow()) {
-        return fail(StatusCode::CONFLICT,"Claude generation not reaped");
-    }
-    sessions.remove(&id);
-    response(StatusCode::OK,json!({"success":true}))
-}
 
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     core: PathBuf, shutdown: watch::Receiver<bool>,
@@ -889,17 +835,13 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     let router = Router::new()
         .route("/api/local/claude/{id}/bind",post(bind))
         .route("/api/local/claude/{id}/binding",get(binding))
-        .route("/api/local/claude/{id}/send",post(send))
         .route("/api/local/claude/{id}/control",post(session_control))
-        .route("/api/local/claude/{id}/events",get(events))
         .route("/api/local/claude/{id}/stop",post(stop))
         .route("/api/local/claude/{id}/restart",post(restart))
         .route("/api/local/claude/{id}/socket",get(socket))
         .route("/api/local/claude/{id}/history",get(history))
-        .route("/api/local/claude/{id}/forget",post(forget))
         .layer(DefaultBodyLimit::max(MAX_FRAME+256*1024))
         .merge(native_history::routes())
-        .merge(feedback::routes())
         .merge(native_storage::routes())
         .with_state(host.clone())
         .merge(controls);

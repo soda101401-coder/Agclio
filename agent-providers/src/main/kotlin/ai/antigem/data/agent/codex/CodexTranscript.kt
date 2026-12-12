@@ -250,9 +250,6 @@ class CodexTranscript(var threadId: String = "", internal val attachmentContext:
         return input to userMessage(threadId, item, turn)
     }
 
-    /** The ids of the turns, oldest first. */
-    fun turnIds(): List<String> = turns.keys.toList()
-
     /** What was asked in each turn, oldest first (as sent: hidden blocks included). */
     fun prompts(): List<String> = turns.values.mapNotNull { promptOf(it) }
 

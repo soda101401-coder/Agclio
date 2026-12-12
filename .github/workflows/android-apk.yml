@@ -91,9 +91,6 @@ jobs:
           fi
           cargo xtask version "${args[@]}"
 
-      - name: Fetch termux-am submodule
-        run: git submodule update --init --depth 1 termux-am
-
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:

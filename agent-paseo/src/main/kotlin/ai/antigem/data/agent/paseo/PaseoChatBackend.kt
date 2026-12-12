@@ -491,10 +491,6 @@ class PaseoChatBackend(
     fun answerQuestion(displayed: PaseoPermission, answers: Map<String, List<String>>?) =
         answerQuestionImpl(displayed, answers)
 
-    fun stopTeam(rootId: String) = stopTeamImpl(rootId)
-
-    fun resumeAgent(id: String) = resumeAgentImpl(id)
-
     fun refreshIfInUse() = refreshIfInUseImpl()
 
     fun refresh() = refreshImpl()

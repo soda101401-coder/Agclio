@@ -1047,7 +1047,6 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
         .route("/api/agy/hub/probe",post(probe))
         .route("/api/agy/hub/watch",get(watch_hub))
         .route("/api/agy/hub/auth",get(manage_auth))
-        .route("/api/agy/hub/diagnostics",post(diagnostics))
         .route("/api/agy/hub/begin-login",post(begin_login))
         .route("/api/agy/hub/login-url",post(login_url))
         .route("/api/agy/hub/accounts",post(remote_accounts))

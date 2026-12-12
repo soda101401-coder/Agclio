@@ -539,53 +539,6 @@ internal fun PaseoChatBackend.sendPermissionResponse(pending: PaseoPermission, r
     }
 }
 
-internal fun PaseoChatBackend.stopTeamImpl(rootId: String) {
-    val target = client.captureConnectedSocket() ?: run {
-        _error.value = "Paseo 未连接，无法停止团队。"
-        return
-    }
-    val serverId = client.serverId ?: return
-    scope.launch {
-        try {
-            var active = emptyList<String>()
-            repeat(3) {
-                check(client.ownsSocket(target) && client.serverId == serverId) { "Paseo 连接已变化，已中止停止团队操作。" }
-                syncAgents(startIfMissing = false)
-                check(client.ownsSocket(target) && client.serverId == serverId) { "Paseo 连接已变化，已中止停止团队操作。" }
-                val tree = descendants(rootId) + rootId
-                for (id in tree) {
-                    check(client.ownsSocket(target) && client.serverId == serverId) { "Paseo 连接已变化，已中止停止团队操作。" }
-                    val agent = _conversations.value.firstOrNull { it.id == id }
-                    if (agent?.isRunning == true && !cancelAndVerify(id, target)) continue
-                }
-                check(client.ownsSocket(target)) { "Paseo 连接已变化，停止结果未确认。" }
-                syncAgents(startIfMissing = false)
-                check(client.ownsSocket(target)) { "Paseo 连接已变化，停止结果未确认。" }
-                active = (descendants(rootId) + rootId).filter { id -> _conversations.value.any { it.id == id && it.isRunning } }
-                if (active.isEmpty()) return@launch
-            }
-            if (active.isNotEmpty()) _error.value = "未确认停止的 Agent：${active.joinToString()}"
-        } catch (t: Throwable) { _error.value = t.message ?: "停止团队失败" }
-    }
-}
-
-internal fun PaseoChatBackend.resumeAgentImpl(id: String) {
-    scope.launch {
-        try {
-            val fetched = client.request("fetch_agent_request", JSONObject().put("agentId", id))
-            val agent = (fetched.optJSONObject("payload") ?: fetched).optJSONObject("agent")
-                ?: throw IllegalStateException("Paseo 未返回 Agent 快照")
-            val persistence = agent.optJSONObject("persistence")
-                ?: throw IllegalStateException("此 Paseo Agent 没有可恢复的会话句柄")
-            val response = client.request("resume_agent_request", JSONObject().put("handle", persistence))
-            val resumed = (response.optJSONObject("payload") ?: response).optJSONObject("agent")
-                ?: throw IllegalStateException("Paseo 恢复响应缺少 Agent 状态")
-            applySnapshot(resumed)
-            refreshTimeline(id)
-        } catch (t: Throwable) { _error.value = t.message ?: "恢复 Paseo Agent 失败" }
-    }
-}
-
 internal fun PaseoChatBackend.renameImpl(id: String, title: String) {
     scope.launch {
         try { client.updateAgent(id, name = title); refresh() }

@@ -360,14 +360,6 @@ pub(super) async fn archive_restore(
     }).await.unwrap_or_else(|e| Err(io::Error::other(e))))
 }
 
-#[allow(dead_code)]
-fn pending(domain: &str, route: &str) -> Response {
-    (StatusCode::NOT_IMPLEMENTED, Json(json!({
-        "success": false, "error": format!("{domain}/{route} migration incomplete"),
-        "code": "migration_incomplete"
-    }))).into_response()
-}
-
 pub async fn memory_dispatch(
     State(state): State<SharedStoreState>,
     method: Method,

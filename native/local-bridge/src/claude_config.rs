@@ -345,7 +345,6 @@ pub(super) fn remote_routes()->Router<ControlHost>{
 pub(super) fn routes()->Router<ControlHost> {
     Router::new()
         .route("/api/local/claude/control/mcp/{action}",post(mcp_route))
-        .route("/api/local/claude/control/plugins",post(plugins_route))
         .route("/api/local/claude/control/catalog/{kind}",post(plugin_catalog))
         .route("/api/local/claude/control/plugins/{action}",post(plugin_route))
         .route("/api/local/claude/control/settings/read",post(settings_read))
