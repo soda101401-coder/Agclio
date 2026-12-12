@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -363,18 +364,16 @@ internal fun A2UiCompareView(node: A2UiNode.Compare) {
             val accent = toneForegroundColor(item.tone)
             val badgeBg = toneContainerColor(item.tone)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                 ) {
                     Text(
                         text = item.label,
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.padding(end = AgclioDesign.spacing.sm),
                     )
                     item.delta?.takeIf { it.isNotBlank() }?.let { delta ->
                         Box(
@@ -388,7 +387,6 @@ internal fun A2UiCompareView(node: A2UiNode.Compare) {
                                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.SemiBold,
                                 color = accent,
-                                maxLines = 1
                             )
                         }
                     }
