@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
@@ -99,6 +100,7 @@ internal fun McpSubScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
+                .padding(top = LocalPageHeaderHeight.current)
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {

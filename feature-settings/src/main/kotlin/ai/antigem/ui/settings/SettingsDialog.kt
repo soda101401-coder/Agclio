@@ -19,10 +19,8 @@ import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
-import ai.antigem.ui.designsystem.DsEdge
-import ai.antigem.ui.designsystem.DsMaterialHost
-import ai.antigem.ui.designsystem.dsEdgeMaterial
-import ai.antigem.ui.designsystem.dsMaterialSource
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.annotation.StringRes
 import ai.antigem.navigation.AppPageNavDisplay
@@ -43,9 +41,9 @@ import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.designsystem.DsEmptyState
@@ -280,82 +278,79 @@ fun SettingsDialog(
                 },
                 modifier = Modifier.fillMaxSize()
             ) { section ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(canvasBg)
-                        .statusBarsPadding()
-                        // All settings pages draw through the gesture area; each scroll container owns the safe bottom inset.
-                        .windowInsetsPadding(WindowInsets.imeAnimationTarget)
-                ) {
-                    val isRoot = section == SettingsSection.MAIN
-                    val isClaudePage = section == SettingsSection.CLAUDE_PAGE && claude != null
-                    val isOpenCodePage = section == SettingsSection.OPENCODE_PAGE && openCode != null
-                    val isCodexPage = section == SettingsSection.CODEX_PAGE && codex != null
-                    val isDshPage = section == SettingsSection.DSH_PAGE && dsh != null
-                    val headerTitle = when {
-                        isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
-                        isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
-                        isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
-                        isDshPage -> "DeepSeek DSH · ${dshPage.title}"
-                        section == SettingsSection.AGENTS -> "自定义 ACP"
-                        else -> stringResource(section.titleRes)
-                    }
-                    val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
-                        section == SettingsSection.GITHUB
-                    if (!hasOwnHeader) {
-                        val brandAgent = when (section) {
-                            SettingsSection.ANTIGRAVITY, SettingsSection.AGY_CLI,
-                            SettingsSection.COMMANDS, SettingsSection.MCP, SettingsSection.SKILLS_PLUGINS ->
-                                ai.antigem.domain.model.AgentKind.AGY
-                            SettingsSection.CODEX, SettingsSection.CODEX_PAGE -> ai.antigem.domain.model.AgentKind.CODEX
-                            SettingsSection.OPENCODE, SettingsSection.OPENCODE_PAGE -> ai.antigem.domain.model.AgentKind.OPENCODE
-                            SettingsSection.CLAUDE, SettingsSection.CLAUDE_PAGE -> ai.antigem.domain.model.AgentKind.CLAUDE
-                            SettingsSection.DSH, SettingsSection.DSH_PAGE -> ai.antigem.domain.model.AgentKind.DSH
-                            else -> null
-                        }
-                        SettingsTopBar(
-                            title = headerTitle,
-                            onBack = {
-                                if (isRoot) onDismiss()
-                                else if (section == SettingsSection.SERVERS) runtimeBackRequest++
-                                else currentSection = section.parent
-                            },
-                            close = isRoot,
-                            titleLeading = when {
-                                brandAgent != null -> {
-                                    @Composable {
-                                        ai.antigem.ui.components.AgentBrandLogo(brandAgent, size = 24.dp)
+                val isRoot = section == SettingsSection.MAIN
+                val isClaudePage = section == SettingsSection.CLAUDE_PAGE && claude != null
+                val isOpenCodePage = section == SettingsSection.OPENCODE_PAGE && openCode != null
+                val isCodexPage = section == SettingsSection.CODEX_PAGE && codex != null
+                val isDshPage = section == SettingsSection.DSH_PAGE && dsh != null
+                val headerTitle = when {
+                    isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
+                    isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
+                    isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
+                    isDshPage -> "DeepSeek DSH · ${dshPage.title}"
+                    section == SettingsSection.AGENTS -> "自定义 ACP"
+                    else -> stringResource(section.titleRes)
+                }
+                val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
+                    section == SettingsSection.GITHUB
+                val brandAgent = when (section) {
+                    SettingsSection.ANTIGRAVITY, SettingsSection.AGY_CLI,
+                    SettingsSection.COMMANDS, SettingsSection.MCP, SettingsSection.SKILLS_PLUGINS ->
+                        ai.antigem.domain.model.AgentKind.AGY
+                    SettingsSection.CODEX, SettingsSection.CODEX_PAGE -> ai.antigem.domain.model.AgentKind.CODEX
+                    SettingsSection.OPENCODE, SettingsSection.OPENCODE_PAGE -> ai.antigem.domain.model.AgentKind.OPENCODE
+                    SettingsSection.CLAUDE, SettingsSection.CLAUDE_PAGE -> ai.antigem.domain.model.AgentKind.CLAUDE
+                    SettingsSection.DSH, SettingsSection.DSH_PAGE -> ai.antigem.domain.model.AgentKind.DSH
+                    else -> null
+                }
+                DsPageFrame(
+                    overlayHeader = true,
+                    containerColor = canvasBg,
+                    // All settings pages draw through the gesture area; each scroll container owns the safe bottom inset.
+                    insets = WindowInsets.statusBars.union(WindowInsets.imeAnimationTarget),
+                    header = if (!hasOwnHeader) {
+                        {
+                            SettingsTopBar(
+                                title = headerTitle,
+                                onBack = {
+                                    if (isRoot) onDismiss()
+                                    else if (section == SettingsSection.SERVERS) runtimeBackRequest++
+                                    else currentSection = section.parent
+                                },
+                                close = isRoot,
+                                titleLeading = when {
+                                    brandAgent != null -> {
+                                        @Composable {
+                                            ai.antigem.ui.components.AgentBrandLogo(brandAgent, size = 24.dp)
+                                        }
                                     }
-                                }
-                                section == SettingsSection.PASEO -> {
-                                    @Composable {
-                                        ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp)
+                                    section == SettingsSection.PASEO -> {
+                                        @Composable {
+                                            ai.antigem.ui.components.BrandLogo(ai.antigem.ui.components.BrandMarks.PASEO, size = 24.dp)
+                                        }
                                     }
+                                    else -> null
                                 }
-                                else -> null
-                            }
-                        )
-                    }
-    
-                    DsMaterialHost {
-                    Box(Modifier.fillMaxWidth().weight(1f)) {
-                    when (section) {
-                        SettingsSection.MAIN -> Box(Modifier.fillMaxSize().dsMaterialSource(isActive)) {
-                            MainSettingsMenuScreen(
-                                authPrefs = authPreferences,
-                                cardBg = cardBg,
-                                scrollState = mainMenuScrollState,
-                                enabledAgents = enabledAgents,
-                                onNavigate = { currentSection = it }
                             )
                         }
+                    } else null
+                ) {
+                    when (section) {
+                        SettingsSection.MAIN -> MainSettingsMenuScreen(
+                            authPrefs = authPreferences,
+                            cardBg = cardBg,
+                            scrollState = mainMenuScrollState,
+                            enabledAgents = enabledAgents,
+                            onNavigate = { currentSection = it }
+                        )
 
                         SettingsSection.PASEO -> if (paseo != null) {
                             PaseoSettingsScreen(paseo)
                         } else {
                             Column(
-                                Modifier.fillMaxSize().padding(SettingsDesign.PageGutter),
+                                Modifier.fillMaxSize()
+                                    .padding(top = LocalPageHeaderHeight.current)
+                                    .padding(SettingsDesign.PageGutter),
                                 verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing),
                             ) {
                                 DsHintBanner(
@@ -483,12 +478,14 @@ fun SettingsDialog(
                                 mcpManager = mcpManager,
                                 cardBg = cardBg,
                                 header = {
-                                    ai.antigem.ui.agents.AgentHubControlCard(
-                                        agent = ai.antigem.domain.model.AgentKind.AGY,
-                                        enabled = enabledAgents,
-                                        isApplying = isApplyingAgents,
-                                        onApply = onApplyAgents
-                                    )
+                                    Column(Modifier.padding(top = LocalPageHeaderHeight.current)) {
+                                        ai.antigem.ui.agents.AgentHubControlCard(
+                                            agent = ai.antigem.domain.model.AgentKind.AGY,
+                                            enabled = enabledAgents,
+                                            isApplying = isApplyingAgents,
+                                            onApply = onApplyAgents
+                                        )
+                                    }
                                 },
                                 onNavigate = { currentSection = it }
                             )
@@ -513,12 +510,14 @@ fun SettingsDialog(
                                 deps = claude,
                                 cardBg = cardBg,
                                 header = {
-                                    ai.antigem.ui.agents.AgentHubControlCard(
-                                        agent = ai.antigem.domain.model.AgentKind.CLAUDE,
-                                        enabled = enabledAgents,
-                                        isApplying = isApplyingAgents,
-                                        onApply = onApplyAgents
-                                    )
+                                    Column(Modifier.padding(top = LocalPageHeaderHeight.current)) {
+                                        ai.antigem.ui.agents.AgentHubControlCard(
+                                            agent = ai.antigem.domain.model.AgentKind.CLAUDE,
+                                            enabled = enabledAgents,
+                                            isApplying = isApplyingAgents,
+                                            onApply = onApplyAgents
+                                        )
+                                    }
                                 }
                             ) { page ->
                                 claudePage = page
@@ -540,12 +539,14 @@ fun SettingsDialog(
                                 backend = openCode,
                                 cardBg = cardBg,
                                 header = {
-                                    ai.antigem.ui.agents.AgentHubControlCard(
-                                        agent = ai.antigem.domain.model.AgentKind.OPENCODE,
-                                        enabled = enabledAgents,
-                                        isApplying = isApplyingAgents,
-                                        onApply = onApplyAgents
-                                    )
+                                    Column(Modifier.padding(top = LocalPageHeaderHeight.current)) {
+                                        ai.antigem.ui.agents.AgentHubControlCard(
+                                            agent = ai.antigem.domain.model.AgentKind.OPENCODE,
+                                            enabled = enabledAgents,
+                                            isApplying = isApplyingAgents,
+                                            onApply = onApplyAgents
+                                        )
+                                    }
                                 }
                             ) { page ->
                                 openCodePage = page
@@ -567,12 +568,14 @@ fun SettingsDialog(
                                 backend = codex,
                                 cardBg = cardBg,
                                 header = {
-                                    ai.antigem.ui.agents.AgentHubControlCard(
-                                        agent = ai.antigem.domain.model.AgentKind.CODEX,
-                                        enabled = enabledAgents,
-                                        isApplying = isApplyingAgents,
-                                        onApply = onApplyAgents
-                                    )
+                                    Column(Modifier.padding(top = LocalPageHeaderHeight.current)) {
+                                        ai.antigem.ui.agents.AgentHubControlCard(
+                                            agent = ai.antigem.domain.model.AgentKind.CODEX,
+                                            enabled = enabledAgents,
+                                            isApplying = isApplyingAgents,
+                                            onApply = onApplyAgents
+                                        )
+                                    }
                                 }
                             ) { page ->
                                 codexPage = page
@@ -633,12 +636,14 @@ fun SettingsDialog(
                                 backend = dsh,
                                 cardBg = cardBg,
                                 header = {
-                                    ai.antigem.ui.agents.AgentHubControlCard(
-                                        agent = ai.antigem.domain.model.AgentKind.DSH,
-                                        enabled = enabledAgents,
-                                        isApplying = isApplyingAgents,
-                                        onApply = onApplyAgents
-                                    )
+                                    Column(Modifier.padding(top = LocalPageHeaderHeight.current)) {
+                                        ai.antigem.ui.agents.AgentHubControlCard(
+                                            agent = ai.antigem.domain.model.AgentKind.DSH,
+                                            enabled = enabledAgents,
+                                            isApplying = isApplyingAgents,
+                                            onApply = onApplyAgents
+                                        )
+                                    }
                                 }
                             ) { page ->
                                 dshPage = page
@@ -686,21 +691,6 @@ fun SettingsDialog(
                         )
 
                         SettingsSection.ABOUT -> AboutSubScreen(cardBg = cardBg)
-                    }
-                        if (isRoot) {
-                            Box(
-                                Modifier.align(Alignment.TopCenter)
-                                    .fillMaxWidth()
-                                    .height(22.dp)
-                                    .dsEdgeMaterial(
-                                        base = canvasBg,
-                                        edge = DsEdge.Top,
-                                        backdrop = isActive,
-                                        solidFraction = 0f
-                                    )
-                            )
-                        }
-                    }
                     }
                 }
             }

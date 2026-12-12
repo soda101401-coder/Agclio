@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.settings
 
+import androidx.compose.runtime.CompositionLocalProvider
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
@@ -33,15 +35,17 @@ internal fun McpSettingsScreen(
         val projectPath = if (targetRuntimeId != null) targetWorkspace?.takeIf { it.isNotBlank() }
             else project?.path?.takeIf { it.isNotBlank() }
         var workspace by remember(projectPath) { mutableStateOf(false) }
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(top = LocalPageHeaderHeight.current)) {
             DsSlidingSelector(options = listOf(DsSegmentOption(false, "全局"),
                 DsSegmentOption(true, "当前工作区", enabled = projectPath != null)),
                 selected = workspace, onSelect = { if (!it || projectPath != null) workspace = it },
                 equalWidth = true, modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsDesign.PageGutter, vertical = 8.dp))
             Box(Modifier.weight(1f)) {
-                AgyNativeConfigScreen(ai.antigem.data.agent.agy.AgyNativeConfigKind.MCP,
-                    ai.antigem.data.agent.agy.AgyNativeConfigTarget(ai.antigem.data.agent.agy.AgyNativeConfigKind.MCP,
-                        workspace = projectPath.takeIf { workspace }), targetRuntimeId = targetRuntimeId)
+                CompositionLocalProvider(LocalPageHeaderHeight provides 0.dp) {
+                    AgyNativeConfigScreen(ai.antigem.data.agent.agy.AgyNativeConfigKind.MCP,
+                        ai.antigem.data.agent.agy.AgyNativeConfigTarget(ai.antigem.data.agent.agy.AgyNativeConfigKind.MCP,
+                            workspace = projectPath.takeIf { workspace }), targetRuntimeId = targetRuntimeId)
+                }
             }
         }
         return
@@ -93,7 +97,9 @@ internal fun McpSettingsScreen(
     val installingCascadePluginId by mcpManager.installingCascadePluginId.collectAsState()
 
     if (accountBusy) {
-        DsLoadingRow(label = "正在核对 AGY 账户…")
+        Box(Modifier.padding(top = LocalPageHeaderHeight.current)) {
+            DsLoadingRow(label = "正在核对 AGY 账户…")
+        }
         return
     }
     key(origin, online, account?.current?.email) {

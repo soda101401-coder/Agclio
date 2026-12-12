@@ -1,5 +1,9 @@
 package ai.antigem.ui.cloud
 
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -253,18 +257,41 @@ fun CloudProjectsDialog(
     var actionError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { AgyCloud.refreshProjects() }
 
-    DsFullScreenDialog(onDismissRequest = onDismiss, systemBarSurfaceColor = dsGroupedCanvasColor()) {
-        Box(Modifier.fillMaxSize().background(dsGroupedCanvasColor())) {
-            Column(Modifier.systemBarsPadding().padding(horizontal = SettingsDesign.PageGutter, vertical = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.agy_cloud_ui_cloud_agents), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text(stringResource(R.string.agy_cloud_ui_antigravity_remote_agents_google_ai_pro_ultra), style = AgclioDesign.typography.rowSubtitle, color = subtle())
+    val background = dsGroupedCanvasColor()
+    DsFullScreenDialog(onDismissRequest = onDismiss, systemBarSurfaceColor = background) {
+        DsPageFrame(
+            overlayHeader = true,
+            containerColor = background,
+            header = {
+                DsTopBar(
+                    title = stringResource(R.string.agy_cloud_ui_cloud_agents),
+                    navigationIcon = DsIconKind.Close.vector,
+                    navigationDescription = stringResource(R.string.accounts_ui_close),
+                    onNavigateBack = onDismiss,
+                    scrolled = false,
+                    titleLeading = {
+                        Icon(
+                            DsRoundedIcons.Cloud,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
-                    DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss)
-                }
+                )
+            }
+        ) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(top = LocalPageHeaderHeight.current)
+                    .padding(horizontal = SettingsDesign.PageGutter, vertical = 10.dp)
+            ) {
+                Text(
+                    stringResource(R.string.agy_cloud_ui_antigravity_remote_agents_google_ai_pro_ultra),
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = subtle(),
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
                 SettingsSegments(listOf(0 to stringResource(R.string.agy_cloud_ui_projects),
                     1 to stringResource(R.string.agy_cloud_ui_connections)), tab, { tab = it })
                 actionError?.let {

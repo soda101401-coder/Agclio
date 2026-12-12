@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.AppStoragePermissionManager
 import ai.antigem.data.local.LocalServerManager
@@ -110,6 +111,7 @@ internal fun BackupsSettingsScreen(
     Column(
         modifier = Modifier.fillMaxSize()
             .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
+            .padding(top = LocalPageHeaderHeight.current)
             .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.md),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
     ) {

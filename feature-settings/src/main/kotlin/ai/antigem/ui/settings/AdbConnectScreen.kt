@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import androidx.compose.foundation.text.KeyboardActions
@@ -557,6 +558,7 @@ internal fun FeatureGuideDialog(
     ) {
         val scrollState = rememberScrollState()
         DsPageFrame(
+            overlayHeader = true,
             containerColor = background,
             insets = WindowInsets.safeDrawing,
             header = {
@@ -573,6 +575,7 @@ internal fun FeatureGuideDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .bouncyVerticalScroll(scrollState)
+                    .padding(top = LocalPageHeaderHeight.current)
                     .padding(SettingsDesign.PageGutter),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
                 content = content

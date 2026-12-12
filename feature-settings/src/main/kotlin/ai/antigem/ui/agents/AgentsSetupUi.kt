@@ -1,5 +1,6 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.DsBottomSheet
@@ -278,6 +279,7 @@ fun AgentsSettingsPage(
 ) {
     Column(modifier.fillMaxSize()
         .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
+        .padding(top = LocalPageHeaderHeight.current)
         .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         AcpSettings(enabled, showBuiltInModes = false)

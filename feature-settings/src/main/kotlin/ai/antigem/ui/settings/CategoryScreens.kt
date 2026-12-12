@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -43,6 +44,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
@@ -104,6 +106,7 @@ internal fun ChatSettingsScreen(
         Modifier
             .fillMaxSize()
             .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
+            .padding(top = LocalPageHeaderHeight.current)
             .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
@@ -338,9 +341,14 @@ internal fun DataAndSecurityMenuScreen(
             )
         )
     }
+    val headerHeight = LocalPageHeaderHeight.current
+    val groupSpacing = AgclioDesign.spacing.xxl
     SettingsRowList(
         cardBg = cardBg,
         groupLabels = groupLabels,
-        groups = groups
+        groups = groups,
+        header = if (headerHeight > 0.dp) {
+            { Spacer(Modifier.height((headerHeight - groupSpacing).coerceAtLeast(0.dp))) }
+        } else null
     )
 }

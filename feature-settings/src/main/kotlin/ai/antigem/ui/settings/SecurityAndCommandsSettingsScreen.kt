@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.designsystem.DsHintBanner
 
@@ -284,6 +285,7 @@ private fun CommandsSubScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(top = LocalPageHeaderHeight.current)
                 .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
         ) {
@@ -397,6 +399,7 @@ private fun CommandsSubScreen(
             .fillMaxSize()
             .bouncyVerticalScroll(rememberScrollState())
             .navigationBarsPadding()
+            .padding(top = LocalPageHeaderHeight.current)
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.lg),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xl)
     ) {

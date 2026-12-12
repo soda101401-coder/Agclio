@@ -45,7 +45,11 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -209,25 +213,33 @@ private fun mb(bytes: Long): String = if (bytes <= 0) "0 MB" else "%.1f MB".form
 private fun StemGuideDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val blocks = remember { parseMarkdownBlocks(RenderBundle.guideText(context), emptyList()) }
-    DsFullScreenDialog(onDismissRequest = onDismiss) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            Column(Modifier.fillMaxSize().systemBarsPadding()) {
-                Row(
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Close,
-                        label = stringResource(R.string.accounts_ui_close),
-                        onClick = onDismiss
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.stem_rendering_screen_stem_diagrams_guide), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-                DsHairlineDivider()
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
-                    items(blocks) { block -> MarkdownBlockView(block = block) }
-                }
+    val background = dsGroupedCanvasColor()
+    DsFullScreenDialog(
+        onDismissRequest = onDismiss,
+        systemBarSurfaceColor = background
+    ) {
+        DsPageFrame(
+            overlayHeader = true,
+            containerColor = background,
+            header = {
+                DsTopBar(
+                    title = stringResource(R.string.stem_rendering_screen_stem_diagrams_guide),
+                    navigationIcon = DsIconKind.Close.vector,
+                    navigationDescription = stringResource(R.string.accounts_ui_close),
+                    onNavigateBack = onDismiss
+                )
+            }
+        ) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 14.dp,
+                    end = 14.dp,
+                    top = LocalPageHeaderHeight.current + 12.dp,
+                    bottom = 10.dp
+                )
+            ) {
+                items(blocks) { block -> MarkdownBlockView(block = block) }
             }
         }
     }

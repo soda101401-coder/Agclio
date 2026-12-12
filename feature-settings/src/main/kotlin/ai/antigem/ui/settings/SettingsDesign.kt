@@ -78,6 +78,10 @@ import androidx.compose.foundation.layout.size
 import ai.antigem.ui.components.bouncyVerticalScroll
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -157,12 +161,19 @@ internal fun SettingsPageBody(
     contentPadding: PaddingValues = PaddingValues(SettingsDesign.PageGutter),
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val headerHeight = LocalPageHeaderHeight.current
+    val layoutDirection = LocalLayoutDirection.current
     Column(
         modifier = modifier
             .fillMaxSize()
             .bouncyVerticalScroll(scrollState)
             .navigationBarsPadding()
-            .padding(contentPadding),
+            .padding(
+                start = contentPadding.calculateStartPadding(layoutDirection),
+                top = contentPadding.calculateTopPadding() + headerHeight,
+                end = contentPadding.calculateEndPadding(layoutDirection),
+                bottom = contentPadding.calculateBottomPadding()
+            ),
         verticalArrangement = Arrangement.spacedBy(verticalSpacing),
         content = content
     )
@@ -240,7 +251,9 @@ internal fun SettingsSubPage(
                     .padding(SettingsDesign.PageGutter),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
-                content()
+                CompositionLocalProvider(LocalPageHeaderHeight provides 0.dp) {
+                    content()
+                }
             }
         }
     }

@@ -59,6 +59,9 @@ import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 
 /**
  * Settings → GitHub: installs the GitHub CLI, signs in with it, makes git use that login, and lists the account's
@@ -88,16 +91,25 @@ fun GitHubScreen(cardBg: Color, onBack: () -> Unit, onOpenProject: (ProjectItem)
         if (state.signedIn && !state.reposLoading) GitHubManager.loadRepos()
     }
 
-    Column(Modifier.fillMaxSize()) {
-        SettingsTopBar(
-            "GitHub",
-            onBack,
-            titleLeading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) }
-        )
+    val scrollState = rememberScrollState()
+    DsPageFrame(
+        overlayHeader = true,
+        containerColor = dsGroupedCanvasColor(),
+        insets = WindowInsets.statusBars,
+        header = {
+            SettingsTopBar(
+                "GitHub",
+                onBack,
+                scrolled = scrollState.value > 0,
+                titleLeading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) }
+            )
+        }
+    ) {
         Column(
-            Modifier.weight(1f).fillMaxWidth()
-                .bouncyVerticalScroll(rememberScrollState())
+            Modifier.fillMaxSize()
+                .bouncyVerticalScroll(scrollState)
                 .navigationBarsPadding()
+                .padding(top = LocalPageHeaderHeight.current)
                 .padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
         ) {

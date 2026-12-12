@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.SettingsRowItem
 import ai.antigem.ui.designsystem.SettingsRowList
 
@@ -275,10 +276,15 @@ private fun MainSettingsMenu(
     val deviceTools = rememberDeviceToolRows(onNavigate)
     val githubRow = rememberGitHubRow(onNavigate)
 
+    val headerHeight = LocalPageHeaderHeight.current
+    val groupSpacing = AgclioDesign.spacing.xxl
     SettingsRowList(
         scrollState = scrollState,
         cardBg = cardBg,
         edgeToEdgeBottom = true,
+        header = if (headerHeight > 0.dp) {
+            { Spacer(Modifier.height((headerHeight - groupSpacing).coerceAtLeast(0.dp))) }
+        } else null,
         groupLabels = listOf(
             stringResource(R.string.settings_group_personal),
             stringResource(R.string.settings_group_agents),

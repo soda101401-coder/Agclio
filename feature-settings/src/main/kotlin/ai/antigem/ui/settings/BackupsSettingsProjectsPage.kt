@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.ProjectItem
@@ -309,26 +311,28 @@ internal fun ProjectsBackupRestorePage(
         }
     }
 
+    val background = dsGroupedCanvasColor()
     DsFullScreenDialog(
         onDismissRequest = onDismiss,
-        systemBarSurfaceColor = dsGroupedCanvasColor()
+        systemBarSurfaceColor = background
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(dsGroupedCanvasColor())
-        ) {
-            Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+        DsPageFrame(
+            overlayHeader = true,
+            containerColor = background,
+            header = {
                 DsTopBar(
                     title = stringResource(R.string.agclio_ui_backup_projects),
                     navigationIcon = DsRoundedIcons.Back,
                     navigationDescription = stringResource(R.string.accounts_ui_close),
                     onNavigateBack = onDismiss
                 )
-                Column(
-                    modifier = Modifier.fillMaxSize()
-                        .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.md)
-                ) {
+            }
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize()
+                    .padding(top = LocalPageHeaderHeight.current)
+                    .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.md)
+            ) {
                 Text(
                     text = stringResource(R.string.agclio_ui_backup_projects_summary),
                     style = AgclioDesign.typography.rowSubtitle,
@@ -677,7 +681,6 @@ internal fun ProjectsBackupRestorePage(
                             )
                         }
                     }
-                }
                 }
             }
         }

@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import ai.antigem.core.resources.R
 import ai.antigem.data.files.AppStorageCleaner
@@ -258,6 +260,7 @@ internal fun ManageSpaceScreen(
                 .fillMaxSize()
                 .verticalScroll(scroll)
                 .then(if (!showHeader) Modifier.navigationBarsPadding() else Modifier)
+                .padding(top = LocalPageHeaderHeight.current)
                 .then(if (applyPageGutter) Modifier.padding(SettingsDesign.PageGutter) else Modifier),
             verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
         ) {
@@ -562,6 +565,8 @@ internal fun ManageSpaceScreen(
 
     if (showHeader) {
         DsPageFrame(
+            overlayHeader = true,
+            containerColor = dsGroupedCanvasColor(),
             header = {
                 SettingsTopBar(
                     stringResource(R.string.settings_dialog_open_space_manager_preview),

@@ -65,6 +65,9 @@ import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsJoinedActionPair
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 
 /**
  * Settings → Project checkpoints: on / off / per project, how long checkpoints are kept, and every project's
@@ -125,25 +128,37 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
             }
         }
         BackHandler(enabled = managing || storageLimits, onBack = leavePage)
-        Column(Modifier.fillMaxSize()) {
-            SettingsTopBar(
-                stringResource(when {
-                    storageLimits -> R.string.settings_checkpoint_storage
-                    managing -> R.string.settings_checkpoint_manage
-                    else -> R.string.settings_section_project_checkpoints_title
-                }),
-                onBack = leavePage
-            )
-            val overviewScroll = rememberScrollState()
-            val manageScroll = rememberScrollState()
-            val storageScroll = rememberScrollState()
-            Column(Modifier.weight(1f).fillMaxWidth().bouncyVerticalScroll(
-                when {
-                    managing -> manageScroll
-                    storageLimits -> storageScroll
-                    else -> overviewScroll
-                }
-            ).navigationBarsPadding().padding(SettingsDesign.PageGutter)) {
+        val overviewScroll = rememberScrollState()
+        val manageScroll = rememberScrollState()
+        val storageScroll = rememberScrollState()
+        val activeScroll = when {
+            managing -> manageScroll
+            storageLimits -> storageScroll
+            else -> overviewScroll
+        }
+        DsPageFrame(
+            overlayHeader = true,
+            containerColor = dsGroupedCanvasColor(),
+            insets = WindowInsets.statusBars,
+            header = {
+                SettingsTopBar(
+                    stringResource(when {
+                        storageLimits -> R.string.settings_checkpoint_storage
+                        managing -> R.string.settings_checkpoint_manage
+                        else -> R.string.settings_section_project_checkpoints_title
+                    }),
+                    onBack = leavePage,
+                    scrolled = activeScroll.value > 0
+                )
+            }
+        ) {
+            Column(
+                Modifier.fillMaxSize()
+                    .bouncyVerticalScroll(activeScroll)
+                    .navigationBarsPadding()
+                    .padding(top = LocalPageHeaderHeight.current)
+                    .padding(SettingsDesign.PageGutter)
+            ) {
                 val mode = s?.mode ?: CheckpointSettings.MODE_OFF
                 if (!managing && !storageLimits) {
                     Column(
@@ -459,25 +474,40 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, storage: String, o
         ProjectCheckpoints.history(project.path, storage = storage).fold({ items = it; error = null }, { items = null; error = it.message ?: "无法读取检查点历史" })
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            DsIconButton(icon = DsRoundedIcons.Back, label = stringResource(R.string.agent_approval_panel_back), onClick = onBack)
-            Column(Modifier.weight(1f)) {
-                Text(project.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(R.string.project_checkpoints_screen_checkpoints, (items?.size ?: project.count).toString(), (formatBytes(project.sizeBytes)).toString()), fontSize = 12.sp, color = muted)
+    DsPageFrame(
+        overlayHeader = true,
+        containerColor = dsGroupedCanvasColor(),
+        insets = WindowInsets.statusBars,
+        header = {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                DsIconButton(icon = DsRoundedIcons.Back, label = stringResource(R.string.agent_approval_panel_back), onClick = onBack)
+                Column(Modifier.weight(1f)) {
+                    Text(project.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.project_checkpoints_screen_checkpoints, (items?.size ?: project.count).toString(), (formatBytes(project.sizeBytes)).toString()), fontSize = 12.sp, color = muted)
+                }
+                DsIconButton(icon = DsRoundedIcons.ClearList, label = stringResource(R.string.project_checkpoints_screen_clean_old), onClick = onClean)
+                DsIconButton(icon = DsRoundedIcons.Delete, label = stringResource(R.string.browser_screen_delete_all), tint = AppColors.danger, onClick = onDeleteAll)
             }
-            DsIconButton(icon = DsRoundedIcons.ClearList, label = stringResource(R.string.project_checkpoints_screen_clean_old), onClick = onClean)
-            DsIconButton(icon = DsRoundedIcons.Delete, label = stringResource(R.string.browser_screen_delete_all), tint = AppColors.danger, onClick = onDeleteAll)
         }
-        error?.let { Box(Modifier.padding(16.dp)) { Notice(DsRoundedIcons.Warning, AppColors.danger, it) } }
+    ) {
+        val headerHeight = LocalPageHeaderHeight.current
         val list = items
         if (list == null && error == null) {
-            Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) { DsActivityIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
+            Column(Modifier.fillMaxSize().padding(top = headerHeight)) {
+                Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) { DsActivityIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
+            }
+        } else if (error != null && list == null) {
+            Column(Modifier.fillMaxSize().padding(top = headerHeight)) {
+                Box(Modifier.padding(16.dp)) { Notice(DsRoundedIcons.Warning, AppColors.danger, error!!) }
+            }
         } else if (list != null && list.isEmpty()) {
-            Text(stringResource(R.string.project_checkpoints_screen_no_checkpoints_left), fontSize = 13.sp, color = muted, modifier = Modifier.padding(20.dp))
+            Column(Modifier.fillMaxSize().padding(top = headerHeight)) {
+                error?.let { Box(Modifier.padding(16.dp)) { Notice(DsRoundedIcons.Warning, AppColors.danger, it) } }
+                Text(stringResource(R.string.project_checkpoints_screen_no_checkpoints_left), fontSize = 13.sp, color = muted, modifier = Modifier.padding(20.dp))
+            }
         } else if (list != null) {
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp + navBottom), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = headerHeight + 8.dp, bottom = 8.dp + navBottom), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(list, key = { it.id }) { cp -> HistoryRow(cp) { open = cp } }
             }
         }

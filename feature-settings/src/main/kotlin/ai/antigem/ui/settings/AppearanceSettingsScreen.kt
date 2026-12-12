@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 
@@ -174,6 +175,7 @@ private fun AppearanceSubScreen(
     fun toggle(id: String) { opened = if (opened == id) null else id }
     Column(
         modifier = Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
+            .padding(top = LocalPageHeaderHeight.current)
             .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.md),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
     ) {

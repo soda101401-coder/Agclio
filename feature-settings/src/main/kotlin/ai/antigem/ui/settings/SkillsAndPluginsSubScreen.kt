@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsGroupedListRow
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
@@ -105,6 +106,7 @@ fun SkillsAndPluginsSubScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(top = LocalPageHeaderHeight.current)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
