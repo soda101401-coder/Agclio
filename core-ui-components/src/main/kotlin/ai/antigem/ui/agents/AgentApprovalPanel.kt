@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -67,11 +68,18 @@ import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsNestedPopupContent
+import ai.antigem.ui.designsystem.DsPopupBackHeader
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 
 private val AllowGreen: androidx.compose.ui.graphics.Color get() = ai.antigem.theme.AppColors.success
 private val DenyRed: androidx.compose.ui.graphics.Color get() = ai.antigem.theme.AppColors.danger
+
+private enum class ApprovalMenuPage {
+    ROOT,
+    ALWAYS,
+}
 
 class ApprovalChoice(val label: String, val description: String? = null, val onClick: () -> Unit)
 
@@ -157,8 +165,10 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
     val denyLabel = item.denyLabel ?: stringResource(R.string.agent_approval_panel_deny)
     val denyPlaceholder = item.denyPlaceholder ?: stringResource(R.string.main_ui_tell_the_agent_what_to_do_instead)
     var feedback by remember(item.key) { mutableStateOf("") }
-    var alwaysMenu by remember(item.key) { mutableStateOf(false) }
-    var overflow by remember(item.key) { mutableStateOf(false) }
+    var menuOpen by remember(item.key) { mutableStateOf(false) }
+    var menuPage by remember(item.key) { mutableStateOf(ApprovalMenuPage.ROOT) }
+    val hasBatchActions = count > 1 && (onAllowAll != null || onDenyAll != null)
+    val inStandardActionRow = item.nativeActions == null && !denying && item.secondary.isEmpty()
     var previewExpanded by remember(item.key) { mutableStateOf(false) }
 
     fun submitOnce(action: () -> Unit) {
@@ -257,34 +267,27 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
                     horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (item.always.isNotEmpty()) {
-                        Box {
-                            DsIconButton(
-                                icon = DsRoundedIcons.More,
-                                label = stringResource(R.string.agent_approval_panel_always),
-                                onClick = { alwaysMenu = true },
-                                enabled = !submitted
-                            )
-                            DsAnchoredPopup(expanded = alwaysMenu, onDismissRequest = { alwaysMenu = false }) {
-                                item.always.forEach { choice ->
-                                    DsActionItem(
-                                        text = {
-                                            Column {
-                                                Text(choice.label, fontSize = 13.5.sp)
-                                                choice.description?.let {
-                                                    Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                }
-                                            }
-                                        },
-                                        enabled = !submitted,
-                                        onClick = {
-                                            alwaysMenu = false
-                                            submitOnce(choice.onClick)
-                                        }
-                                    )
-                                }
-                            }
-                        }
+                    if (item.always.isNotEmpty() || hasBatchActions) {
+                        ApprovalUnifiedOverflowMenu(
+                            expanded = menuOpen,
+                            page = menuPage,
+                            hasBatchActions = hasBatchActions,
+                            alwaysChoices = item.always,
+                            count = count,
+                            submitted = submitted,
+                            onAllowAll = onAllowAll,
+                            onDenyAll = onDenyAll,
+                            onOpen = {
+                                menuPage = if (hasBatchActions) ApprovalMenuPage.ROOT else ApprovalMenuPage.ALWAYS
+                                menuOpen = true
+                            },
+                            onNavigate = { menuPage = it },
+                            onDismiss = {
+                                menuOpen = false
+                                menuPage = ApprovalMenuPage.ROOT
+                            },
+                            onSubmitChoice = ::submitOnce,
+                        )
                     }
                     DsActionPair(
                         secondaryLabel = denyLabel,
@@ -300,43 +303,32 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
             }
         }
     ) {
-        if (count > 1 && (onAllowAll != null || onDenyAll != null)) {
+        if (hasBatchActions && !inStandardActionRow) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box {
-                    DsIconButton(
-                        icon = DsRoundedIcons.More,
-                        label = stringResource(R.string.text_selection_more),
-                        onClick = { overflow = true },
-                        enabled = !submitted
-                    )
-                    DsAnchoredPopup(expanded = overflow, onDismissRequest = { overflow = false }) {
-                        onAllowAll?.let {
-                            DsActionItem(
-                                text = { Text(stringResource(R.string.agent_approval_panel_allow_all, count.toString())) },
-                                enabled = !submitted,
-                                onClick = {
-                                    overflow = false
-                                    submitOnce(it)
-                                }
-                            )
-                        }
-                        onDenyAll?.let {
-                            DsActionItem(
-                                text = { Text(stringResource(R.string.agent_approval_panel_deny_all, count.toString())) },
-                                destructive = true,
-                                enabled = !submitted,
-                                onClick = {
-                                    overflow = false
-                                    submitOnce(it)
-                                }
-                            )
-                        }
-                    }
-                }
+                ApprovalUnifiedOverflowMenu(
+                    expanded = menuOpen,
+                    page = menuPage,
+                    hasBatchActions = true,
+                    alwaysChoices = emptyList(),
+                    count = count,
+                    submitted = submitted,
+                    onAllowAll = onAllowAll,
+                    onDenyAll = onDenyAll,
+                    onOpen = {
+                        menuPage = ApprovalMenuPage.ROOT
+                        menuOpen = true
+                    },
+                    onNavigate = { menuPage = it },
+                    onDismiss = {
+                        menuOpen = false
+                        menuPage = ApprovalMenuPage.ROOT
+                    },
+                    onSubmitChoice = ::submitOnce,
+                )
             }
         }
         item.target?.let {
@@ -390,6 +382,101 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
         }
         item.reason?.takeIf { it.isNotBlank() && (item.preview.isNullOrBlank() || previewExpanded) }?.let {
             Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+        }
+    }
+}
+
+
+@Composable
+private fun ApprovalUnifiedOverflowMenu(
+    expanded: Boolean,
+    page: ApprovalMenuPage,
+    hasBatchActions: Boolean,
+    alwaysChoices: List<ApprovalChoice>,
+    count: Int,
+    submitted: Boolean,
+    onAllowAll: (() -> Unit)?,
+    onDenyAll: (() -> Unit)?,
+    onOpen: () -> Unit,
+    onNavigate: (ApprovalMenuPage) -> Unit,
+    onDismiss: () -> Unit,
+    onSubmitChoice: (() -> Unit) -> Unit,
+) {
+    Box {
+        DsIconButton(
+            icon = DsRoundedIcons.More,
+            label = if (hasBatchActions) {
+                stringResource(R.string.text_selection_more)
+            } else {
+                stringResource(R.string.agent_approval_panel_always)
+            },
+            onClick = onOpen,
+            enabled = !submitted,
+        )
+        DsAnchoredPopup(expanded = expanded, onDismissRequest = onDismiss) {
+            DsNestedPopupContent(
+                targetState = page,
+                isForward = { from, to -> from == ApprovalMenuPage.ROOT && to == ApprovalMenuPage.ALWAYS },
+            ) { currentPage ->
+                when (currentPage) {
+                    ApprovalMenuPage.ROOT -> {
+                        if (alwaysChoices.isNotEmpty()) {
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.agent_approval_panel_always)) },
+                                trailingIcon = { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(16.dp)) },
+                                enabled = !submitted,
+                                onClick = { onNavigate(ApprovalMenuPage.ALWAYS) },
+                            )
+                        }
+                        onAllowAll?.let { allowAll ->
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.agent_approval_panel_allow_all, count.toString())) },
+                                enabled = !submitted,
+                                onClick = {
+                                    onDismiss()
+                                    onSubmitChoice(allowAll)
+                                },
+                            )
+                        }
+                        onDenyAll?.let { denyAll ->
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.agent_approval_panel_deny_all, count.toString())) },
+                                destructive = true,
+                                enabled = !submitted,
+                                onClick = {
+                                    onDismiss()
+                                    onSubmitChoice(denyAll)
+                                },
+                            )
+                        }
+                    }
+                    ApprovalMenuPage.ALWAYS -> {
+                        if (hasBatchActions) {
+                            DsPopupBackHeader(
+                                title = stringResource(R.string.agent_approval_panel_always),
+                                onBack = { onNavigate(ApprovalMenuPage.ROOT) },
+                            )
+                        }
+                        alwaysChoices.forEach { choice ->
+                            DsActionItem(
+                                text = {
+                                    Column {
+                                        Text(choice.label, fontSize = 13.5.sp)
+                                        choice.description?.let {
+                                            Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                },
+                                enabled = !submitted,
+                                onClick = {
+                                    onDismiss()
+                                    onSubmitChoice(choice.onClick)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

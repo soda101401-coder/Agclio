@@ -18,6 +18,8 @@ import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsNestedPopupContent
+import ai.antigem.ui.designsystem.DsPopupBackHeader
 import androidx.compose.ui.res.stringResource
 import android.app.Activity
 import android.content.Context
@@ -84,6 +86,11 @@ import ai.antigem.ui.designsystem.DsProgressRing
 
 private val PLAYBACK_SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 private const val SKIP_MS = 10_000
+
+private enum class VideoMenuPage {
+    MAIN,
+    SPEED,
+}
 
 // ---------------- full screen ----------------
 
@@ -325,7 +332,7 @@ private fun VideoOverlay(
     var interaction by remember { mutableIntStateOf(0) }
     var scrubFraction by remember { mutableStateOf<Float?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
-    var speedMenuOpen by remember { mutableStateOf(false) }
+    var menuPage by remember { mutableStateOf(VideoMenuPage.MAIN) }
     // double-tap skip: which side, and how far so far (taps in a row add up)
     var skipForward by remember { mutableStateOf(true) }
     var skipSeconds by remember { mutableIntStateOf(0) }
@@ -336,8 +343,8 @@ private fun VideoOverlay(
         interaction++
     }
 
-    LaunchedEffect(controlsVisible, c.isPlaying, interaction, scrubFraction, menuOpen, speedMenuOpen) {
-        if (controlsVisible && c.isPlaying && scrubFraction == null && !menuOpen && !speedMenuOpen) {
+    LaunchedEffect(controlsVisible, c.isPlaying, interaction, scrubFraction, menuOpen) {
+        if (controlsVisible && c.isPlaying && scrubFraction == null && !menuOpen) {
             delay(3000)
             controlsVisible = false
         }
@@ -476,46 +483,70 @@ private fun VideoOverlay(
             ) {
                 val menu: @Composable () -> Unit = {
                     Box {
-                        ControlIcon(DsIconKind.More.vector, "More") { menuOpen = true; poke() }
-                        DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DsActionItem(
-                                text = { Text(stringResource(R.string.video_player_ui_playback_speed, (speedLabel(c.speed)))) },
-                                leadingIcon = { Icon(DsRoundedIcons.PlaybackSpeed, null) },
-                                onClick = { menuOpen = false; speedMenuOpen = true }
-                            )
-                            DsActionItem(
-                                text = { Text(if (c.muted) stringResource(R.string.video_player_ui_unmute) else stringResource(R.string.video_player_ui_mute)) },
-                                leadingIcon = { Icon(if (c.muted) DsRoundedIcons.VolumeUp else DsRoundedIcons.VolumeOff, null) },
-                                onClick = { menuOpen = false; c.toggleMute() }
-                            )
-                            DsHairlineDivider()
-                            // A stream (.m3u8) is a playlist of pieces, not one file: saving or sharing it would only
-                            // give the playlist text. Other players can still open it.
-                            if (!c.isStream) {
-                                DsActionItem(
-                                    text = { Text(stringResource(R.string.full_screen_image_dialog_download)) },
-                                    leadingIcon = { Icon(DsIconKind.Download.vector, null) },
-                                    onClick = { menuOpen = false; ImageDownloadHelper.downloadVideo(context, c.source, title, scope) }
-                                )
-                                DsActionItem(
-                                    text = { Text(stringResource(R.string.share_text)) },
-                                    leadingIcon = { Icon(DsIconKind.Share.vector, null) },
-                                    onClick = { menuOpen = false; c.share() }
-                                )
-                            }
-                            DsActionItem(
-                                text = { Text(stringResource(R.string.video_player_ui_open_in_another_app)) },
-                                leadingIcon = { Icon(DsRoundedIcons.External, null) },
-                                onClick = { menuOpen = false; c.openElsewhere() }
-                            )
+                        ControlIcon(DsIconKind.More.vector, "More") {
+                            menuPage = VideoMenuPage.MAIN
+                            menuOpen = true
+                            poke()
                         }
-                        DsAnchoredPopup(expanded = speedMenuOpen, onDismissRequest = { speedMenuOpen = false }) {
-                            PLAYBACK_SPEEDS.forEach { s ->
-                                DsActionItem(
-                                    text = { Text(speedLabel(s), fontWeight = if (s == c.speed) FontWeight.Bold else FontWeight.Normal) },
-                                    selected = s == c.speed,
-                                    onClick = { speedMenuOpen = false; c.setPlaybackSpeed(s) }
-                                )
+                        DsAnchoredPopup(
+                            expanded = menuOpen,
+                            onDismissRequest = {
+                                menuOpen = false
+                                menuPage = VideoMenuPage.MAIN
+                            }
+                        ) {
+                            DsNestedPopupContent(
+                                targetState = menuPage,
+                                isForward = { from, to -> from == VideoMenuPage.MAIN && to == VideoMenuPage.SPEED }
+                            ) { page ->
+                                when (page) {
+                                    VideoMenuPage.MAIN -> {
+                                        DsActionItem(
+                                            text = { Text(stringResource(R.string.video_player_ui_playback_speed, (speedLabel(c.speed)))) },
+                                            leadingIcon = { Icon(DsRoundedIcons.PlaybackSpeed, null) },
+                                            trailingIcon = { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(16.dp)) },
+                                            onClick = { menuPage = VideoMenuPage.SPEED; poke() }
+                                        )
+                                        DsActionItem(
+                                            text = { Text(if (c.muted) stringResource(R.string.video_player_ui_unmute) else stringResource(R.string.video_player_ui_mute)) },
+                                            leadingIcon = { Icon(if (c.muted) DsRoundedIcons.VolumeUp else DsRoundedIcons.VolumeOff, null) },
+                                            onClick = { menuOpen = false; menuPage = VideoMenuPage.MAIN; c.toggleMute() }
+                                        )
+                                        DsHairlineDivider()
+                                        // A stream (.m3u8) is a playlist of pieces, not one file: saving or sharing it would only
+                                        // give the playlist text. Other players can still open it.
+                                        if (!c.isStream) {
+                                            DsActionItem(
+                                                text = { Text(stringResource(R.string.full_screen_image_dialog_download)) },
+                                                leadingIcon = { Icon(DsIconKind.Download.vector, null) },
+                                                onClick = { menuOpen = false; menuPage = VideoMenuPage.MAIN; ImageDownloadHelper.downloadVideo(context, c.source, title, scope) }
+                                            )
+                                            DsActionItem(
+                                                text = { Text(stringResource(R.string.share_text)) },
+                                                leadingIcon = { Icon(DsIconKind.Share.vector, null) },
+                                                onClick = { menuOpen = false; menuPage = VideoMenuPage.MAIN; c.share() }
+                                            )
+                                        }
+                                        DsActionItem(
+                                            text = { Text(stringResource(R.string.video_player_ui_open_in_another_app)) },
+                                            leadingIcon = { Icon(DsRoundedIcons.External, null) },
+                                            onClick = { menuOpen = false; menuPage = VideoMenuPage.MAIN; c.openElsewhere() }
+                                        )
+                                    }
+                                    VideoMenuPage.SPEED -> {
+                                        DsPopupBackHeader(
+                                            title = stringResource(R.string.video_player_ui_playback_speed, speedLabel(c.speed)),
+                                            onBack = { menuPage = VideoMenuPage.MAIN; poke() }
+                                        )
+                                        PLAYBACK_SPEEDS.forEach { s ->
+                                            DsActionItem(
+                                                text = { Text(speedLabel(s), fontWeight = if (s == c.speed) FontWeight.Bold else FontWeight.Normal) },
+                                                selected = s == c.speed,
+                                                onClick = { menuOpen = false; menuPage = VideoMenuPage.MAIN; c.setPlaybackSpeed(s) }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

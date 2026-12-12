@@ -25,7 +25,19 @@ fun ThinkingAccordion(
             stringResource(R.string.thinking_accordion_thought_for, formatDuration(durationMs).toString())
         else -> stringResource(R.string.agclio_execution_thinking)
     }
-    AgentThinkingDisclosure(title, expanded, { expanded = !expanded }, modifier, isStreaming = isStreaming) {
+    val liveElapsed = if (isStreaming && durationMs != null && durationMs > 0L) {
+        formatDuration(durationMs)
+    } else {
+        null
+    }
+    AgentThinkingDisclosure(
+        title = title,
+        expanded = expanded,
+        onToggle = { expanded = !expanded },
+        modifier = modifier,
+        isStreaming = isStreaming,
+        summary = liveElapsed,
+    ) {
         CompositionLocalProvider(LocalChatVisualStyle provides null, LocalChatContentMuted provides true) {
             SelectionContainer {
                 FormattedInlineText(

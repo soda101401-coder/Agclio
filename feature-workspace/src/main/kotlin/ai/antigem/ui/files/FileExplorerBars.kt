@@ -4,34 +4,13 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.files.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
-import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsActivityIndicator
-import ai.antigem.ui.designsystem.DsAnchoredPopup
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsCheckbox
-import ai.antigem.ui.designsystem.DsCircleIconButton
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsFloatingPopover
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsIconKind
-import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsPresetChip
-import ai.antigem.ui.designsystem.DsPrimaryPillButton
-import ai.antigem.ui.designsystem.DsProgress
-import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSearchField
-import ai.antigem.ui.designsystem.DsSelectionAction
-import ai.antigem.ui.designsystem.DsSelectionToolbar
-import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.DsTopBar
-import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsHighContrastFill
-import ai.antigem.ui.designsystem.dsOnHighContrastFill
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import ai.antigem.ui.designsystem.dsTopEdgeMaterial
+import ai.antigem.ui.designsystem.*
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -58,6 +38,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+
+private enum class FileTopBarMode { NORMAL, SELECTION, PICK_SELECTION, SEARCH }
 
 @Composable
 internal fun FileExplorerTopBar(
@@ -82,48 +64,70 @@ internal fun FileExplorerTopBar(
                     backdrop = isVisible
                 )
         )
-        Column(Modifier.fillMaxWidth().statusBarsPadding().displayCutoutPadding()) {
-            when {
-                state.selecting && state.onPickFiles != null -> {
-                    val pickable = visible.filter { !it.isDir }
-                    val files = state.selected.values.filter { !it.isDir }
-                    PickSelectionBar(
-                        count = files.size,
-                        label = pickFilesLabel,
-                        allSelected = files.size == pickable.size && pickable.isNotEmpty(),
-                        onClear = { state.selected.clear() },
-                        onSelectAll = { if (files.size == pickable.size) state.selected.clear() else pickable.forEach { state.selected[it.path] = it } },
-                        onPick = { state.selected.clear(); state.onPickFiles?.invoke(files) }
-                    )
-                }
-                state.selecting -> SelectionBar(
-                    count = state.selected.size,
-                    allSelected = state.selected.size == visible.size && visible.isNotEmpty(),
-                    scrolled = state.contentScrolled,
-                    onClear = { state.selected.clear() },
-                    onSelectAll = { if (state.selected.size == visible.size) state.selected.clear() else visible.forEach { state.selected[it.path] = it } }
-                )
-                state.searching -> SearchBar(
-                    query = state.query,
-                    folderName = folderName,
-                    deep = state.deep,
-                    onQuery = { state.query = it; state.invalidateSearch(); if (state.deep) state.deepResults = null },
-                    onBack = { state.invalidateSearch(); state.searching = false; state.query = ""; state.deepResults = null; state.deep = false },
-                    onDeep = { d ->
-                        state.invalidateSearch()
-                        state.deep = d
-                        state.deepResults = null
-                        if (d && state.query.isNotBlank()) state.startDeepSearch()
-                    },
-                    onSubmit = {
-                        focusManager.clearFocus()
-                        if (state.query.isNotBlank()) {
-                            state.deep = true
-                            state.startDeepSearch()
-                        }
+        val reducedMotion = AgclioDesign.reducedMotion
+        val topBarMode = when {
+            state.selecting && state.onPickFiles != null -> FileTopBarMode.PICK_SELECTION
+            state.selecting -> FileTopBarMode.SELECTION
+            state.searching -> FileTopBarMode.SEARCH
+            else -> FileTopBarMode.NORMAL
+        }
+        Column(Modifier.fillMaxWidth().statusBarsPadding().displayCutoutPadding().animateContentSize(AppMotion.Springs.snappy(reducedMotion))) {
+            AnimatedContent(
+                targetState = topBarMode,
+                transitionSpec = {
+                    if (targetState == FileTopBarMode.SEARCH || initialState == FileTopBarMode.SEARCH) {
+                        AppMotion.Transitions.searchBarSwitch(
+                            toSearch = targetState == FileTopBarMode.SEARCH,
+                            reducedMotion = reducedMotion,
+                        ) using SizeTransform(clip = false)
+                    } else {
+                        AppMotion.Transitions.capsuleContent(reducedMotion) using SizeTransform(clip = false)
                     }
-                )
-                else -> Column(Modifier.fillMaxWidth()) {
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = "file_explorer_top_bar_mode",
+            ) { mode ->
+                when (mode) {
+                    FileTopBarMode.PICK_SELECTION -> {
+                        val pickable = visible.filter { !it.isDir }
+                        val files = state.selected.values.filter { !it.isDir }
+                        PickSelectionBar(
+                            count = files.size,
+                            label = pickFilesLabel,
+                            allSelected = files.size == pickable.size && pickable.isNotEmpty(),
+                            onClear = { state.selected.clear() },
+                            onSelectAll = { if (files.size == pickable.size) state.selected.clear() else pickable.forEach { state.selected[it.path] = it } },
+                            onPick = { state.selected.clear(); state.onPickFiles?.invoke(files) }
+                        )
+                    }
+                    FileTopBarMode.SELECTION -> SelectionBar(
+                        count = state.selected.size,
+                        allSelected = state.selected.size == visible.size && visible.isNotEmpty(),
+                        scrolled = state.contentScrolled,
+                        onClear = { state.selected.clear() },
+                        onSelectAll = { if (state.selected.size == visible.size) state.selected.clear() else visible.forEach { state.selected[it.path] = it } }
+                    )
+                    FileTopBarMode.SEARCH -> SearchBar(
+                        query = state.query,
+                        folderName = folderName,
+                        deep = state.deep,
+                        onQuery = { state.query = it; state.invalidateSearch(); if (state.deep) state.deepResults = null },
+                        onBack = { state.invalidateSearch(); state.searching = false; state.query = ""; state.deepResults = null; state.deep = false },
+                        onDeep = { d ->
+                            state.invalidateSearch()
+                            state.deep = d
+                            state.deepResults = null
+                            if (d && state.query.isNotBlank()) state.startDeepSearch()
+                        },
+                        onSubmit = {
+                            focusManager.clearFocus()
+                            if (state.query.isNotBlank()) {
+                                state.deep = true
+                                state.startDeepSearch()
+                            }
+                        }
+                    )
+                    FileTopBarMode.NORMAL -> Column(Modifier.fillMaxWidth()) {
                     if (title != null) {
                         Text(
                             title,
@@ -218,6 +222,7 @@ internal fun FileExplorerTopBar(
                         }
                     }
                 }
+                }
             }
             if (state.showTabs && !state.selecting && !state.searching) {
                 FolderTabs(
@@ -275,7 +280,12 @@ internal fun FileExplorerBottomBar(
     confirmLabel: String
 ) {
     val context = state.context
-    Column(Modifier.fillMaxWidth()) {
+    val reducedMotion = AgclioDesign.reducedMotion
+    var lastSelection by remember { mutableStateOf<List<ExplorerEntry>>(emptyList()) }
+    if (state.selecting && state.selected.isNotEmpty()) {
+        lastSelection = state.selected.values.toList()
+    }
+    Column(Modifier.fillMaxWidth().animateContentSize(AppMotion.Springs.snappy(reducedMotion))) {
         DsExpandableContent(expanded = state.busy != null) {
             Box(
                 modifier = Modifier
@@ -304,8 +314,12 @@ internal fun FileExplorerBottomBar(
                 }
             }
         }
-        if (state.selecting && state.onPickFiles == null) {
-            val sel = state.selected.values.toList()
+        AnimatedVisibility(
+            visible = state.selecting && state.onPickFiles == null,
+            enter = AppMotion.Transitions.selectionBarEnter(reducedMotion),
+            exit = AppMotion.Transitions.selectionBarExit(reducedMotion),
+        ) {
+            val sel = state.selected.values.toList().ifEmpty { lastSelection }
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -449,6 +463,46 @@ internal fun FileExplorerFab(state: FileExplorerState) {
 
 // ---------------- bars ----------------
 
+@Composable
+private fun SelectionTopBarChrome(
+    count: Int,
+    onClear: () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    val reducedMotion = AgclioDesign.reducedMotion
+    var previousCount by remember { mutableIntStateOf(count) }
+    val direction = if (count >= previousCount) 1 else -1
+    SideEffect { previousCount = count }
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val navRotation by animateFloatAsState(
+        targetValue = if (entered || reducedMotion) 0f else -90f,
+        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        label = "selection_close_rotation",
+    )
+    val pillFill = dsMaterialCardColor(dsGroupedCardColor())
+    val pillBorder = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+    Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = AgclioDesign.sizes.listRow).padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)) {
+        DsCircleIconButton(
+            icon = DsRoundedIcons.Close,
+            contentDescription = stringResource(R.string.file_explorer_clear_selection),
+            onClick = onClear,
+            modifier = Modifier.align(Alignment.CenterStart).graphicsLayer { rotationZ = navRotation },
+        )
+        DsTopBarCapsuleSurface(
+            color = pillFill, border = pillBorder, backdropBase = dsGroupedCardColor(),
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 56.dp).animateContentSize(AppMotion.Springs.snappy(reducedMotion)),
+        ) {
+            DsRollingText(
+                text = stringResource(R.string.file_explorer_selected, count.toString()),
+                style = AgclioDesign.typography.pageTitle, color = MaterialTheme.colorScheme.onSurface, direction = direction,
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
+            )
+        }
+        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs), content = actions)
+    }
+}
+
 /** Picking several files: what is selected and the button that picks them. */
 @Composable
 internal fun PickSelectionBar(
@@ -459,13 +513,7 @@ internal fun PickSelectionBar(
     onSelectAll: () -> Unit,
     onPick: () -> Unit
 ) {
-    DsTopBar(
-        title = stringResource(R.string.file_explorer_selected, count.toString()),
-        navigationIcon = DsRoundedIcons.Close,
-        navigationDescription = stringResource(R.string.file_explorer_clear_selection),
-        onNavigateBack = onClear,
-        applyEdgeMaterial = false
-    ) {
+    SelectionTopBarChrome(count = count, onClear = onClear) {
         DsIconButton(
             icon = if (allSelected) DsRoundedIcons.Deselect else DsRoundedIcons.SelectAll,
             label = stringResource(R.string.file_explorer_select_all_files),
@@ -489,14 +537,7 @@ internal fun SelectionBar(
     onClear: () -> Unit,
     onSelectAll: () -> Unit
 ) {
-    DsTopBar(
-        title = stringResource(R.string.file_explorer_selected, count.toString()),
-        navigationIcon = DsRoundedIcons.Close,
-        navigationDescription = stringResource(R.string.file_explorer_clear_selection),
-        onNavigateBack = onClear,
-        scrolled = scrolled,
-        applyEdgeMaterial = false
-    ) {
+    SelectionTopBarChrome(count = count, onClear = onClear) {
         DsIconButton(
             icon = if (allSelected) DsRoundedIcons.Deselect else DsRoundedIcons.SelectAll,
             label = stringResource(R.string.claude_providers_page_select_all),
@@ -516,16 +557,27 @@ internal fun SearchBar(
     onDeep: (Boolean) -> Unit,
     onSubmit: () -> Unit
 ) {
+    val reducedMotion = AgclioDesign.reducedMotion
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    Column {
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        entered = true
+        focus.requestFocus()
+    }
+    val backRotation by animateFloatAsState(
+        targetValue = if (entered || reducedMotion) 0f else 90f,
+        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        label = "search_back_rotation",
+    )
+    Column(Modifier.fillMaxWidth().animateContentSize(AppMotion.Springs.snappy(reducedMotion))) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             DsIconButton(
                 icon = DsRoundedIcons.Back,
                 label = stringResource(R.string.file_explorer_close_search),
                 onClick = onBack,
                 tint = LocalContentColor.current,
-                iconSize = 24.dp
+                iconSize = 24.dp,
+                modifier = Modifier.graphicsLayer { rotationZ = backRotation },
             )
             DsSearchField(
                 value = query,

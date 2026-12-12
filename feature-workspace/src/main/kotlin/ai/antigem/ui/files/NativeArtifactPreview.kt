@@ -4,6 +4,9 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -105,6 +108,9 @@ private data class PdfPage(val bitmap: Bitmap, val count: Int)
 @Composable
 private fun PdfArtifactContent(file: File, topPadding: Dp, bottomPadding: Dp) {
     var page by remember(file) { mutableIntStateOf(0) }
+    var previousPage by remember(file) { mutableIntStateOf(0) }
+    val pageDirection = if (page >= previousPage) 1 else -1
+    SideEffect { previousPage = page }
     val result by produceState<Result<PdfPage>?>(null, file, page) {
         value = null
         value = withContext(Dispatchers.IO) {
@@ -148,12 +154,16 @@ private fun PdfArtifactContent(file: File, topPadding: Dp, bottomPadding: Dp) {
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .animateContentSize(animationSpec = AppMotion.Springs.snappy(AgclioDesign.reducedMotion))
                     .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 DsButton(stringResource(R.string.agclio_artifact_previous), onClick = { page-- }, enabled = page > 0, kind = DsButtonKind.TEXT)
-                Text(stringResource(R.string.agclio_artifact_page, page + 1, shown.count))
+                DsRollingText(
+                    text = stringResource(R.string.agclio_artifact_page, page + 1, shown.count),
+                    direction = pageDirection,
+                )
                 DsButton(stringResource(R.string.agclio_artifact_next), onClick = { page++ }, enabled = page + 1 < shown.count, kind = DsButtonKind.TEXT)
             }
         }

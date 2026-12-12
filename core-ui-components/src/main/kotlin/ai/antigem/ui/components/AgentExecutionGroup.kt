@@ -9,13 +9,21 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ExecutionState
 
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** Neutral foreground for thinking and the animated working row, independent of accent color. */
@@ -138,11 +146,16 @@ fun AgentExecutionGroup(
 ) {
     val body: @Composable ColumnScope.() -> Unit = {
         Column(modifier = Modifier.fillMaxWidth()) {
-            DsDisclosureHeader(
-                title = title, expanded = expanded, onToggle = onToggle, summary = summary,
+            RollingDisclosureHeader(
+                title = title,
+                expanded = expanded,
+                onToggle = onToggle,
+                summary = summary,
                 summaryContent = summaryContent,
                 modifier = Modifier,
-                leading = leading, compact = compact, contentColor = headerContentColor,
+                leading = leading,
+                compact = compact,
+                contentColor = headerContentColor,
                 minHeight = if (compact) AgclioDesign.sizes.agentExecutionCompactRow else AgclioDesign.sizes.agentExecutionRow
             )
             if (content != null) DsExpandableContent(expanded) {
@@ -163,6 +176,63 @@ fun AgentExecutionGroup(
     else AgentExecutionSurface(active = active, modifier = modifier, content = body)
 }
 
+@Composable
+private fun RollingDisclosureHeader(
+    title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    summaryContent: (@Composable () -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null,
+    compact: Boolean = false,
+    contentColor: Color? = null,
+    minHeight: androidx.compose.ui.unit.Dp = AgclioDesign.sizes.touchTarget
+) {
+    val colors = MaterialTheme.colorScheme
+    val secondaryColor = contentColor ?: colors.onSurfaceVariant
+    val rotation = AppMotion.disclosureRotation(expanded)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+            .clickable(onClick = onToggle)
+            .heightIn(min = minHeight)
+            .padding(horizontal = AgclioDesign.spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        leading?.invoke()
+        DsRollingText(
+            text = title,
+            modifier = Modifier.weight(1f),
+            style = if (compact) AgclioDesign.typography.rowSubtitle else AgclioDesign.typography.rowTitle,
+            color = contentColor ?: if (compact) colors.onSurfaceVariant else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (summaryContent != null) {
+            summaryContent()
+        } else if (!summary.isNullOrBlank()) {
+            DsRollingText(
+                text = summary,
+                style = AgclioDesign.typography.rowSubtitle.copy(fontFeatureSettings = "tnum"),
+                color = secondaryColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            DsRoundedIcons.Right,
+            contentDescription = null,
+            tint = secondaryColor,
+            modifier = Modifier
+                .size(AgclioDesign.iconSizes.md)
+                .graphicsLayer { rotationZ = rotation.value }
+        )
+    }
+}
+
 /** A compact execution card; the host decides expansion and preserves user overrides. */
 @Composable
 fun AgentThinkingDisclosure(
@@ -171,6 +241,7 @@ fun AgentThinkingDisclosure(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     isStreaming: Boolean = false,
+    summary: String? = null,
     content: @Composable () -> Unit
 ) {
     val foreground = agentThinkingForeground(isStreaming)
@@ -179,6 +250,7 @@ fun AgentThinkingDisclosure(
         expanded = expanded,
         onToggle = onToggle,
         modifier = modifier,
+        summary = summary,
         leading = { AgentWorkingGlyph(active = isStreaming, runPhase = if (isStreaming) AgentRunPhase.THINKING else null) },
         compact = true,
         headerContentColor = foreground,

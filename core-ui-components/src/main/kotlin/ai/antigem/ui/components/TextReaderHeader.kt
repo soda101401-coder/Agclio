@@ -2,18 +2,35 @@ package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -29,27 +46,130 @@ fun TextReaderHeader(
     onBack: () -> Unit,
     onCopy: () -> Unit,
     subtitle: String? = null,
-    onEdit: (() -> Unit)? = null
+    onEdit: (() -> Unit)? = null,
+    searchQuery: String? = null,
+    onSearchQueryChange: ((String) -> Unit)? = null,
+    searchMatchIndex: Int = 0,
+    searchMatchCount: Int = 0,
+    onPrevMatch: (() -> Unit)? = null,
+    onNextMatch: (() -> Unit)? = null,
 ) {
-    Column {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            DsCircleIconButton(DsRoundedIcons.Back, stringResource(R.string.accounts_ui_close), onBack)
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (subtitle != null) {
-                    Text(subtitle, style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    val reducedMotion = AgclioDesign.reducedMotion
+    var searching by remember { mutableStateOf(!searchQuery.isNullOrEmpty()) }
+    var previousMatchIndex by remember { mutableIntStateOf(searchMatchIndex) }
+    val matchDirection = if (searchMatchIndex >= previousMatchIndex) 1 else -1
+    SideEffect { previousMatchIndex = searchMatchIndex }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = AppMotion.Springs.snappy(reducedMotion))
+    ) {
+        if (onSearchQueryChange != null) {
+            AnimatedContent(
+                targetState = searching,
+                transitionSpec = {
+                    AppMotion.Transitions.searchBarSwitch(
+                        toSearch = targetState,
+                        reducedMotion = reducedMotion,
+                    ) using SizeTransform(clip = false)
+                },
+                label = "text_reader_search_bar",
+            ) { isSearching ->
+                if (isSearching) {
+                    val focusRequester = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DsCircleIconButton(
+                            icon = DsRoundedIcons.Back,
+                            contentDescription = stringResource(R.string.accounts_ui_close),
+                            onClick = {
+                                searching = false
+                                onSearchQueryChange("")
+                            },
+                        )
+                        DsSearchField(
+                            value = searchQuery.orEmpty(),
+                            onValueChange = onSearchQueryChange,
+                            placeholder = stringResource(R.string.browser_screen_search),
+                            clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                            onSearch = { onNextMatch?.invoke() },
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(focusRequester),
+                        )
+                    }
+                } else {
+                    TextReaderTopRow(
+                        title = title,
+                        subtitle = subtitle,
+                        copyLabel = copyLabel,
+                        onBack = onBack,
+                        onCopy = onCopy,
+                        onEdit = onEdit,
+                        onSearch = { searching = true },
+                    )
                 }
             }
-            DsCircleIconButton(DsRoundedIcons.Copy, copyLabel, onCopy)
-            if (onEdit != null) {
-                DsCircleIconButton(DsRoundedIcons.Edit, stringResource(R.string.file_link_handler_edit_in_ide), onEdit)
+            AnimatedVisibility(
+                visible = searching && !searchQuery.isNullOrEmpty(),
+                enter = AppMotion.Transitions.selectionEnter(reducedMotion),
+                exit = AppMotion.Transitions.selectionExit(reducedMotion),
+            ) {
+                val counterText = if (searchMatchCount > 0) {
+                    "${(searchMatchIndex + 1).coerceIn(1, searchMatchCount)} / $searchMatchCount"
+                } else {
+                    "0 / 0"
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imePadding()
+                        .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DsRollingText(
+                        text = counterText,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        direction = matchDirection,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (onPrevMatch != null) {
+                        DsIconButton(
+                            icon = DsRoundedIcons.Up,
+                            label = stringResource(R.string.agclio_artifact_previous),
+                            onClick = onPrevMatch,
+                            enabled = searchMatchCount > 0,
+                        )
+                    }
+                    if (onNextMatch != null) {
+                        DsIconButton(
+                            icon = DsRoundedIcons.Down,
+                            label = stringResource(R.string.agclio_artifact_next),
+                            onClick = onNextMatch,
+                            enabled = searchMatchCount > 0,
+                        )
+                    }
+                }
             }
+        } else {
+            TextReaderTopRow(
+                title = title,
+                subtitle = subtitle,
+                copyLabel = copyLabel,
+                onBack = onBack,
+                onCopy = onCopy,
+                onEdit = onEdit,
+                onSearch = null,
+            )
         }
         Box(
             Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
@@ -67,6 +187,48 @@ fun TextReaderHeader(
                 equalWidth = true,
                 size = DsSlidingSelectorSize.Compact
             )
+        }
+    }
+}
+
+@Composable
+private fun TextReaderTopRow(
+    title: String,
+    subtitle: String?,
+    copyLabel: String,
+    onBack: () -> Unit,
+    onCopy: () -> Unit,
+    onEdit: (() -> Unit)?,
+    onSearch: (() -> Unit)?,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        DsCircleIconButton(DsRoundedIcons.Back, stringResource(R.string.accounts_ui_close), onBack)
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                DsRollingText(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+        if (onSearch != null) {
+            DsCircleIconButton(DsRoundedIcons.Search, stringResource(R.string.browser_screen_search), onSearch)
+        }
+        DsCircleIconButton(DsRoundedIcons.Copy, copyLabel, onCopy)
+        if (onEdit != null) {
+            DsCircleIconButton(DsRoundedIcons.Edit, stringResource(R.string.file_link_handler_edit_in_ide), onEdit)
         }
     }
 }
