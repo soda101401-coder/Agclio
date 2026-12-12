@@ -2,8 +2,6 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.GeminiTheme
-import ai.antigem.ui.components.ChatToast
-import ai.antigem.ui.components.ChatToastType
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -28,14 +26,12 @@ private fun FeedbackControlsPreview() {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AgclioDesign.spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)) {
                 Text("反馈与动效", style = AgclioDesign.typography.pageTitle)
-                DsToastNotice(ChatToast(message = "保存成功", type = ChatToastType.SUCCESS))
                 DsHintBanner("当前配置仅在本机生效。")
                 DsHintBanner("配置已保存。", tone = DsStatusTone.SUCCESS)
                 DsHintBanner("当前 APK 缺少 ARM64 原生执行器。", tone = DsStatusTone.WARNING)
                 DsHintBanner("运行环境安装失败，请检查网络连接。", tone = DsStatusTone.DANGER)
                 if (failed) DsHintBanner("安装失败：下载连接超时。", tone = DsStatusTone.DANGER,
                     actionLabel = "重试", onAction = { failed = false })
-                else DsToastNotice(ChatToast(message = "连接已恢复", type = ChatToastType.SUCCESS))
                 DsGroupedCard {
                     Column(Modifier.padding(AgclioDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                         DsProgress(progress, label = "正在下载 · ${(progress * 100).toInt()}%")

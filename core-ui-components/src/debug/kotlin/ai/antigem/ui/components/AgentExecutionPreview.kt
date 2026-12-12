@@ -9,7 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.tooling.preview.Preview
@@ -59,13 +58,6 @@ private fun AgentExecutionPreview() {
                     if (stage == 2 || stage == 5) Text("检查结果：统一设置行、菜单和页面动画。")
                     if (stage == 6) DsHintBanner("构建环境连接失败", tone = DsStatusTone.DANGER,
                         actionLabel = "重试", onAction = { stage = 1 })
-                }
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    if (stage != 6) TurnStatusPill(when (stage) {
-                        4 -> ai.antigem.domain.model.AgentRunSnapshot(phase = ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL)
-                        5 -> ai.antigem.domain.model.AgentRunSnapshot(phase = ai.antigem.domain.model.AgentRunPhase.COMPLETED)
-                        else -> ai.antigem.domain.model.AgentRunSnapshot(phase = ai.antigem.domain.model.AgentRunPhase.RUNNING_COMMAND)
-                    })
                 }
                 DsGroupedCard {
                     Text("继续交代任务…", modifier = Modifier.padding(AgclioDesign.spacing.lg),

@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,7 +63,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -656,45 +654,6 @@ private fun slidingIndicatorRect(
     val drawHeight = (height - top - bottom - compress * 2f).coerceAtLeast(0f)
     if (right <= left || drawHeight <= 0f) return null
     return Rect(left, drawTop, right, drawTop + drawHeight)
-}
-
-/**
- * Segmented selector preset backed by [DsSlidingSelector], preserving accent-colored pill contrast
- * and standard touch-target sizing for settings and form controls.
- */
-@Composable
-fun <T> DsSegmentedSelector(
-    options: List<Pair<T, String>>,
-    selected: T,
-    accent: Color,
-    onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier,
-    equalWidth: Boolean = true,
-    enabled: Boolean = true
-) {
-    val spacing = AgclioDesign.spacing
-    val radii = AgclioDesign.radii
-    val onAccent = if (accent.luminance() > 0.179f) Color.Black else Color.White
-    val segmentOptions = remember(options) {
-        options.map { (value, label) -> DsSegmentOption(value = value, label = label) }
-    }
-    DsSlidingSelector(
-        options = segmentOptions,
-        selected = selected,
-        onSelect = onSelect,
-        modifier = modifier,
-        enabled = enabled,
-        equalWidth = equalWidth,
-        shape = RoundedCornerShape(radii.md),
-        indicatorCornerRadius = radii.sm,
-        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = AgclioDesign.alpha.subtleBg),
-        indicatorColor = accent,
-        indicatorBorderColor = Color.Transparent,
-        selectedContentColor = onAccent,
-        unselectedContentColor = MaterialTheme.colorScheme.onSurface,
-        size = DsSlidingSelectorSize.Standard,
-        itemContentPadding = PaddingValues(horizontal = spacing.sm, vertical = DsSlidingSelectorSize.Standard.verticalPadding)
-    )
 }
 
 /** The indicator interpolates between the measured edges of neighboring options. */

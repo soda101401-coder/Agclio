@@ -47,9 +47,6 @@ private fun ChatComponentsPreview() {
                         ToolCall(id = "preview-tool", name = "Read settings", command = "gradle.properties", status = "SUCCESS", output = "The file contains project defaults.")
                     }
                 )
-                TurnStatusPill(ai.antigem.domain.model.AgentRunSnapshot(phase = ai.antigem.domain.model.AgentRunPhase.RUNNING_COMMAND))
-                TurnStatusPill(ai.antigem.domain.model.AgentRunSnapshot(phase = ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL))
-                TurnStatusPill(ai.antigem.domain.model.AgentRunSnapshot(phase = ai.antigem.domain.model.AgentRunPhase.COMPLETED))
                 AgentWorkingSpinner()
                 AssistantMessageFooter(message = reply, canRetry = false)
                 ChatInputBar(

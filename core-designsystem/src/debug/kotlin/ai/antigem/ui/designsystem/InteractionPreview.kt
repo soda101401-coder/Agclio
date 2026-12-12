@@ -37,14 +37,6 @@ private fun InteractionPreview() {
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
                 DesignSystemShowcase()
-                var selection by rememberSaveable { mutableStateOf("chat") }
-                DsSegmentedSelector(
-                    options = listOf("chat" to "Chat", "history" to "Recent activity", "files" to "Files"),
-                    selected = selection,
-                    accent = AppColors.primary,
-                    onSelect = { selection = it },
-                    equalWidth = false
-                )
                 SettingsRowGroup(
                     items = listOf(
                         SettingsRowItem(DsRoundedIcons.Settings, AppColors.info, "Appearance", "System") {},
@@ -55,12 +47,6 @@ private fun InteractionPreview() {
                 var cardChoice by rememberSaveable { mutableStateOf("system") }
                 DsGroupedCard {
                     DsAnchoredChoiceRow("Display mode", listOf(DsSegmentOption("system", "System"), DsSegmentOption("light", "Light"), DsSegmentOption("dark", "Dark")), cardChoice, { cardChoice = it })
-                }
-                var showActions by rememberSaveable { mutableStateOf(false) }
-                TextButton(onClick = { showActions = true }) { Text("Conversation actions") }
-                if (showActions) DsActionSheet(onDismiss = { showActions = false }) { dismissThen ->
-                    DsActionItem(text = { Text("Rename") }, onClick = dismissThen {})
-                    DsActionItem(text = { Text("Delete") }, destructive = true, onClick = dismissThen {})
                 }
                 DsStatusPill("Connected", AppColors.success)
                 var showSheet by rememberSaveable { mutableStateOf(false) }

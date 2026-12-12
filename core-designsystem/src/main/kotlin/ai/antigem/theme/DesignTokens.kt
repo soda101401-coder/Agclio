@@ -188,6 +188,3 @@ object AgclioDesign {
     val reducedMotion: Boolean
         @Composable @ReadOnlyComposable get() = LocalReducedMotion.current
 }
-
-@Deprecated("Use AgclioDesign", ReplaceWith("AgclioDesign"))
-typealias AntiGemDesign = AgclioDesign

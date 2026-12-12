@@ -55,14 +55,6 @@ data class AgentStatusEntry(
 class AgentStatusAction(val label: String, val onClick: () -> Unit)
 
 /**
- * Connection dot for one or two agents. With two different states the upper half is [top] (Antigravity) and the
- * lower half [bottom] (Claude Code); the same state (or one agent) draws one solid dot.
- */
-@Composable
-fun AgentStatusDot(top: Color, bottom: Color?, modifier: Modifier = Modifier, size: Dp = 11.dp, pulsing: Boolean = false) =
-    AgentStatusDot(listOfNotNull(top, bottom), modifier, size, pulsing)
-
-/**
  * Connection dot for up to three agents, one slice each in the order given (Antigravity, Claude Code, OpenCode):
  * one agent is a solid dot, two are an upper and a lower half, three are thirds (top, lower right, lower left).
  * Agents in the same state draw one solid dot.

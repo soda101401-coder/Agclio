@@ -121,14 +121,11 @@ object AppMotion {
         const val ACTIVITY_DELAY = 150
         const val CAPSULE_SWIPE_HINT_DELAY = 650L
         const val CAPSULE_SWIPE_HINT_LEAD = 260
-        const val INDETERMINATE_TRACK_CYCLE = 1750
 
         // Existing loop rhythms: retain the visual identity of each dedicated effect.
-        const val REFRESH_ROTATION_CYCLE = 800
         const val STATUS_PULSE_HALF_CYCLE = 850
         const val AGENT_BREATH_DOT_CYCLE = 1900
         const val AGENT_LABEL_SHIMMER_CYCLE = 2100
-        const val RELEASE_MARKER_CYCLE = 1600
         const val TOP_AMBIENT_GLOW_CYCLE = 18000
         const val COMPOSER_GLOW_ROTATION_CYCLE = 3200
         const val COMPOSER_GLOW_BREATH_HALF_CYCLE = 2200
@@ -265,16 +262,6 @@ object AppMotion {
             1f, minimumAlpha,
             infiniteRepeatable(tween(Durations.STATUS_PULSE_HALF_CYCLE), RepeatMode.Reverse),
             label = "status_alpha"
-        )
-    }
-
-    @Composable
-    fun refreshRotation(active: Boolean): androidx.compose.runtime.State<Float>? {
-        if (!active || LocalReducedMotion.current) return null
-        return rememberInfiniteTransition(label = "refresh_rotation").animateFloat(
-            0f, 360f,
-            infiniteRepeatable(tween(Durations.REFRESH_ROTATION_CYCLE, easing = LinearEasing), RepeatMode.Restart),
-            label = "refresh_angle"
         )
     }
 
@@ -477,9 +464,6 @@ object AppMotion {
                 )
             }
         }
-
-        fun predictivePop(reducedMotion: Boolean = false, direction: Int = 1, edgeMarginPx: Float = 0f): ContentTransform =
-            predictivePopForStyle(BackTransitionStylePrefs.style.value, reducedMotion = reducedMotion, direction = direction)
 
         fun expand(reducedMotion: Boolean): EnterTransition =
             if (reducedMotion) EnterTransition.None

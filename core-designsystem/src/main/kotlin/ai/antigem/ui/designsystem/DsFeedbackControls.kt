@@ -8,7 +8,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
-import ai.antigem.ui.components.ChatToast
 import ai.antigem.ui.components.ChatToastType
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
@@ -22,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -37,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
@@ -48,11 +45,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-
-/** Floating app notices are distinct from inline hint banners and reuse the menu material. */
-@Composable
-fun DsToastNotice(toast: ChatToast, modifier: Modifier = Modifier) =
-    DsNotificationCard(toast.message, toast.type, modifier = modifier)
 
 @Composable
 fun DsNotificationCard(
@@ -319,31 +311,6 @@ fun DsActivityIndicator(
     }
 }
 
-/** Compact unknown-duration track, with a single round-ended segment moving back and forth. */
-@Composable
-fun DsIndeterminateTrack(
-    modifier: Modifier = Modifier,
-    color: Color = dsHighContrastFill(),
-    trackHeight: Dp = 5.dp
-) {
-    val trackColor = dsSoftSelectedFill()
-    val phase = AppMotion.repeatingPhase(true, AppMotion.Durations.INDETERMINATE_TRACK_CYCLE, "ds_indeterminate_track")
-    Canvas(modifier.fillMaxWidth().height(trackHeight).semantics {
-        progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
-    }) {
-        val radius = CornerRadius(size.height / 2)
-        drawRoundRect(trackColor, cornerRadius = radius)
-        val t = phase?.value
-        val travel = if (t == null) 0.5f else {
-            val p = if (t < .5f) t * 2f else (1f - t) * 2f
-            p * p * (3f - 2f * p)
-        }
-        val segment = size.width * .32f
-        drawRoundRect(color, topLeft = Offset((size.width - segment) * travel, 0f),
-            size = Size(segment, size.height), cornerRadius = radius)
-    }
-}
-
 /** Localized label is required; no fake percent or endless shimmer for an unknown duration. */
 @Composable
 fun DsLoadingRow(label: String, modifier: Modifier = Modifier) {
@@ -387,18 +354,6 @@ fun Modifier.dsSkeletonFill(brush: State<Brush>): Modifier = drawBehind {
 @Composable
 fun DsSkeletonLine(brush: State<Brush>, height: Dp, modifier: Modifier = Modifier) {
     Box(modifier.height(height).clip(RoundedCornerShape(AgclioDesign.radii.xs)).dsSkeletonFill(brush))
-}
-
-/** Native nested-scroll refresh; host supplies real refreshing state and owns the request. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun DsPullToRefresh(
-    refreshing: Boolean,
-    onRefresh: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit
-) {
-    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = modifier, content = content)
 }
 
 /** Single expansion motion used by records, settings sections and other collapsible content. */

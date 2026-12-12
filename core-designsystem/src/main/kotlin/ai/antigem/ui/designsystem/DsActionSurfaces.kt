@@ -51,7 +51,6 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.BorderStroke
-import kotlinx.coroutines.launch
 
 /** An exiting action surface remains visible, but no longer accepts new row actions. */
 private val LocalActionSurfaceInteractive = compositionLocalOf { true }
@@ -466,48 +465,6 @@ fun <T> DsAnchoredChoiceRow(
                             }
                         })
                 }
-            }
-        }
-    }
-}
-
-typealias DsActionLauncher = (() -> Unit) -> () -> Unit
-
-/** Grok-style modal action list. Existing sheet provides scrim, handle, drag and Back support. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun DsActionSheet(
-    onDismiss: () -> Unit,
-    content: @Composable ColumnScope.(DsActionLauncher) -> Unit
-) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    var closing by remember { mutableStateOf(false) }
-    val launchAction: DsActionLauncher = { action ->
-        {
-            if (!closing) {
-                closing = true
-                scope.launch {
-                    try {
-                        state.hide()
-                        if (!state.isVisible) {
-                            onDismiss()
-                            action()
-                        }
-                    } finally {
-                        closing = false
-                    }
-                }
-            }
-        }
-    }
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true, sheetState = state) {
-        Column(
-            Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
-                .padding(bottom = AgclioDesign.spacing.xl)
-        ) {
-            CompositionLocalProvider(LocalActionSurfaceInteractive provides !closing) {
-                content(launchAction)
             }
         }
     }
