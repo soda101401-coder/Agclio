@@ -1,0 +1,404 @@
+package ai.antigem.data.agent.dsh
+
+import ai.antigem.data.agent.dsh.DshTranscript.*
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.domain.model.ContextCompactionRecord
+import ai.antigem.domain.model.QueuedMessage
+import ai.antigem.domain.model.QueuedMessageDelivery
+import ai.antigem.domain.model.ToolType
+import ai.antigem.protocol.dsh.DshExtensionsProtocol
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+// Follow-frame ingestion, snapshots, durable events, assistant streaming, run state, and inbox projection.
+
+internal fun DshTranscript.applyFollowFrameImpl(frame: JsonElement) {
+    val obj = frame as? JsonObject ?: return
+    when (obj.str("type")) {
+        "snapshot" -> applySnapshot(obj)
+        "event" -> recordDurableEvent((obj["event"] as? JsonObject) ?: obj)
+        "assistant-stream" -> applyAssistantStream(obj)
+    }
+}
+
+private fun DshTranscript.applySnapshot(snapshot: JsonObject) {
+    durableEvents.clear()
+    clearDraft()
+    autoCompactionThreshold = null
+    compacting = false
+    compactionCount = 0
+    lastCompactionRecord = null
+    cursorSeq = snapshot.int("cursor") ?: -1
+    val rawProjections = snapshot["projections"] as? JsonObject
+    val values = (rawProjections?.get("values") as? JsonObject) ?: rawProjections
+    values?.str("title")?.takeIf { it.isNotBlank() }?.let { title = it }
+    values?.str("agentPreset")?.takeIf { it.isNotBlank() }?.let { agentPreset = it }
+    permissionPreset = (values?.get("permissions") as? JsonObject)?.str("currentValue")?.takeIf { it.isNotBlank() }
+    (values?.get("plan") as? JsonObject)?.let { planObj ->
+        val active = planObj.bool("active") == true
+        val pending = planObj.bool("pending") == true
+        planModeActive = if (pending) !active else active
+    }
+    snapshotTodos = parseTodoItems(values?.get("todos") as? JsonArray)
+    applyActionCardsProjection(values?.get("actionCards") as? JsonObject)
+    goalState = DshExtensionsProtocol.decodeGoalState(values?.get("goal"))
+    agentTeamState = DshExtensionsProtocol.decodeAgentTeamState(values?.get("agentTeam"))
+    applyInboxProjection(values?.get("inbox") as? JsonObject)
+    applyContextPressureProjection(values?.get("contextPressure") as? JsonObject)
+
+    val historyRecords = (snapshot["records"] as? JsonArray) ?: (snapshot["events"] as? JsonArray)
+    historyRecords?.forEach { el ->
+        val recObj = el as? JsonObject ?: return@forEach
+        val eventObj = (recObj["event"] as? JsonObject) ?: recObj
+        recordDurableEvent(eventObj, fromSnapshot = true)
+    }
+    val activeAttempt = (snapshot["assistantStream"] as? JsonObject)?.get("activeAttempt") as? JsonObject
+    if (activeAttempt != null) {
+        running = true
+        terminalPhase = AgentRunPhase.IDLE
+        draftAttemptId = activeAttempt.str("attemptId")
+        (activeAttempt["stream"] as? JsonArray)?.forEach { el ->
+            val rec = el as? JsonObject ?: return@forEach
+            applyCompactAssistantStreamRecord(rec)
+        }
+    }
+    val runningBool = rawProjections?.bool("running")
+        ?: values?.bool("running")
+        ?: (snapshot["header"] as? JsonObject)?.bool("running")
+    if (runningBool != null) {
+        running = runningBool
+    }
+    if (!running) terminalPhase = AgentRunPhase.IDLE
+}
+
+private fun DshTranscript.applyContextPressureProjection(obj: JsonObject?) {
+    if (obj == null) return
+    obj.int("contextWindow")?.takeIf { it > 0 }?.let { contextWindowTokens = it }
+    obj.int("pressureTokens")?.takeIf { it >= 0 }?.let { contextPressureTokens = it }
+    obj.int("projectedTokens")?.takeIf { it >= 0 }?.let { contextProjectedTokens = it }
+    val threshold = obj.int("compactionThresholdTokens")
+        ?: obj.int("autoCompactionThresholdTokens")
+        ?: obj.int("thresholdTokens")
+        ?: obj.int("threshold")
+    threshold?.takeIf { it > 0 }?.let { autoCompactionThreshold = it }
+    (obj.bool("compacting") ?: obj.bool("isCompacting"))?.let { compacting = it }
+}
+
+private fun DshTranscript.applyInboxProjection(inboxObj: JsonObject?) {
+    inbox["next-step"] = mutableListOf()
+    inbox["next-turn"] = mutableListOf()
+    if (inboxObj == null) return
+    for (target in listOf("next-step", "next-turn")) {
+        val arr = inboxObj[target] as? JsonArray ?: continue
+        val list = inbox.getOrPut(target) { mutableListOf() }
+        for (item in arr) {
+            (item as? JsonObject)?.let(list::add)
+        }
+    }
+}
+
+private fun DshTranscript.recordDurableEvent(event: JsonObject, fromSnapshot: Boolean = false) {
+    val seq = event.int("seq") ?: ((if (durableEvents.isEmpty()) 0 else durableEvents.lastKey()) + 1)
+    val isNewEvent = fromSnapshot || seq !in durableEvents
+    val fresh = !fromSnapshot && seq > cursorSeq
+    durableEvents[seq] = event
+    if (fresh) cursorSeq = seq
+
+    val data = (event["data"] as? JsonObject) ?: event
+    when (event.str("type")) {
+        "request/context" -> {
+            data.int("contextWindow")?.takeIf { it > 0 }?.let { contextWindowTokens = it }
+        }
+        "turn/start" -> {
+            running = true
+            terminalPhase = AgentRunPhase.IDLE
+            turnStartedAtMs = event.long("timestamp") ?: System.currentTimeMillis()
+        }
+        "context/compacting", "compaction/start", "compaction/started", "session/compacting" -> {
+            compacting = true
+        }
+        "context/compacted", "compaction/applied", "session/compacted" -> {
+            compacting = false
+            if (isNewEvent) compactionCount += 1
+            val beforeTokens = data.int("beforeTokens")
+                ?: data.int("tokensBefore")
+                ?: data.int("previousTokens")
+                ?: contextOccupancyTokens
+            val afterTokens = data.int("afterTokens")
+                ?: data.int("tokensAfter")
+                ?: data.int("newTokens")
+                ?: data.int("remainingTokens")
+            if (afterTokens != null && afterTokens >= 0) {
+                contextProjectedTokens = afterTokens
+            }
+            val ts = event.long("timestamp") ?: event.long("time") ?: System.currentTimeMillis()
+            lastCompactionRecord = ContextCompactionRecord(
+                timestampMs = ts,
+                beforeTokens = beforeTokens,
+                afterTokens = afterTokens,
+                summary = data.str("summary")?.trim().orEmpty()
+            )
+        }
+        "compaction/failed", "compaction/error", "compaction/cancelled", "compaction/canceled", "context/compaction-failed" -> {
+            compacting = false
+        }
+        "turn/end" -> {
+            running = false
+            compacting = false
+            val status = event.str("status")?.lowercase()
+            terminalPhase = when {
+                event["error"] != null || event["failure"] != null || status == "error" || status == "failed" -> AgentRunPhase.FAILED
+                status == "cancelled" || status == "canceled" -> AgentRunPhase.CANCELED
+                status == "interrupted" || status == "aborted" -> AgentRunPhase.INTERRUPTED
+                else -> AgentRunPhase.COMPLETED
+            }
+            clearDraft()
+        }
+        "assistant/message" -> clearDraft()
+        "session/title" -> (data.str("title") ?: event.str("title"))?.takeIf { it.isNotBlank() }?.let { title = it }
+        "agent/inbox/spliced" -> if (fresh) applyInboxSplice(data)
+        "permission/preset" -> {
+            val preset = data.str("preset") ?: event.str("preset")
+            if (!preset.isNullOrBlank()) permissionPreset = preset
+        }
+        "approval/policy" -> {
+            val preset = data.str("preset") ?: data.str("currentValue")
+            if (!preset.isNullOrBlank()) permissionPreset = preset
+        }
+        "plan-mode/entered", "plan/enter" -> planModeActive = true
+        "plan-mode/exited", "plan/exit" -> planModeActive = false
+        "plan-mode/changed", "plan/state" -> {
+            val active = data.bool("active")
+            val pending = data.bool("pending") == true
+            if (active != null) planModeActive = if (pending) !active else active
+        }
+        "todo/write" -> {
+            val parsed = parseTodoItems(data["todos"] as? JsonArray)
+            snapshotTodos = parsed
+        }
+        "action-cards/decision" -> {
+            val cid = data.str("cardId")
+            val phase = data.str("phase")
+            if (!cid.isNullOrBlank() && !phase.isNullOrBlank()) {
+                actionCardDecisions[cid] = phase
+            }
+        }
+    }
+}
+
+private fun DshTranscript.applyInboxSplice(data: JsonObject) {
+    val target = data.str("target") ?: return
+    val list = inbox.getOrPut(target) { mutableListOf() }
+    val start = (data.int("start") ?: 0).coerceIn(0, list.size)
+    val removed = (data.int("removedCount") ?: 0).coerceAtLeast(0)
+    val end = (start + removed).coerceIn(start, list.size)
+    if (end > start) {
+        list.subList(start, end).clear()
+    }
+    val inserted = (data["inserted"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+    if (inserted.isNotEmpty()) {
+        list.addAll(start, inserted)
+    }
+}
+
+private fun DshTranscript.applyCompactAssistantStreamRecord(record: JsonObject) {
+    when (record.str("type")) {
+        "text-chunks" -> (record["texts"] as? JsonArray)?.forEach { el ->
+            (el as? JsonPrimitive)?.contentOrNull?.let(draftText::append)
+        }
+        "reasoning-chunks" -> (record["texts"] as? JsonArray)?.forEach { el ->
+            (el as? JsonPrimitive)?.contentOrNull?.let(draftReasoning::append)
+        }
+        "tool-call-chunks" -> {
+            val callId = record.str("id") ?: record.str("callId") ?: record.int("index")?.let { "idx-$it" } ?: return
+            val name = record.str("name") ?: "tool"
+            val entry = draftToolCalls.getOrPut(callId) { MutableToolDraft(callId, name) }
+            if (name.isNotBlank() && entry.name == "tool") entry.name = name
+            (record["args"] as? JsonArray)?.forEach { el ->
+                (el as? JsonPrimitive)?.contentOrNull?.let(entry.args::append)
+            }
+        }
+        "chunk" -> {
+            val chunk = record["chunk"] as? JsonObject ?: return
+            applyAssistantChunk(chunk)
+        }
+    }
+}
+
+private fun DshTranscript.applyAssistantStream(frame: JsonObject) {
+    val inner = (frame["frame"] as? JsonObject) ?: frame
+    val innerType = inner.str("type")
+    val attemptId = inner.str("attemptId") ?: frame.str("attemptId")
+    val frameTime = inner.long("time") ?: inner.long("timestamp")
+        ?: frame.long("time") ?: frame.long("timestamp") ?: System.currentTimeMillis()
+    when (innerType) {
+        "start" -> {
+            if (!running) {
+                turnStartedAtMs = frameTime
+                terminalPhase = AgentRunPhase.IDLE
+            }
+            running = true
+            clearDraft()
+            draftAttemptId = attemptId
+            if (attemptId != null) attemptStartTimes.putIfAbsent(attemptId, frameTime)
+            return
+        }
+        "end" -> {
+            val outcomeKind = (inner["outcome"] as? JsonObject)?.str("kind")
+            if (outcomeKind == "abandoned") {
+                clearDraft()
+            }
+            return
+        }
+    }
+    if (!running) {
+        turnStartedAtMs = frameTime
+        terminalPhase = AgentRunPhase.IDLE
+    }
+    running = true
+    if (attemptId != null && attemptId != draftAttemptId) {
+        clearDraft()
+        draftAttemptId = attemptId
+        attemptStartTimes.putIfAbsent(attemptId, frameTime)
+    }
+    val chunk = (inner["chunk"] as? JsonObject) ?: inner
+    if (attemptId != null && attemptId !in attemptFirstTokenTimes) {
+        val isVisibleDelta = when (chunk.str("type")) {
+            "text-delta", "reasoning-delta" -> !(chunk.str("delta") ?: chunk.str("text")).isNullOrEmpty()
+            "tool-call-delta" -> !(chunk.str("argumentsDelta") ?: chunk.str("delta")).isNullOrEmpty() || !chunk.str("name").isNullOrBlank()
+            else -> false
+        }
+        if (isVisibleDelta) attemptFirstTokenTimes[attemptId] = frameTime
+    }
+    applyAssistantChunk(chunk)
+}
+
+private fun DshTranscript.applyAssistantChunk(chunk: JsonObject) {
+    when (chunk.str("type")) {
+        "text-delta" -> (chunk.str("delta") ?: chunk.str("text"))?.let(draftText::append)
+        "reasoning-delta" -> (chunk.str("delta") ?: chunk.str("text"))?.let(draftReasoning::append)
+        "tool-call-delta" -> {
+            val callId = chunk.str("callId") ?: chunk.str("id") ?: chunk.int("index")?.let { "idx-$it" } ?: return
+            val name = chunk.str("name") ?: "tool"
+            val delta = chunk.str("argumentsDelta") ?: chunk.str("delta") ?: ""
+            val entry = draftToolCalls.getOrPut(callId) { MutableToolDraft(callId, name) }
+            if (name.isNotBlank() && entry.name == "tool") entry.name = name
+            entry.args.append(delta)
+        }
+        "block-start" -> {
+            if (chunk.str("blockType") == "tool-call") {
+                val callId = chunk.str("callId") ?: chunk.str("id") ?: chunk.int("index")?.let { "idx-$it" } ?: return
+                val name = chunk.str("name") ?: "tool"
+                draftToolCalls.getOrPut(callId) { MutableToolDraft(callId, name) }
+            }
+        }
+    }
+}
+
+internal fun DshTranscript.markInterruptedImpl() {
+    running = false
+    compacting = false
+    terminalPhase = AgentRunPhase.INTERRUPTED
+    clearDraft()
+}
+
+internal fun DshTranscript.runSnapshotImpl(
+    hasPendingApproval: Boolean,
+    hasPendingQuestion: Boolean,
+    pendingApprovalCount: Int = if (hasPendingApproval) 1 else 0,
+    pendingInputCount: Int = if (hasPendingQuestion) 1 else 0,
+    isCompactingOverride: Boolean = false
+): AgentRunSnapshot {
+    val activeTool = activeToolName()
+    val phase = when {
+        hasPendingApproval -> AgentRunPhase.WAITING_APPROVAL
+        hasPendingQuestion -> AgentRunPhase.WAITING_INPUT
+        compacting || isCompactingOverride -> AgentRunPhase.COMPACTING
+        !running -> terminalPhase
+        activeTool != null -> when (classifyToolType(activeTool)) {
+            ToolType.MCP -> AgentRunPhase.CALLING_MCP
+            ToolType.VIEW_FILE, ToolType.LIST_DIR -> AgentRunPhase.READING
+            ToolType.GREP_SEARCH, ToolType.FIND -> AgentRunPhase.SEARCHING
+            ToolType.EDIT_FILE -> AgentRunPhase.EDITING
+            else -> AgentRunPhase.RUNNING_COMMAND
+        }
+        draftReasoning.isNotEmpty() && draftText.isEmpty() -> AgentRunPhase.THINKING
+        draftText.isNotEmpty() -> AgentRunPhase.GENERATING
+        else -> AgentRunPhase.WAITING_MODEL
+    }
+    return AgentRunSnapshot(
+        conversationId = conversationId,
+        agent = AgentKind.DSH,
+        phase = phase,
+        targetObject = activeTool.takeIf { phase.isActive && !phase.needsAttention },
+        startedAtMs = turnStartedAtMs,
+        updatedAtMs = System.currentTimeMillis(),
+        pendingApprovalCount = pendingApprovalCount,
+        pendingInputCount = pendingInputCount
+    )
+}
+
+private fun DshTranscript.activeToolName(): String? {
+    draftToolCalls.values.lastOrNull()?.name?.takeIf { it.isNotBlank() }?.let { return it }
+    if (!running) return null
+    val finishedCallIds = HashSet<String>()
+    for (event in durableEvents.values) {
+        if (event.str("type") == "tool/result") {
+            val data = (event["data"] as? JsonObject) ?: event
+            (data.str("callId") ?: data.str("id") ?: event.str("callId"))?.let(finishedCallIds::add)
+        }
+    }
+    for (event in durableEvents.values.reversed()) {
+        if (event.str("type") != "assistant/message") continue
+        val data = (event["data"] as? JsonObject) ?: event
+        val msgObj = (data["message"] as? JsonObject) ?: data
+        val parts = (msgObj["content"] as? JsonArray) ?: (event["content"] as? JsonArray) ?: continue
+        for (i in parts.lastIndex downTo 0) {
+            val obj = parts[i] as? JsonObject ?: continue
+            if (obj.str("type") != "tool-call") continue
+            val callId = obj.str("callId") ?: obj.str("id") ?: continue
+            if (callId !in finishedCallIds) {
+                return obj.str("name")?.takeIf { it.isNotBlank() } ?: "tool"
+            }
+        }
+    }
+    return null
+}
+
+internal fun DshTranscript.queuedMessagesImpl(): List<QueuedMessage> {
+    val result = ArrayList<QueuedMessage>()
+    fun appendTarget(target: String, steering: Boolean) {
+        val items = inbox[target] ?: return
+        for ((idx, msg) in items.withIndex()) {
+            val id = msg.str("id")?.takeIf { it.isNotBlank() } ?: "$target-$idx"
+            val parts = msg["content"] as? JsonArray
+            val text = extractPartsByType(parts, "text").trim()
+            val attCount = countAttachments(parts)
+            result += QueuedMessage(
+                id = id,
+                text = text.ifBlank { if (attCount > 0) "[$attCount 个附件]" else "" },
+                attachmentCount = attCount,
+                canSendNow = !steering,
+                canDelete = true,
+                isPending = false,
+                interruptsCurrentTurn = false,
+                delivery = if (steering) QueuedMessageDelivery.NEXT_MODEL_CALL else QueuedMessageDelivery.AFTER_TURN
+            )
+        }
+    }
+    appendTarget("next-step", steering = true)
+    appendTarget("next-turn", steering = false)
+    return result
+}
+
+private fun DshTranscript.clearDraft() {
+    draftAttemptId = null
+    draftText.setLength(0)
+    draftReasoning.setLength(0)
+    draftToolCalls.clear()
+}
