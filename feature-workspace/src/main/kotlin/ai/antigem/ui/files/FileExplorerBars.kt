@@ -12,6 +12,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
@@ -29,6 +30,7 @@ import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import ai.antigem.ui.designsystem.dsTopEdgeMaterial
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,13 +66,22 @@ internal fun FileExplorerTopBar(
     pickFilesLabel: String,
     visible: List<ExplorerEntry>,
     crumbs: List<Crumb>,
-    folderName: String
+    folderName: String,
+    isVisible: Boolean
 ) {
     val focusManager = LocalFocusManager.current
     val context = state.context
     val settings = state.settings
 
-    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+    Box(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .dsTopEdgeMaterial(
+                    base = MaterialTheme.colorScheme.background,
+                    backdrop = isVisible
+                )
+        )
         Column(Modifier.fillMaxWidth().statusBarsPadding().displayCutoutPadding()) {
             when {
                 state.selecting && state.onPickFiles != null -> {
@@ -132,7 +143,8 @@ internal fun FileExplorerTopBar(
                         navigationIcon = if (state.inDialog && state.history.isEmpty()) DsRoundedIcons.Close else DsRoundedIcons.Back,
                         navigationDescription = stringResource(R.string.agent_approval_panel_back),
                         onNavigateBack = { if (!state.goBack()) state.onClose() },
-                        scrolled = state.contentScrolled
+                        scrolled = state.contentScrolled,
+                        applyEdgeMaterial = false
                     ) {
                         if (!state.showFloatingBottomDock) {
                             DsIconButton(
@@ -251,7 +263,6 @@ internal fun FileExplorerTopBar(
                     label = stringResource(R.string.explorer_dialogs_reading),
                     modifier = Modifier.fillMaxWidth()
                 )
-                else -> DsHairlineDivider()
             }
         }
     }
@@ -264,7 +275,7 @@ internal fun FileExplorerBottomBar(
     confirmLabel: String
 ) {
     val context = state.context
-    Column(Modifier.fillMaxWidth().navigationBarsPadding().displayCutoutPadding().imePadding()) {
+    Column(Modifier.fillMaxWidth()) {
         DsExpandableContent(expanded = state.busy != null) {
             Box(
                 modifier = Modifier
@@ -427,6 +438,7 @@ internal fun FileExplorerFab(state: FileExplorerState) {
             icon = DsRoundedIcons.Add,
             contentDescription = stringResource(R.string.workspace_folder_browser_dialog_create),
             onClick = { state.createOpen = true },
+            modifier = Modifier.padding(end = 16.dp, bottom = 16.dp),
             size = 44.dp,
             containerColor = dsHighContrastFill(),
             contentColor = dsOnHighContrastFill(),
@@ -451,7 +463,8 @@ internal fun PickSelectionBar(
         title = stringResource(R.string.file_explorer_selected, count.toString()),
         navigationIcon = DsRoundedIcons.Close,
         navigationDescription = stringResource(R.string.file_explorer_clear_selection),
-        onNavigateBack = onClear
+        onNavigateBack = onClear,
+        applyEdgeMaterial = false
     ) {
         DsIconButton(
             icon = if (allSelected) DsRoundedIcons.Deselect else DsRoundedIcons.SelectAll,
@@ -481,7 +494,8 @@ internal fun SelectionBar(
         navigationIcon = DsRoundedIcons.Close,
         navigationDescription = stringResource(R.string.file_explorer_clear_selection),
         onNavigateBack = onClear,
-        scrolled = scrolled
+        scrolled = scrolled,
+        applyEdgeMaterial = false
     ) {
         DsIconButton(
             icon = if (allSelected) DsRoundedIcons.Deselect else DsRoundedIcons.SelectAll,
@@ -807,5 +821,101 @@ internal fun FloatingExplorerTab(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+internal fun FileExplorerFloatingBottomDock(
+    state: FileExplorerState,
+    modifier: Modifier = Modifier
+) {
+    val context = state.context
+    val dockHeight = 58.dp
+    Row(
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        DsFloatingPopover(
+            modifier = Modifier.height(dockHeight),
+            cornerRadius = 999.dp,
+            contentPadding = PaddingValues(4.dp),
+            backdrop = true
+        ) {
+            Row(
+                modifier = Modifier.fillMaxHeight(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                if (state.phoneTab) {
+                    val bridgeSelected = state.side == ExplorerSide.BRIDGE
+                    val phoneSelected = state.side == ExplorerSide.PHONE
+                    val switchFloatingSide: (ExplorerSide) -> Unit = { target ->
+                        if (target != state.side && state.busy == null) {
+                            if (state.showTabs) {
+                                val existing = state.tabs.indexOfFirst { it.side == target }
+                                if (existing >= 0) state.openTab(existing) else state.addTab(target)
+                            } else {
+                                state.switchSide(target)
+                            }
+                        }
+                    }
+                    FloatingExplorerTab(
+                        icon = if (state.isRemote) DsRoundedIcons.Monitor else DsRoundedIcons.Terminal,
+                        label = bridgeTabName(context),
+                        selected = bridgeSelected,
+                        enabled = state.busy == null,
+                        onClick = { switchFloatingSide(ExplorerSide.BRIDGE) }
+                    )
+                    FloatingExplorerTab(
+                        icon = DsRoundedIcons.Device,
+                        label = phoneTabName(context),
+                        selected = phoneSelected,
+                        enabled = state.busy == null,
+                        onClick = { switchFloatingSide(ExplorerSide.PHONE) }
+                    )
+                } else {
+                    val atHome = state.path == state.home || state.path == "~"
+                    FloatingExplorerTab(
+                        icon = DsRoundedIcons.Home,
+                        label = stringResource(R.string.workspace_file_home),
+                        selected = atHome,
+                        enabled = state.busy == null,
+                        onClick = { if (!atHome) state.go("~") }
+                    )
+                    FloatingExplorerTab(
+                        icon = DsRoundedIcons.Folder,
+                        label = stringResource(R.string.agy_cloud_ui_projects),
+                        selected = !atHome,
+                        enabled = state.busy == null,
+                        onClick = {
+                            state.placesOpen = true
+                            state.scope.launch { state.roots = state.src().roots().second }
+                        }
+                    )
+                }
+            }
+        }
+        DsFloatingPopover(
+            modifier = Modifier.size(dockHeight),
+            cornerRadius = 999.dp,
+            contentPadding = PaddingValues(0.dp),
+            backdrop = true
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) { state.searching = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = DsRoundedIcons.Search,
+                    contentDescription = stringResource(R.string.browser_screen_search),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
     }
 }

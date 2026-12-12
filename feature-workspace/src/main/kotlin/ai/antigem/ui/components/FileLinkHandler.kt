@@ -1,16 +1,14 @@
 package ai.antigem.ui.components
 
 import ai.antigem.ui.files.fileKindIcon
-
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.theme.AgclioDesign
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,29 +18,16 @@ import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.animation.*
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ai.antigem.ui.designsystem.DsModalDialog
-import androidx.compose.ui.window.DialogProperties
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -224,13 +209,10 @@ fun MarkdownDocViewerModal(
     var source by rememberSaveable(filePath) { mutableStateOf(false) }
     val sourceScroll = rememberScrollState()
 
-    DsModalDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    ) {
-        ai.antigem.theme.ApplyDialogSystemBars(MaterialTheme.colorScheme.background)
+    DsFullScreenDialog(onDismissRequest = onDismiss) {
         DsPageFrame(
             containerColor = MaterialTheme.colorScheme.background,
+            overlayHeader = true,
             header = {
                 TextReaderHeader(
                     title = fileName,
@@ -250,11 +232,19 @@ fun MarkdownDocViewerModal(
                 )
             }
         ) {
+            val headerHeight = LocalPageHeaderHeight.current
             if (source) {
                 SelectionContainer(Modifier.fillMaxSize()) {
                     Column(
-                        Modifier.fillMaxSize().verticalScroll(sourceScroll)
-                            .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md)
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(sourceScroll)
+                            .padding(
+                                start = AgclioDesign.spacing.lg,
+                                end = AgclioDesign.spacing.lg,
+                                top = headerHeight + AgclioDesign.spacing.md,
+                                bottom = AgclioDesign.spacing.md
+                            )
                     ) {
                         Text(content, style = AgclioDesign.typography.codeBlock)
                     }
@@ -264,7 +254,10 @@ fun MarkdownDocViewerModal(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md
+                        start = AgclioDesign.spacing.lg,
+                        end = AgclioDesign.spacing.lg,
+                        top = headerHeight + AgclioDesign.spacing.md,
+                        bottom = AgclioDesign.spacing.md
                     ),
                     verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
                 ) {

@@ -30,9 +30,10 @@ import ai.antigem.data.run.RunTemplateGroup
 import ai.antigem.data.run.RunTemplates
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.WorkspaceFolderBrowserDialog
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
@@ -182,10 +183,30 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
         }
     }
 
-    Surface(color = dsGroupedCanvasColor(), modifier = Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
-                PanelHeader(
-                    onClose = onClose,
+    DsPageFrame(
+        containerColor = dsGroupedCanvasColor(),
+        overlayHeader = true,
+        header = {
+            DsTopBar(
+                title = stringResource(R.string.agy_cloud_ui_run),
+                navigationIcon = DsRoundedIcons.Back,
+                navigationDescription = stringResource(R.string.agent_approval_panel_back),
+                onNavigateBack = onClose,
+                scrolled = false,
+                titleLeading = {
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                            .background(dsSoftSelectedFill()),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(DsRoundedIcons.Play, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
+                    }
+                },
+                containerColor = dsGroupedCanvasColor()
+            ) {
+                RunModeToggle(
                     showRuns = showRuns,
                     runCount = runs.size,
                     runningCount = runs.count { it.status == RunStatus.RUNNING },
@@ -195,52 +216,57 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
                         if (selectedRun == null) RunPanel.selectedRunId.value = runs.lastOrNull()?.id
                     }
                 )
-                if (showRuns) {
-                    RunsView(
-                        runs = runs,
-                        isVisible = isVisible,
-                        selected = selectedRun ?: runs.lastOrNull(),
-                        onSelect = { RunPanel.selectedRunId.value = it },
-                        onSendToChat = { run ->
-                            RunPanel.chatHandoff.value = chatText(run, RunManager.recentOutput(run.id))
-                            onSendToChat()
-                        },
-                        onBackToCommands = { showRuns = false }
-                    )
-                } else {
-                    CommandsView(
-                        folder = folder,
-                        activeProjectPath = activeProject?.path,
-                        ideProjects = ideProjects.map { it.path },
-                        recent = prefs.recent,
-                        filter = filter,
-                        onFilter = { filter = it },
-                        loading = loading,
-                        cannotRun = cannotRun,
-                        projectConfigs = projectConfigs,
-                        projectFileBroken = projectFileBroken,
-                        globalConfigs = globalConfigs,
-                        suggested = suggested,
-                        onPickFolder = ::pickFolder,
-                        onBrowse = { showBrowser = true },
-                        onRunConfig = { start(it.name, it.command.orEmpty(), it.cwd, it.env, it.args) },
-                        onRunTemplate = { start(it.name, it.command, it.cwd) },
-                        onAddTemplate = { t ->
-                            scope.launch {
-                                val list = projectConfigs.filterNot { it.name.equals(t.name, ignoreCase = true) }
-                                if (RunConfigManager.saveProject(folder, list + t.toConfig())) {
-                                    ai.antigem.ui.components.AppToastHelper.showToast("已把「${t.name}」添加到项目")
-                                }
-                                refreshKey++
-                            }
-                        },
-                        onNew = { editing = CommandEdit(global = filter == CommandFilter.GLOBAL || folder.isBlank()) },
-                        onEdit = { cfg, global -> editing = CommandEdit(cfg, cfg.name, global, global) },
-                        onDuplicate = { cfg, global -> editing = CommandEdit(cfg.copy(name = cfg.name + " copy"), null, global, global) },
-                        onDelete = ::deleteCommand
-                    )
-                }
             }
+        }
+    ) {
+        val headerHeight = LocalPageHeaderHeight.current
+        Box(Modifier.fillMaxSize().padding(top = headerHeight)) {
+            if (showRuns) {
+                RunsView(
+                    runs = runs,
+                    isVisible = isVisible,
+                    selected = selectedRun ?: runs.lastOrNull(),
+                    onSelect = { RunPanel.selectedRunId.value = it },
+                    onSendToChat = { run ->
+                        RunPanel.chatHandoff.value = chatText(run, RunManager.recentOutput(run.id))
+                        onSendToChat()
+                    },
+                    onBackToCommands = { showRuns = false }
+                )
+            } else {
+                CommandsView(
+                    folder = folder,
+                    activeProjectPath = activeProject?.path,
+                    ideProjects = ideProjects.map { it.path },
+                    recent = prefs.recent,
+                    filter = filter,
+                    onFilter = { filter = it },
+                    loading = loading,
+                    cannotRun = cannotRun,
+                    projectConfigs = projectConfigs,
+                    projectFileBroken = projectFileBroken,
+                    globalConfigs = globalConfigs,
+                    suggested = suggested,
+                    onPickFolder = ::pickFolder,
+                    onBrowse = { showBrowser = true },
+                    onRunConfig = { start(it.name, it.command.orEmpty(), it.cwd, it.env, it.args) },
+                    onRunTemplate = { start(it.name, it.command, it.cwd) },
+                    onAddTemplate = { t ->
+                        scope.launch {
+                            val list = projectConfigs.filterNot { it.name.equals(t.name, ignoreCase = true) }
+                            if (RunConfigManager.saveProject(folder, list + t.toConfig())) {
+                                ai.antigem.ui.components.AppToastHelper.showToast("已把「${t.name}」添加到项目")
+                            }
+                            refreshKey++
+                        }
+                    },
+                    onNew = { editing = CommandEdit(global = filter == CommandFilter.GLOBAL || folder.isBlank()) },
+                    onEdit = { cfg, global -> editing = CommandEdit(cfg, cfg.name, global, global) },
+                    onDuplicate = { cfg, global -> editing = CommandEdit(cfg.copy(name = cfg.name + " copy"), null, global, global) },
+                    onDelete = ::deleteCommand
+                )
+            }
+        }
     }
 
     editing?.let { edit ->
@@ -261,62 +287,36 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
 }
 
 @Composable
-private fun PanelHeader(
-    onClose: () -> Unit,
+private fun RunModeToggle(
     showRuns: Boolean,
     runCount: Int,
     runningCount: Int,
     onShowCommands: () -> Unit,
     onShowRuns: () -> Unit
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(dsGroupedCanvasColor())
-            .statusBarsPadding()
-            .displayCutoutPadding()
-            .padding(start = 6.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(AgclioDesign.radii.md))
+            .background(dsGroupedCardColor())
+            .border(
+                AgclioDesign.borders.hairline,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                RoundedCornerShape(AgclioDesign.radii.md)
+            )
     ) {
-        DsIconButton(
-            icon = DsRoundedIcons.Back,
-            label = stringResource(R.string.agent_approval_panel_back),
-            onClick = onClose,
-            tint = MaterialTheme.colorScheme.onSurface,
-            iconSize = 24.dp
-        )
-        Box(
-            Modifier.size(34.dp).clip(RoundedCornerShape(AgclioDesign.radii.sm)).background(dsSoftSelectedFill()),
-            contentAlignment = Alignment.Center
-        ) { Icon(DsRoundedIcons.Play, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp)) }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            stringResource(R.string.agy_cloud_ui_run),
-            style = AgclioDesign.typography.pageTitle,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(Modifier.weight(1f))
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(AgclioDesign.radii.md))
-                .background(dsGroupedCardColor())
-                .border(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(AgclioDesign.radii.md))
+        Row(
+            Modifier.padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Row(
-                Modifier.padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                SegmentButton("命令", selected = !showRuns, onClick = onShowCommands)
-                SegmentButton(
-                    if (runningCount > 0) "运行中 · $runningCount" else "记录 ($runCount)",
-                    selected = showRuns,
-                    enabled = runCount > 0,
-                    onClick = onShowRuns
-                )
-            }
+            SegmentButton("命令", selected = !showRuns, onClick = onShowCommands)
+            SegmentButton(
+                if (runningCount > 0) "运行中 · $runningCount" else "记录 ($runCount)",
+                selected = showRuns,
+                enabled = runCount > 0,
+                onClick = onShowRuns
+            )
         }
     }
-    DsHairlineDivider()
 }
 
 @Composable

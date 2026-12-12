@@ -3,19 +3,32 @@ package ai.antigem.ui.files
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.files.*
+import ai.antigem.ui.designsystem.DsEdge
+import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.DsModalDialog
+import ai.antigem.ui.designsystem.dsEdgeMaterial
+import ai.antigem.ui.designsystem.dsMaterialSource
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
 
 /** Files picked with Copy / Cut, shared by every explorer (copy in the Files screen, paste in a picker). */
@@ -222,43 +235,97 @@ private fun FileExplorerBody(
         }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = {
-            if (inDialog) {
-                ai.antigem.ui.components.AppNotificationSnackbarHost(state = state.snackbar)
+    val density = LocalDensity.current
+    var topOverlayHeightPx by remember { mutableIntStateOf(0) }
+    var bottomOverlayHeightPx by remember { mutableIntStateOf(0) }
+    val topOverlayHeight = with(density) { topOverlayHeightPx.toDp() }
+    val bottomOverlayHeight = with(density) { bottomOverlayHeightPx.toDp() }
+
+    DsMaterialHost {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            CompositionLocalProvider(LocalExplorerSide provides state.side) {
+                FileExplorerContent(
+                    state = state,
+                    topOverlayPadding = topOverlayHeight,
+                    bottomOverlayPadding = bottomOverlayHeight,
+                    visible = visible,
+                    folderName = folderName,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .dsMaterialSource(isVisible)
+                )
             }
-        },
-        topBar = {
-            FileExplorerTopBar(
-                state = state,
-                title = title,
-                pickFilesLabel = pickFilesLabel,
-                visible = visible,
-                crumbs = crumbs,
-                folderName = folderName
-            )
-        },
-        bottomBar = {
-            FileExplorerBottomBar(
-                state = state,
-                folderName = folderName,
-                confirmLabel = confirmLabel
-            )
-        },
-        floatingActionButton = {
-            FileExplorerFab(state = state)
-        }
-    ) { padding ->
-        CompositionLocalProvider(LocalExplorerSide provides state.side) {
-            FileExplorerContent(
-                state = state,
-                padding = padding,
-                visible = visible,
-                folderName = folderName
-            )
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .zIndex(1f)
+                    .onSizeChanged { topOverlayHeightPx = it.height }
+            ) {
+                FileExplorerTopBar(
+                    state = state,
+                    title = title,
+                    pickFilesLabel = pickFilesLabel,
+                    visible = visible,
+                    crumbs = crumbs,
+                    folderName = folderName,
+                    isVisible = isVisible
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .zIndex(1f)
+                    .onSizeChanged { bottomOverlayHeightPx = it.height }
+            ) {
+                if (state.showFloatingBottomDock) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .dsEdgeMaterial(
+                                base = MaterialTheme.colorScheme.background,
+                                edge = DsEdge.Bottom,
+                                backdrop = isVisible,
+                                solidFraction = 0f
+                            )
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .displayCutoutPadding()
+                        .imePadding()
+                ) {
+                    if (inDialog) {
+                        ai.antigem.ui.components.AppNotificationSnackbarHost(state = state.snackbar)
+                    }
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        FileExplorerFab(state = state)
+                    }
+                    if (state.showFloatingBottomDock) {
+                        FileExplorerFloatingBottomDock(
+                            state = state,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        )
+                    }
+                    FileExplorerBottomBar(
+                        state = state,
+                        folderName = folderName,
+                        confirmLabel = confirmLabel
+                    )
+                }
+            }
         }
     }
 

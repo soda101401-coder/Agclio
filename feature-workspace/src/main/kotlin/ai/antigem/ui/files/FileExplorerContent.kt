@@ -9,7 +9,6 @@ import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsEmptyStateKind
-import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsProgressRing
@@ -17,7 +16,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -28,7 +26,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -41,6 +38,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -48,15 +46,17 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun FileExplorerContent(
     state: FileExplorerState,
-    padding: PaddingValues,
+    topOverlayPadding: Dp,
+    bottomOverlayPadding: Dp,
     visible: List<ExplorerEntry>,
-    folderName: String
+    folderName: String,
+    modifier: Modifier = Modifier
 ) {
     val context = state.context
     val settings = state.settings
     val cutPaths = state.cutPaths
 
-    Box(Modifier.fillMaxSize().padding(padding)) {
+    Box(modifier.fillMaxSize()) {
         val storageGranted by rememberStoragePermission()
         val storageOk = state.side != ExplorerSide.PHONE || storageGranted
         var previousStorageAccess by remember(state.side) { mutableStateOf(storageOk) }
@@ -64,44 +64,58 @@ internal fun FileExplorerContent(
             if (storageOk && !previousStorageAccess) state.reload(silent = false)
             previousStorageAccess = storageOk
         }
+        val stateContentModifier = Modifier
+            .fillMaxSize()
+            .padding(top = topOverlayPadding, bottom = bottomOverlayPadding)
         when {
-            !storageOk -> EmptyState(
-                DsRoundedIcons.Device, "允许访问这台手机的文件",
-                "Agclio 需要「所有文件访问权限」才能显示和复制这台手机的存储内容。"
-            ) {
-                DsButton(
-                    text = stringResource(R.string.app_permissions_dialog_allow),
-                    onClick = { ai.antigem.data.local.AppStoragePermissionManager.requestStoragePermission(context) }
-                )
+            !storageOk -> Box(stateContentModifier) {
+                EmptyState(
+                    DsRoundedIcons.Device, "允许访问这台手机的文件",
+                    "Agclio 需要「所有文件访问权限」才能显示和复制这台手机的存储内容。"
+                ) {
+                    DsButton(
+                        text = stringResource(R.string.app_permissions_dialog_allow),
+                        onClick = { ai.antigem.data.local.AppStoragePermissionManager.requestStoragePermission(context) }
+                    )
+                }
             }
-            !state.loaded && state.loadError == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            !state.loaded && state.loadError == null -> Box(stateContentModifier, contentAlignment = Alignment.Center) {
                 DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
             }
-            !state.loaded -> EmptyState(DsRoundedIcons.FolderOpen, "无法打开当前目录", state.loadError ?: "") {
-                DsButton(
-                    text = stringResource(R.string.file_explorer_go_home),
-                    onClick = { state.scope.launch { state.loadError = null; state.load("~", null) } },
-                    kind = DsButtonKind.SECONDARY
-                )
+            !state.loaded -> Box(stateContentModifier) {
+                EmptyState(DsRoundedIcons.FolderOpen, "无法打开当前目录", state.loadError ?: "") {
+                    DsButton(
+                        text = stringResource(R.string.file_explorer_go_home),
+                        onClick = { state.scope.launch { state.loadError = null; state.load("~", null) } },
+                        kind = DsButtonKind.SECONDARY
+                    )
+                }
             }
-            state.searching && state.deep && state.deepLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            state.searching && state.deep && state.deepLoading -> Box(stateContentModifier, contentAlignment = Alignment.Center) {
                 DsLoadingRow(label = stringResource(R.string.file_explorer_searching_all_subfolders_of, folderName.toString()))
             }
             state.searching && state.deep && state.deepSearchError != null -> Box(
-                Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md)
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = topOverlayPadding)
+                    .padding(AgclioDesign.spacing.md)
             ) {
                 DsHintBanner(text = state.deepSearchError.orEmpty(), tone = DsStatusTone.DANGER)
             }
-            state.searching && visible.isEmpty() && state.query.isNotBlank() -> EmptyState(
-                DsRoundedIcons.SearchOff, "没有匹配项",
-                if (state.deep) "在 $folderName 下面没有名为「${state.query}」的内容。" else "这个文件夹里没有内容。按键盘上的搜索键可以在所有子文件夹里查找。",
-                kind = DsEmptyStateKind.SEARCH
-            )
-            visible.isEmpty() && !state.searching -> EmptyState(
-                DsRoundedIcons.FolderOpen,
-                if (state.entries.isEmpty()) "这个文件夹是空的" else "这里只有隐藏文件",
-                if (state.entries.isEmpty()) "点 + 新建文件或文件夹。" else "在菜单里打开「显示隐藏文件」就能看到它们。"
-            )
+            state.searching && visible.isEmpty() && state.query.isNotBlank() -> Box(stateContentModifier) {
+                EmptyState(
+                    DsRoundedIcons.SearchOff, "没有匹配项",
+                    if (state.deep) "在 $folderName 下面没有名为「${state.query}」的内容。" else "这个文件夹里没有内容。按键盘上的搜索键可以在所有子文件夹里查找。",
+                    kind = DsEmptyStateKind.SEARCH
+                )
+            }
+            visible.isEmpty() && !state.searching -> Box(stateContentModifier) {
+                EmptyState(
+                    DsRoundedIcons.FolderOpen,
+                    if (state.entries.isEmpty()) "这个文件夹是空的" else "这里只有隐藏文件",
+                    if (state.entries.isEmpty()) "点 + 新建文件或文件夹。" else "在菜单里打开「显示隐藏文件」就能看到它们。"
+                )
+            }
             else -> Box(Modifier.fillMaxSize()) {
                 // iOS bounce at both ends, also when the folder fits on screen. Pull-to-refresh rides on it:
                 // pulling down past the top only bounces, until the pull passes refreshPullPx; letting go then refreshes.
@@ -125,9 +139,8 @@ internal fun FileExplorerContent(
                 }
                 val rowClick: (ExplorerEntry) -> Unit = { e -> if (state.selecting) state.toggle(e) else state.openEntry(e) }
                 val rowLong: (ExplorerEntry) -> Unit = { e -> state.toggle(e) }
-                // FileExplorerBottomBar already applies navigationBarsPadding() into Scaffold's `padding`; only add nav bar inset if bottom padding is 0
-                val extraNavBottom = if (padding.calculateBottomPadding() > 0.dp) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                val listBottomPadding = (if (state.showFloatingBottomDock) 100.dp else 24.dp) + extraNavBottom
+                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val listBottomPadding = maxOf(bottomOverlayPadding, navBottom) + 16.dp
                 if (settings.grid) {
                     val gridState = rememberLazyGridState()
                     val gridCanScroll by remember(gridState) { derivedStateOf { gridState.canScrollForward || gridState.canScrollBackward } }
@@ -135,7 +148,7 @@ internal fun FileExplorerContent(
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(108.dp),
                         state = gridState,
-                        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = listBottomPadding),
+                        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = topOverlayPadding + 6.dp, bottom = listBottomPadding),
                         modifier = Modifier.fillMaxSize().bounceWhenNotScrollable(!gridCanScroll, listBounce),
                         userScrollEnabled = gridCanScroll,
                         overscrollEffect = listBounce
@@ -157,7 +170,7 @@ internal fun FileExplorerContent(
                     LazyColumn(
                         Modifier.fillMaxSize().bounceWhenNotScrollable(!rowsCanScroll, listBounce),
                         state = rowsState,
-                        contentPadding = PaddingValues(top = 4.dp, bottom = listBottomPadding),
+                        contentPadding = PaddingValues(top = topOverlayPadding + 4.dp, bottom = listBottomPadding),
                         userScrollEnabled = rowsCanScroll,
                         overscrollEffect = listBounce
                     ) {
@@ -179,101 +192,10 @@ internal fun FileExplorerContent(
                     listBounce = listBounce,
                     refreshPullPx = refreshPullPx,
                     refreshing = state.refreshing,
-                    modifier = Modifier.align(Alignment.TopCenter)
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = topOverlayPadding)
                 )
-            }
-        }
-        if (state.showFloatingBottomDock) {
-            val dockHeight = 58.dp
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                DsFloatingPopover(
-                    modifier = Modifier.height(dockHeight),
-                    cornerRadius = 999.dp,
-                    contentPadding = PaddingValues(4.dp),
-                    backdrop = true
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxHeight(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        if (state.phoneTab) {
-                            val bridgeSelected = state.side == ExplorerSide.BRIDGE
-                            val phoneSelected = state.side == ExplorerSide.PHONE
-                            val switchFloatingSide: (ExplorerSide) -> Unit = { target ->
-                                if (target != state.side && state.busy == null) {
-                                    if (state.showTabs) {
-                                        val existing = state.tabs.indexOfFirst { it.side == target }
-                                        if (existing >= 0) state.openTab(existing) else state.addTab(target)
-                                    } else {
-                                        state.switchSide(target)
-                                    }
-                                }
-                            }
-                            FloatingExplorerTab(
-                                icon = if (state.isRemote) DsRoundedIcons.Monitor else DsRoundedIcons.Terminal,
-                                label = bridgeTabName(context),
-                                selected = bridgeSelected,
-                                enabled = state.busy == null,
-                                onClick = { switchFloatingSide(ExplorerSide.BRIDGE) }
-                            )
-                            FloatingExplorerTab(
-                                icon = DsRoundedIcons.Device,
-                                label = phoneTabName(context),
-                                selected = phoneSelected,
-                                enabled = state.busy == null,
-                                onClick = { switchFloatingSide(ExplorerSide.PHONE) }
-                            )
-                        } else {
-                            val atHome = state.path == state.home || state.path == "~"
-                            FloatingExplorerTab(
-                                icon = DsRoundedIcons.Home,
-                                label = stringResource(R.string.workspace_file_home),
-                                selected = atHome,
-                                enabled = state.busy == null,
-                                onClick = { if (!atHome) state.go("~") }
-                            )
-                            FloatingExplorerTab(
-                                icon = DsRoundedIcons.Folder,
-                                label = stringResource(R.string.agy_cloud_ui_projects),
-                                selected = !atHome,
-                                enabled = state.busy == null,
-                                onClick = {
-                                    state.placesOpen = true
-                                    state.scope.launch { state.roots = state.src().roots().second }
-                                }
-                            )
-                        }
-                    }
-                }
-                DsFloatingPopover(
-                    modifier = Modifier.size(dockHeight),
-                    cornerRadius = 999.dp,
-                    contentPadding = PaddingValues(0.dp),
-                    backdrop = true
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                            .clickable(role = androidx.compose.ui.semantics.Role.Button) { state.searching = true },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Search,
-                            contentDescription = stringResource(R.string.browser_screen_search),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
             }
         }
     }

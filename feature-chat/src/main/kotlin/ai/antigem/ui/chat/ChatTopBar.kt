@@ -449,19 +449,3 @@ internal fun nativeAgentForCustomAcp(provider: ai.antigem.data.agent.acp.AcpProv
     }
 }
 
-internal fun agentAmbientGlowColor(agent: ai.antigem.domain.model.AgentKind): Color = when (agent) {
-    ai.antigem.domain.model.AgentKind.AGY -> Color(0xFF2DD4BF)
-    ai.antigem.domain.model.AgentKind.CODEX -> Color(0xFF767EFF)
-    ai.antigem.domain.model.AgentKind.CLAUDE -> Color(0xFFF5A623)
-    ai.antigem.domain.model.AgentKind.OPENCODE -> Color(0xFFB86CFF)
-    ai.antigem.domain.model.AgentKind.DSH -> Color(0xFF5C85FF)
-}
-
-/** Perceptual luminance compensation so cooler blue/violet glows feel as luminous as teal/amber in dark mode. */
-internal fun agentAmbientGlowGain(agent: ai.antigem.domain.model.AgentKind): Float = when (agent) {
-    ai.antigem.domain.model.AgentKind.DSH -> 1.22f
-    ai.antigem.domain.model.AgentKind.CODEX -> 1.18f
-    ai.antigem.domain.model.AgentKind.OPENCODE -> 1.15f
-    ai.antigem.domain.model.AgentKind.CLAUDE -> 1.00f
-    ai.antigem.domain.model.AgentKind.AGY -> 0.96f
-}

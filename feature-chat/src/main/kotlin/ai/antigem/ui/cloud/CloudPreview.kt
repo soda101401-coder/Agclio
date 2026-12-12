@@ -1,12 +1,20 @@
 package ai.antigem.ui.cloud
 
-import ai.antigem.ui.designsystem.DsLoadingRow
-
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
-import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
+import ai.antigem.data.agent.agy.AgyCloud
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsFullScreenDialog
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsPresetChip
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBar
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.webkit.WebResourceRequest
@@ -23,27 +31,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.OpenInBrowser
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -53,17 +48,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import ai.antigem.ui.designsystem.DsModalDialog
-import ai.antigem.ui.designsystem.DsPresetChip
-import androidx.compose.ui.window.DialogProperties
-import ai.antigem.data.agent.agy.AgyCloud
-import ai.antigem.domain.model.ChatMessage
 import kotlinx.coroutines.runBlocking
 
 /** The address the preview page is served from; nothing goes to the internet for it (every request is intercepted). */
@@ -178,14 +168,23 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
         webView?.loadUrl("https://$PREVIEW_HOST$p")
     }
 
-    DsModalDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.systemBarsPadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss)
-                    Icon(DsRoundedIcons.Cloud, null, tint = AppColors.info, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.cloud_preview_preview), fontSize = 16.sp, modifier = Modifier.weight(1f))
+    DsFullScreenDialog(onDismissRequest = onDismiss) {
+        DsPageFrame(
+            containerColor = MaterialTheme.colorScheme.background,
+            overlayHeader = false, // ui-native: WebView preview
+            header = {
+                DsTopBar(
+                    title = stringResource(R.string.cloud_preview_preview),
+                    navigationIcon = DsRoundedIcons.Close,
+                    navigationDescription = stringResource(R.string.accounts_ui_close),
+                    onNavigateBack = onDismiss,
+                    scrolled = false,
+                    titleLeading = {
+                        Icon(DsRoundedIcons.Cloud, null, tint = AppColors.info, modifier = Modifier.size(18.dp))
+                    },
+                    containerColor = MaterialTheme.colorScheme.background,
+                    applyEdgeMaterial = false
+                ) {
                     // the same page in the system browser (served on this phone through the hub)
                     DsIconButton(
                         icon = DsRoundedIcons.External,
@@ -195,9 +194,20 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
                             uriHandler.openUri(ai.antigem.data.agent.agy.CloudPreviewServer.urlFor(conversationId, port) + p)
                         }
                     )
-                    DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.browser_screen_reload), onClick = { reloadKey++; open() })
+                    DsIconButton(
+                        icon = DsRoundedIcons.Refresh,
+                        label = stringResource(R.string.browser_screen_reload),
+                        onClick = { reloadKey++; open() }
+                    )
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            }
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     DsTextField(
                         value = portText,
                         onValueChange = { v -> portText = v.filter { it.isDigit() }.take(5) },
@@ -231,7 +241,7 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
                     )
                 }
                 AndroidView(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                     factory = { ctx ->
                         WebView(ctx).apply {
                             settings.javaScriptEnabled = true

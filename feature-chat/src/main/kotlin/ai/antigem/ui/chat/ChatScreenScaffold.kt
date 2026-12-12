@@ -8,16 +8,12 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
-import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.ui.designsystem.dsTopEdgeMaterial
-import ai.antigem.ui.designsystem.rememberDsAmbientGlow
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.DrawerState
@@ -92,12 +88,6 @@ internal fun ChatScreenScaffold(
     var bottomDockHeight by remember { mutableIntStateOf(0) }
     val overlayHeader = hasFeedItems && (!mode.isPaseo || conversationError.isNullOrBlank())
     val isGestureSwipeNav = contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE
-    val isDarkTheme = isAppInDarkTheme()
-    val topBarActiveAgent = if (mode.isPaseo) {
-        ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) ?: newChatAgent
-    } else {
-        currentConv?.agent ?: newChatAgent
-    }
     val reduced = AgclioDesign.reducedMotion
     var topCapsuleDragPx by remember { mutableFloatStateOf(0f) }
     val smoothTopCapsuleDragPx by animateFloatAsState(
@@ -105,71 +95,25 @@ internal fun ChatScreenScaffold(
         animationSpec = AppMotion.Springs.snappy(topCapsuleDragPx != 0f || reduced),
         label = "chat_viewport_capsule_parallax"
     )
-    val topAmbientGlowColor by animateColorAsState(
-        targetValue = agentAmbientGlowColor(topBarActiveAgent),
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.SLOW, reduced),
-        label = "chat_top_ambient_glow"
-    )
-    val topAmbientGlowGain by animateFloatAsState(
-        targetValue = agentAmbientGlowGain(topBarActiveAgent),
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.SLOW, reduced),
-        label = "chat_top_ambient_glow_gain"
-    )
-    val ambientGlow = if (isGestureSwipeNav) {
-        rememberDsAmbientGlow(
-            animate = isVisible && (!overlayHeader || isActivelyRunning),
-            running = isActivelyRunning
-        )
-    } else null
     DsMaterialHost {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            if (ambientGlow != null) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(320.dp)
-                        .align(Alignment.TopCenter)
-                ) {
-                    val cx = size.width * 0.5f + smoothTopCapsuleDragPx * 0.65f
-                    ambientGlow.draw(
-                        scope = this,
-                        glowColor = topAmbientGlowColor,
-                        lumaGain = topAmbientGlowGain,
-                        isDarkTheme = isDarkTheme,
-                        cx = cx,
-                        glowHeightPx = size.height
-                    )
-                }
-            }
             Scaffold(
                 snackbarHost = {},
                 topBar = {
                     if (isTopBarVisible) {
                         Box {
-                            Box(Modifier.matchParentSize().dsTopEdgeMaterial(
-                                base = if (isGestureSwipeNav && !overlayHeader) Color.Transparent else MaterialTheme.colorScheme.background,
-                                backdrop = isVisible && overlayHeader
-                            ))
-                            if (ambientGlow != null && overlayHeader) {
-                                Canvas(
-                                    Modifier.matchParentSize()
-                                ) {
-                                    val cx = size.width * 0.5f + smoothTopCapsuleDragPx * 0.65f
-                                    ambientGlow.draw(
-                                        scope = this,
-                                        glowColor = topAmbientGlowColor,
-                                        lumaGain = topAmbientGlowGain,
-                                        isDarkTheme = isDarkTheme,
-                                        cx = cx,
-                                        glowHeightPx = 320.dp.toPx(),
-                                        fadeHeaderEdge = true
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .dsTopEdgeMaterial(
+                                        base = MaterialTheme.colorScheme.background,
+                                        backdrop = isVisible && overlayHeader
                                     )
-                                }
-                            }
+                            )
                             ChatTopBar(
                                 viewModel = viewModel,
                                 drawerState = drawerState,
@@ -283,7 +227,7 @@ internal fun ChatScreenScaffold(
                                         base = MaterialTheme.colorScheme.background,
                                         edge = DsEdge.Bottom,
                                         backdrop = isVisible && hasFeedItems,
-                                        solidFraction = 0.72f
+                                        solidFraction = 0.24f
                                     )
                             )
                             Column(
