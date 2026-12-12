@@ -132,7 +132,7 @@ internal fun ChatTopBar(
     val sideChromeAlpha = menuSideAlpha * hudSideAlpha
     val sideChromeScale = menuSideScale * hudSideScale
     val sideShiftPx = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.toPx() } * hudT
-    val capsuleVisualAlpha = (1f - hudT * 6f).coerceIn(0f, 1f)
+    val capsuleVisualAlpha = if (hudT > 0.004f) 0f else 1f
     DsWorkspaceTopBar(
         expandedHeight = 60.dp,
         title = {
@@ -384,6 +384,10 @@ internal fun ChatTopBar(
                     ?: currentConv?.modelId?.takeIf { it.isNotBlank() }
                 if (contextHudState != null) {
                     contextHudState.agentLabel = activeAgentLabel
+                    contextHudState.activeAgent = activeAgent
+                    contextHudState.activeCustomAcp = activeCustomAcp
+                    contextHudState.isPaseoChat = isPaseoChat
+                    contextHudState.paseoProvider = currentConv?.paseoProvider
                     contextHudState.modelId = activeModelId
                     contextHudState.projectName = displayedProjectName
                     contextHudState.contextState = contextState

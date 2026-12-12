@@ -67,6 +67,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -214,11 +215,17 @@ internal fun ChatTopBarCollapsibleCapsule(
                 border = topControlBorder,
                 shadowElevation = topControlShadow,
                 backdropBase = topControlBase,
-                modifier = Modifier.topBarPullDownContextHud(
-                    enabled = !capsuleExpanded && !showAgentDropdown && contextHudState != null,
-                    hudState = contextHudState,
-                    onDragStarted = onPullDownContextHudStart,
-                ),
+                modifier = Modifier
+                    .onSizeChanged { size ->
+                        if (contextHudState != null && !capsuleExpanded && size.width > 0) {
+                            contextHudState.collapsedWidthDp = with(capsuleDensity) { size.width.toDp() }
+                        }
+                    }
+                    .topBarPullDownContextHud(
+                        enabled = !capsuleExpanded && !showAgentDropdown && contextHudState != null,
+                        hudState = contextHudState,
+                        onDragStarted = onPullDownContextHudStart,
+                    ),
             ) {
                 AnimatedContent(
                     targetState = capsuleExpanded && canExpandCapsule,
@@ -503,6 +510,11 @@ internal fun ChatTopBarGestureSwipeCapsule(
                 shadowElevation = topControlShadow,
                 backdropBase = topControlBase,
                 modifier = Modifier
+                    .onSizeChanged { size ->
+                        if (contextHudState != null && size.width > 0) {
+                            contextHudState.collapsedWidthDp = with(density) { size.width.toDp() }
+                        }
+                    }
                     .graphicsLayer {
                         translationX = displayOffsetPx * 0.42f + nudgeOffsetPx.value
                         val s = if (isDragging) 1.035f else 1f
