@@ -1,0 +1,90 @@
+# Linux 执行器优化与真机验收交接指南（Crest / Burrow / PRoot）
+
+本文档面向构建与真机测试团队（隔壁），汇总本轮 Crest 与 Burrow 执行器的兼容性/性能补丁清单、一键构建方式，以及在隔离设备上执行 PRoot / Crest / Burrow 横向对比与速度基准测试的标准化命令。
+
+## 1. 补丁清单与修复目标
+
+锁定源码与二进制名称见 `native/native-executors-lock.json`（PRoot `enhanced`、Crest `libcrest_chroot.so`、Burrow `libburrow.so`）。本轮针对 Crest 与 Burrow 的核心修复与优化覆盖以下 6 个方向，并由新增加的 `guest-compat-extra.c`、`guest-runtime-signals.sh` 与 `guest-bench.sh` 逐项验证：
+
+| 目标执行器 | 补丁/优化领域 | 解决的具体问题 | 对应验证探针 |
+| --- | --- | --- | --- |
+| Crest & Burrow | `openat2` 解析标志与 `O_TMPFILE` 处理 | 补齐 `RESOLVE_BENEATH`、`RESOLVE_IN_ROOT`、`RESOLVE_NO_SYMLINKS`、`RESOLVE_NO_MAGICLINKS`、扩展 `open_how` 校验（尾部零填充放行、非零返回 `E2BIG`）以及 `O_TMPFILE` 语义/明确 `EOPNOTSUPP` 语义，避免包管理器与现代工具链误判 | `guest-compat-extra.c` (`compat.openat2`, `compat.openat2-tmpfile`) |
+| Crest & Burrow | 只读挂载（RO bind/mount）强制语义 | 拦截对只读目录的 `open(O_WRONLY|O_CREAT)`、`unlink`、`chmod`、`rename` 并返回 `EROFS`，同时确保对既有文件的 `open(O_RDONLY)` 与 `open(O_RDONLY|O_CREAT)` 正常放行 | `guest-compat-extra.c` (`compat.ro-mount`) |
+| Crest & Burrow | SysV 信号量与跨进程 IPC | 验证 `semget`/`semctl(SETVAL/IPC_RMID)` 与跨 `fork()` 的 `semop` 同步，配合已有 POSIX/SysV SHM、futex、memfd、Unix Socket 探针覆盖完整 IPC 矩阵 | `guest-compat-extra.c` (`compat.sysv-sem`) + `guest-ipc-probe.c` |
+| Crest & Burrow | Android 16 KB 页大小与内存映射几何 | 除 `AT_PAGESZ` / `dlopen` / TLS 外，补充验证 `mremap(MREMAP_MAYMOVE)`、`madvise(MADV_DONTNEED)` 匿名页清零与 `mmap` 非整页尾部零填充，确保 16 KB 设备与 Android 17 无对齐异常 | `guest-compat-extra.c` (`compat.page-16k-extra`) + `guest-page-probe.c` |
+| Crest & Burrow | 多语言运行时并发与信号转发 | 覆盖 Go (`GOMAXPROCS=2` + `SIGTERM`)、Node.js (`SIGTERM` + `SIGPIPE/EPIPE`)、Python 3 (`SIGTERM` + `multiprocessing`) 与 Rust (`std::thread` + `SIGPIPE`/`SIGTERM`)，防止 seccomp/ptrace 吞掉信号或导致死锁 | `guest-runtime-signals.sh` (`runtime.*`) |
+| Crest & Burrow | 硬链接 `.l2s` 边界与路径翻译性能 | 保持 rootfs ↔ bind 边界严格 `EXDEV`、外部 bind 不产生非法符号链接转换；通过减少热路径 syscall 拦截与路径解析开销提升 `execve`/`stat`/`open+read+close`/目录遍历吞吐 | `guest-hardlink-probe.sh`、`guest-hardlink-boundary.c`、`guest-bench.sh` |
+
+> 说明：静态编译通过与 Linux 主机测试结果不能替代 Android 真机验收；若某项为上游已知限制（例如返回 `enosys` 或 `eopnotsupp`），套测会明确标记为 `unsupported` 而非伪装为 `pass`。
+
+## 2. 构建流程（`xtask` 统一编排）
+
+在 Linux x86_64 构建机上（JDK 21、Android NDK `28.2.13676358`、仓库锁定 Rust、Python ≥ 3.12、make），从干净工作区执行：
+
+```bash
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+export PROOT_DIR="/abs/path/to/out/native-executors"
+export RUST_JNI_DIR="/abs/path/to/out/rust-jni"
+
+# 1. 一次编译全部原生执行器（PRoot + Crest + Burrow + libtermux.so）并自动校验 ELF 16 KB 对齐与 SHA-256
+cargo xtask native-executors build --component all --proot-dir "$PROOT_DIR"
+
+# 2. 若需打包私有覆盖安装 APK（与 docs/build-zh-cn.md 一致）
+cargo xtask rust-android --component core --out-dir "$RUST_JNI_DIR"
+cargo xtask apk --mode release-fast \
+  --rust-jni-dir "$RUST_JNI_DIR" --proot-dir "$PROOT_DIR" \
+  --max-workers=2 --no-parallel --output-name Agclio-arm64-signed-fast.apk
+```
+
+构建完成后核对：
+- `readelf -lW` 确认 `libproot.so`、`libcrest_chroot.so`、`libburrow.so` 均为 AArch64 且所有 `PT_LOAD` 段对齐 ≥ 16 KB。
+- `native/native-executors-lock.json` 与输出目录内的清单/校验和一致。
+
+## 3. 真机一键验收与横向测速流程
+
+请仅在**隔离的一次性 rootfs** 中运行（不要挂载正式项目目录或账户数据）。先将 `core-platform/src/test/resources/linux/` 目录推送或复制到 guest 内的 `/tmp/agclio-probes`，并准备两个隔离测试目录：
+- `/tmp/agclio-bind`：由外部 bind 挂载进 guest 的**空目录**（用于硬链接跨边界 `EXDEV` 验收）。
+- `/tmp/agclio-ro`：以**只读方式**挂载进 guest 的目录，且内部预先放入至少一个普通文件（例如 `sample.txt`，用于验证 `O_RDONLY|O_CREAT` 在既有文件上放行，同时写/删/改权/重命名返回 `EROFS`）。
+
+随后分别在 **PRoot**、**Crest**、**Burrow** 三种执行器下运行同一条命令：
+
+```sh
+# 1) PRoot 基线
+sh /tmp/agclio-probes/guest-executor-suite.sh \
+  --executor proot \
+  --bind-dir /tmp/agclio-bind \
+  --ro-dir /tmp/agclio-ro \
+  --json-out /tmp/agclio-result-proot.json
+
+# 2) Crest 执行器
+sh /tmp/agclio-probes/guest-executor-suite.sh \
+  --executor crest \
+  --bind-dir /tmp/agclio-bind \
+  --ro-dir /tmp/agclio-ro \
+  --json-out /tmp/agclio-result-crest.json
+
+# 3) Burrow 执行器
+sh /tmp/agclio-probes/guest-executor-suite.sh \
+  --executor burrow \
+  --bind-dir /tmp/agclio-bind \
+  --ro-dir /tmp/agclio-ro \
+  --json-out /tmp/agclio-result-burrow.json
+```
+
+常用可选参数：
+- `--skip-bench`：仅跑兼容性探针，跳过 64 MB 顺序 I/O 与循环压测（快速回归用）。
+- `--direct-dns-approved`：仅在确认当前设备无 VPN / Private DNS 拦截且允许直连 DNS 时追加，启用 `guest-network-probe.sh`。
+
+### 结果解读与对比标准
+
+1. **标准输出协议**：
+   - `agclio-suite:<category>.<check>=<pass|fail|unsupported|missing|skipped>`：逐项兼容性结果。
+   - `agclio-bench:<metric>=<value>:<unit>`：7 组确定性速度指标（`exec_true_ms`、`stat_10k_ms`、`open_read_close_5k_ms`、`fork_pipe_200_ms`、`tree_walk_ms`、`seq_io_mbps`、`runtime_cold_ms` 及各语言冷启动分项）。
+   - `agclio-suite:complete`：完整执行结束标记（缺失或退出码非 0 视为未完成，不可计入通过）。
+2. **JSON 横向对比**：
+   - 收集 `/tmp/agclio-result-{proot,crest,burrow}.json` 后，重点核对：
+     - `summary.fail == 0`（无功能回归）；
+     - 相比 PRoot 基线，Crest / Burrow 在 `exec_true_ms`、`stat_10k_ms`、`open_read_close_5k_ms`、`fork_pipe_200_ms`、`tree_walk_ms` 上应显著降低耗时（`proot / candidate > 1.0`），在 `seq_io_mbps` 上吞吐不低于基线；
+     - 在 16 KB 页大小真机上确认 `page_size == 16384` 且 `page.mapping-tls-dynamic=pass`、`compat.page-16k-extra=pass`。
+3. **Android 侧独立复核**：
+   - 执行完硬链接探针后，在 Android 宿主机侧对 `--bind-dir` 做 `lstat` 核查，确认无残留 `.l2s` backing 且普通文件未被静默转换为符号链接。

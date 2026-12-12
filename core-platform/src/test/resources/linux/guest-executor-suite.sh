@@ -1,0 +1,451 @@
+#!/bin/sh
+# Unified Linux guest verification and benchmark entrypoint for PRoot, Crest, and Burrow.
+# Usage:
+#   sh guest-executor-suite.sh --executor <proot|crest|burrow> \
+#       [--bind-dir <empty-dir>] [--ro-dir <ro-dir>] \
+#       [--skip-bench] [--direct-dns-approved] [--json-out <file>]
+set -u
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+EXECUTOR=""
+BIND_DIR=""
+RO_DIR=""
+SKIP_BENCH=0
+DIRECT_DNS=0
+JSON_OUT=""
+
+usage() {
+    cat >&2 <<'EOF'
+Usage: sh guest-executor-suite.sh --executor <proot|crest|burrow>
+       [--bind-dir <empty-dir>] [--ro-dir <ro-dir>]
+       [--skip-bench] [--direct-dns-approved] [--json-out <file>]
+EOF
+    exit 2
+}
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --executor)
+            shift
+            [ "$#" -gt 0 ] || usage
+            EXECUTOR=$1
+            ;;
+        --bind-dir)
+            shift
+            [ "$#" -gt 0 ] || usage
+            BIND_DIR=$1
+            ;;
+        --ro-dir)
+            shift
+            [ "$#" -gt 0 ] || usage
+            RO_DIR=$1
+            ;;
+        --skip-bench)
+            SKIP_BENCH=1
+            ;;
+        --direct-dns-approved)
+            DIRECT_DNS=1
+            ;;
+        --json-out)
+            shift
+            [ "$#" -gt 0 ] || usage
+            JSON_OUT=$1
+            ;;
+        -h|--help)
+            usage
+            ;;
+        *)
+            printf 'Unknown option: %s\n' "$1" >&2
+            usage
+            ;;
+    esac
+    shift
+done
+
+case "$EXECUTOR" in
+    proot|crest|burrow) ;;
+    *)
+        printf 'Error: --executor must be one of proot, crest, burrow\n' >&2
+        usage
+        ;;
+esac
+
+WORK_DIR=$(mktemp -d /tmp/agclio-suite.XXXXXX) || exit 1
+trap 'rm -rf "$WORK_DIR"' EXIT INT TERM
+BIN_DIR="$WORK_DIR/bin"
+LOG_DIR="$WORK_DIR/logs"
+CHECKS_FILE="$WORK_DIR/checks.tsv"
+BENCH_FILE="$WORK_DIR/bench.tsv"
+mkdir -p "$BIN_DIR" "$LOG_DIR"
+: >"$CHECKS_FILE"
+: >"$BENCH_FILE"
+
+PASS_COUNT=0
+FAIL_COUNT=0
+UNSUPPORTED_COUNT=0
+MISSING_COUNT=0
+SKIPPED_COUNT=0
+
+emit_check() {
+    category=$1
+    check=$2
+    status=$3
+    case "$status" in
+        pass) PASS_COUNT=$((PASS_COUNT + 1)) ;;
+        fail) FAIL_COUNT=$((FAIL_COUNT + 1)) ;;
+        unsupported) UNSUPPORTED_COUNT=$((UNSUPPORTED_COUNT + 1)) ;;
+        missing) MISSING_COUNT=$((MISSING_COUNT + 1)) ;;
+        skipped) SKIPPED_COUNT=$((SKIPPED_COUNT + 1)) ;;
+        *) status="fail"; FAIL_COUNT=$((FAIL_COUNT + 1)) ;;
+    esac
+    printf 'agclio-suite:%s.%s=%s\n' "$category" "$check" "$status"
+    printf '%s.%s\t%s\n' "$category" "$check" "$status" >>"$CHECKS_FILE"
+}
+
+emit_bench_line() {
+    metric=$1
+    value=$2
+    unit=$3
+    printf 'agclio-bench:%s=%s:%s\n' "$metric" "$value" "$unit"
+    printf '%s\t%s\t%s\n' "$metric" "$value" "$unit" >>"$BENCH_FILE"
+}
+
+map_compat_status() {
+    case "$1" in
+        available|pass) printf '%s' 'pass' ;;
+        enosys|eopnotsupp|unavailable|unsupported) printf '%s' 'unsupported' ;;
+        skipped) printf '%s' 'skipped' ;;
+        missing) printf '%s' 'missing' ;;
+        *) printf '%s' 'fail' ;;
+    esac
+}
+
+HAS_CC=0
+if command -v cc >/dev/null 2>&1; then
+    HAS_CC=1
+fi
+
+compile_c() {
+    src=$1
+    out=$2
+    shift 2
+    if [ "$HAS_CC" -ne 1 ] || [ ! -f "$src" ]; then
+        return 1
+    fi
+    cc -O2 "$src" -o "$out" "$@" 2>"$LOG_DIR/$(basename "$out").compile.log"
+}
+
+# 1. Filesystem probe
+if [ ! -f "$SCRIPT_DIR/guest-filesystem-probe.c" ] || [ "$HAS_CC" -ne 1 ]; then
+    emit_check "filesystem" "core" "missing"
+elif compile_c "$SCRIPT_DIR/guest-filesystem-probe.c" "$BIN_DIR/guest-filesystem-probe"; then
+    if "$BIN_DIR/guest-filesystem-probe" >"$LOG_DIR/filesystem.log" 2>&1; then
+        emit_check "filesystem" "core" "pass"
+    else
+        emit_check "filesystem" "core" "fail"
+    fi
+else
+    emit_check "filesystem" "core" "fail"
+fi
+
+# 2. IPC probe
+if [ ! -f "$SCRIPT_DIR/guest-ipc-probe.c" ] || [ "$HAS_CC" -ne 1 ]; then
+    emit_check "ipc" "suite" "missing"
+else
+    ipc_compiled=0
+    if compile_c "$SCRIPT_DIR/guest-ipc-probe.c" "$BIN_DIR/guest-ipc-probe" -pthread -lrt; then
+        ipc_compiled=1
+    elif compile_c "$SCRIPT_DIR/guest-ipc-probe.c" "$BIN_DIR/guest-ipc-probe" -pthread; then
+        ipc_compiled=1
+    fi
+    if [ "$ipc_compiled" -eq 1 ]; then
+        "$BIN_DIR/guest-ipc-probe" >"$LOG_DIR/ipc.log" 2>&1
+        ipc_rc=$?
+        ipc_seen=0
+        while IFS= read -r line; do
+            case "$line" in
+                *=*)
+                    k=${line%%=*}
+                    v=${line#*=}
+                    emit_check "ipc" "$k" "$(map_compat_status "$v")"
+                    ipc_seen=1
+                    ;;
+            esac
+        done <"$LOG_DIR/ipc.log"
+        if [ "$ipc_seen" -eq 0 ]; then
+            emit_check "ipc" "suite" "$([ "$ipc_rc" -eq 0 ] && printf pass || printf fail)"
+        fi
+    else
+        emit_check "ipc" "suite" "fail"
+    fi
+fi
+
+# 3. Page / auxv / TLS / dlopen probe
+if [ ! -f "$SCRIPT_DIR/guest-page-probe.c" ] || [ ! -f "$SCRIPT_DIR/guest-page-fixture.c" ] || [ "$HAS_CC" -ne 1 ]; then
+    emit_check "page" "mapping-tls-dynamic" "missing"
+else
+    if cc -O2 -shared -fPIC "$SCRIPT_DIR/guest-page-fixture.c" -o "$BIN_DIR/libagclio-page-fixture.so" 2>"$LOG_DIR/page-fixture.compile.log" && \
+       compile_c "$SCRIPT_DIR/guest-page-probe.c" "$BIN_DIR/guest-page-probe" -pthread -ldl; then
+        if "$BIN_DIR/guest-page-probe" "$BIN_DIR/libagclio-page-fixture.so" >"$LOG_DIR/page.log" 2>&1; then
+            emit_check "page" "mapping-tls-dynamic" "pass"
+        else
+            emit_check "page" "mapping-tls-dynamic" "fail"
+        fi
+    else
+        emit_check "page" "mapping-tls-dynamic" "fail"
+    fi
+fi
+
+# 4. /proc probe
+if [ ! -f "$SCRIPT_DIR/guest-proc-probe.c" ] || [ "$HAS_CC" -ne 1 ]; then
+    emit_check "proc" "self-exe-ns" "missing"
+elif compile_c "$SCRIPT_DIR/guest-proc-probe.c" "$BIN_DIR/guest-proc-probe" -pthread; then
+    if "$BIN_DIR/guest-proc-probe" "$BIN_DIR/guest-proc-probe" >"$LOG_DIR/proc.log" 2>&1; then
+        emit_check "proc" "self-exe-ns" "pass"
+    else
+        emit_check "proc" "self-exe-ns" "fail"
+    fi
+else
+    emit_check "proc" "self-exe-ns" "fail"
+fi
+
+# 5. Process / thread / clone3 / signal probe
+if [ ! -f "$SCRIPT_DIR/guest-process-probe.c" ] || [ "$HAS_CC" -ne 1 ]; then
+    emit_check "process" "thread-fork-clone" "missing"
+    emit_check "process" "thread-exec" "missing"
+    emit_check "process" "signal-sigterm" "missing"
+    emit_check "process" "helper-exit" "missing"
+    emit_check "process" "clone3-trace-fork" "missing"
+    emit_check "process" "clone3-trace-clone" "missing"
+elif compile_c "$SCRIPT_DIR/guest-process-probe.c" "$BIN_DIR/guest-process-probe" -pthread; then
+    if "$BIN_DIR/guest-process-probe" >"$LOG_DIR/proc-main.log" 2>&1; then
+        emit_check "process" "thread-fork-clone" "pass"
+    else
+        emit_check "process" "thread-fork-clone" "fail"
+    fi
+
+    "$BIN_DIR/guest-process-probe" thread-exec >"$LOG_DIR/proc-texec.log" 2>&1
+    rc=$?
+    emit_check "process" "thread-exec" "$([ "$rc" -eq 31 ] && printf pass || printf fail)"
+
+    "$BIN_DIR/guest-process-probe" signal >"$LOG_DIR/proc-sig.log" 2>&1
+    rc=$?
+    emit_check "process" "signal-sigterm" "$([ "$rc" -eq 143 ] && printf pass || printf fail)"
+
+    "$BIN_DIR/guest-process-probe" helper-exit >"$LOG_DIR/proc-helper.log" 2>&1
+    rc=$?
+    emit_check "process" "helper-exit" "$([ "$rc" -eq 23 ] && printf pass || printf fail)"
+
+    "$BIN_DIR/guest-process-probe" clone3-trace-fork >"$LOG_DIR/proc-c3f.log" 2>&1
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+        emit_check "process" "clone3-trace-fork" "pass"
+    elif [ "$rc" -eq 77 ]; then
+        emit_check "process" "clone3-trace-fork" "unsupported"
+    else
+        emit_check "process" "clone3-trace-fork" "fail"
+    fi
+
+    "$BIN_DIR/guest-process-probe" clone3-trace-clone >"$LOG_DIR/proc-c3c.log" 2>&1
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+        emit_check "process" "clone3-trace-clone" "pass"
+    elif [ "$rc" -eq 77 ]; then
+        emit_check "process" "clone3-trace-clone" "unsupported"
+    else
+        emit_check "process" "clone3-trace-clone" "fail"
+    fi
+else
+    emit_check "process" "thread-fork-clone" "fail"
+    emit_check "process" "thread-exec" "fail"
+    emit_check "process" "signal-sigterm" "fail"
+    emit_check "process" "helper-exit" "fail"
+    emit_check "process" "clone3-trace-fork" "fail"
+    emit_check "process" "clone3-trace-clone" "fail"
+fi
+
+# 6. Hardlink shell semantics & cross-boundary probes
+if [ ! -f "$SCRIPT_DIR/guest-hardlink-probe.sh" ]; then
+    emit_check "hardlink" "shell-semantics" "missing"
+else
+    if [ -n "$BIND_DIR" ]; then
+        # guest-hardlink-probe.sh writes into the shared dir; use a clean subdir if BIND_DIR is writable
+        hl_sub="$BIND_DIR/hl-shell-$$"
+        if mkdir -p "$hl_sub" 2>/dev/null; then
+            if sh "$SCRIPT_DIR/guest-hardlink-probe.sh" "$hl_sub" >"$LOG_DIR/hardlink-sh.log" 2>&1; then
+                emit_check "hardlink" "shell-semantics" "pass"
+            else
+                emit_check "hardlink" "shell-semantics" "fail"
+            fi
+            rm -rf "$hl_sub" 2>/dev/null || :
+        else
+            if sh "$SCRIPT_DIR/guest-hardlink-probe.sh" >"$LOG_DIR/hardlink-sh.log" 2>&1; then
+                emit_check "hardlink" "shell-semantics" "pass"
+            else
+                emit_check "hardlink" "shell-semantics" "fail"
+            fi
+        fi
+    else
+        if sh "$SCRIPT_DIR/guest-hardlink-probe.sh" >"$LOG_DIR/hardlink-sh.log" 2>&1; then
+            emit_check "hardlink" "shell-semantics" "pass"
+        else
+            emit_check "hardlink" "shell-semantics" "fail"
+        fi
+    fi
+fi
+
+if [ -z "$BIND_DIR" ]; then
+    emit_check "hardlink" "boundary" "skipped"
+elif [ ! -f "$SCRIPT_DIR/guest-hardlink-boundary.c" ] || [ "$HAS_CC" -ne 1 ]; then
+    emit_check "hardlink" "boundary" "missing"
+elif compile_c "$SCRIPT_DIR/guest-hardlink-boundary.c" "$BIN_DIR/guest-hardlink-boundary"; then
+    hl_root="$WORK_DIR/hl-root"
+    hl_bind="$BIND_DIR/hl-boundary-$$"
+    mkdir -p "$hl_root" "$hl_bind"
+    if "$BIN_DIR/guest-hardlink-boundary" "$hl_root" "$hl_bind" >"$LOG_DIR/hardlink-boundary.log" 2>&1; then
+        emit_check "hardlink" "boundary" "pass"
+    else
+        emit_check "hardlink" "boundary" "fail"
+    fi
+    rm -rf "$hl_bind" 2>/dev/null || :
+else
+    emit_check "hardlink" "boundary" "fail"
+fi
+
+# 7. Network probe (opt-in via --direct-dns-approved)
+if [ "$DIRECT_DNS" -ne 1 ]; then
+    emit_check "network" "direct-dns" "skipped"
+elif [ ! -f "$SCRIPT_DIR/guest-network-probe.sh" ]; then
+    emit_check "network" "direct-dns" "missing"
+else
+    if sh "$SCRIPT_DIR/guest-network-probe.sh" --direct-dns-approved >"$LOG_DIR/network.log" 2>&1 && \
+       grep -q "agclio-network-collection=complete" "$LOG_DIR/network.log" 2>/dev/null; then
+        emit_check "network" "direct-dns" "pass"
+    else
+        emit_check "network" "direct-dns" "fail"
+    fi
+fi
+
+# 8. Extra compatibility probe (openat2, ro-mount, sysv-sem, page-16k-extra)
+PAGE_SIZE_VAL=""
+if [ ! -f "$SCRIPT_DIR/guest-compat-extra.c" ] || [ "$HAS_CC" -ne 1 ]; then
+    emit_check "compat" "openat2" "missing"
+    emit_check "compat" "openat2-tmpfile" "missing"
+    emit_check "compat" "ro-mount" "missing"
+    emit_check "compat" "sysv-sem" "missing"
+    emit_check "compat" "page-16k-extra" "missing"
+elif compile_c "$SCRIPT_DIR/guest-compat-extra.c" "$BIN_DIR/guest-compat-extra" -pthread; then
+    if [ -n "$RO_DIR" ]; then
+        "$BIN_DIR/guest-compat-extra" --ro-dir "$RO_DIR" >"$LOG_DIR/compat-extra.log" 2>&1
+    else
+        "$BIN_DIR/guest-compat-extra" >"$LOG_DIR/compat-extra.log" 2>&1
+    fi
+    while IFS= read -r line; do
+        case "$line" in
+            page-size=*)
+                PAGE_SIZE_VAL=${line#*=}
+                ;;
+            *=*)
+                k=${line%%=*}
+                v=${line#*=}
+                emit_check "compat" "$k" "$(map_compat_status "$v")"
+                ;;
+        esac
+    done <"$LOG_DIR/compat-extra.log"
+else
+    emit_check "compat" "openat2" "fail"
+    emit_check "compat" "openat2-tmpfile" "fail"
+    emit_check "compat" "ro-mount" "fail"
+    emit_check "compat" "sysv-sem" "fail"
+    emit_check "compat" "page-16k-extra" "fail"
+fi
+
+# 9. Guest runtime signal / concurrency probe
+if [ ! -f "$SCRIPT_DIR/guest-runtime-signals.sh" ]; then
+    emit_check "runtime" "suite" "missing"
+else
+    sh "$SCRIPT_DIR/guest-runtime-signals.sh" >"$LOG_DIR/runtime-signals.log" 2>&1
+    while IFS= read -r line; do
+        case "$line" in
+            agclio-runtime-signals=*) ;;
+            *=*)
+                k=${line%%=*}
+                v=${line#*=}
+                emit_check "runtime" "$k" "$(map_compat_status "$v")"
+                ;;
+        esac
+    done <"$LOG_DIR/runtime-signals.log"
+fi
+
+# 10. Deterministic speed benchmark
+if [ "$SKIP_BENCH" -eq 0 ] && [ -f "$SCRIPT_DIR/guest-bench.sh" ]; then
+    sh "$SCRIPT_DIR/guest-bench.sh" >"$LOG_DIR/bench.log" 2>&1
+    while IFS= read -r line; do
+        case "$line" in
+            agclio-bench:*=*:*)
+                body=${line#agclio-bench:}
+                metric=${body%%=*}
+                rest=${body#*=}
+                val=${rest%%:*}
+                unit=${rest#*:}
+                emit_bench_line "$metric" "$val" "$unit"
+                ;;
+        esac
+    done <"$LOG_DIR/bench.log"
+fi
+
+# 11. Optional JSON summary output
+json_escape() {
+    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+if [ -n "$JSON_OUT" ]; then
+    out_dir=$(dirname "$JSON_OUT")
+    [ -d "$out_dir" ] || mkdir -p "$out_dir"
+    ts=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || printf 'unknown')
+    un=$(uname -srm 2>/dev/null || printf 'unknown')
+    if [ -z "$PAGE_SIZE_VAL" ]; then
+        PAGE_SIZE_VAL=$(getconf PAGESIZE 2>/dev/null || printf '0')
+    fi
+    case "$PAGE_SIZE_VAL" in
+        ''|*[!0-9]*) PAGE_SIZE_VAL=0 ;;
+    esac
+
+    {
+        printf '{\n'
+        printf '  "schema": 1,\n'
+        printf '  "executor": "%s",\n' "$(json_escape "$EXECUTOR")"
+        printf '  "timestamp": "%s",\n' "$(json_escape "$ts")"
+        printf '  "uname": "%s",\n' "$(json_escape "$un")"
+        printf '  "page_size": %s,\n' "$PAGE_SIZE_VAL"
+        printf '  "summary": {\n'
+        printf '    "pass": %d,\n' "$PASS_COUNT"
+        printf '    "fail": %d,\n' "$FAIL_COUNT"
+        printf '    "unsupported": %d,\n' "$UNSUPPORTED_COUNT"
+        printf '    "missing": %d,\n' "$MISSING_COUNT"
+        printf '    "skipped": %d\n' "$SKIPPED_COUNT"
+        printf '  },\n'
+        printf '  "checks": {\n'
+        first=1
+        while IFS='	' read -r ck st; do
+            [ -n "$ck" ] || continue
+            if [ "$first" -eq 0 ]; then printf ',\n'; fi
+            printf '    "%s": "%s"' "$(json_escape "$ck")" "$(json_escape "$st")"
+            first=0
+        done <"$CHECKS_FILE"
+        printf '\n  },\n'
+        printf '  "benchmarks": {\n'
+        first=1
+        while IFS='	' read -r bm bv bu; do
+            [ -n "$bm" ] || continue
+            if [ "$first" -eq 0 ]; then printf ',\n'; fi
+            printf '    "%s": { "value": %s, "unit": "%s" }' \
+                "$(json_escape "$bm")" "$bv" "$(json_escape "$bu")"
+            first=0
+        done <"$BENCH_FILE"
+        printf '\n  }\n'
+        printf '}\n'
+    } >"$JSON_OUT"
+fi
+
+printf '%s\n' 'agclio-suite:complete'
