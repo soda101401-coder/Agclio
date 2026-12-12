@@ -637,9 +637,10 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         swipedWorkspaceKey == groupName -> -revealWidthPx
         else -> 0f
     }
+    val reducedMotion = AgclioDesign.reducedMotion
     val animatedOffsetPx by animateFloatAsState(
         targetValue = targetOffsetPx,
-        animationSpec = AppMotion.Springs.gentle(AgclioDesign.reducedMotion),
+        animationSpec = AppMotion.Springs.gentle(isDragging || reducedMotion),
         label = "ws_swipe_offset"
     )
     Box(

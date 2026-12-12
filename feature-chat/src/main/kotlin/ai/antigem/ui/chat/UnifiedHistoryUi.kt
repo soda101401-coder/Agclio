@@ -13,7 +13,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsChoiceSurface
 import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
-import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsContentSheet
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsObjectRow
@@ -23,7 +23,6 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsTopBarCapsuleSurface
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,11 +32,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -280,8 +281,6 @@ internal fun CrossEngineHandoffDialog(
     ThreadContentDialog(
         onDismiss = { if (!busy) onDismiss() },
         title = stringResource(R.string.thread_history_handoff_title),
-        closeLabel = stringResource(R.string.thread_history_cancel),
-        closeEnabled = !busy,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
@@ -403,7 +402,6 @@ internal fun UnifiedHistoryBrowserDialog(
     ThreadContentDialog(
         onDismiss = onDismiss,
         title = selectedSummary?.title?.ifBlank { stringResource(R.string.thread_history_detail) } ?: stringResource(R.string.thread_history_title),
-        closeLabel = stringResource(R.string.accounts_ui_close),
     ) {
         val activeSummary = selectedSummary
         if (activeSummary != null) {
@@ -477,11 +475,11 @@ internal fun UnifiedHistoryBrowserDialog(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                DsTextField(
+                DsSearchField(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = stringResource(R.string.thread_history_search),
-                    singleLine = true,
+                    clearDescription = stringResource(R.string.accounts_ui_close),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Column(
@@ -554,17 +552,23 @@ private fun cleanThreadPreview(raw: String): String =
         .replace(Regex("\\s+"), " ")
         .trim()
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ThreadContentDialog(
     title: String,
-    closeLabel: String,
     onDismiss: () -> Unit,
-    closeEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    DsContentDialog(onDismiss = onDismiss) {
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true,
+    ) {
         Column(
-            modifier = Modifier.padding(AgclioDesign.spacing.xl),
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
         ) {
             Text(
@@ -574,13 +578,6 @@ private fun ThreadContentDialog(
                 overflow = TextOverflow.Ellipsis,
             )
             Box(Modifier.weight(1f, fill = false)) { content() }
-            DsButton(
-                text = closeLabel,
-                onClick = onDismiss,
-                enabled = closeEnabled,
-                kind = DsButtonKind.TEXT,
-                modifier = Modifier.align(Alignment.End),
-            )
         }
     }
 }

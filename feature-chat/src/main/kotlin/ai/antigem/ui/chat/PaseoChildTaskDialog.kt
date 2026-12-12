@@ -175,7 +175,7 @@ private fun PaseoChildChoice(
         DsButton(
             text = "$label：${selected ?: if (values.isEmpty()) "无可用项" else "未选择"}",
             onClick = { expanded = true },
-            kind = DsButtonKind.OUTLINE,
+            kind = DsButtonKind.SECONDARY,
             enabled = values.isNotEmpty(),
             modifier = Modifier.fillMaxWidth()
         )

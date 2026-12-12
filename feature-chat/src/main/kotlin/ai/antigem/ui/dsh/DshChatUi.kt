@@ -521,6 +521,7 @@ private fun DshJobsDialog(
     var outputText by remember(selectedJobId) { mutableStateOf("") }
     var streamError by remember(selectedJobId) { mutableStateOf<String?>(null) }
     var killingId by remember { mutableStateOf<String?>(null) }
+    var confirmKillJob by remember { mutableStateOf<DshBackgroundJob?>(null) }
 
     val selectedJob = jobs.firstOrNull { it.id == selectedJobId }
 
@@ -649,30 +650,36 @@ private fun DshJobsDialog(
             }
 
             if (selectedJob != null && selectedJob.isLive) {
-                DsActionPair(
-                    secondaryLabel = "关闭",
-                    primaryLabel = if (killingId == selectedJob.id) "正在终止…" else "终止该任务",
-                    onSecondary = onDismiss,
-                    onPrimary = {
-                        scope.launch {
-                            killingId = selectedJob.id
-                            backend.killJob(selectedJob.id)
-                            killingId = null
-                        }
-                    },
-                    destructive = true,
-                    primaryEnabled = killingId == null,
-                    primaryLoading = killingId == selectedJob.id
-                )
-            } else {
                 DsButton(
-                    text = "关闭",
-                    onClick = onDismiss,
-                    kind = DsButtonKind.SECONDARY,
+                    text = if (killingId == selectedJob.id) "正在终止…" else "终止该任务",
+                    onClick = { confirmKillJob = selectedJob },
+                    kind = DsButtonKind.DANGER,
+                    enabled = killingId == null,
+                    loading = killingId == selectedJob.id,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         }
+    }
+
+    confirmKillJob?.let { job ->
+        DsConfirmDialog(
+            title = "终止后台任务",
+            message = "确定要终止「${job.label.ifBlank { job.id }}」吗？运行中的进程将立即停止。",
+            confirmLabel = "终止该任务",
+            dismissLabel = "取消",
+            destructive = true,
+            confirmEnabled = killingId == null,
+            onDismiss = { confirmKillJob = null },
+            onConfirm = {
+                confirmKillJob = null
+                scope.launch {
+                    killingId = job.id
+                    backend.killJob(job.id)
+                    killingId = null
+                }
+            }
+        )
     }
 }
 
@@ -801,12 +808,6 @@ private fun DshTeamBoardDialog(
                 }
             }
 
-            DsButton(
-                text = "关闭",
-                onClick = onDismiss,
-                kind = DsButtonKind.SECONDARY,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 }

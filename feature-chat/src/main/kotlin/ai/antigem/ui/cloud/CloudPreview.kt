@@ -150,7 +150,7 @@ fun CloudPreviewChooser(
             DsButton(
                 text = stringResource(R.string.cloud_preview_open_in_browser),
                 onClick = { port?.let(onOpenInBrowser) },
-                kind = DsButtonKind.OUTLINE,
+                kind = DsButtonKind.SECONDARY,
                 enabled = port != null,
                 leadingIcon = DsRoundedIcons.External,
                 modifier = Modifier.fillMaxWidth()

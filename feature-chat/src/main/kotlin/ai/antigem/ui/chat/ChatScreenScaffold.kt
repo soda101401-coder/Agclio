@@ -15,7 +15,6 @@ import ai.antigem.ui.designsystem.dsTopEdgeMaterial
 import ai.antigem.ui.designsystem.rememberDsAmbientGlow
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -96,24 +95,21 @@ internal fun ChatScreenScaffold(
     } else {
         currentConv?.agent ?: newChatAgent
     }
+    val reduced = AgclioDesign.reducedMotion
     var topCapsuleDragPx by remember { mutableFloatStateOf(0f) }
     val smoothTopCapsuleDragPx by animateFloatAsState(
         targetValue = if (isGestureSwipeNav) topCapsuleDragPx else 0f,
-        animationSpec = if (topCapsuleDragPx != 0f || AgclioDesign.reducedMotion) {
-            androidx.compose.animation.core.snap()
-        } else {
-            AppMotion.Springs.snappy()
-        },
+        animationSpec = AppMotion.Springs.snappy(topCapsuleDragPx != 0f || reduced),
         label = "chat_viewport_capsule_parallax"
     )
     val topAmbientGlowColor by animateColorAsState(
         targetValue = agentAmbientGlowColor(topBarActiveAgent),
-        animationSpec = if (AgclioDesign.reducedMotion) androidx.compose.animation.core.snap() else tween(AppMotion.Durations.SLOW),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.SLOW, reduced),
         label = "chat_top_ambient_glow"
     )
     val topAmbientGlowGain by animateFloatAsState(
         targetValue = agentAmbientGlowGain(topBarActiveAgent),
-        animationSpec = if (AgclioDesign.reducedMotion) androidx.compose.animation.core.snap() else tween(AppMotion.Durations.SLOW),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.SLOW, reduced),
         label = "chat_top_ambient_glow_gain"
     )
     val ambientGlow = if (isGestureSwipeNav) {

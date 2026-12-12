@@ -19,7 +19,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.*
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -562,7 +561,7 @@ internal fun SwipeQuoteContent(text: String, onQuote: (String) -> Unit, content:
     var drag by remember { mutableFloatStateOf(0f) }
     var held by remember { mutableStateOf(false) }
     val offset by animateFloatAsState(drag,
-        animationSpec = if (held || reduced) snap() else AppMotion.Springs.snappy(), label = "quote_return")
+        animationSpec = AppMotion.Springs.snappy(held || reduced), label = "quote_return")
     Box(Modifier.fillMaxWidth().semantics {
         customActions = listOf(CustomAccessibilityAction(label) { latestQuote(latestText); true })
     }) {

@@ -59,6 +59,7 @@ internal fun WorkspaceRuntimeDot(
     val pulsing = rust is LocalServerStatus.Starting || rust is LocalServerStatus.Stopping
     val pulseAlpha = ai.antigem.theme.AppMotion.statusPulseAlpha(active = pulsing)
     val label = stringResource(R.string.workspace_runtime_tab)
+    val reducedMotion = AgclioDesign.reducedMotion
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
@@ -76,7 +77,7 @@ internal fun WorkspaceRuntimeDot(
         Box(
             Modifier.size(7.dp)
                 .graphicsLayer {
-                    val s = if (pressed) 1.2f else 1f
+                    val s = if (pressed && !reducedMotion) 1.2f else 1f
                     scaleX = s
                     scaleY = s
                     alpha = pulseAlpha?.value ?: 1f

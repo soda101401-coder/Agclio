@@ -22,12 +22,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
@@ -214,8 +208,7 @@ internal fun ChatTopBarCollapsibleCapsule(
                     transitionSpec = {
                         val contentTransition = AppMotion.Transitions.capsuleContent(reducedMotion)
                         contentTransition using SizeTransform(clip = false) { _, _ ->
-                            if (reducedMotion) androidx.compose.animation.core.snap()
-                            else AppMotion.Springs.snappy()
+                            AppMotion.Springs.snappy(reducedMotion)
                         }
                     },
                     label = "nav_capsule_expand"
@@ -419,21 +412,17 @@ internal fun ChatTopBarGestureSwipeCapsule(
     }
     val displayOffsetPx by animateFloatAsState(
         targetValue = if (isDragging) rawDragPx else 0f,
-        animationSpec = if (isDragging || reducedMotion) {
-            androidx.compose.animation.core.snap()
-        } else {
-            AppMotion.Springs.snappy()
-        },
+        animationSpec = AppMotion.Springs.snappy(isDragging || reducedMotion),
         label = "swipe_capsule_offset"
     )
     val leftPeekProgress by animateFloatAsState(
         targetValue = if (hasLeftPeek) 1f else 0f,
-        animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else AppMotion.Springs.snappy(),
+        animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "swipe_capsule_left_peek"
     )
     val rightPeekProgress by animateFloatAsState(
         targetValue = if (hasRightPeek) 1f else 0f,
-        animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else AppMotion.Springs.snappy(),
+        animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "swipe_capsule_right_peek"
     )
 
@@ -575,15 +564,11 @@ internal fun ChatTopBarGestureSwipeCapsule(
                     AnimatedContent(
                         targetState = activeAgent to activeAgentLabel,
                         transitionSpec = {
-                            if (reducedMotion) {
-                                fadeIn(tween(AppMotion.Durations.MICRO)) togetherWith fadeOut(tween(AppMotion.Durations.MICRO))
-                            } else {
-                                val dir = lastSwipeDir
-                                (slideInHorizontally(tween(AppMotion.Durations.NORMAL)) { w -> (w * 0.45f * dir).toInt() } +
-                                    fadeIn(tween(AppMotion.Durations.NORMAL))) togetherWith
-                                    (slideOutHorizontally(tween(AppMotion.Durations.FAST)) { w -> (-w * 0.45f * dir).toInt() } +
-                                        fadeOut(tween(AppMotion.Durations.FAST)))
-                            }
+                            AppMotion.Transitions.tickerSlide(
+                                horizontal = true,
+                                direction = lastSwipeDir,
+                                reducedMotion = reducedMotion
+                            )
                         },
                         label = "swipe_capsule_agent_label"
                     ) { (agent, label) ->

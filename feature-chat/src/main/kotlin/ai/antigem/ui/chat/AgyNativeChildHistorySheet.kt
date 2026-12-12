@@ -26,6 +26,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -230,7 +231,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                         SelectionContainer { Text(child.sessionId, style = AgclioDesign.typography.rowSubtitle) }
                         if (child.prompt.isNotBlank()) SelectionContainer { Text(child.prompt, style = MaterialTheme.typography.bodyMedium) }
                         Text("${child.launchTool} · ${child.launchToolId}", style = AgclioDesign.typography.rowSubtitle)
-                        if (childId == null) DsButton(text = "查看独立执行历史", kind = DsButtonKind.OUTLINE,
+                        if (childId == null) DsButton(text = "查看独立执行历史", kind = DsButtonKind.SECONDARY,
                             modifier = Modifier.fillMaxWidth(), onClick = { childId = child.sessionId })
                     }
                 }
@@ -302,32 +303,51 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
     onOpenChild: (String) -> Unit, onCancel: suspend () -> Unit) {
     val scope = rememberCoroutineScope()
     var sending by remember(child.sessionId) { mutableStateOf(false) }
+    var confirmCancel by remember(child.sessionId) { mutableStateOf(false) }
     var selectedHistory by remember(child.sessionId) { mutableStateOf<Int?>(null) }
     SubagentActivityCard(child.toActivity())
     val canCancel = child.connected && (child.metadata["capabilities"] as? JsonObject)?.get("cancel") is JsonObject
-    if (canCancel) DsButton(text = "取消子会话当前工作", kind = DsButtonKind.OUTLINE,
-        modifier = Modifier.fillMaxWidth(), enabled = !sending, onClick = {
-            scope.launch {
-                sending = true
-                try {
-                    onCancel()
-                    ai.antigem.ui.components.AppToastHelper.showNotice(
-                        message = "已发送取消请求，等待原生状态确认",
-                        type = ai.antigem.ui.components.ChatToastType.INFO
-                    )
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    ai.antigem.ui.components.AppToastHelper.showNotice(
-                        message = failure.message ?: "取消发送失败",
-                        type = ai.antigem.ui.components.ChatToastType.ERROR,
-                        longDuration = true
-                    )
-                } finally {
-                    sending = false
+    if (canCancel) DsButton(
+        text = "取消子会话当前工作",
+        kind = DsButtonKind.SECONDARY,
+        modifier = Modifier.fillMaxWidth(),
+        enabled = !sending,
+        onClick = { confirmCancel = true }
+    )
+    if (confirmCancel) {
+        DsConfirmDialog(
+            title = "取消子会话当前工作",
+            message = "确定要向该子会话发送取消请求吗？当前执行中的工作将会中断。",
+            confirmLabel = "取消工作",
+            dismissLabel = "返回",
+            destructive = true,
+            confirmEnabled = !sending,
+            onDismiss = { confirmCancel = false },
+            onConfirm = {
+                confirmCancel = false
+                scope.launch {
+                    sending = true
+                    try {
+                        onCancel()
+                        ai.antigem.ui.components.AppToastHelper.showNotice(
+                            message = "已发送取消请求，等待原生状态确认",
+                            type = ai.antigem.ui.components.ChatToastType.INFO
+                        )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        ai.antigem.ui.components.AppToastHelper.showNotice(
+                            message = failure.message ?: "取消发送失败",
+                            type = ai.antigem.ui.components.ChatToastType.ERROR,
+                            longDuration = true
+                        )
+                    } finally {
+                        sending = false
+                    }
                 }
             }
-        })
+        )
+    }
     Text("会话：${child.sessionId}", style = AgclioDesign.typography.rowSubtitle)
     Text("父会话：${child.parentId}", style = AgclioDesign.typography.rowSubtitle)
     Text("工作目录：${child.metadata.field("cwd") ?: "继承父会话"}", style = AgclioDesign.typography.rowSubtitle)
@@ -355,11 +375,11 @@ private fun AcpLiveChildDetails(child: AcpNativeChildSession, children: List<Acp
         Text("历史快照（原生回放可能不完整，不与当前记录强行合并）", style = AgclioDesign.typography.rowSubtitle)
         for (index in child.priorTranscripts.indices) {
             DsButton(text = if (selectedHistory == index) "收起历史快照 ${index + 1}" else "查看历史快照 ${index + 1}",
-                kind = DsButtonKind.OUTLINE, modifier = Modifier.fillMaxWidth(),
+                kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(),
                 onClick = { selectedHistory = if (selectedHistory == index) null else index })
         }
         selectedHistory?.let {
-            DsButton(text = "返回本次连接记录", kind = DsButtonKind.OUTLINE,
+            DsButton(text = "返回本次连接记录", kind = DsButtonKind.TEXT,
                 modifier = Modifier.fillMaxWidth(), onClick = { selectedHistory = null })
         }
     }

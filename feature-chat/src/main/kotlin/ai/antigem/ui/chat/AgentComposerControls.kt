@@ -197,7 +197,7 @@ internal fun AgentApproval.toApprovalItem(agent: AgentKind, answer: (String, Str
             val kind = when (choice.approvalKind) {
                 "allow_once" -> DsButtonKind.PRIMARY
                 "reject_once", "reject_always" -> DsButtonKind.DANGER
-                else -> DsButtonKind.OUTLINE
+                else -> DsButtonKind.SECONDARY
             }
             add(ApprovalChoice(choice.label, choice.description.ifBlank { null }) { answer(id, choice.id) } to kind)
         }
