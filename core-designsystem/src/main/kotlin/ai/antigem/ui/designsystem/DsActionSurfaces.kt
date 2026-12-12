@@ -55,6 +55,8 @@ import kotlinx.coroutines.launch
 
 /** An exiting action surface remains visible, but no longer accepts new row actions. */
 private val LocalActionSurfaceInteractive = compositionLocalOf { true }
+/** Shadow headroom reserved inside popup motion layers so offscreen alpha/scale layers never clip 2D shadows. */
+private val LocalPopoverShadowInset = compositionLocalOf { 0.dp }
 
 /** Shared action row for anchored cards and mobile action sheets. */
 @Composable
@@ -201,7 +203,7 @@ fun DsButtonAnchoredPopup(
     content: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
-    val inset = 12.dp
+    val inset = 18.dp
     val edge = with(density) { inset.roundToPx() }
     val topSafe = WindowInsets.statusBars.getTop(density)
     val available = with(density) { (anchor.top - topSafe + edge).coerceAtLeast(edge * 2 + 1).toDp() }
@@ -229,7 +231,11 @@ fun DsButtonAnchoredPopup(
         onDismissRequest = onDismissRequest,
         properties = PopupProperties(focusable = focusable)
     ) {
-        Box(Modifier.heightIn(max = available).padding(inset)) { content() }
+        Box(Modifier.heightIn(max = available)) {
+            CompositionLocalProvider(LocalPopoverShadowInset provides inset) {
+                content()
+            }
+        }
     }
 }
 
@@ -258,6 +264,7 @@ fun DsCompactPopoverMotion(
             latestOnClosed()
         }
     }
+    val shadowInset = LocalPopoverShadowInset.current
     Box(
         modifier.graphicsLayer {
             val progress = visibility.value
@@ -266,7 +273,12 @@ fun DsCompactPopoverMotion(
         },
         contentAlignment = contentAlignment
     ) {
-        CompositionLocalProvider(LocalActionSurfaceInteractive provides !closing) { content() }
+        Box(Modifier.padding(shadowInset)) {
+            CompositionLocalProvider(
+                LocalPopoverShadowInset provides 0.dp,
+                LocalActionSurfaceInteractive provides !closing
+            ) { content() }
+        }
     }
 }
 
@@ -277,12 +289,19 @@ fun DsAnchoredPopupMotion(
     origin: TransformOrigin,
     content: @Composable () -> Unit
 ) {
+    val shadowInset = LocalPopoverShadowInset.current
     val reduced = AgclioDesign.reducedMotion
     AnimatedVisibility(
         visibleState = visibleState,
         enter = AppMotion.Transitions.popoverEnter(reduced, origin),
         exit = AppMotion.Transitions.popoverExit(reduced, origin)
-    ) { content() }
+    ) {
+        Box(Modifier.padding(shadowInset)) {
+            CompositionLocalProvider(LocalPopoverShadowInset provides 0.dp) {
+                content()
+            }
+        }
+    }
 }
 
 /**
@@ -315,7 +334,7 @@ fun DsAnchoredPopup(
         }
     }
     val density = LocalDensity.current
-    val padding = AgclioDesign.spacing.md
+    val padding = 18.dp
     val edge = with(density) { padding.roundToPx() }
     var origin by remember { mutableStateOf(TransformOrigin.Center) }
     val provider = remember(edge, preferAbove, belowAnchor) {
@@ -335,12 +354,10 @@ fun DsAnchoredPopup(
                     if (aboveAnchor >= 0) aboveAnchor else anchorBounds.bottom - edge
                 } else if (below + height <= windowSize.height) below else above)
                     .coerceIn(0, (windowSize.height - height).coerceAtLeast(0))
-                // Anchor pivot is expressed in the animated card's local bounds (outer shadow inset excluded).
-                val cardWidth = (width - 2 * edge).coerceAtLeast(1)
-                val cardHeight = (height - 2 * edge).coerceAtLeast(1)
+                // Anchor pivot is expressed in the animated layer's local bounds (including shadow headroom).
                 origin = TransformOrigin(
-                    ((anchorBounds.center.x - x - edge).toFloat() / cardWidth).coerceIn(0f, 1f),
-                    ((anchorBounds.center.y - y - edge).toFloat() / cardHeight).coerceIn(0f, 1f)
+                    ((anchorBounds.center.x - x).toFloat() / width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                    ((anchorBounds.center.y - y).toFloat() / height.coerceAtLeast(1)).coerceIn(0f, 1f)
                 )
                 return IntOffset(x, y)
             }
@@ -350,7 +367,7 @@ fun DsAnchoredPopup(
         Popup(popupPositionProvider = provider,
             onDismissRequest = { if (expanded) onDismissRequest() },
             properties = PopupProperties(focusable = focusable)) {
-            Box(Modifier.padding(padding)) {
+            CompositionLocalProvider(LocalPopoverShadowInset provides padding) {
                 DsAnchoredPopupMotion(visibleState = transition, origin = origin) {
                     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
                     val screenWidth = LocalConfiguration.current.screenWidthDp.dp

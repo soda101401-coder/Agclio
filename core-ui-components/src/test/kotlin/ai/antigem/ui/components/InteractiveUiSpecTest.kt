@@ -89,6 +89,8 @@ class InteractiveUiSpecTest {
         assertTrue(inlineDoc.contains("name=\"viewport\""))
         assertTrue(inlineDoc.contains("id=\"agclio-inline-fit\""))
         assertTrue(inlineDoc.contains("min-height: 0 !important"))
+        assertTrue(inlineDoc.contains("background: transparent !important"))
+        assertTrue(inlineDoc.contains("padding: 0 !important"))
 
         val fullscreenDoc = buildInteractiveDocument(noViewport, isDark = false, inline = false)
         assertTrue(fullscreenDoc.contains("name=\"viewport\""))
