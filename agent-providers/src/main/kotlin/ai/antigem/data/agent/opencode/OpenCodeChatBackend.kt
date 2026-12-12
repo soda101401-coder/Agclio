@@ -76,6 +76,7 @@ enum class OpenCodeState(val label: String) {
     NOT_INSTALLED("未安装"),
     DISABLED("服务器上已停用"),
     OUTDATED("需要更新服务器"),
+    INACTIVE("未运行"),
     OFFLINE("服务器离线"),
     ERROR("出错");
 
@@ -891,6 +892,8 @@ class OpenCodeChatBackend(
                 refreshModels()
                 refreshConfig()
                 refreshSlashCommands()
+            } else if (!isFocusedNativeChat() && ai.antigem.data.local.RustOpenCodeRuntime.activeConnections(application).isEmpty()) {
+                _state.value = OpenCodeState.INACTIVE
             }
             while (isActive) {
                 withContext(worker) {
@@ -1136,6 +1139,16 @@ class OpenCodeChatBackend(
     private fun settingsRuntimeScope(): String = if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
         else ai.antigem.data.local.RuntimeEnvironments.current(application).id
 
+    /** Marks an idle, retired local OpenCode daemon as not running instead of showing an error. */
+    suspend fun markInactiveIfIdle() {
+        if (!client.usesRustRuntime()) return
+        if (isFocusedNativeChat() || ai.antigem.data.local.RustOpenCodeRuntime.activeConnections(application).isNotEmpty()) return
+        if (_state.value !in setOf(OpenCodeState.DISABLED, OpenCodeState.NOT_INSTALLED, OpenCodeState.OUTDATED)) {
+            _state.value = OpenCodeState.INACTIVE
+            _status.value = _status.value?.copy(running = false, error = null)
+        }
+    }
+
     suspend fun refreshStatus(showProgress: Boolean = false) {
         val origin = settingsRuntimeScope()
         if (showProgress && _state.value != OpenCodeState.READY) _state.value = OpenCodeState.CHECKING
@@ -1147,23 +1160,27 @@ class OpenCodeChatBackend(
         if (!native && result.isSuccess) BridgeStartup.markReached()
         result
             .onSuccess { st ->
-                _status.value = st
+                val inactiveIdle = native && !st.running && !st.starting && st.installed && !isFocusedNativeChat()
+                _status.value = if (inactiveIdle) st.copy(error = null) else st
                 _state.value = when {
                     st.starting -> OpenCodeState.CHECKING
                     !st.installed -> OpenCodeState.NOT_INSTALLED
+                    inactiveIdle -> OpenCodeState.INACTIVE
                     native && !st.running && !st.error.isNullOrBlank() -> OpenCodeState.ERROR
-                    native && !st.running -> OpenCodeState.OFFLINE
+                    native && !st.running -> OpenCodeState.INACTIVE
                     else -> OpenCodeState.READY
                 }
             }
             .onFailure { e ->
+                val inactiveIdle = native && !isFocusedNativeChat()
                 _state.value = when {
                     e is OpenCodeUnavailableException && e.disabled -> OpenCodeState.DISABLED
                     e is OpenCodeUnavailableException && e.outdated -> OpenCodeState.OUTDATED
+                    inactiveIdle -> OpenCodeState.INACTIVE
                     e is java.io.IOException -> OpenCodeState.OFFLINE
                     else -> OpenCodeState.ERROR
                 }
-                _status.value = OpenCodeStatus(error = e.message)
+                _status.value = OpenCodeStatus(error = if (inactiveIdle) null else e.message)
             }
     }
 
@@ -1607,7 +1624,7 @@ class OpenCodeChatBackend(
             createdAt = s.o("time").long("created") ?: 0L,
             updatedAt = s.o("time").long("updated") ?: 0L,
             isRunning = active?.containsKey(id) == true,
-            workspaceUri = ai.antigem.data.agent.appWorkspaceUri(application, dir),
+            workspaceUri = if (dir.isBlank()) "" else "file://$dir",
             parentConversationId = s.str("parentID")?.takeIf { it.isNotBlank() },
             // a sub-agent session is named after its task; the agent that ran it (e.g. "explore") labels it
             subagentRole = s.str("parentID")?.takeIf { it.isNotBlank() }?.let { s.str("title")?.takeIf { t -> t.isNotBlank() } ?: s.str("agent") },
@@ -1782,9 +1799,6 @@ class OpenCodeChatBackend(
             }
         }
     }
-
-    fun canChangeWorkspace(conversationId: String): Boolean =
-        conversationId !in created && !_isStreaming.value
 
     /** The folder of the fresh chat (nothing sent yet). */
     fun setWorkspaceOfNewChat(path: String) {
@@ -2436,9 +2450,8 @@ class OpenCodeChatBackend(
     /** A native location change also updates the active chat's app-side workspace metadata. */
     private fun updateNativeLocation(session: JsonObject) {
         val id = session.str("id") ?: return
-        val rawDirectory = session.o("location").str("directory")?.takeIf { it.startsWith("/") } ?: return
-        val directory = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(application, rawDirectory)
-        val uri = ai.antigem.data.agent.workspaceUri(directory)
+        val directory = session.o("location").str("directory")?.takeIf { it.startsWith("/") } ?: return
+        val uri = "file://$directory"
         conversationCatalog.nativeRows = conversationCatalog.nativeRows.map {
             if (it.id == id) it.copy(workspaceUri = uri, workingDirectory = directory) else it
         }
@@ -3315,10 +3328,7 @@ class OpenCodeChatBackend(
         val environments = ai.antigem.data.local.RuntimeEnvironments
         val runtimeId = client.sessionRuntimeId(conv.id)
         if (runtimeId == null) return environments.projectPathForCurrent(application, path)
-        val current = environments.current(application)
-        val runtime = environments.byId(application, runtimeId)
-            ?: current.takeIf { ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(runtimeId, it.id) }
-            ?: error("OpenCode 会话所属的运行环境不可用。")
+        val runtime = checkNotNull(environments.byId(application, runtimeId)) { "OpenCode 会话所属的运行环境不可用。" }
         return environments.projectPathForRuntime(application, runtime, path)
     }
 

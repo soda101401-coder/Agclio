@@ -35,7 +35,7 @@ internal fun agentStatusColor(status: ClaudeStatus): Color = when (status) {
 
 @Composable
 internal fun agentStatusColor(status: OpenCodeState): Color = when (status) {
-    OpenCodeState.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
+    OpenCodeState.INACTIVE, OpenCodeState.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
     OpenCodeState.CHECKING -> MaterialTheme.colorScheme.onSurfaceVariant
     OpenCodeState.DISABLED, OpenCodeState.OUTDATED, OpenCodeState.NOT_INSTALLED -> AppColors.warning
     OpenCodeState.READY -> AppColors.success
@@ -44,7 +44,7 @@ internal fun agentStatusColor(status: OpenCodeState): Color = when (status) {
 
 @Composable
 internal fun agentStatusColor(status: CodexState): Color = when (status) {
-    CodexState.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
+    CodexState.INACTIVE, CodexState.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
     CodexState.CHECKING -> MaterialTheme.colorScheme.onSurfaceVariant
     CodexState.DISABLED, CodexState.OUTDATED, CodexState.NOT_INSTALLED, CodexState.SIGNED_OUT -> AppColors.warning
     CodexState.READY -> AppColors.success
@@ -197,6 +197,7 @@ fun openCodeStatusEntry(
             OpenCodeState.NOT_INSTALLED -> R.string.android_dev_screen_not_installed
             OpenCodeState.DISABLED -> R.string.main_ui_turned_off_on_the_server
             OpenCodeState.OUTDATED -> R.string.main_ui_server_update_needed
+            OpenCodeState.INACTIVE -> R.string.main_ui_not_running
             OpenCodeState.OFFLINE -> R.string.main_ui_server_offline
             OpenCodeState.ERROR -> R.string.markdown_content_error
         })
@@ -213,6 +214,7 @@ fun openCodeStatusEntry(
         OpenCodeState.NOT_INSTALLED -> entry(stringResource(R.string.main_ui_opencode_is_not_installed_yet_the_app), AgentStatusAction(stringResource(R.string.claude_settings_screen_install), onSetup))
         OpenCodeState.DISABLED -> entry(stringResource(R.string.main_ui_the_server_was_started_with_opencode_off), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
         OpenCodeState.OUTDATED -> entry(stringResource(R.string.main_ui_this_server_has_no_opencode_support_yet), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
+        OpenCodeState.INACTIVE -> entry(stringResource(R.string.main_ui_starts_with_the_first_message), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer), settingsAction)
         OpenCodeState.OFFLINE -> entry(stringResource(R.string.main_ui_the_server_is_not_running), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer), settingsAction)
         OpenCodeState.ERROR -> entry(status?.error, AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry), settingsAction)
     }
@@ -241,6 +243,7 @@ fun codexStatusEntry(
             CodexState.NOT_INSTALLED -> R.string.android_dev_screen_not_installed
             CodexState.DISABLED -> R.string.main_ui_turned_off_on_the_server
             CodexState.OUTDATED -> R.string.main_ui_server_update_needed
+            CodexState.INACTIVE -> R.string.main_ui_not_running
             CodexState.OFFLINE -> R.string.main_ui_server_offline
             CodexState.ERROR -> R.string.markdown_content_error
         })
@@ -266,6 +269,7 @@ fun codexStatusEntry(
         )
         CodexState.DISABLED -> entry(stringResource(R.string.main_ui_the_server_was_started_with_codex_off), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
         CodexState.OUTDATED -> entry(stringResource(R.string.main_ui_this_server_has_no_codex_support_yet), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
+        CodexState.INACTIVE -> entry(stringResource(R.string.main_ui_starts_with_the_first_message), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer), settingsAction)
         CodexState.OFFLINE -> entry(stringResource(R.string.main_ui_the_server_is_not_running), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer), settingsAction)
         CodexState.ERROR -> entry(status?.error, AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry), settingsAction)
     }

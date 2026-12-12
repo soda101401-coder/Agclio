@@ -85,6 +85,7 @@ enum class CodexState(val label: String) {
     NOT_INSTALLED("未安装"),
     DISABLED("服务器上已停用"),
     OUTDATED("需要更新服务器"),
+    INACTIVE("未运行"),
     OFFLINE("服务器离线"),
     ERROR("出错");
 
@@ -556,6 +557,8 @@ class CodexChatBackend(
                 refreshStatus()
                 if (_state.value == CodexState.READY || _state.value == CodexState.SIGNED_OUT) refreshModels()
                 if (_state.value == CodexState.READY) refreshSkills()
+            } else if (!isFocusedDefaultChat() && RustCodexRuntime.existingBinding(application) == null) {
+                _state.value = CodexState.INACTIVE
             }
             while (isActive) {
                 refreshThreadsPeriodically()
@@ -615,7 +618,12 @@ class CodexChatBackend(
                         if (event.disabled) { _state.value = CodexState.DISABLED; off = true }
                         if (event.outdated) { _state.value = CodexState.OUTDATED; off = true }
                         if (!off && _state.value == CodexState.READY) {
-                            backendScope.launch(worker) { if (_state.value == CodexState.READY) refreshStatus() }
+                            if (client.usesRustRuntime() && !isFocusedDefaultChat() && RustCodexRuntime.existingBinding(application) == null) {
+                                _state.value = CodexState.INACTIVE
+                                _status.value = _status.value?.copy(error = null)
+                            } else {
+                                backendScope.launch(worker) { if (_state.value == CodexState.READY) refreshStatus() }
+                            }
                         }
                     }
                 }
@@ -729,6 +737,16 @@ class CodexChatBackend(
      * Asks the bridge whether Codex is there and signed in. An unreachable bridge right after the app starts keeps
      * "Checking…" and is asked again every 2 s (the local server is still coming up).
      */
+    /** Marks an idle, retired local Codex daemon as not running instead of showing an error. */
+    suspend fun markInactiveIfIdle() {
+        if (!client.usesRustRuntime()) return
+        if (isFocusedDefaultChat() || RustCodexRuntime.existingBinding(application) != null) return
+        if (_state.value !in setOf(CodexState.DISABLED, CodexState.NOT_INSTALLED, CodexState.OUTDATED)) {
+            _state.value = CodexState.INACTIVE
+            _status.value = _status.value?.copy(error = null)
+        }
+    }
+
     suspend fun refreshStatus(showProgress: Boolean = false) {
         val origin = defaultAccountScope()
         if (showProgress && _state.value != CodexState.READY) _state.value = CodexState.CHECKING
@@ -748,13 +766,15 @@ class CodexChatBackend(
                 refreshAccount()
             }
             .onFailure { e ->
+                val inactiveIdle = usesRust && !isFocusedDefaultChat() && RustCodexRuntime.existingBinding(application) == null
                 _state.value = when {
                     e is CodexUnavailableException && e.disabled -> CodexState.DISABLED
                     e is CodexUnavailableException && e.outdated -> CodexState.OUTDATED
+                    inactiveIdle -> CodexState.INACTIVE
                     e is java.io.IOException -> CodexState.OFFLINE
                     else -> CodexState.ERROR
                 }
-                _status.value = CodexStatus(error = e.message)
+                _status.value = CodexStatus(error = if (inactiveIdle) null else e.message)
             }
     }
 
@@ -769,8 +789,9 @@ class CodexChatBackend(
             throw cancelled
         } catch (failure: Exception) {
             if (origin == defaultAccountScope() && !ignoreTransientFailure) {
-                _state.value = CodexState.ERROR
-                _status.value = (_status.value ?: CodexStatus()).copy(error = failure.message)
+                val inactiveIdle = client.usesRustRuntime() && !isFocusedDefaultChat() && RustCodexRuntime.existingBinding(application) == null
+                _state.value = if (inactiveIdle) CodexState.INACTIVE else CodexState.ERROR
+                _status.value = (_status.value ?: CodexStatus()).copy(error = if (inactiveIdle) null else failure.message)
             }
             return
         }
@@ -794,9 +815,9 @@ class CodexChatBackend(
             }
             .onFailure { e ->
                 if (!current() || ignoreTransientFailure) return@onFailure
-                // Codex did not start (or answer): the status shows why
-                _state.value = CodexState.ERROR
-                _status.value = (_status.value ?: CodexStatus()).copy(error = e.message)
+                val inactiveIdle = client.usesRustRuntime() && !isFocusedDefaultChat() && RustCodexRuntime.existingBinding(application) == null
+                _state.value = if (inactiveIdle) CodexState.INACTIVE else CodexState.ERROR
+                _status.value = (_status.value ?: CodexStatus()).copy(error = if (inactiveIdle) null else e.message)
             }
     }
 
@@ -1312,10 +1333,8 @@ class CodexChatBackend(
             updatedAt = (t.long("updatedAt") ?: t.long("createdAt") ?: 0L) * 1000,
             isRunning = t.o("status").str("type") == "active",
             workspaceUri = directoryPreferences.getString("workspace:$id", null)
-                ?.let { ai.antigem.data.agent.appWorkspaceUri(application, it) }
-                ?: ai.antigem.data.agent.appWorkspaceUri(application, cwd),
-            workingDirectory = directoryPreferences.getString("cwd:$id", null)
-                ?.let { ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(application, it).takeIf { p -> p.isNotBlank() } },
+                ?: if (cwd.isBlank()) "" else "file://$cwd",
+            workingDirectory = directoryPreferences.getString("cwd:$id", null)?.takeIf { it.isNotBlank() },
             parentConversationId = parent,
             subagentRole = if (parent == null) null else (t.str("agentNickname") ?: spawn.str("agent_nickname") ?: t.str("agentRole") ?: spawn.str("agent_role")),
             subagentTypeName = if (parent == null) null else (t.str("agentRole") ?: spawn.str("agent_role")),
@@ -1383,9 +1402,6 @@ class CodexChatBackend(
     fun canChangeWorkingDirectory(): Boolean =
         !AuthPreferences.currentRemoteMode
 
-    fun canChangeWorkspace(conversationId: String): Boolean =
-        canChangeWorkingDirectory() || conversationId !in created
-
     fun updateWorkspace(path: String): String? {
         val conversation = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return application.getString(R.string.agent_working_directory_unavailable)
         val updated = conversation.withDraftWorkspace(path)
@@ -1433,12 +1449,7 @@ class CodexChatBackend(
     private fun executionDirectory(conversation: Conversation, pinnedRuntime: ai.antigem.data.local.RuntimeEnvironment? = null): String? {
         val project = workspacePath(conversation)
         val runtimeId = client.runtimeIdForThread(conversation.id)
-        val currentRuntime = ai.antigem.data.local.RuntimeEnvironments.current(application)
-        val runtime = pinnedRuntime
-            ?: RustCodexRuntime.runtimeForPaths(application, runtimeId)
-            ?: if (runtimeId != null && ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(runtimeId, currentRuntime.id)) {
-                RustCodexRuntime.runtimeForPaths(application, currentRuntime.id) ?: currentRuntime
-            } else null
+        val runtime = pinnedRuntime ?: RustCodexRuntime.runtimeForPaths(application, runtimeId)
         val requested = conversation.workingDirectory?.takeIf { it.isNotBlank() } ?: project
         if (runtime != null) {
             return RustCodexRuntime.workingDirectory(application, runtime, requested)
@@ -1676,9 +1687,7 @@ class CodexChatBackend(
                 RustCodexRuntime.isActiveBinding(application, binding)
             } else !RustCodexRuntime.managesLocal(application) && AuthPreferences.currentBridgeHttpUrl == expectedHost
             if (expectedLocal != (binding != null) ||
-                (runtimeId != null && binding != null &&
-                    !ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(runtimeId, binding.runtime.id)) ||
-                !sameService()) {
+                (runtimeId != null && binding?.runtime?.id != runtimeId) || !sameService()) {
                 restoreBeforeSend("Codex 服务已切换，消息未发送。")
                 return@launch
             }
@@ -1696,7 +1705,7 @@ class CodexChatBackend(
                 return@launch
             }
             if (canChangeWorkingDirectory() && binding == null && cwd != null) {
-                val directory = java.io.File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(application, cwd))
+                val directory = java.io.File(cwd)
                 if (!directory.isAbsolute || !directory.isDirectory || !directory.canExecute()) {
                     restoreBeforeSend("${application.getString(R.string.agent_working_directory_unavailable)} $cwd")
                     return@launch
@@ -2575,11 +2584,8 @@ class CodexChatBackend(
 
     /** Inspect configured hooks without executing any or granting trust. */
     suspend fun nativeHooks(binding: RustCodexRuntime.Binding? = null): Result<NativeHooks> = runCatching {
-        val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it, binding?.runtime) }
-            ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }?.let { path ->
-                binding?.runtime?.let { ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(application, it, path) }
-                    ?: ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(application, path)
-            }
+        val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it) }
+            ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
         val response = client.rpc("hooks/list", buildJsonObject {
             cwd?.let { put("cwds", JsonArray(listOf(JsonPrimitive(it)))) }
         }, binding = binding).getOrThrow()
@@ -2922,12 +2928,8 @@ class CodexChatBackend(
                 val runtime = ai.antigem.data.local.RuntimeEnvironments.current(application)
                 val exe = ai.antigem.data.local.RuntimeEnvironments.resolveManagedCli(runtime, "codex")
                     ?: runtime.resolveExecutable("codex", runtime.homePath)
-                val dir = target?.takeIf { it.startsWith("/") }?.let { raw ->
-                    val mapped = ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(application, runtime, raw)
-                    val hostDir = ai.antigem.data.local.RuntimeEnvironments.guestHostFile(application, runtime, mapped)
-                        ?: java.io.File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(application, raw))
-                    mapped.takeIf { hostDir.isDirectory }
-                } ?: runtime.homePath
+                val dir = target?.takeIf { it.startsWith("/") && java.io.File(it).isDirectory }
+                    ?: runtime.homePath
                 val res = runtime.executeArgv(
                     listOf(exe, "debug", "prompt-input"),
                     timeoutSeconds = 90,

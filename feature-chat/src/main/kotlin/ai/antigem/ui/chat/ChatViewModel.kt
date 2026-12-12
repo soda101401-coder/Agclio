@@ -940,7 +940,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                         val host = RuntimeEnvironments.hostProjectPath(app, path)
                         val root = ai.antigem.data.local.LocalEnvironmentManager.getProjectsDir(app)
                         val project = if (host.startsWith(root.absolutePath + "/"))
-                            ai.antigem.data.daemon.ProjectItem(java.io.File(host).name, host) else null
+                            ai.antigem.data.daemon.ProjectItem(java.io.File(path).name, path) else null
                         ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(project)
                     }
                 }
@@ -956,15 +956,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /** Change only the selected chat, using its owner's existing workspace semantics. */
     private fun applyChatWorkspace(projectPath: String, onError: (String) -> Unit = {}): Boolean {
         val conversation = store.currentConversation.value ?: return false
-        val app = getApplication<Application>()
-        val desired = RuntimeEnvironments.appWorkspacePath(app, projectPath)
+        val desired = projectPath.removePrefix("file://").trimEnd('/')
         val owner = backendRegistry.ownerOf(conversation)
         val checkDirectory = owner == AgentBackendRegistry.Owner.NATIVE &&
             (conversation.agent == AgentKind.OPENCODE || conversation.agent == AgentKind.CODEX)
         fun matches(): Boolean = store.currentConversation.value?.let {
-            val cwd = it.workingDirectory?.let { raw -> RuntimeEnvironments.appWorkspacePath(app, raw).takeIf { p -> p.isNotEmpty() } }
-            val ws = RuntimeEnvironments.appWorkspacePath(app, it.workspaceUri)
-            it.id == conversation.id && ws == desired &&
+            val cwd = it.workingDirectory?.removePrefix("file://")?.trimEnd('/')
+            it.id == conversation.id && it.workspaceUri.removePrefix("file://").trimEnd('/') == desired &&
                 (!checkDirectory || cwd == null || cwd == desired)
         } == true
         if (matches()) return true
@@ -987,75 +985,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return matches()
     }
 
-    fun canChangeChatWorkspace(conversation: Conversation?): Boolean {
-        if (conversation == null) return true
-        return when (backendRegistry.ownerOf(conversation)) {
-            AgentBackendRegistry.Owner.ACP -> acpBackend.canUpdateWorkspace(conversation.id)
-            AgentBackendRegistry.Owner.PASEO -> conversation.id.startsWith("paseo-draft:")
-            AgentBackendRegistry.Owner.NATIVE -> when (conversation.agent) {
-                AgentKind.AGY -> agyBackend.canChangeWorkspace(conversation.id)
-                AgentKind.CODEX -> codexBackend.canChangeWorkspace(conversation.id)
-                AgentKind.CLAUDE -> claudeBackend.canChangeWorkspace()
-                AgentKind.OPENCODE -> openCodeBackend.canChangeWorkspace(conversation.id)
-                AgentKind.DSH -> dshBackend.canChangeWorkspace(conversation.id)
-            }
-        }
-    }
-
-    private fun startNewChatInWorkspace(conversation: Conversation, project: ai.antigem.data.daemon.ProjectItem?): Boolean {
-        val targetPath = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(
-            getApplication(),
-            project?.path.orEmpty(),
-        )
-        val normalizedProject = project?.takeIf { targetPath.isNotBlank() }?.copy(path = targetPath)
-        ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(normalizedProject)
-        when (backendRegistry.ownerOf(conversation)) {
-            AgentBackendRegistry.Owner.ACP -> {
-                val provider = acpBackend.sessions.value[conversation.id]?.transcript?.provider
-                    ?: acpPrefs.provider(conversation.agent)
-                startNewChat(conversation.agent, nativeOnly = provider == null, provider = provider)
-            }
-            AgentBackendRegistry.Owner.PASEO -> startNewChat(conversation.agent, nativeOnly = false)
-            AgentBackendRegistry.Owner.NATIVE -> startNewChat(conversation.agent, nativeOnly = true)
-        }
-        if (store.currentConversation.value?.let { it.paseo != true && it.acpProvider == null && it.agent == AgentKind.AGY } == true) {
-            agyBackend.setNewChatCloudProject(null)
-        }
-        applyChatWorkspace(targetPath) {}
-        return true
-    }
-
-    /** Publish the active project; bound chats smoothly start a new chat in the chosen workspace instead of blocking. */
+    /** Publish the active project only after the selected chat accepts it. */
     fun selectChatWorkspace(project: ai.antigem.data.daemon.ProjectItem?): Boolean {
         if (store.currentConversation.value == null) startNewChat()
         val conversation = store.currentConversation.value
-        val targetPath = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(
-            getApplication(),
-            project?.path.orEmpty(),
-        )
-        val normalizedProject = project?.takeIf { targetPath.isNotBlank() }?.copy(path = targetPath)
-        if (conversation != null) {
-            val currentPath = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(
-                getApplication(),
-                conversation.workspaceUri,
-            )
-            if (currentPath == targetPath && !conversation.isCloud) {
-                ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(normalizedProject)
-                return true
-            }
-            if (!canChangeChatWorkspace(conversation)) {
-                return startNewChatInWorkspace(conversation, normalizedProject)
-            }
+        if (conversation?.acpProvider != null && project == null) {
+            agentUiHooks.onErrorMessage("当前 ACP 会话的工作区已绑定，无法切换。")
+            return false
         }
         if (conversation?.paseo != true && conversation?.acpProvider == null && conversation?.agent == AgentKind.AGY) {
             agyBackend.setNewChatCloudProject(null)
         }
         var failure: String? = null
-        if (!applyChatWorkspace(targetPath) { failure = it }) {
+        if (!applyChatWorkspace(project?.path.orEmpty()) { failure = it }) {
             agentUiHooks.onErrorMessage(failure ?: "当前会话的工作区无法切换，请新建会话或使用原生工作目录设置。")
             return false
         }
-        ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(normalizedProject)
+        ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(project)
         return true
     }
 
@@ -2922,6 +2868,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                             openCodeBackend.conversations.value.none { it.isRunning } &&
                             !openCodeBackend.isCurrentChatActivelyRunning.value
                     }
+                    openCodeBackend.markInactiveIfIdle()
                 }
                 if (activeAgent != AgentKind.CODEX &&
                     codexBackend.conversations.value.none { it.isRunning } &&
@@ -2932,6 +2879,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                             codexBackend.conversations.value.none { it.isRunning } &&
                             !codexBackend.isCurrentChatActivelyRunning.value
                     }
+                    codexBackend.markInactiveIfIdle()
                 }
             }
             launch {

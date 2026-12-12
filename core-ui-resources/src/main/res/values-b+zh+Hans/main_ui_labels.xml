@@ -102,6 +102,7 @@
     <string name="main_ui_sent_finishing_sign_in">"已发送，正在完成登录…"</string>
     <string name="main_ui_server_is_offline_start_the_server_to">"服务器已离线。请启动服务器后再发送消息。"</string>
     <string name="main_ui_server_offline">"服务器已离线"</string>
+    <string name="main_ui_not_running">"未运行"</string>
     <string name="main_ui_server_update_needed">"需要更新服务器"</string>
     <string name="main_ui_show_archived_chats">"显示已归档的聊天"</string>
     <string name="main_ui_show_chats">"显示聊天"</string>

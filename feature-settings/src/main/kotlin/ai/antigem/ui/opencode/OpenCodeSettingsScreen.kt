@@ -347,7 +347,7 @@ fun OpenCodeSettingsScreen(
                 }
                 if (state == OpenCodeState.READY ||
                     (nativeJobsAvailable && status?.installed == true &&
-                        state in setOf(OpenCodeState.OFFLINE, OpenCodeState.ERROR))) {
+                        state in setOf(OpenCodeState.INACTIVE, OpenCodeState.OFFLINE, OpenCodeState.ERROR))) {
                     var confirmRestart by remember(settingsRuntime.id, settingsEndpoint) { mutableStateOf(false) }
                     val action = stringResource(if (status?.running == true) R.string.open_code_settings_screen_restart_opencode else R.string.open_code_settings_screen_start_opencode)
                     val restart = {
