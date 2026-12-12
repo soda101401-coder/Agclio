@@ -30,6 +30,10 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -42,15 +46,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -289,19 +288,31 @@ private fun dsKeyboardFocusBorder(): Color =
     if (LocalInputModeManager.current.inputMode == InputMode.Touch) Color.Transparent
     else dsHighContrastFill()
 
-/** Shared filled palette: touch focus changes tone; keyboard focus retains a visible outline. */
+/** Soft recessed fill for form inputs; stays visibly distinct on both white cards and grouped canvas. */
 @Composable
-fun dsTextFieldColors(containerColor: Color = dsGroupedCardColor()): TextFieldColors {
+fun dsFieldContainerColor(): Color {
     val colors = MaterialTheme.colorScheme
-    val focusedFill = dsFocusedFieldFill(containerColor)
-    val errorFill = lerp(containerColor, colors.errorContainer, AgclioDesign.alpha.emphasisBorder)
-    val text = dsReadableForeground(containerColor, colors.onSurface)
-    val hint = dsReadableForeground(containerColor, colors.onSurfaceVariant)
-    val disabledFill = dsDisabledActionFill(containerColor, colors.surface, AgclioDesign.alpha.secondaryText)
+    val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
+    return if (isDark) colors.surfaceContainerHigh
+    else lerp(dsGroupedCardColor(), colors.onSurface, 0.055f)
+}
+
+/** Shared soft-filled input palette: borderless at rest in light mode, crisp focus ring when active. */
+@Composable
+fun dsTextFieldColors(containerColor: Color = dsFieldContainerColor()): TextFieldColors {
+    val colors = MaterialTheme.colorScheme
+    val isDark = isAppInDarkTheme() || LocalDarkWorkspaceUi.current
+    val card = dsGroupedCardColor()
+    val resolvedBase = if (containerColor == card) dsFieldContainerColor() else containerColor
+    val focusedFill = if (isDark) colors.surfaceContainerHighest else card
+    val errorFill = lerp(resolvedBase, colors.errorContainer, 0.35f)
+    val text = dsReadableForeground(resolvedBase, colors.onSurface)
+    val hint = dsReadableForeground(resolvedBase, colors.onSurfaceVariant)
+    val disabledFill = dsDisabledActionFill(resolvedBase, colors.surface, AgclioDesign.alpha.secondaryText)
     val disabledText = dsReadableForeground(disabledFill, colors.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled), 3f)
     return OutlinedTextFieldDefaults.colors(
         focusedContainerColor = focusedFill,
-        unfocusedContainerColor = containerColor,
+        unfocusedContainerColor = resolvedBase,
         disabledContainerColor = disabledFill,
         disabledTextColor = disabledText,
         disabledPlaceholderColor = disabledText,
@@ -317,19 +328,120 @@ fun dsTextFieldColors(containerColor: Color = dsGroupedCardColor()): TextFieldCo
         errorLeadingIconColor = dsReadableForeground(errorFill, colors.onSurfaceVariant, 3f),
         errorTrailingIconColor = dsReadableForeground(errorFill, colors.error, 3f),
         focusedLeadingIconColor = dsReadableForeground(focusedFill, colors.onSurface, 3f),
-        unfocusedLeadingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
+        unfocusedLeadingIconColor = dsReadableForeground(resolvedBase, colors.onSurfaceVariant, 3f),
         focusedTrailingIconColor = dsReadableForeground(focusedFill, colors.onSurfaceVariant, 3f),
-        unfocusedTrailingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
-        focusedBorderColor = dsHighContrastFill().copy(alpha = 0.55f),
-        unfocusedBorderColor = colors.outlineVariant.copy(alpha = 0.45f),
-        disabledBorderColor = colors.outlineVariant.copy(alpha = 0.25f),
+        unfocusedTrailingIconColor = dsReadableForeground(resolvedBase, colors.onSurfaceVariant, 3f),
+        focusedBorderColor = dsHighContrastFill().copy(alpha = 0.85f),
+        unfocusedBorderColor = if (isDark) colors.outlineVariant.copy(alpha = 0.28f) else Color.Transparent,
+        disabledBorderColor = if (isDark) colors.outlineVariant.copy(alpha = 0.16f) else Color.Transparent,
         errorBorderColor = colors.error,
         cursorColor = dsReadableForeground(focusedFill, dsHighContrastFill(), 3f),
         errorCursorColor = dsReadableForeground(errorFill, colors.error, 3f)
     )
 }
 
-/** Standard text field with a stable external label, focus/error feedback and native IME support. */
+@Composable
+private fun DsFieldFrame(
+    focused: Boolean,
+    enabled: Boolean,
+    isError: Boolean,
+    isEmpty: Boolean,
+    singleLine: Boolean,
+    shape: Shape,
+    colors: TextFieldColors,
+    placeholder: String?,
+    textStyle: TextStyle,
+    leadingIcon: (@Composable () -> Unit)?,
+    trailingIcon: (@Composable () -> Unit)?,
+    innerTextField: @Composable () -> Unit
+) {
+    val targetFill = when {
+        !enabled -> colors.disabledContainerColor
+        isError -> colors.errorContainerColor
+        focused -> colors.focusedContainerColor
+        else -> colors.unfocusedContainerColor
+    }
+    val targetBorder = when {
+        !enabled -> colors.disabledIndicatorColor
+        isError -> colors.errorIndicatorColor
+        focused -> colors.focusedIndicatorColor
+        else -> colors.unfocusedIndicatorColor
+    }
+    val placeholderColor = when {
+        !enabled -> colors.disabledPlaceholderColor
+        isError -> colors.errorPlaceholderColor
+        focused -> colors.focusedPlaceholderColor
+        else -> colors.unfocusedPlaceholderColor
+    }
+    val leadingColor = when {
+        !enabled -> colors.disabledLeadingIconColor
+        isError -> colors.errorLeadingIconColor
+        focused -> colors.focusedLeadingIconColor
+        else -> colors.unfocusedLeadingIconColor
+    }
+    val trailingColor = when {
+        !enabled -> colors.disabledTrailingIconColor
+        isError -> colors.errorTrailingIconColor
+        focused -> colors.focusedTrailingIconColor
+        else -> colors.unfocusedTrailingIconColor
+    }
+    val colorSpec = AppMotion.standardTween<Color>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
+    val animatedFill by animateColorAsState(targetValue = targetFill, animationSpec = colorSpec, label = "dsFieldFill")
+    val animatedBorder by animateColorAsState(targetValue = targetBorder, animationSpec = colorSpec, label = "dsFieldBorder")
+    val borderWidth = if (focused || isError) 1.5.dp else AgclioDesign.borders.hairline
+    val hasBorder = animatedBorder.alpha > 0.001f
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(animatedFill)
+            .then(if (hasBorder) Modifier.border(borderWidth, animatedBorder, shape) else Modifier)
+            .padding(
+                start = if (leadingIcon != null) 12.dp else 14.dp,
+                end = if (trailingIcon != null) 2.dp else 14.dp
+            ),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top
+    ) {
+        if (leadingIcon != null) {
+            CompositionLocalProvider(LocalContentColor provides leadingColor) {
+                Box(
+                    modifier = if (singleLine) Modifier else Modifier.padding(top = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) { leadingIcon() }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = if (singleLine) 10.dp else 12.dp),
+            contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
+        ) {
+            if (isEmpty && !placeholder.isNullOrEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = textStyle,
+                    color = placeholderColor,
+                    maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            innerTextField()
+        }
+        if (trailingIcon != null) {
+            CompositionLocalProvider(LocalContentColor provides trailingColor) {
+                Box(
+                    modifier = if (singleLine) Modifier else Modifier.padding(top = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) { trailingIcon() }
+            }
+        }
+    }
+}
+
+/** Standard text field with a quiet external label, soft inset fill, crisp focus ring and native IME support. */
 @Composable
 fun DsTextField(
     value: String,
@@ -352,36 +464,71 @@ fun DsTextField(
     shape: Shape = RoundedCornerShape(AgclioDesign.radii.md),
     colors: TextFieldColors = dsTextFieldColors()
 ) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val textColor = when {
+        !enabled -> colors.disabledTextColor
+        isError -> colors.errorTextColor
+        focused -> colors.focusedTextColor
+        else -> colors.unfocusedTextColor
+    }
+    val cursorColor = if (isError) colors.errorCursorColor else colors.cursorColor
+    val inputStyle = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Normal, color = textColor)
+    val effectiveSingleLine = singleLine && minLines <= 1
+    val resolvedMinLines = if (effectiveSingleLine) 1 else minLines.coerceAtLeast(1)
+    val resolvedMaxLines = if (effectiveSingleLine) 1 else maxLines.coerceAtLeast(resolvedMinLines)
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (label != null) {
             Text(
-                label,
-                modifier = Modifier.clearAndSetSemantics { },
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface
+                text = label,
+                modifier = Modifier.padding(start = 2.dp).clearAndSetSemantics { },
+                style = AgclioDesign.typography.rowSubtitle.copy(fontWeight = FontWeight.Medium),
+                color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        OutlinedTextField(
+        BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth().then(if (label == null) Modifier else Modifier.semantics { contentDescription = label }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (label == null) Modifier else Modifier.semantics { contentDescription = label }),
             enabled = enabled,
             readOnly = readOnly,
-            textStyle = MaterialTheme.typography.bodyLarge,
-            placeholder = if (placeholder != null) { { Text(placeholder) } } else null,
-            supportingText = if (supportingText != null) { { Text(supportingText) } } else null,
-            isError = isError,
-            singleLine = singleLine,
-            minLines = minLines,
-            maxLines = maxLines,
+            textStyle = inputStyle,
+            singleLine = effectiveSingleLine,
+            minLines = resolvedMinLines,
+            maxLines = resolvedMaxLines,
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
             visualTransformation = visualTransformation,
-            leadingIcon = leadingIcon,
-            trailingIcon = trailingIcon,
-            shape = shape,
-            colors = colors
+            interactionSource = interaction,
+            cursorBrush = SolidColor(cursorColor),
+            decorationBox = { innerTextField ->
+                DsFieldFrame(
+                    focused = focused,
+                    enabled = enabled,
+                    isError = isError,
+                    isEmpty = value.isEmpty(),
+                    singleLine = effectiveSingleLine,
+                    shape = shape,
+                    colors = colors,
+                    placeholder = placeholder,
+                    textStyle = inputStyle,
+                    leadingIcon = leadingIcon,
+                    trailingIcon = trailingIcon,
+                    innerTextField = innerTextField
+                )
+            }
         )
+        if (supportingText != null) {
+            Text(
+                text = supportingText,
+                modifier = Modifier.padding(start = 2.dp),
+                style = AgclioDesign.typography.rowSubtitle,
+                color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -396,44 +543,104 @@ fun DsTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier,
-        singleLine = true,
-        isError = isError,
-        supportingText = supportingText?.let { { Text(it) } },
-        shape = RoundedCornerShape(AgclioDesign.radii.md),
-        colors = dsTextFieldColors(),
-        keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions
-    )
+    val colors = dsTextFieldColors()
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val textColor = when {
+        isError -> colors.errorTextColor
+        focused -> colors.focusedTextColor
+        else -> colors.unfocusedTextColor
+    }
+    val cursorColor = if (isError) colors.errorCursorColor else colors.cursorColor
+    val inputStyle = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Normal, color = textColor)
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            singleLine = true,
+            textStyle = inputStyle,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            interactionSource = interaction,
+            cursorBrush = SolidColor(cursorColor),
+            decorationBox = { innerTextField ->
+                DsFieldFrame(
+                    focused = focused,
+                    enabled = true,
+                    isError = isError,
+                    isEmpty = value.text.isEmpty(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(AgclioDesign.radii.md),
+                    colors = colors,
+                    placeholder = null,
+                    textStyle = inputStyle,
+                    leadingIcon = null,
+                    trailingIcon = null,
+                    innerTextField = innerTextField
+                )
+            }
+        )
+        if (supportingText != null) {
+            Text(
+                text = supportingText,
+                modifier = Modifier.padding(start = 2.dp),
+                style = AgclioDesign.typography.rowSubtitle,
+                color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 /** State-based input preserves IME composition, cursor and selection during streamed UI updates. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun DsStateTextField(
     state: androidx.compose.foundation.text.input.TextFieldState,
     placeholder: String,
     modifier: Modifier = Modifier,
     maxLines: Int = 3,
-    textStyle: TextStyle = MaterialTheme.typography.bodyMedium,
+    textStyle: TextStyle = AgclioDesign.typography.rowTitle.copy(fontWeight = FontWeight.Normal),
     enabled: Boolean = true
 ) {
-    OutlinedTextField(
+    val colors = dsTextFieldColors()
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val textColor = when {
+        !enabled -> colors.disabledTextColor
+        focused -> colors.focusedTextColor
+        else -> colors.unfocusedTextColor
+    }
+    val resolvedStyle = textStyle.copy(color = textColor)
+    BasicTextField(
         state = state,
         enabled = enabled,
-        placeholder = { Text(placeholder, style = textStyle, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-        textStyle = textStyle,
+        textStyle = resolvedStyle,
         modifier = modifier,
-        lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.MultiLine(maxHeightInLines = maxLines),
-        shape = RoundedCornerShape(AgclioDesign.radii.md),
-        colors = dsTextFieldColors()
+        interactionSource = interaction,
+        cursorBrush = SolidColor(colors.cursorColor),
+        lineLimits = if (maxLines <= 1) androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine
+        else androidx.compose.foundation.text.input.TextFieldLineLimits.MultiLine(maxHeightInLines = maxLines),
+        decorator = { innerTextField ->
+            DsFieldFrame(
+                focused = focused,
+                enabled = enabled,
+                isError = false,
+                isEmpty = state.text.isEmpty(),
+                singleLine = maxLines == 1,
+                shape = RoundedCornerShape(AgclioDesign.radii.md),
+                colors = colors,
+                placeholder = placeholder,
+                textStyle = resolvedStyle,
+                leadingIcon = null,
+                trailingIcon = null,
+                innerTextField = innerTextField
+            )
+        }
     )
 }
 
-/** Search is a text-field variant; no separate focus or keyboard implementation. */
+/** Search is a pill text-field variant matching DsPillSearchField geometry. */
 @Composable
 fun DsSearchField(
     value: String,
@@ -444,7 +651,6 @@ fun DsSearchField(
     enabled: Boolean = true,
     onSearch: (() -> Unit)? = null
 ) {
-    val surface = dsGroupedCardColor()
     DsTextField(
         value = value,
         onValueChange = onValueChange,
@@ -453,16 +659,21 @@ fun DsSearchField(
         enabled = enabled,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
-        leadingIcon = { Icon(DsRoundedIcons.Search, contentDescription = null) },
+        leadingIcon = { Icon(DsRoundedIcons.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
         trailingIcon = if (value.isNotEmpty()) {
             {
-                IconButton(onClick = { onValueChange("") }, enabled = enabled) {
-                    Icon(DsRoundedIcons.Close, contentDescription = clearDescription)
-                }
+                DsIconButton(
+                    icon = DsRoundedIcons.Close,
+                    label = clearDescription,
+                    onClick = { onValueChange("") },
+                    enabled = enabled,
+                    tint = LocalContentColor.current,
+                    iconSize = 18.dp
+                )
             }
         } else null,
         shape = CircleShape,
-        colors = dsTextFieldColors(surface)
+        colors = dsTextFieldColors()
     )
 }
 
@@ -548,7 +759,7 @@ fun DsCompactSearchField(
     val readableCursor = dsReadableForeground(fill, cursorColor, 3f)
     Row(
         modifier = modifier
-            .height(34.dp)
+            .heightIn(min = 36.dp)
             .clip(shape)
             .background(fill)
             .border(2.dp, focusBorder, shape)
@@ -587,7 +798,7 @@ fun DsCompactSearchField(
                 icon = DsRoundedIcons.Close,
                 label = clearDescription,
                 onClick = onClear,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(32.dp),
                 tint = readableMuted,
                 iconSize = 14.dp
             )
@@ -621,12 +832,14 @@ fun DsPasswordField(
         keyboardOptions = keyboardOptions,
         visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
-            IconButton(onClick = { revealed = !revealed }, enabled = enabled) {
-                Icon(
-                    if (revealed) DsRoundedIcons.EyeOff else DsRoundedIcons.Eye,
-                    contentDescription = if (revealed) hideDescription else showDescription
-                )
-            }
+            DsIconButton(
+                icon = if (revealed) DsRoundedIcons.EyeOff else DsRoundedIcons.Eye,
+                label = if (revealed) hideDescription else showDescription,
+                onClick = { revealed = !revealed },
+                enabled = enabled,
+                tint = LocalContentColor.current,
+                iconSize = 18.dp
+            )
         }
     )
 }

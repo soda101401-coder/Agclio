@@ -1,25 +1,25 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,65 +47,73 @@ fun DsObjectCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     var menuOpen by remember { mutableStateOf(false) }
-    DsCard(
+    DsGroupedCard(
         modifier = modifier,
         containerColor = dsGroupedCardColor(),
-        contentPadding = PaddingValues(
-            horizontal = AgclioDesign.spacing.md,
-            vertical = AgclioDesign.spacing.md,
-        ),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = AgclioDesign.spacing.lg,
+                    vertical = AgclioDesign.spacing.md,
+                ),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
-            if (leading != null) {
-                Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { leading() }
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                meta?.takeIf { it.isNotBlank() }?.let {
+                if (leading != null) {
+                    Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { leading() }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant,
+                        text = title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    meta?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-            }
-            if (checked != null) {
-                DsSwitch(
-                    checked = checked,
-                    onCheckedChange = { on -> onCheckedChange?.invoke(on) },
-                    enabled = onCheckedChange != null,
-                )
-            }
-            if (menu != null) {
-                Box {
-                    DsIconButton(
-                        icon = DsRoundedIcons.More,
-                        label = menuLabel,
-                        onClick = { menuOpen = true },
+                if (checked != null) {
+                    DsSwitch(
+                        checked = checked,
+                        onCheckedChange = { on -> onCheckedChange?.invoke(on) },
+                        enabled = onCheckedChange != null,
                     )
-                    DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        menu()
+                }
+                if (menu != null) {
+                    Box {
+                        DsIconButton(
+                            icon = DsRoundedIcons.More,
+                            label = menuLabel,
+                            onClick = { menuOpen = true },
+                        )
+                        DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            CompositionLocalProvider(LocalActionSurfaceDismiss provides { menuOpen = false }) {
+                                menu()
+                            }
+                        }
                     }
                 }
             }
+            footer?.let { it() }
         }
-        footer?.let { it() }
     }
 }
 
@@ -117,43 +125,26 @@ fun DsDangerRow(
     modifier: Modifier = Modifier,
     detail: String? = null,
     enabled: Boolean = true,
+    icon: ImageVector = DsRoundedIcons.Warning,
+    standalone: Boolean = true,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val secondary = if (enabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled)
-    val error = if (enabled) colors.error else secondary
-    DsCard(modifier = modifier, containerColor = dsGroupedCardColor()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(enabled = enabled, onClick = onClick),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-        ) {
-            Icon(
-                imageVector = DsRoundedIcons.Warning,
-                contentDescription = null,
-                tint = error,
-                modifier = Modifier.size(AgclioDesign.iconSizes.md),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = error,
-                modifier = Modifier.weight(1f),
-            )
-            detail?.takeIf { it.isNotBlank() }?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = secondary,
-                )
-            }
-            Icon(
-                imageVector = DsRoundedIcons.Right,
-                contentDescription = null,
-                tint = secondary,
-                modifier = Modifier.size(AgclioDesign.iconSizes.md),
-            )
+    val row: @Composable (Modifier) -> Unit = { rowModifier ->
+        DsSettingsRow(
+            title = label,
+            modifier = rowModifier,
+            icon = icon,
+            trailingText = detail,
+            showChevron = true,
+            destructive = true,
+            enabled = enabled,
+            onClick = onClick,
+        )
+    }
+    if (standalone) {
+        DsGroupedCard(modifier = modifier, containerColor = dsGroupedCardColor()) {
+            row(Modifier)
         }
+    } else {
+        row(modifier)
     }
 }

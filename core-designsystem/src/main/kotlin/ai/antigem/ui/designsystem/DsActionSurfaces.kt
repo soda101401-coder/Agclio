@@ -55,6 +55,8 @@ import kotlinx.coroutines.launch
 
 /** An exiting action surface remains visible, but no longer accepts new row actions. */
 private val LocalActionSurfaceInteractive = compositionLocalOf { true }
+/** Optional dismiss callback provided by hosting overflow menus (e.g. DsObjectCard). */
+internal val LocalActionSurfaceDismiss = compositionLocalOf<(() -> Unit)?> { null }
 /** Shadow headroom reserved inside popup motion layers so offscreen alpha/scale layers never clip 2D shadows. */
 private val LocalPopoverShadowInset = compositionLocalOf { 0.dp }
 
@@ -74,8 +76,13 @@ fun DsActionItem(
     val contentColor = if (enabled) baseColor else baseColor.copy(alpha = AgclioDesign.alpha.disabled)
     val rowFill by dsAnimatedSelectionFill(selected == true)
     val interactive = enabled && LocalActionSurfaceInteractive.current
-    val action = if (selected == null) Modifier.clickable(enabled = interactive, role = Role.Button, onClick = onClick)
-        else Modifier.selectable(selected = selected, enabled = interactive, role = Role.RadioButton, onClick = onClick)
+    val dismissSurface = LocalActionSurfaceDismiss.current
+    val resolvedOnClick = {
+        dismissSurface?.invoke()
+        onClick()
+    }
+    val action = if (selected == null) Modifier.clickable(enabled = interactive, role = Role.Button, onClick = resolvedOnClick)
+        else Modifier.selectable(selected = selected, enabled = interactive, role = Role.RadioButton, onClick = resolvedOnClick)
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)) {
             Row(

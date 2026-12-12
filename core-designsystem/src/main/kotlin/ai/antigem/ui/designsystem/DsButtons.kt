@@ -154,7 +154,7 @@ fun DsActionGroup(
         val iconAllowance = if (action.loading || action.leadingIcon != null)
             AgclioDesign.iconSizes.sm + AgclioDesign.spacing.xs else 0.dp
         measurer.measure(action.label, style = style, maxLines = 1, softWrap = false).size.width +
-            with(density) { (padding + iconAllowance).roundToPx() }
+            with(density) { (padding + iconAllowance + 1.dp).roundToPx() }
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val horizontal = with(density) { ((maxWidth - gap * (actions.size - 1)) / actions.size).roundToPx() } >= needed
@@ -203,6 +203,7 @@ fun DsJoinedActionPair(first: DsAction, second: DsAction, modifier: Modifier = M
     val width = dsJoinedActionPairMinWidth(first, second)
     val fill = dsTonalActionFill(dsGroupedCardColor(), colors.onSurface, lightweight = true)
     val foreground = dsReadableForeground(fill, colors.onSurface)
+    val disabledForeground = dsReadableForeground(fill, colors.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled), 3f)
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         if (maxWidth >= width) {
             Row(
@@ -218,7 +219,8 @@ fun DsJoinedActionPair(first: DsAction, second: DsAction, modifier: Modifier = M
                         action.label, action.onClick, Modifier.weight(1f),
                         kind = DsButtonKind.SECONDARY, enabled = action.enabled,
                         loading = action.loading, leadingIcon = action.leadingIcon,
-                        containerColor = Color.Transparent, contentColor = foreground,
+                        containerColor = Color.Transparent,
+                        contentColor = if (action.enabled) foreground else disabledForeground,
                         minHeight = 44.dp, size = DsButtonSize.COMPACT
                     )
                 }
