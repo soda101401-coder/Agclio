@@ -51,11 +51,15 @@ internal object LinuxCompatibility {
     }
 
     internal val CREST_DEFAULT_MODE = LinuxExecutorMode.CREST_NORMAL
-    // Prefer CREST_NORMAL (map_anon with EACCES fallback) over --file-backed,
-    // which hard-fails 4 KB-aligned guest ELFs on 16 KB Android 15+ devices.
-    // Within CREST_NORMAL, probe AoT svc #0 rewrite (-R) first.
+    /**
+     * AoT svc #0 rewrite (`-R` / `--rewrite`) is disabled by default: real-device
+     * retesting on Xiaomi 17 Pro reproduced 5/5 Go SIGSEGV crashes (exit 139) and
+     * regressions in `exec_true_ms` (0.94x) and `runtime_cold_ms` (0.88x).
+     */
+    internal const val CREST_REWRITE_DEFAULT_ENABLED = false
+    // Prefer CREST_NORMAL (map_anon with EACCES fallback) without -R over
+    // --file-backed, which hard-fails 4 KB-aligned guest ELFs on 16 KB Android 15+ devices.
     internal val CREST_PROBE_CANDIDATES: List<Pair<Boolean, Boolean>> = listOf(
-        false to true,
         false to false,
         true to false
     )
@@ -101,12 +105,58 @@ internal object LinuxCompatibility {
     internal class HostProbeFailed(message: String) : java.io.IOException(message)
     private val hostChecks = ConcurrentHashMap<Key, String>()
 
+    internal data class BurrowHostProbe(
+        val version: String?,
+        val capabilities: Map<String, String>
+    )
+
+    private val HOST_VERSION_REGEX = Regex("""(?i)\b(?:proot|crest(?:-chroot)?|burrow)\s+v?[0-9]+(?:\.[0-9]+)+""")
+    private val BURROW_HOST_CAPABILITY_KEYS = setOf("pagesz", "memfd_create", "no_new_privs", "seccomp_filter")
+
+    internal fun parseHostVersion(output: String): String? =
+        output.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { line ->
+                line.isNotEmpty() && (
+                    line.contains("version", ignoreCase = true) ||
+                        HOST_VERSION_REGEX.containsMatchIn(line)
+                    )
+            }
+            ?.take(256)
+
+    internal fun parseBurrowHostProbe(output: String): BurrowHostProbe {
+        val version = parseHostVersion(output)
+        val capabilities = buildMap {
+            for (rawLine in output.lineSequence()) {
+                val line = rawLine.trim()
+                val eq = line.indexOf('=')
+                if (eq <= 0 || eq == line.lastIndex) continue
+                val key = line.substring(0, eq)
+                val value = line.substring(eq + 1)
+                if (key in BURROW_HOST_CAPABILITY_KEYS) {
+                    put(key, value)
+                }
+            }
+        }
+        return BurrowHostProbe(version, capabilities)
+    }
+
+    internal fun mergeHostVersion(probeOutput: String, fallbackVersionOutput: () -> String?): String {
+        if (parseHostVersion(probeOutput) != null) return probeOutput
+        val versionLine = fallbackVersionOutput()?.let(::parseHostVersion) ?: return probeOutput
+        return if (probeOutput.isBlank()) versionLine else "$versionLine\n$probeOutput"
+    }
+
     fun observedHostVersion(context: Context, files: List<File>): String? {
         if (files.isEmpty()) return null
         val key = key(context, *(files + File(files.first().parentFile, "libagclio_runtime_core.so")).toTypedArray())
-        return hostChecks[key]?.lineSequence()?.firstOrNull { line ->
-            line.contains("version", ignoreCase = true) || Regex("(?i)\\b(?:proot|crest|burrow)\\s+v?[0-9]+\\.[0-9]+").containsMatchIn(line)
-        }?.take(256)
+        return hostChecks[key]?.let(::parseHostVersion)
+    }
+
+    fun observedBurrowHostProbe(context: Context, files: List<File>): BurrowHostProbe? {
+        if (files.isEmpty()) return null
+        val key = key(context, *(files + File(files.first().parentFile, "libagclio_runtime_core.so")).toTypedArray())
+        return hostChecks[key]?.let(::parseBurrowHostProbe)
     }
 
     // Only classify observed errno, typed failures or explicit linker diagnostics.
@@ -161,12 +211,34 @@ internal object LinuxCompatibility {
         }
     }
 
-    fun hostCheck(context: Context, executor: LinuxExecutor, files: List<File>, plan: LocalPtyLaunch,
-        fallbackPlan: LocalPtyLaunch? = null) {
+    fun hostCheck(
+        context: Context,
+        executor: LinuxExecutor,
+        files: List<File>,
+        plan: LocalPtyLaunch,
+        fallbackPlan: LocalPtyLaunch? = null,
+        versionPlan: LocalPtyLaunch? = null
+    ) {
         val key = key(context, *(files + File(files.first().parentFile, "libagclio_runtime_core.so")).toTypedArray())
         hostChecks.computeIfAbsent(key) {
             val kind = "host-" + executor.id
-            readResult(context, null, kind, key)?.let { return@computeIfAbsent it }
+            fun fetchFallbackVersion(): String? {
+                val query = versionPlan ?: return null
+                return try {
+                    probe(context, query).takeIf { it.passed }?.output
+                } catch (failure: ProbeCleanupUncertain) {
+                    throw failure
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            readResult(context, null, kind, key)?.let { cached ->
+                val enriched = mergeHostVersion(cached, ::fetchFallbackVersion).take(4096)
+                if (enriched != cached) saveResult(context, null, kind, key, enriched)
+                return@computeIfAbsent enriched
+            }
             var result = probe(context, plan)
             var ok = if (executor == LinuxExecutor.CREST)
                 result.marker("  filter RET_ERRNO    WORKS") else result.passed
@@ -175,7 +247,9 @@ internal object LinuxCompatibility {
                 ok = result.passed
             }
             if (!ok) throw HostProbeFailed("Host " + executor.id + " preflight: " + result.detail())
-            result.output.take(4096).also { saveResult(context, null, kind, key, it) }
+            mergeHostVersion(result.output, ::fetchFallbackVersion)
+                .take(4096)
+                .also { saveResult(context, null, kind, key, it) }
         }
     }
 
@@ -342,6 +416,7 @@ internal object LinuxCompatibility {
     }
 
     fun crestRewriteAvailable(context: Context, distro: LinuxTerminalRuntime, root: File): Boolean {
+        if (!CREST_REWRITE_DEFAULT_ENABLED) return false
         val binary = LinuxEnvironmentManager.executorFiles(context, LinuxExecutor.CREST).first()
         val key = crestKey(context, root, binary)
         val observed = crestModes[key] ?: readResult(context, distro, "crest", key)

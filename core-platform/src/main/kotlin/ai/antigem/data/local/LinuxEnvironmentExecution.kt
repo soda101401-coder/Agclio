@@ -25,6 +25,32 @@ internal fun validateCrestLimits(bindCount: Int, envCount: Int) {
     }
 }
 
+internal fun buildCrestLaunchArgs(
+    executablePath: String,
+    rootPath: String,
+    mode: LinuxExecutorMode,
+    cwd: String,
+    environment: Map<String, String>,
+    binds: List<String>,
+    argv: List<String>,
+    useRewrite: Boolean = LinuxCompatibility.CREST_REWRITE_DEFAULT_ENABLED,
+): List<String> = buildList {
+    add(executablePath)
+    // Match PRoot -0: virtual guest root, not Android root privileges.
+    add("--fake-id=0:0")
+    add("--link2symlink")
+    add("--shared-proc")
+    if (mode == LinuxExecutorMode.CREST_FILE_BACKED) add("--file-backed")
+    // AoT svc #0 rewrite (-R) is disabled by default: Xiaomi 17 Pro real-device
+    // retesting reproduced 5/5 Go SIGSEGV crashes (exit 139) and exec/cold-start regressions.
+    if (mode == LinuxExecutorMode.CREST_NORMAL && useRewrite) add("-R")
+    addAll(listOf("--work-dir", cwd))
+    environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
+    binds.forEach { addAll(listOf("--bind", it)) }
+    add(rootPath)
+    addAll(argv)
+}
+
 private fun LinuxEnvironmentManager.executorPreferenceFile(context: Context, distro: LinuxTerminalRuntime) =
     File(context.filesDir, "linux-executors/" + distro.container)
 
@@ -464,7 +490,12 @@ internal fun LinuxEnvironmentManager.selectExecutorImpl(context: Context, distro
                         "-w", "/", "--", "/bin/sh", "-c", "exit 0"),
                     hostEnvArray)
             } else null
-            LinuxCompatibility.hostCheck(context, executor, binaries, hostPlan, fallbackHostPlan)
+            // Query `burrow -V` only when `--probe` output does not include a version header.
+            val versionHostPlan = if (executor == LinuxExecutor.BURROW) {
+                LocalPtyLaunch(binary.absolutePath, context.filesDir.absolutePath,
+                    arrayOf(binary.absolutePath, "-V"), hostEnvArray)
+            } else null
+            LinuxCompatibility.hostCheck(context, executor, binaries, hostPlan, fallbackHostPlan, versionHostPlan)
             hostReady = true
             LinuxRootfsIdentity.incompatibility(root, distro.libc)?.let {
                 return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.ROOTFS_INCOMPATIBLE,
@@ -804,20 +835,16 @@ internal fun LinuxEnvironmentManager.launchPlan(
             )
         }
         validateCrestLimits(binds.size, environment.size)
-        val args = buildList {
-            add(crest.absolutePath)
-            // Match PRoot -0: virtual guest root, not Android root privileges.
-            add("--fake-id=0:0")
-            add("--link2symlink")
-            add("--shared-proc")
-            if (mode == LinuxExecutorMode.CREST_FILE_BACKED) add("--file-backed")
-            if (useRewrite) add("-R")
-            addAll(listOf("--work-dir", cwd))
-            environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
-            binds.forEach { addAll(listOf("--bind", it)) }
-            add(root.absolutePath)
-            addAll(argv)
-        }
+        val args = buildCrestLaunchArgs(
+            executablePath = crest.absolutePath,
+            rootPath = root.absolutePath,
+            mode = mode,
+            cwd = cwd,
+            environment = environment,
+            binds = binds,
+            argv = argv,
+            useRewrite = useRewrite,
+        )
         val hostEnvironment = AndroidHostRuntime.environment(context) +
             ("TMPDIR" to LinuxSystemBindings.executorScratch(context.cacheDir, distro.container).absolutePath)
         return LocalPtyLaunch(crest.absolutePath, context.filesDir.absolutePath, args.toTypedArray(),

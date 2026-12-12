@@ -23,10 +23,11 @@ class LinuxProbeHintTest {
             assertNull(LinuxCompatibility.decodeProotResult(value))
         }
     }
-    @Test fun crestPrefersNormalAndRewriteBeforeFileBacked() {
+    @Test fun crestPrefersNormalWithoutRewriteBeforeFileBacked() {
         assertEquals(LinuxExecutorMode.CREST_NORMAL, LinuxCompatibility.CREST_DEFAULT_MODE)
+        assertFalse(LinuxCompatibility.CREST_REWRITE_DEFAULT_ENABLED)
         assertEquals(
-            listOf(false to true, false to false, true to false),
+            listOf(false to false, true to false),
             LinuxCompatibility.CREST_PROBE_CANDIDATES
         )
     }
@@ -89,5 +90,58 @@ class LinuxProbeHintTest {
         assertNull(LinuxCompatibility.decodeBurrowResult("agclio-burrow=ready"))
         assertNull(LinuxCompatibility.decodeBurrowResult(output.replace("identity=available", "identity=unavailable")))
         assertNull(LinuxCompatibility.decodeBurrowResult(output.replace("agclio-filesystem=ready", "")))
+    }
+
+    @Test fun burrowHostProbeParsesVersionAndCapabilitiesFromProbeOutput() {
+        val probeOutput = listOf(
+            "burrow 0.1 (agclio-patched)",
+            "pagesz=16384",
+            "memfd_create=ok",
+            "no_new_privs=ok",
+            "seccomp_filter=ok"
+        ).joinToString("\n")
+
+        val parsed = LinuxCompatibility.parseBurrowHostProbe(probeOutput)
+        assertEquals("burrow 0.1 (agclio-patched)", parsed.version)
+        assertEquals("16384", parsed.capabilities["pagesz"])
+        assertEquals("ok", parsed.capabilities["memfd_create"])
+        assertEquals("ok", parsed.capabilities["no_new_privs"])
+        assertEquals("ok", parsed.capabilities["seccomp_filter"])
+
+        assertEquals("burrow 0.1 (agclio-patched)", LinuxCompatibility.parseHostVersion(probeOutput))
+        assertEquals("crest-chroot 0.2.0", LinuxCompatibility.parseHostVersion("crest-chroot 0.2.0\n  filter RET_ERRNO    WORKS"))
+        assertEquals("PRoot 5.4.0", LinuxCompatibility.parseHostVersion("PRoot 5.4.0"))
+        assertEquals("version=0.1", LinuxCompatibility.parseHostVersion("version=0.1\npagesz=16384"))
+    }
+
+    @Test fun burrowHostProbeFallsBackToVersionFlagWhenProbeOmitsVersion() {
+        val probeWithoutVersion = listOf(
+            "pagesz=16384",
+            "memfd_create=ok",
+            "no_new_privs=ok",
+            "seccomp_filter=ok"
+        ).joinToString("\n")
+
+        assertNull(LinuxCompatibility.parseHostVersion(probeWithoutVersion))
+
+        var fallbackCalls = 0
+        val merged = LinuxCompatibility.mergeHostVersion(probeWithoutVersion) {
+            fallbackCalls++
+            "burrow 0.1 (agclio-patched)\n"
+        }
+        assertEquals(1, fallbackCalls)
+        val parsed = LinuxCompatibility.parseBurrowHostProbe(merged)
+        assertEquals("burrow 0.1 (agclio-patched)", parsed.version)
+        assertEquals("16384", parsed.capabilities["pagesz"])
+        assertEquals("ok", parsed.capabilities["seccomp_filter"])
+
+        val unchanged = LinuxCompatibility.mergeHostVersion(merged) {
+            fail("Fallback -V must not run when --probe already emitted a version line")
+            null
+        }
+        assertEquals(merged, unchanged)
+
+        val noVersionAvailable = LinuxCompatibility.mergeHostVersion(probeWithoutVersion) { null }
+        assertEquals(probeWithoutVersion, noVersionAvailable)
     }
 }
