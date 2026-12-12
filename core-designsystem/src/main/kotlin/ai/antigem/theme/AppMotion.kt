@@ -22,6 +22,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animateFloatAsState
@@ -129,6 +130,8 @@ object AppMotion {
         // Existing loop rhythms: retain the visual identity of each dedicated effect.
         const val REFRESH_ROTATION_CYCLE = 800
         const val STATUS_PULSE_HALF_CYCLE = 850
+        const val AGENT_BREATH_DOT_CYCLE = 1900
+        const val AGENT_LABEL_SHIMMER_CYCLE = 2100
         const val RELEASE_MARKER_CYCLE = 1600
         const val TOP_AMBIENT_GLOW_CYCLE = 18000
         const val COMPOSER_GLOW_ROTATION_CYCLE = 3200
@@ -155,24 +158,31 @@ object AppMotion {
         val RunCompletionPop: Easing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
         // Android / Material 3 predictive back decelerate curve (BackProgressInterpolator).
         val PredictiveBackScale: Easing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
-
-
+        val PagePush: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
     }
 
     /** First-use swipe hint: preserve the top-bar capsule's lead, counter-move, and settle. */
-    suspend fun nudgeTopBarCapsule(offset: Animatable<Float, AnimationVector1D>, distancePx: Float) {
-        offset.animateTo(distancePx, tween(Durations.CAPSULE_SWIPE_HINT_LEAD, easing = FastOutSlowInEasing))
-        offset.animateTo(-distancePx * 0.42f, tween(Durations.NORMAL, easing = FastOutSlowInEasing))
+    suspend fun nudgeTopBarCapsule(
+        offset: Animatable<Float, AnimationVector1D>,
+        distancePx: Float,
+        reducedMotion: Boolean = false
+    ) {
+        if (reducedMotion) {
+            offset.snapTo(0f)
+            return
+        }
+        offset.animateTo(distancePx, standardTween(Durations.CAPSULE_SWIPE_HINT_LEAD))
+        offset.animateTo(-distancePx * 0.42f, standardTween(Durations.NORMAL))
         offset.animateTo(0f, Springs.snappy())
     }
 
     object Springs {
-        fun <T> snappy(reducedMotion: Boolean = false): SpringSpec<T> =
-            if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f)
+        fun <T> snappy(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+            if (reducedMotion) snap()
             else spring(dampingRatio = 0.74f, stiffness = 950f)
 
-        fun <T> gentle(reducedMotion: Boolean = false): SpringSpec<T> =
-            if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f)
+        fun <T> gentle(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+            if (reducedMotion) snap()
             else spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
 
         /** Predictive Back settles crisply without overshoot. */
@@ -183,8 +193,12 @@ object AppMotion {
         fun <T> overscrollReturn(): SpringSpec<T> =
             spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 200f)
 
-        fun <T> pressFeedback(reducedMotion: Boolean = false): SpringSpec<T> =
-            if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f)
+        /** M07 modal scale-in spring. */
+        fun <T> modalEnter(): SpringSpec<T> =
+            spring(dampingRatio = 0.76f, stiffness = 700f)
+
+        fun <T> pressFeedback(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+            if (reducedMotion) snap()
             else spring(dampingRatio = 0.62f, stiffness = 680f)
 
         /** Dual-spring iOS liquid jelly pair for sliding pill indicators (leading fast, trailing chase). */
@@ -195,12 +209,12 @@ object AppMotion {
             spring(dampingRatio = 0.72f, stiffness = 480f, visibilityThreshold = 0.5f)
 
         /** M03: critically damped disclosure spring — smooth, interruptible, zero list-jitter overshoot. */
-        fun disclosureSize(reducedMotion: Boolean = false): SpringSpec<IntSize> =
-            if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f, visibilityThreshold = IntSize.VisibilityThreshold)
+        fun disclosureSize(reducedMotion: Boolean = false): FiniteAnimationSpec<IntSize> =
+            if (reducedMotion) snap()
             else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f, visibilityThreshold = IntSize.VisibilityThreshold)
 
-        fun disclosureFloat(reducedMotion: Boolean = false): SpringSpec<Float> =
-            if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f)
+        fun disclosureFloat(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+            if (reducedMotion) snap()
             else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f)
     }
 
@@ -213,22 +227,35 @@ object AppMotion {
         val reduced = LocalReducedMotion.current
         return animateFloatAsState(
             targetValue = if (expanded) 90f else 0f,
-            animationSpec = if (reduced) snap() else Springs.disclosureFloat(),
+            animationSpec = Springs.disclosureFloat(reduced),
             label = "disclosure_rotation"
+        )
+    }
+
+    /** Shared reduced-motion-aware infinite float loop. Read State in draw/layout to avoid per-frame recomposition. */
+    @Composable
+    fun repeatingFloat(
+        active: Boolean,
+        durationMs: Int,
+        label: String,
+        initialValue: Float = 0f,
+        targetValue: Float = 1f,
+        easing: Easing = LinearEasing,
+        repeatMode: RepeatMode = RepeatMode.Restart
+    ): androidx.compose.runtime.State<Float>? {
+        if (!active || LocalReducedMotion.current) return null
+        return rememberInfiniteTransition(label = label).animateFloat(
+            initialValue = initialValue,
+            targetValue = targetValue,
+            animationSpec = infiniteRepeatable(tween(durationMs, easing = easing), repeatMode),
+            label = "${label}_value"
         )
     }
 
     /** Normalized linear cycle, owned by the visible consumer. Read State in draw/layout. */
     @Composable
-    fun repeatingPhase(active: Boolean, durationMs: Int, label: String): androidx.compose.runtime.State<Float>? {
-        if (!active || LocalReducedMotion.current) return null
-        return rememberInfiniteTransition(label = label).animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(durationMs, easing = LinearEasing)),
-            label = "${label}_phase"
-        )
-    }
+    fun repeatingPhase(active: Boolean, durationMs: Int, label: String): androidx.compose.runtime.State<Float>? =
+        repeatingFloat(active = active, durationMs = durationMs, label = label)
 
     /** Status dots share a single breathing rhythm; semantic opacity remains caller-owned. */
     @Composable
@@ -371,7 +398,7 @@ object AppMotion {
             reducedMotion: Boolean = false
         ): ContentTransform {
             if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
-            val pageCurve = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+            val pageCurve = Easings.PagePush
             val offsetSpec = tween<androidx.compose.ui.unit.IntOffset>(Durations.EMPHASIZED, easing = pageCurve)
             val floatSpec = tween<Float>(Durations.EMPHASIZED, easing = pageCurve)
             val zIndex = if (forward) 1f else -1f
@@ -473,7 +500,7 @@ object AppMotion {
         fun modalEnter(reducedMotion: Boolean = false): EnterTransition =
             if (reducedMotion) EnterTransition.None
             else fadeIn(standardTween(Durations.FAST)) +
-                scaleIn(initialScale = 0.92f, animationSpec = spring(dampingRatio = 0.76f, stiffness = 700f))
+                scaleIn(initialScale = 0.92f, animationSpec = Springs.modalEnter())
 
         fun modalExit(reducedMotion: Boolean = false): ExitTransition =
             if (reducedMotion) ExitTransition.None
@@ -490,7 +517,32 @@ object AppMotion {
 
         fun popoverExit(reducedMotion: Boolean = false, origin: TransformOrigin = TransformOrigin.Center): ExitTransition =
             if (reducedMotion) ExitTransition.None
-            else fadeOut(tween(Durations.MICRO)) + scaleOut(targetScale = 0.82f, transformOrigin = origin, animationSpec = tween(Durations.FAST, easing = Easings.EmphasizedAccelerate))
+            else fadeOut(standardTween(Durations.MICRO)) + scaleOut(targetScale = 0.82f, transformOrigin = origin, animationSpec = tween(Durations.FAST, easing = Easings.EmphasizedAccelerate))
+
+        /** Standard content swap for selection/state toggles. */
+        fun selectionSwap(reducedMotion: Boolean = false): ContentTransform =
+            selectionEnter(reducedMotion) togetherWith selectionExit(reducedMotion)
+
+        /** Directional slide + fade ticker swap (horizontal or vertical), snapping cleanly under reduced motion. */
+        fun tickerSlide(
+            horizontal: Boolean,
+            direction: Int,
+            reducedMotion: Boolean = false
+        ): ContentTransform {
+            if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
+            val enterSpec = standardTween<androidx.compose.ui.unit.IntOffset>(Durations.NORMAL)
+            val exitSpec = standardTween<androidx.compose.ui.unit.IntOffset>(Durations.FAST)
+            val enterFade = fadeIn(standardTween(Durations.NORMAL))
+            val exitFade = fadeOut(standardTween(Durations.FAST))
+            val sign = if (direction >= 0) 1 else -1
+            return if (horizontal) {
+                (slideInHorizontally(enterSpec) { sign * (it / 3) } + enterFade) togetherWith
+                    (slideOutHorizontally(exitSpec) { -sign * (it / 3) } + exitFade)
+            } else {
+                (slideInVertically(enterSpec) { sign * (it / 2) } + enterFade) togetherWith
+                    (slideOutVertically(exitSpec) { -sign * (it / 2) } + exitFade)
+            }
+        }
     }
 }
 

@@ -212,7 +212,7 @@ fun <T> DsSlidingSelector(
 
     val morphProgress by animateFloatAsState(
         targetValue = if ((isPressed || dragging) && enabled && !reducedMotion) 1f else 0f,
-        animationSpec = if (reducedMotion) snap() else AppMotion.Springs.pressFeedback(),
+        animationSpec = AppMotion.Springs.pressFeedback(reducedMotion),
         label = "sliding_selector_morph"
     )
 

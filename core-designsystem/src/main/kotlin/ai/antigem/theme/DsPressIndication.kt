@@ -1,16 +1,16 @@
 package ai.antigem.theme
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.currentValueOf
 import kotlinx.coroutines.launch
 
 /**
@@ -38,29 +38,38 @@ private class DsPressIndicationNode(
     private val interactionSource: InteractionSource,
     private val color: Color,
     private val pressedAlpha: Float
-) : Modifier.Node(), DrawModifierNode {
+) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
 
     private val highlightAlpha = Animatable(0f)
 
     override fun onAttach() {
         coroutineScope.launch {
             interactionSource.interactions.collect { interaction ->
+                val reduced = currentValueOf(LocalReducedMotion)
                 when (interaction) {
                     is PressInteraction.Press -> {
                         launch {
-                            highlightAlpha.animateTo(
-                                targetValue = pressedAlpha,
-                                animationSpec = tween(durationMillis = AppMotion.Durations.PRESS_HIGHLIGHT_IN, easing = FastOutSlowInEasing)
-                            )
+                            if (reduced) {
+                                highlightAlpha.snapTo(pressedAlpha)
+                            } else {
+                                highlightAlpha.animateTo(
+                                    targetValue = pressedAlpha,
+                                    animationSpec = AppMotion.standardTween(AppMotion.Durations.PRESS_HIGHLIGHT_IN)
+                                )
+                            }
                         }
                     }
                     is PressInteraction.Release,
                     is PressInteraction.Cancel -> {
                         launch {
-                            highlightAlpha.animateTo(
-                                targetValue = 0f,
-                                animationSpec = tween(durationMillis = AppMotion.Durations.PRESS_HIGHLIGHT_OUT, easing = FastOutSlowInEasing)
-                            )
+                            if (reduced) {
+                                highlightAlpha.snapTo(0f)
+                            } else {
+                                highlightAlpha.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = AppMotion.standardTween(AppMotion.Durations.PRESS_HIGHLIGHT_OUT)
+                                )
+                            }
                         }
                     }
                 }

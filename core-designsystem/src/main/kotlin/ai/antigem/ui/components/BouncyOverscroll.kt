@@ -163,8 +163,8 @@ class BouncyOverscrollEffect constructor(
     private val moved = derivedStateOf { offsetX != 0f || offsetY != 0f }
 
     override fun applyToScroll(delta: Offset, source: NestedScrollSource, performScroll: (Offset) -> Offset): Offset {
-        // flings are handled in applyToFling (the list stops at its end and hands back the speed left)
-        if (source != NestedScrollSource.UserInput) return performScroll(delta)
+        // Under reduced motion, never pull past the edge (avoid rubber-band displacement + snap-back teleport).
+        if (reducedMotion || source != NestedScrollSource.UserInput) return performScroll(delta)
         stopRelease()
 
         // 1) dragging back toward the content first takes the pull back, with the same resistance as pulling out
