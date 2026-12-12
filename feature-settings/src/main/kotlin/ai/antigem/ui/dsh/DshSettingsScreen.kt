@@ -26,7 +26,9 @@ import ai.antigem.ui.components.BrandLogoSizes
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.openAgentSignInBrowser
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -331,30 +333,33 @@ private fun DshAccountPage(backend: DshChatBackend) {
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        DsButton(
-                            text = "重试",
-                            kind = DsButtonKind.PRIMARY,
-                            leadingIcon = DsRoundedIcons.Refresh,
-                            onClick = { backend.refreshAccountInfo() },
-                            modifier = Modifier.weight(1f)
-                        )
-                        DsButton(
-                            text = "重新打开",
-                            kind = DsButtonKind.SECONDARY,
-                            leadingIcon = DsRoundedIcons.External,
-                            enabled = !accountState.authorizeUrl.isNullOrBlank(),
-                            onClick = {
-                                accountState.authorizeUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                                    openAgentSignInBrowser(context, url)
+                    DsButton(
+                        text = "刷新登录状态",
+                        kind = DsButtonKind.PRIMARY,
+                        leadingIcon = DsRoundedIcons.Refresh,
+                        onClick = { backend.refreshAccountInfo() },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    DsSettingsGroup(count = 2) { idx ->
+                        if (idx == 0) {
+                            DsSettingsRow(
+                                title = "在浏览器中重新打开授权页",
+                                icon = DsRoundedIcons.External,
+                                enabled = !accountState.authorizeUrl.isNullOrBlank(),
+                                onClick = {
+                                    accountState.authorizeUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                                        openAgentSignInBrowser(context, url)
+                                    }
                                 }
-                            }
-                        )
-                        DsButton(
-                            text = "取消",
-                            kind = DsButtonKind.SECONDARY,
-                            onClick = { backend.cancelOfficialSignIn() }
-                        )
+                            )
+                        } else {
+                            DsSettingsRow(
+                                title = "取消登录",
+                                icon = DsRoundedIcons.Close,
+                                onClick = { backend.cancelOfficialSignIn() }
+                            )
+                        }
                     }
                 }
 
@@ -375,29 +380,23 @@ private fun DshAccountPage(backend: DshChatBackend) {
                         Spacer(Modifier.height(12.dp))
                     }
 
-                    ai.antigem.ui.designsystem.DsDangerRow(
-                        label = "退出登录",
-                        detail = "需确认",
-                        onClick = { confirmSignOut = true },
-                    )
-
                     accountState.links?.let { links ->
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            DsButton(
-                                text = "查看用量",
-                                kind = DsButtonKind.TEXT,
-                                leadingIcon = DsRoundedIcons.External,
-                                onClick = { openAgentSignInBrowser(context, links.usageUrl) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            DsButton(
-                                text = "前往充值",
-                                kind = DsButtonKind.TEXT,
-                                leadingIcon = DsRoundedIcons.External,
-                                onClick = { openAgentSignInBrowser(context, links.topUpUrl) },
-                                modifier = Modifier.weight(1f)
-                            )
+                        DsSettingsGroup(count = 2) { idx ->
+                            if (idx == 0) {
+                                DsSettingsRow(
+                                    title = "查看用量",
+                                    subtitle = "打开 DeepSeek 控制台用量页",
+                                    icon = DsRoundedIcons.External,
+                                    onClick = { openAgentSignInBrowser(context, links.usageUrl) }
+                                )
+                            } else {
+                                DsSettingsRow(
+                                    title = "前往充值",
+                                    subtitle = "管理账号余额与账单",
+                                    icon = DsRoundedIcons.External,
+                                    onClick = { openAgentSignInBrowser(context, links.topUpUrl) }
+                                )
+                            }
                         }
                     }
                 }
@@ -443,9 +442,9 @@ private fun DshAccountPage(backend: DshChatBackend) {
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    DsButton(
-                        text = "关闭",
-                        kind = DsButtonKind.TEXT,
+                    DsIconButton(
+                        icon = DsRoundedIcons.Close,
+                        label = "关闭通知",
                         onClick = { backend.dismissAccountNotification(notice.id) }
                     )
                 }
@@ -460,27 +459,26 @@ private fun DshAccountPage(backend: DshChatBackend) {
                 val actionButtons = notice.actions.filter { it.targetType != "dismiss" }
                 if (actionButtons.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        actionButtons.forEach { act ->
-                            DsButton(
-                                text = act.label,
-                                kind = if (act.isPrimary) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
-                                onClick = {
-                                    val links = accountState.links
-                                    val url = act.targetUrl?.takeIf { it.isNotBlank() } ?: if (
-                                        act.label.contains("充") || act.label.contains("top", ignoreCase = true)
-                                    ) {
-                                        links?.topUpUrl
-                                    } else {
-                                        links?.usageUrl ?: links?.topUpUrl
-                                    }
-                                    if (!url.isNullOrBlank()) {
-                                        openAgentSignInBrowser(context, url)
-                                    }
-                                    backend.dismissAccountNotification(notice.id)
+                    DsSettingsGroup(count = actionButtons.size) { idx ->
+                        val act = actionButtons[idx]
+                        DsSettingsRow(
+                            title = act.label,
+                            icon = DsRoundedIcons.External,
+                            onClick = {
+                                val links = accountState.links
+                                val url = act.targetUrl?.takeIf { it.isNotBlank() } ?: if (
+                                    act.label.contains("充") || act.label.contains("top", ignoreCase = true)
+                                ) {
+                                    links?.topUpUrl
+                                } else {
+                                    links?.usageUrl ?: links?.topUpUrl
                                 }
-                            )
-                        }
+                                if (!url.isNullOrBlank()) {
+                                    openAgentSignInBrowser(context, url)
+                                }
+                                backend.dismissAccountNotification(notice.id)
+                            }
+                        )
                     }
                 }
             }
@@ -503,45 +501,38 @@ private fun DshAccountPage(backend: DshChatBackend) {
                 hideDescription = stringResource(R.string.memory_manage_api_key_hide)
             )
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DsButton(
-                    text = if (apiKeyBusy) "保存中…" else "保存 API Key",
-                    kind = DsButtonKind.PRIMARY,
-                    enabled = !apiKeyBusy && apiKeyInput.isNotBlank() && connected,
-                    onClick = {
-                        val key = apiKeyInput.trim()
-                        apiKeyBusy = true
-                        apiKeyFeedback = null
-                        backend.setManualApiKey(key) { result ->
-                            apiKeyBusy = false
-                            apiKeyFeedback = result.fold(
-                                onSuccess = {
-                                    apiKeyInput = ""
-                                    "已保存 API Key 并刷新模型目录" to true
-                                },
-                                onFailure = { err -> (err.message ?: "保存 API Key 失败") to false }
-                            )
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                DsButton(
-                    text = "清除",
-                    kind = DsButtonKind.SECONDARY,
-                    enabled = !apiKeyBusy && connected,
-                    onClick = {
-                        apiKeyBusy = true
-                        apiKeyFeedback = null
-                        backend.clearManualApiKey { result ->
-                            apiKeyBusy = false
-                            apiKeyFeedback = result.fold(
-                                onSuccess = { "已清除手动 API Key" to true },
-                                onFailure = { err -> (err.message ?: "清除失败") to false }
-                            )
-                        }
+            DsActionPair(
+                secondaryLabel = "清除",
+                primaryLabel = if (apiKeyBusy) "保存中…" else "保存 API Key",
+                secondaryEnabled = !apiKeyBusy && connected,
+                primaryEnabled = !apiKeyBusy && apiKeyInput.isNotBlank() && connected,
+                onSecondary = {
+                    apiKeyBusy = true
+                    apiKeyFeedback = null
+                    backend.clearManualApiKey { result ->
+                        apiKeyBusy = false
+                        apiKeyFeedback = result.fold(
+                            onSuccess = { "已清除手动 API Key" to true },
+                            onFailure = { err -> (err.message ?: "清除失败") to false }
+                        )
                     }
-                )
-            }
+                },
+                onPrimary = {
+                    val key = apiKeyInput.trim()
+                    apiKeyBusy = true
+                    apiKeyFeedback = null
+                    backend.setManualApiKey(key) { result ->
+                        apiKeyBusy = false
+                        apiKeyFeedback = result.fold(
+                            onSuccess = {
+                                apiKeyInput = ""
+                                "已保存 API Key 并刷新模型目录" to true
+                            },
+                            onFailure = { err -> (err.message ?: "保存 API Key 失败") to false }
+                        )
+                    }
+                }
+            )
             if (!connected) {
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -554,6 +545,14 @@ private fun DshAccountPage(backend: DshChatBackend) {
                 Spacer(Modifier.height(10.dp))
                 DsHintBanner(text = msg, tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
             }
+        }
+
+        if (accountState.signedIn) {
+            ai.antigem.ui.designsystem.DsDangerRow(
+                label = "退出登录",
+                detail = "需确认",
+                onClick = { confirmSignOut = true },
+            )
         }
     }
 
@@ -756,26 +755,22 @@ private fun DshServerPage(backend: DshChatBackend) {
         }
 
         if (startupOptionsDirty && (runtimeStatus.isRunning || connected)) {
-            SettingsContentCard {
-                Spacer(Modifier.height(12.dp))
-                DsHintBanner(
-                    text = "启动裁剪配置已更新，重启本地 DSH 引擎后生效。",
-                    tone = DsStatusTone.WARNING
-                )
-                Spacer(Modifier.height(8.dp))
-                DsButton(
-                    text = "立即重启本地引擎",
-                    leadingIcon = DsRoundedIcons.Refresh,
+            DsHintBanner(
+                text = "启动裁剪配置已更新，重启本地 DSH 引擎后生效。",
+                tone = DsStatusTone.WARNING
+            )
+            DsSettingsGroup(1) {
+                AgentSettingAction(
+                    title = "立即重启本地引擎",
+                    icon = DsRoundedIcons.Refresh,
                     enabled = !busy,
-                    loading = starting,
+                    busy = starting,
                     onClick = {
                         startupOptionsDirty = false
                         backend.restartLocalEngine()
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                    }
                 )
             }
-
         }
 
         DsSettingsGroup(if (remoteBaseUrl.isNotBlank()) 2 else 1) { index ->
@@ -838,11 +833,13 @@ private fun DshServerPage(backend: DshChatBackend) {
             )
         }
 
-        // 4. Recent Logs
+        // 4. Recent Logs (collapsed by default to keep the settings page scannable)
         if (runtimeStatus.recentLogs.isNotEmpty()) {
-            SettingsContentCard {
-                Text("最近引擎日志", style = AgclioDesign.typography.rowTitle)
-                Spacer(Modifier.height(8.dp))
+            AgentSettingsDetails(
+                title = "最近引擎日志",
+                subtitle = "${runtimeStatus.recentLogs.size} 条记录",
+                icon = DsRoundedIcons.Terminal
+            ) {
                 SelectionContainer {
                     Text(
                         runtimeStatus.recentLogs.takeLast(24).joinToString("\n"),
