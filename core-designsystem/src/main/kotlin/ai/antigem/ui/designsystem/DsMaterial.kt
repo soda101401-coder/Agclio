@@ -1,10 +1,12 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.GlassMaterialStyle
+import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -21,7 +23,11 @@ import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
@@ -36,6 +42,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
 private val LocalMaterialBackdrop = compositionLocalOf<HazeState?> { null }
+private val LocalLiquidBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 
 /** Internal flag set by [DsPageFrame] when it already provides the full-bleed top edge scrim. */
 internal val LocalDsTopBarEdgeMaterialProvided = compositionLocalOf { false }
@@ -52,18 +59,33 @@ private const val MAX_LIQUID_GLASS_TINT_ALPHA_LIGHT = 0.92f
 private const val MIN_SURFACE_ALPHA = 0.40f
 
 /**
- * One capture coordinator per host. Required for progressive edge scrims and glass controls.
- * When blur is disabled in Settings ([ThemeManager.frostedGlassEnabled] == false) or [enabled] is
- * false, no [HazeState] is allocated or provided so zero offscreen capture layers are created.
+ * One capture coordinator per host. Required for progressive edge blur and glass controls.
+ * With the standard material and blur at zero, neither capture engine is allocated.
+ * The liquid-glass preset owns its effect parameters and enables [LayerBackdrop] only when active.
  */
 @Composable
 fun DsMaterialHost(
     enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val active = enabled && ThemeManager.frostedGlassEnabled
+    val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
+    val active = enabled && (isLiquidGlass || ThemeManager.frostedGlassEnabled)
     val state = if (active) rememberHazeState() else null
-    CompositionLocalProvider(LocalMaterialBackdrop provides state, content = content)
+    val useLiquidBackdrop = active && isLiquidGlass
+    val backdropFill = MaterialTheme.colorScheme.background
+    val liquidBackdrop = if (useLiquidBackdrop) {
+        rememberLayerBackdrop {
+            drawRect(backdropFill)
+            drawContent()
+        }
+    } else {
+        null
+    }
+    CompositionLocalProvider(
+        LocalMaterialBackdrop provides state,
+        LocalLiquidBackdrop provides liquidBackdrop,
+        content = content
+    )
 }
 
 /**
@@ -72,19 +94,28 @@ fun DsMaterialHost(
  */
 @Composable
 fun Modifier.dsMaterialSource(visible: Boolean = true): Modifier {
-    if (!visible || !ThemeManager.frostedGlassEnabled) return this
+    if (!visible || (ThemeManager.glassMaterialStyle != GlassMaterialStyle.LIQUID_GLASS && !ThemeManager.frostedGlassEnabled)) return this
     val state = LocalMaterialBackdrop.current
-    return if (state != null) hazeSource(state) else this
+    val liquidBackdrop = LocalLiquidBackdrop.current
+    var result = this
+    if (state != null) result = result.hazeSource(state)
+    if (liquidBackdrop != null) result = result.layerBackdrop(liquidBackdrop)
+    return result
 }
 
 @Composable
 fun dsMaterialHasBackdrop(): Boolean =
-    ThemeManager.frostedGlassEnabled && LocalMaterialBackdrop.current != null
+    (ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS || ThemeManager.frostedGlassEnabled) &&
+        (LocalMaterialBackdrop.current != null || LocalLiquidBackdrop.current != null)
 
 /** In-route cards only tint their own background; do not sample a source containing themselves. */
 @Composable
 fun dsMaterialCardColor(base: Color): Color =
-    base.copy(alpha = base.alpha * (1f - ThemeManager.cardTransparency / 100f))
+    if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS) {
+        base
+    } else {
+        base.copy(alpha = base.alpha * (1f - ThemeManager.cardTransparency / 100f))
+    }
 
 /**
  * Lightweight 0-layer specular rim highlight + faint top sheen for floating controls when
@@ -155,42 +186,73 @@ fun Modifier.dsSubtleSpecularHighlight(
 /**
  * Call on an overlay outside the captured layout, not on the text or its background source.
  * Honors both [ThemeManager.glassBlurRadius] and [ThemeManager.cardTransparency].
- * When blur is off, skips all Haze rendering and applies only the user's surface tint + subtle highlight.
+ * - Blur OFF: skips all Haze/Backdrop rendering and applies only surface tint + subtle rim highlight.
+ * - LIQUID_GLASS + [LayerBackdrop]: renders Kyant interactive liquid glass with lens refraction,
+ *   5x5 luminance adaptation, directional rim highlight, and pointer-following press glow.
+ * - FROSTED: renders hardware-accelerated Haze uniform blur.
  */
 @Composable
-fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color): Modifier {
+fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color, pressedScale: Float = 1.05f): Modifier {
     val state = LocalMaterialBackdrop.current
+    val liquidBackdrop = LocalLiquidBackdrop.current
     val isDark = isAppInDarkTheme()
     val rawTintAlpha = dsMaterialCardColor(base).alpha
     val surfaceAlpha = rawTintAlpha.coerceIn(MIN_SURFACE_ALPHA, 1f)
-    if (!ThemeManager.frostedGlassEnabled || state == null) {
-        return clip(shape)
+    val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
+    if ((!isLiquidGlass && !ThemeManager.frostedGlassEnabled) || (state == null && liquidBackdrop == null)) {
+        return dsTouchGlow(shape = shape, pressedScale = pressedScale)
+            .clip(shape)
             .background(base.copy(alpha = surfaceAlpha))
             .dsSubtleSpecularHighlight(shape = shape, enabled = true)
     }
-    val radius = ThemeManager.glassBlurRadius.dp.coerceIn(2.dp, 64.dp)
-    if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS) {
-        val minAlpha = if (isDark) MIN_LIQUID_GLASS_TINT_ALPHA_DARK else MIN_LIQUID_GLASS_TINT_ALPHA_LIGHT
-        val maxAlpha = if (isDark) MAX_LIQUID_GLASS_TINT_ALPHA_DARK else MAX_LIQUID_GLASS_TINT_ALPHA_LIGHT
-        val tintAlpha = rawTintAlpha.coerceIn(minAlpha, maxAlpha)
-        val glassShape = (shape as? RoundedCornerShape) ?: RoundedCornerShape(16.dp)
-        val glassStyle = remember(base, radius, tintAlpha, glassShape) {
-            GlassStyle.regular.then {
-                backgroundColor(base.copy(alpha = 1f))
-                tint(base.copy(alpha = tintAlpha))
-                optics(
-                    GlassOptics.regular.copy(
-                        blurRadius = OpticalSizeValue.Fixed(radius),
-                    )
-                )
-                shape(glassShape)
-            }
-        }
-        return clip(shape)
-            .hazeGlass(
-                input = HazeInput.Sources(state = state),
-                style = glassStyle
+    val radiusDp = ThemeManager.glassBlurRadius.coerceIn(2, 64)
+    val radius = radiusDp.dp
+    if (isLiquidGlass) {
+        if (liquidBackdrop != null) {
+            val sampleLayer = rememberGraphicsLayer()
+            val luminance = rememberDsGlassLuminance(sampleLayer, enabled = true)
+            val interaction = rememberDsGlassInteraction()
+            val reducedMotion = LocalReducedMotion.current
+            return dsDrawInteractiveLiquidGlass(
+                isDark = isDark,
+                backdrop = liquidBackdrop,
+                layer = sampleLayer,
+                luminance = { luminance.value },
+                shape = shape,
+                interaction = interaction,
+                reducedMotion = reducedMotion,
+                pressedScale = pressedScale,
             )
+        }
+        if (state != null) {
+            val minAlpha = if (isDark) MIN_LIQUID_GLASS_TINT_ALPHA_DARK else MIN_LIQUID_GLASS_TINT_ALPHA_LIGHT
+            val maxAlpha = if (isDark) MAX_LIQUID_GLASS_TINT_ALPHA_DARK else MAX_LIQUID_GLASS_TINT_ALPHA_LIGHT
+            val tintAlpha = rawTintAlpha.coerceIn(minAlpha, maxAlpha)
+            val glassShape = (shape as? RoundedCornerShape) ?: RoundedCornerShape(16.dp)
+            val glassStyle = remember(base, radius, tintAlpha, glassShape) {
+                GlassStyle.regular.then {
+                    backgroundColor(base.copy(alpha = 1f))
+                    tint(base.copy(alpha = tintAlpha))
+                    optics(
+                        GlassOptics.regular.copy(
+                            blurRadius = OpticalSizeValue.Fixed(radius),
+                        )
+                    )
+                    shape(glassShape)
+                }
+            }
+            return clip(shape)
+                .hazeGlass(
+                    input = HazeInput.Sources(state = state),
+                    style = glassStyle
+                )
+        }
+    }
+    if (state == null) {
+        return dsTouchGlow(shape = shape, pressedScale = pressedScale)
+            .clip(shape)
+            .background(base.copy(alpha = surfaceAlpha))
+            .dsSubtleSpecularHighlight(shape = shape, enabled = true)
     }
     val minAlpha = if (isDark) MIN_FROSTED_TINT_ALPHA_DARK else MIN_FROSTED_TINT_ALPHA_LIGHT
     val maxAlpha = if (isDark) MAX_FROSTED_TINT_ALPHA_DARK else MAX_FROSTED_TINT_ALPHA_LIGHT
@@ -204,7 +266,8 @@ fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color): Modifier {
             fallbackColorEffect(HazeColorEffect.tint(base.copy(alpha = surfaceAlpha)))
         }
     }
-    return clip(shape)
+    return dsTouchGlow(shape = shape, pressedScale = pressedScale)
+        .clip(shape)
         .hazeBlur(
             input = HazeInput.Sources(state = state),
             style = style
@@ -232,9 +295,10 @@ fun Modifier.dsEdgeMaterial(
 ): Modifier {
     val state = LocalMaterialBackdrop.current
     val isDark = isAppInDarkTheme()
-    val useBlur = backdrop && ThemeManager.frostedGlassEnabled && state != null
+    val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
+    val useBlur = backdrop && (isLiquidGlass || ThemeManager.frostedGlassEnabled) && state != null
     val clampedSolid = solidFraction.coerceIn(0f, 0.85f)
-    val transparencyRatio = (ThemeManager.cardTransparency / 100f).coerceIn(0f, 0.60f)
+    val transparencyRatio = if (isLiquidGlass) 0f else (ThemeManager.cardTransparency / 100f).coerceIn(0f, 0.60f)
 
     if (!useBlur || state == null) {
         val alphaScale = (1f - transparencyRatio * 0.45f).coerceIn(0.70f, 1f)
@@ -278,7 +342,7 @@ fun Modifier.dsEdgeMaterial(
         return background(fade)
     }
 
-    val radius = ThemeManager.glassBlurRadius.dp.coerceIn(2.dp, 64.dp)
+    val radius = if (isLiquidGlass) 24.dp else ThemeManager.glassBlurRadius.dp.coerceIn(2.dp, 64.dp)
     val tintAlpha = (1f - transparencyRatio).coerceIn(
         if (isDark) 0.42f else 0.48f,
         if (isDark) 0.88f else 0.92f

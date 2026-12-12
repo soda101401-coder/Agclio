@@ -10,9 +10,11 @@ import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationEndReason
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -59,8 +61,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -200,6 +204,13 @@ fun <T> DsSlidingSelector(
 
     val leadSpring = remember { AppMotion.Springs.jellyLead() }
     val trailSpring = remember { AppMotion.Springs.jellyTrail() }
+    val jellyScope = rememberCoroutineScope()
+    val scaleXSpring = remember { AppMotion.Springs.capsuleStretchX() }
+    val scaleYSpring = remember { AppMotion.Springs.capsuleStretchY() }
+    val velocitySpring = remember { AppMotion.Springs.capsuleVelocity() }
+    val pillScaleX = remember { Animatable(1f, 0.001f) }
+    val pillScaleY = remember { Animatable(1f, 0.001f) }
+    val dragVelocityAnim = remember { Animatable(0f, 0.01f) }
 
     var isPressed by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
@@ -242,6 +253,9 @@ fun <T> DsSlidingSelector(
         val shouldNotifySettled = pendingSettleTarget == selected
         if (reducedMotion || !hasInitializedIndicator) {
             releaseVelocityX = 0f
+            dragVelocityAnim.snapTo(0f)
+            pillScaleX.snapTo(1f)
+            pillScaleY.snapTo(1f)
             indicatorLeft.snapTo(targetLeft)
             indicatorRight.snapTo(targetRight)
             hasInitializedIndicator = true
@@ -255,7 +269,16 @@ fun <T> DsSlidingSelector(
             val rightSpec = if (movingRight) leadSpring else trailSpring
             val initVel = releaseVelocityX
             releaseVelocityX = 0f
+            val isMoving = abs(targetLeft - indicatorLeft.value) > 1f ||
+                abs(targetRight - indicatorRight.value) > 1f
             val finished = coroutineScope {
+                if (isMoving) {
+                    launch { pillScaleX.animateTo(1.07f, scaleXSpring) }
+                    launch { pillScaleY.animateTo(1.16f, scaleYSpring) }
+                }
+                if (dragVelocityAnim.value != 0f) {
+                    launch { dragVelocityAnim.animateTo(0f, velocitySpring) }
+                }
                 val leftJob = async {
                     indicatorLeft.animateTo(
                         targetValue = targetLeft,
@@ -272,6 +295,10 @@ fun <T> DsSlidingSelector(
                 }
                 val lRes = leftJob.await()
                 val rRes = rightJob.await()
+                if (!isPressed && !dragging) {
+                    launch { pillScaleX.animateTo(1f, scaleXSpring) }
+                    launch { pillScaleY.animateTo(1f, scaleYSpring) }
+                }
                 lRes.endReason == AnimationEndReason.Finished &&
                     rRes.endReason == AnimationEndReason.Finished
             }
@@ -287,16 +314,42 @@ fun <T> DsSlidingSelector(
     val topInset = contentPadding.calculateTopPadding()
     val bottomInset = contentPadding.calculateBottomPadding()
     val hairlineWidth = AgclioDesign.borders.hairline
-    // Selection is a control, not a glass card: always draw its indicator.
-    Row(
+    val isDark = isAppInDarkTheme()
+    val outerInteraction = rememberDsGlassInteraction()
+    // 3-layer SimpMusic-style Q-弹 capsule:
+    // 1) clipped track with finger-following glow, 2) unclipped elastic blob that bulges on press,
+    // 3) crisp icons/labels on top.
+    Box(
         modifier = modifier
             .then(if (equalWidth) Modifier.fillMaxWidth() else Modifier)
-            .clip(shape)
-            .background(containerColor)
-            .then(if (border != null) Modifier.border(border, shape) else Modifier)
-            .selectableGroup()
+            .then(
+                if (!reducedMotion && enabled && interactionEnabled) {
+                    Modifier
+                        .graphicsLayer {
+                            val s = 1f + 0.03f * outerInteraction.pressProgress
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .pointerInput(outerInteraction) { outerInteraction.detectPress(this) }
+                } else {
+                    Modifier
+                }
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(shape)
+                .background(containerColor)
+                .then(if (border != null) Modifier.border(border, shape) else Modifier)
+                .dsTouchGlow(shape = shape, enabled = enabled && interactionEnabled, pressedScale = 1f)
+        )
+        Row(
+            modifier = Modifier
+                .then(if (equalWidth) Modifier.fillMaxWidth() else Modifier)
+                .selectableGroup()
             .systemGestureExclusion()
-            .pointerInput(enabled, interactionEnabled, startInset, dragToSelect) {
+            .pointerInput(enabled, interactionEnabled, startInset, dragToSelect, reducedMotion) {
                 if (!enabled || !interactionEnabled) return@pointerInput
                 val startInsetPx = startInset.toPx()
                 awaitEachGesture {
@@ -306,6 +359,12 @@ fun <T> DsSlidingSelector(
                     velocityTracker.addPosition(down.uptimeMillis, down.position)
                     isPressed = true
                     pendingSettleTarget = null
+                    if (!reducedMotion) {
+                        jellyScope.launch {
+                            launch { pillScaleX.animateTo(1.07f, scaleXSpring) }
+                            launch { pillScaleY.animateTo(1.18f, scaleYSpring) }
+                        }
+                    }
                     val selectedBounds = bounds[currentSelected]
                     val downX = down.position.x - startInsetPx
                     val visibleIndicator = if (dragX.isNaN()) {
@@ -427,6 +486,13 @@ fun <T> DsSlidingSelector(
                             }
                             change.consume()
                             velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            if (!reducedMotion && size.width > 0) {
+                                val normVelocity = (velocityTracker.calculateVelocity().x / size.width.toFloat())
+                                    .coerceIn(-4f, 4f)
+                                jellyScope.launch {
+                                    dragVelocityAnim.animateTo(normVelocity, velocitySpring)
+                                }
+                            }
                             dragX = change.position.x - startInsetPx
                             val nextPreview = nearestEnabledSegment(dragX, currentOptions, bounds)
                             previewValue = nextPreview
@@ -440,6 +506,15 @@ fun <T> DsSlidingSelector(
                         dragging = false
                         previewValue = null
                         if (!committed) dragX = Float.NaN
+                        if (!reducedMotion) {
+                            jellyScope.launch {
+                                launch { dragVelocityAnim.animateTo(0f, velocitySpring) }
+                                if (!committed) {
+                                    launch { pillScaleX.animateTo(1f, scaleXSpring) }
+                                    launch { pillScaleY.animateTo(1f, scaleYSpring) }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -467,20 +542,62 @@ fun <T> DsSlidingSelector(
                     1.dp.toPx() * morphProgress + jellyCompressPx
                 )
                 if (rect != null) {
-                    val rawLeft = rect.left
-                    val drawTop = rect.top
-                    val drawWidth = rect.width
-                    val drawHeight = rect.height
+                    val velFactor = if (reducedMotion) 0f else (dragVelocityAnim.value / 10f)
+                    val dynScaleX = if (reducedMotion) 1f else {
+                        pillScaleX.value / (1f - (velFactor * 0.75f).coerceIn(-0.20f, 0.20f))
+                    }
+                    val dynScaleY = if (reducedMotion) 1f else {
+                        pillScaleY.value * (1f - (velFactor * 0.25f).coerceIn(-0.16f, 0.16f))
+                    }
+                    val liftProgress = if (reducedMotion) 0f else {
+                        ((pillScaleY.value - 1f) / 0.18f).coerceIn(0f, 1f)
+                    }
+                    val maxTrackRight = (this@drawBehind.size.width - endInset.toPx()).coerceAtLeast(startInset.toPx())
+                    val bulgeMarginX = 3.dp.toPx() * liftProgress
+                    val scaledW = (rect.width * dynScaleX)
+                        .coerceAtMost((maxTrackRight - startInset.toPx()) + bulgeMarginX * 2f)
+                    // Unclipped vertical bulge so the active blob breathes out of the capsule row on press.
+                    val scaledH = rect.height * dynScaleY
+                    val minLeft = startInset.toPx() - bulgeMarginX
+                    val maxLeft = (maxTrackRight + bulgeMarginX - scaledW).coerceAtLeast(minLeft)
+                    val rawLeft = (rect.center.x - scaledW / 2f).coerceIn(minLeft, maxLeft)
+                    val drawTop = rect.center.y - scaledH / 2f
+                    val drawWidth = scaledW
+                    val drawHeight = scaledH
                     val radiusPx = indicatorCornerRadius.toPx().coerceAtMost(drawHeight / 2f)
                     val corner = CornerRadius(radiusPx, radiusPx)
 
+                    if (liftProgress > 0.01f) {
+                        val haloPad = 2.dp.toPx() * liftProgress
+                        drawRoundRect(
+                            color = Color.Black.copy(alpha = (if (isDark) 0.24f else 0.10f) * liftProgress),
+                            topLeft = Offset(rawLeft - haloPad * 0.5f, drawTop + 1.5.dp.toPx() * liftProgress),
+                            size = Size(drawWidth + haloPad, drawHeight + haloPad),
+                            cornerRadius = CornerRadius(radiusPx + haloPad * 0.5f, radiusPx + haloPad * 0.5f)
+                        )
+                    }
                     drawRoundRect(
                         color = indicatorColor,
                         topLeft = Offset(rawLeft, drawTop),
                         size = Size(drawWidth, drawHeight),
                         cornerRadius = corner
                     )
-                    if (indicatorBorderColor.alpha > 0f) {
+                    if (liftProgress > 0.01f) {
+                        val rimBrush = Brush.linearGradient(
+                            0f to Color.White.copy(alpha = (if (isDark) 0.32f else 0.72f) * liftProgress),
+                            0.5f to Color.White.copy(alpha = (if (isDark) 0.08f else 0.22f) * liftProgress),
+                            1f to Color.White.copy(alpha = (if (isDark) 0.14f else 0.06f) * liftProgress),
+                            start = Offset(rawLeft, drawTop),
+                            end = Offset(rawLeft, drawTop + drawHeight),
+                        )
+                        drawRoundRect(
+                            brush = rimBrush,
+                            topLeft = Offset(rawLeft, drawTop),
+                            size = Size(drawWidth, drawHeight),
+                            cornerRadius = corner,
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                    } else if (indicatorBorderColor.alpha > 0f) {
                         drawRoundRect(
                             color = indicatorBorderColor,
                             topLeft = Offset(rawLeft, drawTop),
@@ -585,6 +702,7 @@ fun <T> DsSlidingSelector(
                     }
                 }
             }
+        }
         }
     }
 }

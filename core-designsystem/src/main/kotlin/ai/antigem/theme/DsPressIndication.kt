@@ -5,6 +5,8 @@ import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
@@ -16,8 +18,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * Uniform soft-highlight press indication replacing Material's spreading circular ripple.
- * Strictly follows the host surface's exact clip shape (sharp rows stay sharp; pills stay rounded).
+ * Finger-anchored soft radial press indication inspired by SimpMusic's liquid press feedback.
+ * Anchors a gentle radial glow at the exact [PressInteraction.Press.pressPosition] with spring
+ * fade-out while strictly respecting the host surface's clip shape (sharp rows stay sharp;
+ * pills stay rounded). Zero extra pointerInput overhead.
  */
 class DsPressIndication(
     private val color: Color,
@@ -42,40 +46,37 @@ private class DsPressIndicationNode(
     private val pressedAlpha: Float
 ) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
 
-    private val highlightAlpha = Animatable(0f)
+    private val highlightProgress = Animatable(0f, 0.001f)
+    private val pressInSpec = AppMotion.Springs.tactileHighlightEnter()
+    private val pressOutSpec = AppMotion.Springs.tactileHighlightExit()
+    private var pressPosition: Offset = Offset.Unspecified
     private var animJob: Job? = null
     private var pressCount: Int = 0
 
     override fun onAttach() {
         pressCount = 0
+        pressPosition = Offset.Unspecified
         animJob?.cancel()
         animJob = null
         coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            highlightAlpha.snapTo(0f)
+            highlightProgress.snapTo(0f)
         }
         coroutineScope.launch {
             interactionSource.interactions.collect { interaction ->
                 val reduced = currentValueOf(LocalReducedMotion)
                 when (interaction) {
                     is PressInteraction.Press -> {
+                        pressPosition = interaction.pressPosition
                         pressCount++
                         if (pressCount == 1) {
-                            animateHighlight(
-                                target = pressedAlpha,
-                                durationMs = AppMotion.Durations.PRESS_HIGHLIGHT_IN,
-                                reduced = reduced
-                            )
+                            animateHighlight(target = 1f, pressing = true, reduced = reduced)
                         }
                     }
                     is PressInteraction.Release,
                     is PressInteraction.Cancel -> {
                         pressCount = (pressCount - 1).coerceAtLeast(0)
                         if (pressCount == 0) {
-                            animateHighlight(
-                                target = 0f,
-                                durationMs = AppMotion.Durations.PRESS_HIGHLIGHT_OUT,
-                                reduced = reduced
-                            )
+                            animateHighlight(target = 0f, pressing = false, reduced = reduced)
                         }
                     }
                 }
@@ -85,19 +86,20 @@ private class DsPressIndicationNode(
 
     override fun onDetach() {
         pressCount = 0
+        pressPosition = Offset.Unspecified
         animJob?.cancel()
         animJob = null
     }
 
-    private fun animateHighlight(target: Float, durationMs: Int, reduced: Boolean) {
+    private fun animateHighlight(target: Float, pressing: Boolean, reduced: Boolean) {
         animJob?.cancel()
         animJob = coroutineScope.launch {
             if (reduced) {
-                highlightAlpha.snapTo(target)
+                highlightProgress.snapTo(target)
             } else {
-                highlightAlpha.animateTo(
+                highlightProgress.animateTo(
                     targetValue = target,
-                    animationSpec = AppMotion.standardTween(durationMs)
+                    animationSpec = if (pressing) pressInSpec else pressOutSpec
                 )
             }
         }
@@ -106,9 +108,27 @@ private class DsPressIndicationNode(
     override fun ContentDrawScope.draw() {
         drawContent()
         if (!isAttached) return
-        val alpha = highlightAlpha.value
-        if (alpha > 0.001f) {
-            drawRect(color = color.copy(alpha = alpha))
+        val progress = highlightProgress.value
+        if (progress > 0.001f && size.width > 0f && size.height > 0f) {
+            val baseAlpha = pressedAlpha * 0.45f * progress
+            drawRect(color = color.copy(alpha = baseAlpha))
+            val center = if (pressPosition != Offset.Unspecified) {
+                pressPosition
+            } else {
+                Offset(size.width / 2f, size.height / 2f)
+            }
+            val radius = (maxOf(size.width, size.height) * 0.85f).coerceAtLeast(1f)
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        color.copy(alpha = (pressedAlpha * 1.15f * progress).coerceAtMost(0.32f)),
+                        color.copy(alpha = pressedAlpha * 0.35f * progress),
+                        color.copy(alpha = 0f),
+                    ),
+                    center = center,
+                    radius = radius,
+                )
+            )
         }
     }
 }

@@ -212,6 +212,24 @@ object AppMotion {
             else spring(dampingRatio = 0.62f, stiffness = 680f)
 
         /** Dual-spring iOS liquid jelly pair for sliding pill indicators (leading fast, trailing chase). */
+        fun tactileHighlightEnter(): SpringSpec<Float> =
+            spring(dampingRatio = 0.72f, stiffness = 460f, visibilityThreshold = 0.001f)
+
+        fun tactileHighlightExit(): SpringSpec<Float> =
+            spring(dampingRatio = 0.62f, stiffness = 320f, visibilityThreshold = 0.001f)
+
+        fun liquidGlassPress(): SpringSpec<Float> =
+            spring(dampingRatio = 0.45f, stiffness = 320f, visibilityThreshold = 0.001f)
+
+        fun capsuleStretchX(): SpringSpec<Float> =
+            spring(dampingRatio = 0.48f, stiffness = 260f, visibilityThreshold = 0.001f)
+
+        fun capsuleStretchY(): SpringSpec<Float> =
+            spring(dampingRatio = 0.50f, stiffness = 260f, visibilityThreshold = 0.001f)
+
+        fun capsuleVelocity(): SpringSpec<Float> =
+            spring(dampingRatio = 0.45f, stiffness = 300f, visibilityThreshold = 0.01f)
+
         fun jellyLead(): SpringSpec<Float> =
             spring(dampingRatio = 0.68f, stiffness = 980f, visibilityThreshold = 0.5f)
 
@@ -227,6 +245,8 @@ object AppMotion {
             if (reducedMotion) snap()
             else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f)
     }
+
+    fun glassLuminanceTween(): TweenSpec<Float> = tween(durationMillis = 500)
 
     fun <T> standardTween(durationMs: Int = Durations.NORMAL, reducedMotion: Boolean = false): TweenSpec<T> =
         tween(durationMillis = Durations.resolve(durationMs, reducedMotion), easing = Easings.Standard)

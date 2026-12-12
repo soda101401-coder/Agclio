@@ -117,9 +117,10 @@ fun DsCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
+    val cardShape = RoundedCornerShape(cornerRadius)
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(cornerRadius),
+        modifier = modifier.fillMaxWidth().dsTouchGlow(shape = cardShape),
+        shape = cardShape,
         color = containerColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
         border = borderColor?.let { BorderStroke(AgclioDesign.borders.hairline, it) } ?: dsStaticCardBorder(isDark),
@@ -147,9 +148,10 @@ fun DsGroupedCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
+    val groupShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AgclioDesign.radii.cardGroup),
+        modifier = modifier.fillMaxWidth().dsTouchGlow(shape = groupShape),
+        shape = groupShape,
         color = containerColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
         border = dsStaticCardBorder(isDark),
@@ -187,9 +189,10 @@ fun DsSettingsGroup(
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
     ) {
         repeat(count) { index ->
+            val rowShape = dsGroupedRowShape(index, count, outside = outer, inside = inner)
             Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = dsGroupedRowShape(index, count, outside = outer, inside = inner),
+                modifier = Modifier.fillMaxWidth().dsTouchGlow(shape = rowShape),
+                shape = rowShape,
                 color = containerColor,
                 contentColor = contentColor,
                 border = border,

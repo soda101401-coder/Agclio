@@ -14,7 +14,7 @@
 
 | 编号 | 用途 | 公共入口与现有动效 |
 | --- | --- | --- |
-| M01 | 按压 | `DsPressIndication` / `AppMotion.Press`：整块高亮贴合轮廓，不用水波纹；静态行仅高亮，悬浮胶囊可轻缩放。 |
+| M01 | 按压 | `DsPressIndication` / `AppMotion.Press`：高光裁在轮廓内，可叠加触点柔光，不用水波纹。静态行不缩放；悬浮胶囊及滑选指示可轻弹，减少动效时停用位移和缩放。 |
 | M02 | 选中与取消 | `selectionEnter/Exit`、`dsAnimatedSelectionFill`；背景和勾选共用选中状态。 |
 | M03 | 展开与折叠 | `DsExpandableContent` 与 `AppMotion.disclosureRotation`；可中断，不丢用户展开状态。 |
 | M04 | 胶囊内容切换 | `capsuleContent`，在同一胶囊内切换内容。 |

@@ -68,11 +68,11 @@ object ThemeManager {
     var optimisticThemeMode by mutableStateOf<String?>(null)
         private set
 
-    var frostedGlassEnabled by mutableStateOf(false)
+    var frostedGlassEnabled by mutableStateOf(true)
         private set
-    var glassBlurRadius by mutableStateOf(20)
+    var glassBlurRadius by mutableStateOf(12)
         private set
-    var cardTransparency by mutableStateOf(0)
+    var cardTransparency by mutableStateOf(12)
         private set
     var glassMaterialStyle by mutableStateOf(GlassMaterialStyle.FROSTED)
         private set
@@ -96,7 +96,7 @@ object ThemeManager {
             prefs?.edit()?.putString("glass_material_style", style.name)?.apply()
         }
         if (style == GlassMaterialStyle.LIQUID_GLASS && !frostedGlassEnabled) {
-            updateMaterialBlur(glassBlurRadius.coerceAtLeast(20))
+            selectFrostedGlass(true)
         }
     }
 
@@ -140,8 +140,8 @@ object ThemeManager {
         val p = context.applicationContext.getSharedPreferences("app_themes", Context.MODE_PRIVATE)
         prefs = p
         ChatPaletteSettings.init(p)
-        frostedGlassEnabled = p.getBoolean("frosted_glass", false)
-        glassBlurRadius = p.getInt("glass_blur_radius", 20).coerceIn(1, 64)
+        frostedGlassEnabled = p.getBoolean("frosted_glass", true)
+        glassBlurRadius = p.getInt("glass_blur_radius", 12).coerceIn(1, 64)
         glassMaterialStyle = runCatching {
             p.getString("glass_material_style", null)?.let { GlassMaterialStyle.valueOf(it) }
         }.getOrNull() ?: GlassMaterialStyle.FROSTED
