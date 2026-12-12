@@ -158,7 +158,6 @@
     <string name="claude_providers_page_at_most_100_pages_20_000_models">"最多读取100页/20000个模型；如果一页没有添加任何新内容，阅读就会提前停止。"</string>
     <string name="claude_providers_page_apply_fetch">"申请并获取"</string>
     <string name="claude_providers_page_reset">"重置"</string>
-    <string name="claude_settings_screen_claude_code_not_found_on_this_device">"在此设备上找不到 Claude Code。"</string>
     <string name="claude_settings_screen_installed">"已安装"</string>
     <string name="claude_settings_screen_install_claude_code">"安装 Claude Code"</string>
     <string name="claude_settings_screen_account">"账号"</string>
@@ -168,7 +167,6 @@
     <string name="claude_settings_screen_sign_in">"登录"</string>
     <string name="claude_settings_screen_plan_usage">"计划使用"</string>
     <string name="claude_settings_screen_updating">"正在更新…"</string>
-    <string name="claude_settings_screen_refresh_usage">"刷新使用情况"</string>
     <string name="claude_settings_screen_could_not_update">"无法更新：%1$s"</string>
     <string name="claude_settings_screen_plan_limits_are_not_available_for_this">"此帐户没有计划限制（API 计费没有 5 小时/每周限制）。"</string>
     <string name="claude_settings_screen_default_model">"默认模型"</string>

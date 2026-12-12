@@ -19,7 +19,6 @@
     <string name="main_ui_chat_unarchived">"Chat unarchived"</string>
     <string name="main_ui_checking_claude_code">"Checking Claude Code…"</string>
     <string name="main_ui_checking_sign_in">"Checking sign-in…"</string>
-    <string name="main_ui_choose_how_you_want_to_open_the">"Choose how you want to open the Linux command line on your device."</string>
     <string name="main_ui_choose_model">"Choose model"</string>
     <string name="main_ui_choose_the_chat_s_project_folder">"Choose the chat's project folder"</string>
     <string name="main_ui_choose_your_agents">"Choose your agents"</string>
@@ -96,7 +95,6 @@
     <string name="main_ui_restarting_the_server_over_ssh">"Restarting the server over SSH…"</string>
     <string name="main_ui_run_a_command">"Run a command?"</string>
     <string name="main_ui_search_the_web">"Search the web?"</string>
-    <string name="main_ui_select_model">"Select model"</string>
     <string name="main_ui_send_the_cloud_agent_a_message_first">"Send the cloud agent a message first: its VM starts with the chat."</string>
     <string name="main_ui_sending_to_the_server">"Sending to the server…"</string>
     <string name="main_ui_sent_finishing_sign_in">"Sent. Finishing sign-in…"</string>
@@ -104,8 +102,6 @@
     <string name="main_ui_server_offline">"Server offline"</string>
     <string name="main_ui_not_running">"Not running"</string>
     <string name="main_ui_server_update_needed">"Server update needed"</string>
-    <string name="main_ui_show_archived_chats">"Show Archived Chats"</string>
-    <string name="main_ui_show_chats">"Show Chats"</string>
     <string name="main_ui_sign_in_required">"Sign in required"</string>
     <string name="main_ui_sign_in_with_google_to_chat_with">"Sign in with Google to chat with Antigravity."</string>
     <string name="main_ui_sign_in_with_your_chatgpt_account_to">"Sign in with your ChatGPT account to use Codex."</string>
@@ -117,7 +113,6 @@
     <string name="main_ui_starts_with_the_first_message">"starts with the first message"</string>
     <string name="main_ui_tell_antigravity_what_to_do_instead_optional">"Tell Antigravity what to do instead (optional)"</string>
     <string name="main_ui_tell_the_agent_what_to_do_instead">"Tell the agent what to do instead (optional)"</string>
-    <string name="main_ui_terminal_app_setup">"Terminal App Setup"</string>
     <string name="main_ui_the_antigravity_hub_is_starting">"The Antigravity hub is starting."</string>
     <string name="main_ui_the_antigravity_hub_is_stopped">"The Antigravity hub is stopped."</string>
     <string name="main_ui_the_claude_cli_is_not_installed_on">"The claude CLI is not installed on this device."</string>
@@ -146,7 +141,6 @@
     <string name="main_ui_waiting_for_the_local_server_to_restore">"Waiting for the local server to restore the chat…"</string>
     <string name="main_ui_workspace">"Workspace"</string>
     <string name="main_ui_y">"%1$sy"</string>
-    <string name="main_ui_you_can_change_this_anytime_in_settings">"You can change this anytime in Settings."</string>
     <string name="main_ui_new_chat_title">"New Chat"</string>
     <string name="chat_history_drawer_new_chat_short">"Chat"</string>
     <string name="main_ui_conversation_title">"Conversation"</string>

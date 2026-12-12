@@ -14,13 +14,6 @@
     <string name="shared_tools_downloaded">Downloaded %1$s</string>
     <string name="shared_tools_working">Working</string>
     <string name="shared_tools_loading">Reading</string>
-    <string name="shared_tools_disabled">Disabled</string>
-    <string name="shared_tools_not_installed">Not installed</string>
-    <string name="shared_tools_versions">Installed versions · %1$s</string>
-    <string name="shared_tools_active">Active</string>
-    <string name="shared_tools_activate">Use</string>
-    <string name="shared_tools_disable">Disable for new sessions</string>
-    <string name="shared_tools_disable_note">Keep files and running sessions intact.</string>
     <string name="shared_tools_sdk_license">Android SDK license</string>
     <string name="shared_tools_sdk_license_note">Read the Google Android SDK license agreement before downloading this official package. Accept only if you agree to its terms.</string>
     <string name="shared_tools_sdk_terms">Read Google license agreement</string>
@@ -30,9 +23,5 @@
     <string name="shared_tools_sdk_assembled">Assembled</string>
     <string name="shared_tools_sdk_pending">Incomplete</string>
     <string name="shared_tools_cached_downloads">Download cache · %1$s</string>
-    <string name="shared_tools_clear_cache">Clear download cache</string>
-    <string name="shared_tools_choose_version">Choose version</string>
-    <string name="shared_tools_online_versions">%1$s versions</string>
     <string name="shared_tools_online_installed">Installed</string>
-    <string name="shared_tools_no_online_versions">No compatible versions returned</string>
 </resources>

@@ -39,5 +39,4 @@
     <string name="codex_control_execute">Execute</string>
     <string name="codex_control_next_turn_speed">Next turn speed</string>
     <string name="codex_control_fast_description">1.5× generation speed, higher usage.</string>
-    <string name="codex_control_cancel_speed">Cancel speed selection</string>
 </resources>

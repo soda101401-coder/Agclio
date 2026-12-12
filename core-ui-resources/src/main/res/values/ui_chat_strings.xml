@@ -51,7 +51,6 @@
     <string name="chat_screen_e_g_it_was_taking_too_long">"e.g. It was taking too long, please use grep or find a faster way..."</string>
     <string name="chat_screen_send_to_ai_proceed">"Send to AI &amp; Proceed"</string>
     <string name="chat_screen_stop_turn_here">"Stop Turn Here"</string>
-    <string name="chat_controls_current_model">Current model</string>
     <string name="run_notification_channel">Agent runs</string>
     <string name="run_notification_working">Working</string>
     <string name="run_notification_thinking">Thinking</string>
@@ -66,7 +65,6 @@
     <string name="reply_usage_short">Stats</string>
     <string name="reply_usage_elapsed">Elapsed time</string>
     <string name="reply_usage_steps">Execution steps</string>
-    <string name="reply_usage_tokens">Token usage</string>
     <string name="reply_usage_input">Input</string>
     <string name="reply_usage_output">Output</string>
     <string name="reply_usage_reasoning">Reasoning</string>
@@ -86,10 +84,8 @@
     <string name="paseo_composer_show_steps">Show all tool steps</string>
     <string name="paseo_composer_fold_steps">Collapse completed tool steps</string>
     <string name="paseo_composer_delegate">Delegate task</string>
-    <string name="paseo_composer_context_percent">Context %1$d%%</string>
     <string name="paseo_composer_steer">Add to current task</string>
     <string name="paseo_composer_interrupt">Interrupt and send</string>
-    <string name="agclio_team_refresh">Refresh teams</string>
     <string name="agclio_team_sync_failed">Unable to sync teams</string>
     <string name="agclio_team_connect">Connect to Paseo</string>
     <string name="agclio_team_connect_hint">Connect to your Paseo daemon to read saved agents and teams.</string>

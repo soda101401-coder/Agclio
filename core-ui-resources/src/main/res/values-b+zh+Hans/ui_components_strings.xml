@@ -90,7 +90,6 @@
     <string name="file_link_handler_open_with">"打开…"</string>
     <string name="file_link_handler_copy_content">"复制内容"</string>
     <string name="file_link_handler_edit_in_ide">"在 IDE 中编辑"</string>
-    <string name="floating_terminal_inspector_terminal">"终端"</string>
     <string name="floating_terminal_inspector_close_tab">"关闭标签页"</string>
     <string name="floating_terminal_inspector_new_session">"新建会话"</string>
     <string name="floating_video_player_overlay_stop_close">"停止并关闭"</string>
@@ -118,7 +117,6 @@
     <string name="git_clone_dialog_loading_your_repositories">"正在加载你的仓库…"</string>
     <string name="git_clone_dialog_no_repositories">"没有仓库。"</string>
     <string name="git_clone_dialog_no_repository_matches">"没有仓库匹配“%1$s”。"</string>
-    <string name="interactive_ui_view_app">"应用程序"</string>
     <string name="interactive_ui_view_live_badge">"实时"</string>
     <string name="interactive_ui_view_waiting_local_file">"等待本地文件：%1$s"</string>
     <string name="interactive_ui_view_copy_error">"复制报错"</string>
@@ -192,7 +190,6 @@
     <string name="message_bubble_the_same_message_is_sent_again_and">再次发送相同的消息，这条回复将被新回复替换。</string>
     <string name="message_bubble_context_compacted_history_summarized">"上下文压缩（历史总结）"</string>
     <string name="connection_status_connected">"已连接"</string>
-    <string name="project_picker_bottom_sheet_selected">"已选择"</string>
     <string name="queued_messages_card_1_queued_message">"1 条待发送"</string>
     <string name="queued_messages_card_queued_messages">"%1$s 条待发送"</string>
     <string name="queued_messages_card_sends_when_the_agent_is_done">"任务结束后发送"</string>

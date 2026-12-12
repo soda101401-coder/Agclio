@@ -39,5 +39,4 @@
     <string name="codex_control_execute">执行</string>
     <string name="codex_control_next_turn_speed">下一轮速度</string>
     <string name="codex_control_fast_description">1.5 倍生成速度，消耗更多额度。</string>
-    <string name="codex_control_cancel_speed">取消本次速度选择</string>
 </resources>

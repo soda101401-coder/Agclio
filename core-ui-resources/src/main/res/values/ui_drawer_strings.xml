@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="artifacts_drawer_content_artifacts">"Artifacts"</string>
-    <string name="artifacts_drawer_content_generated_files_plans_media">"Generated files, plans &amp; media"</string>
     <string name="artifacts_drawer_content_no_artifacts_generated_yet">"No artifacts generated yet"</string>
     <string name="artifacts_drawer_content_plans_walkthroughs_and_generated_images_will_appear">"Plans, walkthroughs, and generated images will appear here."</string>
     <string name="artifacts_drawer_content_download_to_downloads_agclio">"Download to Downloads/Agclio"</string>
@@ -21,13 +20,9 @@
     <string name="chat_history_drawer_exit_app">"Exit App"</string>
     <string name="chat_history_drawer_delete_conversation">"Delete Conversation?"</string>
     <string name="chat_history_drawer_are_you_sure_you_want_to_delete">"Are you sure you want to delete \"%1$s\"? This will permanently remove all messages and trajectory data."</string>
-    <string name="chat_history_drawer_unable_to_load_chats">"Unable to load chats"</string>
-    <string name="chat_history_drawer_connection_error">"Connection error"</string>
     <string name="chat_history_drawer_no_chats_found_matching">"No %1$schats found matching \"%2$s\""</string>
     <string name="chat_history_drawer_no_archived_chats_archive_a_chat_from">"No archived chats. Archive a chat from its ⋮ menu to keep it here, out of the main list."</string>
     <string name="chat_history_drawer_no_recent_chats">"No recent chats"</string>
-    <string name="chat_history_drawer_show_less">"Show less"</string>
-    <string name="chat_history_drawer_show_more">"Show %1$s more"</string>
     <string name="chat_history_drawer_settings">"Settings"</string>
     <string name="chat_history_drawer_subagent">"Subagent"</string>
     <string name="chat_history_drawer_cloud_chat">"Cloud chat"</string>

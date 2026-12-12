@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="artifacts_drawer_content_artifacts">"产物"</string>
-    <string name="artifacts_drawer_content_generated_files_plans_media">"生成的文件、计划和媒体"</string>
     <string name="artifacts_drawer_content_no_artifacts_generated_yet">"尚未生成任何产物"</string>
     <string name="artifacts_drawer_content_plans_walkthroughs_and_generated_images_will_appear">"计划、操作指南和生成的图片会显示在这里。"</string>
     <string name="artifacts_drawer_content_download_to_downloads_agclio">"下载到 Downloads/Agclio"</string>
@@ -21,13 +20,9 @@
     <string name="chat_history_drawer_exit_app">"退出应用程序"</string>
     <string name="chat_history_drawer_delete_conversation">"删除对话？"</string>
     <string name="chat_history_drawer_are_you_sure_you_want_to_delete">"你确定要删除“%1$s”吗？这将永久删除所有消息和轨迹数据。"</string>
-    <string name="chat_history_drawer_unable_to_load_chats">"无法加载聊天内容"</string>
-    <string name="chat_history_drawer_connection_error">"连接错误"</string>
     <string name="chat_history_drawer_no_chats_found_matching">未找到与“%2$s”匹配的聊天记录</string>
     <string name="chat_history_drawer_no_archived_chats_archive_a_chat_from">"没有存档的聊天记录。从其 ⋮ 菜单中存档聊天，将其保留在此处，远离主列表。"</string>
     <string name="chat_history_drawer_no_recent_chats">"没有最近的聊天记录"</string>
-    <string name="chat_history_drawer_show_less">"收起"</string>
-    <string name="chat_history_drawer_show_more">"显示 %1$s 更多"</string>
     <string name="chat_history_drawer_settings">"设置"</string>
     <string name="chat_history_drawer_subagent">"子智能体"</string>
     <string name="chat_history_drawer_cloud_chat">"云聊天"</string>

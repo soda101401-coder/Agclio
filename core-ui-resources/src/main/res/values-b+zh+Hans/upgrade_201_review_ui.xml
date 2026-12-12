@@ -6,7 +6,6 @@
     <string name="review_ui_mcp_server_name_required">请填写服务器名称</string>
     <string name="review_ui_mcp_command_required">请填写命令</string>
     <string name="review_ui_mcp_url_required">请填写服务器 URL</string>
-    <string name="review_ui_backup_secrets_warning">切勿把此备份分享给任何人：拿到它的人可以登录你的账号和服务器。恢复完成后请立即删除。</string>
     <string name="review_ui_mode_default_title">默认模式</string>
     <string name="review_ui_mode_default_description">终端命令需要确认。工作区之外的文件需要确认。</string>
     <string name="review_ui_mode_full_machine_description">终端命令需要确认。可读写设备上的所有文件。</string>

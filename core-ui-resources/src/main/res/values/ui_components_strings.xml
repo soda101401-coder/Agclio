@@ -90,7 +90,6 @@
     <string name="file_link_handler_open_with">"Open with…"</string>
     <string name="file_link_handler_copy_content">"Copy Content"</string>
     <string name="file_link_handler_edit_in_ide">"Edit in IDE"</string>
-    <string name="floating_terminal_inspector_terminal">"Terminal"</string>
     <string name="floating_terminal_inspector_close_tab">"Close Tab"</string>
     <string name="floating_terminal_inspector_new_session">"New Session"</string>
     <string name="floating_video_player_overlay_stop_close">"Stop &amp; Close"</string>
@@ -118,7 +117,6 @@
     <string name="git_clone_dialog_loading_your_repositories">"Loading your repositories…"</string>
     <string name="git_clone_dialog_no_repositories">"No repositories."</string>
     <string name="git_clone_dialog_no_repository_matches">"No repository matches \"%1$s\"."</string>
-    <string name="interactive_ui_view_app">"App"</string>
     <string name="interactive_ui_view_live_badge">"Live"</string>
     <string name="interactive_ui_view_waiting_local_file">"Waiting for local file: %1$s"</string>
     <string name="interactive_ui_view_copy_error">"Copy error"</string>
@@ -192,7 +190,6 @@
     <string name="message_bubble_the_same_message_is_sent_again_and">"The same message is sent again and this reply is replaced by a new one."</string>
     <string name="message_bubble_context_compacted_history_summarized">"Context Compacted (History Summarized)"</string>
     <string name="connection_status_connected">"Connected"</string>
-    <string name="project_picker_bottom_sheet_selected">"Selected"</string>
     <string name="queued_messages_card_1_queued_message">"1 queued message"</string>
     <string name="queued_messages_card_queued_messages">"%1$s queued messages"</string>
     <string name="queued_messages_card_sends_when_the_agent_is_done">"Sends when the agent is done"</string>

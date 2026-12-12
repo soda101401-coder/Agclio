@@ -7,7 +7,6 @@
     <string name="quota_group_ui_moved">"  · moved"</string>
     <string name="quota_group_ui_automatic">"Automatic"</string>
     <string name="thinking_selector_bottom_sheet_thinking_reasoning_level">"Thinking &amp; Reasoning Level"</string>
-    <string name="thinking_selector_bottom_sheet_configure_reasoning_depth_and_token_budget">"Configure reasoning depth and token budget"</string>
     <string name="thinking_selector_bottom_sheet_token_budget_1_32_768">"Token Budget (1 - 32,768)"</string>
     <string name="thinking_selector_bottom_sheet_e_g_2048">"e.g. 2048"</string>
     <string name="thinking_selector_bottom_sheet_allocates_characters_of_reasoning_capacity">"Allocates ~%1$s characters of reasoning capacity"</string>

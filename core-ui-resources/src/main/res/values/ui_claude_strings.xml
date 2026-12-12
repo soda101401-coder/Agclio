@@ -158,7 +158,6 @@
     <string name="claude_providers_page_at_most_100_pages_20_000_models">"At most 100 pages / 20,000 models are read; reading stops early if a page adds nothing new."</string>
     <string name="claude_providers_page_apply_fetch">"Apply &amp; fetch"</string>
     <string name="claude_providers_page_reset">"Reset"</string>
-    <string name="claude_settings_screen_claude_code_not_found_on_this_device">"Claude Code not found on this device."</string>
     <string name="claude_settings_screen_installed">"Installed"</string>
     <string name="claude_settings_screen_install_claude_code">"Install Claude Code"</string>
     <string name="claude_settings_screen_account">"Account"</string>
@@ -168,7 +167,6 @@
     <string name="claude_settings_screen_sign_in">"Sign in"</string>
     <string name="claude_settings_screen_plan_usage">"Plan usage"</string>
     <string name="claude_settings_screen_updating">"Updating…"</string>
-    <string name="claude_settings_screen_refresh_usage">"Refresh usage"</string>
     <string name="claude_settings_screen_could_not_update">"Could not update: %1$s"</string>
     <string name="claude_settings_screen_plan_limits_are_not_available_for_this">"Plan limits are not available for this account (API billing has no 5-hour / weekly limits)."</string>
     <string name="claude_settings_screen_default_model">"Default model"</string>

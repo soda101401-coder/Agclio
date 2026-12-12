@@ -2,14 +2,12 @@
 <resources>
     <string name="open_code_mcp_page_it_runs_on_the_server_in_opencode">"It runs on the server, in OpenCode's environment."</string>
     <string name="open_code_model_sheet_search_models_or_providers">"Search models or providers"</string>
-    <string name="open_code_model_sheet_connect_providers_or_add_an_openai_compatible">"Connect providers or add an OpenAI-compatible endpoint"</string>
     <string name="open_code_providers_page_your_providers">"Your providers"</string>
     <string name="open_code_providers_page_nothing_connected_yet_opencode_s_free_models">"Nothing connected yet: OpenCode's free models work without an account."</string>
     <string name="open_code_providers_page_add_account">"Add account"</string>
     <string name="open_code_providers_page_use_this">"Use this"</string>
     <string name="open_code_providers_page_all_providers">"All %1$s providers"</string>
     <string name="open_code_providers_page_models">"Models"</string>
-    <string name="open_code_providers_page_turn_providers_or_single_models_off_to">"Turn providers or single models off to keep them out of the model picker. Tap a provider to see its models."</string>
     <string name="open_code_providers_page_of_models_on">"%1$s of %2$s models on"</string>
     <string name="open_code_providers_page_off_models">"Off · %1$s models"</string>
     <string name="open_code_providers_page_all_on">"All on"</string>

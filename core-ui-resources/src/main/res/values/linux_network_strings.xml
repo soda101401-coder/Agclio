@@ -11,7 +11,6 @@
     <string name="linux_dns_unvalidated">Network not validated</string>
     <string name="linux_dns_validated">Internet validated by Android</string>
     <string name="linux_dns_blocked">Network access blocked</string>
-    <string name="linux_dns_details">Configuration: %1$s · Resolver: %2$s · Private DNS: %3$s · Servers: %4$s</string>
     <string name="linux_dns_listener">Default network listener unavailable.</string>
     <string name="linux_dns_policy">Encrypted Android DNS cannot be expressed by plain Linux resolver entries. HTTPS compatibility is used automatically when required.</string>
     <string name="linux_dns_takeover">Repair / take over resolver</string>

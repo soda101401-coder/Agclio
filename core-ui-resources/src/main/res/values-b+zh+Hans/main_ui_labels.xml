@@ -19,7 +19,6 @@
     <string name="main_ui_chat_unarchived">"已取消归档"</string>
     <string name="main_ui_checking_claude_code">"正在检查 Claude Code…"</string>
     <string name="main_ui_checking_sign_in">"正在检查登录状态…"</string>
-    <string name="main_ui_choose_how_you_want_to_open_the">"选择如何在此设备上打开 Linux 命令行。"</string>
     <string name="main_ui_choose_model">"选择模型"</string>
     <string name="main_ui_choose_the_chat_s_project_folder">"选择此聊天的项目文件夹"</string>
     <string name="main_ui_choose_your_agents">"选择智能体"</string>
@@ -96,7 +95,6 @@
     <string name="main_ui_restarting_the_server_over_ssh">"正在通过 SSH 重启服务器…"</string>
     <string name="main_ui_run_a_command">"要运行命令吗？"</string>
     <string name="main_ui_search_the_web">"要搜索网页吗？"</string>
-    <string name="main_ui_select_model">"选择模型"</string>
     <string name="main_ui_send_the_cloud_agent_a_message_first">"请先给云端智能体发送一条消息。虚拟机会在聊天开始时启动。"</string>
     <string name="main_ui_sending_to_the_server">"正在发送到服务器…"</string>
     <string name="main_ui_sent_finishing_sign_in">"已发送，正在完成登录…"</string>
@@ -104,8 +102,6 @@
     <string name="main_ui_server_offline">"服务器已离线"</string>
     <string name="main_ui_not_running">"未运行"</string>
     <string name="main_ui_server_update_needed">"需要更新服务器"</string>
-    <string name="main_ui_show_archived_chats">"显示已归档的聊天"</string>
-    <string name="main_ui_show_chats">"显示聊天"</string>
     <string name="main_ui_sign_in_required">"需要登录"</string>
     <string name="main_ui_sign_in_with_google_to_chat_with">"请使用 Google 账号登录，即可与 Antigravity 聊天。"</string>
     <string name="main_ui_sign_in_with_your_chatgpt_account_to">"请使用 ChatGPT 账号登录以使用 Codex。"</string>
@@ -117,7 +113,6 @@
     <string name="main_ui_starts_with_the_first_message">"发送第一条消息时启动"</string>
     <string name="main_ui_tell_antigravity_what_to_do_instead_optional">"告诉 Antigravity 接下来该怎么做（可选）"</string>
     <string name="main_ui_tell_the_agent_what_to_do_instead">"告诉智能体接下来该怎么做（可选）"</string>
-    <string name="main_ui_terminal_app_setup">"设置终端应用"</string>
     <string name="main_ui_the_antigravity_hub_is_starting">"Antigravity hub 正在启动。"</string>
     <string name="main_ui_the_antigravity_hub_is_stopped">"Antigravity hub 已停止。"</string>
     <string name="main_ui_the_claude_cli_is_not_installed_on">"此设备尚未安装 claude CLI。"</string>
@@ -146,7 +141,6 @@
     <string name="main_ui_waiting_for_the_local_server_to_restore">"正在等待本地服务器恢复聊天…"</string>
     <string name="main_ui_workspace">"工作区"</string>
     <string name="main_ui_y">"%1$s 年前"</string>
-    <string name="main_ui_you_can_change_this_anytime_in_settings">"你可以随时在设置中更改此选项。"</string>
     <string name="main_ui_new_chat_title">"新建聊天"</string>
     <string name="chat_history_drawer_new_chat_short">"对话"</string>
     <string name="main_ui_conversation_title">"聊天"</string>

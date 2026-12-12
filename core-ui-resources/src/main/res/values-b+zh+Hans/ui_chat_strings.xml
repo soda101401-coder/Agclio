@@ -51,7 +51,6 @@
     <string name="chat_screen_e_g_it_was_taking_too_long">"例如花费的时间太长，请使用 grep 或找到更快的方法…"</string>
     <string name="chat_screen_send_to_ai_proceed">"发送至 AI 并继续"</string>
     <string name="chat_screen_stop_turn_here">"结束本轮"</string>
-    <string name="chat_controls_current_model">当前模型</string>
     <string name="run_notification_channel">智能体实时通知</string>
     <string name="run_notification_working">处理中</string>
     <string name="run_notification_thinking">思考中</string>
@@ -66,7 +65,6 @@
     <string name="reply_usage_short">统计</string>
     <string name="reply_usage_elapsed">执行耗时</string>
     <string name="reply_usage_steps">执行步骤</string>
-    <string name="reply_usage_tokens">Token 用量</string>
     <string name="reply_usage_input">输入</string>
     <string name="reply_usage_output">输出</string>
     <string name="reply_usage_reasoning">推理</string>
@@ -86,10 +84,8 @@
     <string name="paseo_composer_show_steps">显示所有工具步骤</string>
     <string name="paseo_composer_fold_steps">折叠已完成的工具步骤</string>
     <string name="paseo_composer_delegate">委派任务</string>
-    <string name="paseo_composer_context_percent">上下文 %1$d%%</string>
     <string name="paseo_composer_steer">补充当前任务</string>
     <string name="paseo_composer_interrupt">中断后发送</string>
-    <string name="agclio_team_refresh">刷新团队</string>
     <string name="agclio_team_sync_failed">无法同步团队</string>
     <string name="agclio_team_connect">连接 Paseo</string>
     <string name="agclio_team_connect_hint">连接 Paseo 服务后读取已保存的 Agent 和团队。</string>

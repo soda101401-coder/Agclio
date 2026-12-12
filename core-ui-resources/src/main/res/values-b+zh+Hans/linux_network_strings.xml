@@ -11,7 +11,6 @@
     <string name="linux_dns_unvalidated">网络尚未验证</string>
     <string name="linux_dns_validated">Android 已验证互联网连接</string>
     <string name="linux_dns_blocked">网络访问受限</string>
-    <string name="linux_dns_details">配置：%1$s · Resolver：%2$s · Private DNS：%3$s · DNS：%4$s</string>
     <string name="linux_dns_listener">默认网络监听不可用。</string>
     <string name="linux_dns_policy">Linux 原生 DNS 无法直接表达 Android 私人加密 DNS，必要时自动启用 HTTPS 兼容通道。</string>
     <string name="linux_dns_takeover">修复 / 接管 resolver</string>

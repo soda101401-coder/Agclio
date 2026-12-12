@@ -116,17 +116,9 @@
     <string name="linux_apply_default_runtime">Apply default runtime</string>
     <string name="linux_save_runtime_settings">Save runtime settings</string>
     <string name="linux_guide_guest_cli">Independent Linux resolves CLIs directly inside the selected distribution without manual path configuration.</string>
-    <string name="linux_settings_local_management">Local environment management</string>
-    <string name="linux_settings_connection_group">Runtime connection &amp; configuration</string>
     <string name="linux_settings_package_history">Package transactions</string>
     <string name="linux_install_guide_title">Environment installation guide</string>
     <string name="linux_install_guide_subtitle">Installation sources, requirements and recovery</string>
-    <string name="linux_install_guide_sources">Installation sources</string>
-    <string name="linux_install_guide_full">Full environment downloads the prepared built-in rootfs. Choose an available mirror if the default source is slow.</string>
-    <string name="linux_install_guide_minimal">Minimal installation prepares a smaller base environment. Install additional tools and CLIs when needed.</string>
-    <string name="linux_install_guide_zip">Local archive import can repair the system while retaining HOME. Complete restoration overwrites HOME; select it only when restoring a trusted backup.</string>
-    <string name="linux_install_guide_logs">If installation fails, open the installation log to inspect the actual error before retrying.</string>
-    <string name="linux_install_root_required">Root required</string>
     <string name="linux_catalog_installed">Installed</string>
     <string name="linux_catalog_available">Available to download</string>
     <string name="linux_catalog_current">Current runtime</string>
