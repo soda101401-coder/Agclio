@@ -1,56 +1,37 @@
 package ai.antigem.ui.chat
 
-import ai.antigem.data.preferences.ChatDisplayPrefs
-import ai.antigem.ui.components.LocalChatVisualStyle
-import ai.antigem.ui.components.LocalChatDisplayMode
-import ai.antigem.ui.designsystem.DsMaterialHost
-import ai.antigem.ui.designsystem.rememberDsAmbientGlow
-import ai.antigem.ui.designsystem.dsMaterialSource
-import ai.antigem.ui.designsystem.dsTopEdgeMaterial
-import androidx.compose.ui.layout.onSizeChanged
-import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
-import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.components.AppToastHelper
-import android.net.Uri
-import android.provider.Settings
-import androidx.compose.animation.*
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import kotlin.math.abs
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.activity.compose.BackHandler
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import ai.antigem.data.preferences.AuthPreferences
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
+import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.data.daemon.IdeDaemonManager
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.preferences.ChatDisplayPrefs
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
-import ai.antigem.theme.*
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.components.LocalChatDisplayMode
+import ai.antigem.ui.components.LocalChatVisualStyle
 import ai.antigem.ui.components.LocalFileLinkHandler
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -63,8 +44,6 @@ fun ChatScreen(
     isTopBarVisible: Boolean = isVisible
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
@@ -123,65 +102,21 @@ fun ChatScreen(
         contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE &&
         contextNavStyle.usesBottomWorkspace
 
-    var settingsRequest by remember { mutableStateOf<ChatSettingsRequest?>(null) }
-    var showArtifactsDrawer by rememberSaveable { mutableStateOf(false) }
-    var showClaudeLogin by remember { mutableStateOf(false) }
-    var showClaudeUsage by remember { mutableStateOf(false) }
-    var showModelSelector by remember(currentConv?.id, currentConv?.acpProvider,
-        currentConv?.paseoProvider, currentConv?.agent ?: newChatAgent) {
-        mutableStateOf(false)
-    }
-    var showAccountsDialog by remember { mutableStateOf(false) }
-    var showLocalTerminalDialog by rememberSaveable { mutableStateOf(false) }
-    var showPaseoWorkspaceDialog by rememberSaveable { mutableStateOf(false) }
-    var showLocalToolsInstallDialog by remember { mutableStateOf(false) }
-    var showLocalServerOutputDialog by remember { mutableStateOf(false) }
-    var showProjectPickerDialog by remember { mutableStateOf(false) }
-    var projectContextWorkspace by remember { mutableStateOf<String?>(null) }
-    var showGitCloneDialog by remember { mutableStateOf(false) }
-    var showWorkspaceFolderBrowserDialog by remember { mutableStateOf(false) }
-    var showCloudProjects by remember { mutableStateOf(false) }
-    var showCloudCreate by remember { mutableStateOf(false) }
-    var showCloudPreview by remember { mutableStateOf(false) }
-    var cloudPreviewInApp by remember { mutableStateOf<Pair<String, Int>?>(null) }
-    var showCloudRunCommand by remember { mutableStateOf(false) }
+    val dialogs = rememberChatScreenDialogState(currentConv = currentConv, newChatAgent = newChatAgent)
     var isInitialGracePeriod by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { delay(3500); isInitialGracePeriod = false }
 
     var paseoTurnBehavior by remember(currentConv?.id) { mutableStateOf("steer") }
-    var paseoDelegateParent by remember { mutableStateOf<String?>(null) }
-    var showRawPayloadDialog by remember(currentConv?.id) { mutableStateOf<String?>(null) }
-    var showSessionStats by remember(currentConv?.id, newChatAgent) { mutableStateOf(false) }
-    var telemetryFocusMessage by remember(currentConv?.id, newChatAgent) { mutableStateOf<ChatMessage?>(null) }
-    LaunchedEffect(showSessionStats, currentConv?.id) {
-        if (showSessionStats && currentConv?.agent == AgentKind.CLAUDE &&
+    LaunchedEffect(dialogs.showSessionStats, currentConv?.id) {
+        if (dialogs.showSessionStats && currentConv?.agent == AgentKind.CLAUDE &&
             currentConv?.paseo != true && currentConv?.acpProvider == null) {
             viewModel.claudeBackend.refreshContextUsage()
         }
     }
-    var nativeChildrenConversation by remember(currentConv?.id) { mutableStateOf<String?>(null) }
-    var nativeLiveChildId by remember(currentConv?.id) { mutableStateOf<String?>(null) }
-    var showCodexGoal by remember(currentConv?.id) { mutableStateOf(false) }
-    var showCodexBackgroundTerminals by remember(currentConv?.id) { mutableStateOf(false) }
-    var showAttachmentSelector by remember(currentConv?.id) { mutableStateOf(false) }
-    var showDshSessionRefDialog by remember(currentConv?.id) { mutableStateOf(false) }
-    var showDshTrajectoryDialog by remember(currentConv?.id) { mutableStateOf(false) }
-    var showDshGoalDialog by remember(currentConv?.id) { mutableStateOf(false) }
-    val dshTrajectory by viewModel.dshBackend.trajectory.collectAsStateWithLifecycle()
-    var attachmentAnchor by remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
-    var showAttachFromFiles by remember(currentConv?.id) { mutableStateOf(false) }
-    var showStopConfirmDialog by remember(currentConv?.id) { mutableStateOf(false) }
     var visibleRunSnapshot by remember(currentConv?.id) { mutableStateOf<ai.antigem.domain.model.AgentRunSnapshot?>(null) }
     var dockedQuestionId by remember(currentConv?.id) { mutableStateOf<String?>(null) }
-    var bottomDockHeight by remember { mutableIntStateOf(0) }
-    var pendingMessageAction by remember(currentConv?.id) { mutableStateOf<PendingMessageAction?>(null) }
-    var restoreSheetFor by remember(currentConv?.id, currentConv?.workspaceUri, currentConv?.agent) {
-        mutableStateOf<Pair<ChatMessage, ai.antigem.data.checkpoint.CheckpointSummary>?>(null)
-    }
     var showModelPopover by remember(currentConv?.id) { mutableStateOf(false) }
     var composerWidthPx by remember { mutableIntStateOf(0) }
-    var activeMarkdownDoc by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var activeFileDetailsPath by remember { mutableStateOf<String?>(null) }
 
     ChatScreenGlobalEffects(
         viewModel = viewModel,
@@ -191,7 +126,7 @@ fun ChatScreen(
         systemCanSend = systemConnectionState.canSend,
         cloudEnabled = cloudEnabled,
         onOpenOpenCodeProviders = {
-            settingsRequest = ChatSettingsRequest(openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS)
+            dialogs.settingsRequest = ChatSettingsRequest(openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS)
         }
     )
 
@@ -203,9 +138,9 @@ fun ChatScreen(
         systemConnectionState = systemConnectionState,
         isInitialGracePeriod = isInitialGracePeriod,
         isVisible = isVisible,
-        onOpenSettings = { settingsRequest = it },
-        onShowClaudeLogin = { showClaudeLogin = true },
-        onResetNativeChildren = { nativeChildrenConversation = null; nativeLiveChildId = null },
+        onOpenSettings = { dialogs.settingsRequest = it },
+        onShowClaudeLogin = { dialogs.showClaudeLogin = true },
+        onResetNativeChildren = { dialogs.nativeChildrenConversation = null; dialogs.nativeLiveChildId = null },
     )
 
     val subagentRoot = currentConv?.takeIf {
@@ -346,8 +281,8 @@ fun ChatScreen(
             viewModel.selectConversation(previousId)
         }
     }
-    BackHandler(enabled = isVisible && showArtifactsDrawer) { showArtifactsDrawer = false }
-    BackHandler(enabled = isVisible && conversationBackStack.isNotEmpty() && !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open && !showArtifactsDrawer) {
+    BackHandler(enabled = isVisible && dialogs.showArtifactsDrawer) { dialogs.showArtifactsDrawer = false }
+    BackHandler(enabled = isVisible && conversationBackStack.isNotEmpty() && !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open && !dialogs.showArtifactsDrawer) {
         navigateBackConversation()
     }
 
@@ -363,66 +298,17 @@ fun ChatScreen(
         saveCurrentScroll = saveCurrentScroll,
         onNavigateToIde = onNavigateToIde,
         onNavigateToFiles = onNavigateToFiles,
-        onPreviewMarkdown = { activeMarkdownDoc = it },
-        onShowFileDetails = { activeFileDetailsPath = it },
+        onPreviewMarkdown = { dialogs.activeMarkdownDoc = it },
+        onShowFileDetails = { dialogs.activeFileDetailsPath = it },
     )
 
-    val handleCodexCommand: (ai.antigem.data.agent.codex.CodexChatBackend.AppCommand) -> Unit = { cmd ->
-        when (cmd) {
-            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MODEL_PICKER -> showModelSelector = true
-            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL -> showCodexGoal = true
-            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.SUBAGENTS -> {
-                nativeLiveChildId = null
-                nativeChildrenConversation = currentConv?.id
-            }
-            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS -> showCodexBackgroundTerminals = true
-            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.SETTINGS ->
-                settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.CODEX)
-            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MCP -> {
-                settingsRequest = ChatSettingsRequest(
-                    codexPage = ai.antigem.ui.codex.CodexSettingsPage.MCP,
-                    codexMcpThreadId = currentConv?.id?.takeIf { mode.isCodex && !it.startsWith("codex-new-") && currentConv?.isCloud != true }
-                )
-            }
-            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.NEW_CHAT -> viewModel.startNewChat(AgentKind.CODEX)
-        }
-    }
-    val handleClaudeCommand: (ai.antigem.data.agent.claude.ClaudeAppCommand) -> Unit = { cmd ->
-        when (cmd) {
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Usage -> showClaudeUsage = true
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Context -> {
-                telemetryFocusMessage = null
-                showSessionStats = true
-            }
-            ai.antigem.data.agent.claude.ClaudeAppCommand.ModelPicker -> showModelSelector = true
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp -> {
-                settingsRequest = ChatSettingsRequest(
-                    claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MCP,
-                    claudeMcpConversation = currentConv?.takeIf { mode.isClaude }
-                )
-            }
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Settings -> statuses.openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.DEFAULTS)
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Permissions -> statuses.openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.PERMISSIONS)
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Plugins -> statuses.openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.PLUGINS)
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Skills -> statuses.openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.SKILLS)
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Memory -> statuses.openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY)
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Account -> statuses.openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT)
-            ai.antigem.data.agent.claude.ClaudeAppCommand.NewChat -> viewModel.startNewChat(AgentKind.CLAUDE)
-            is ai.antigem.data.agent.claude.ClaudeAppCommand.Done -> AppToastHelper.showToast(cmd.message, ChatToastType.INFO)
-        }
-    }
-    val openAgyConfig: (Boolean, ai.antigem.ui.settings.SettingsSection) -> Unit = { useAcp, section ->
-        if (useAcp && currentConv?.sessionId?.isNotBlank() == true && statuses.agyAcpSessionRuntimeId == null) {
-            AppToastHelper.showToast("AGY 会话所属运行环境尚未读取。", ChatToastType.INFO)
-        } else {
-            settingsRequest = ChatSettingsRequest(
-                section = section,
-                agyUseAcp = useAcp,
-                agyConfigRuntimeId = statuses.agyAcpSessionRuntimeId.takeIf { useAcp },
-                agyConfigWorkspace = currentConv?.workspaceUri.takeIf { useAcp },
-            )
-        }
-    }
+    val commands = chatScreenCommandHandlers(
+        viewModel = viewModel,
+        currentConv = currentConv,
+        mode = mode,
+        statuses = statuses,
+        dialogs = dialogs,
+    )
 
     val paseoDraft = currentConv?.id?.startsWith("paseo-draft:") == true
     val boundPaseoWorkspace = paseoWorkspaces.firstOrNull { it.id == currentConv?.paseoWorkspaceId }
@@ -476,36 +362,36 @@ fun ChatScreen(
         backgroundTaskCount = activeRunState.takeIf { it.conversationId == currentConv?.id }?.backgroundTaskCount
     )
     val timelineCallbacks = ChatTimelineCallbacks(
-        handleClaudeCommand = handleClaudeCommand,
-        handleCodexCommand = handleCodexCommand,
-        onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
-        onShowRawPayload = { showRawPayloadDialog = it },
+        handleClaudeCommand = commands.handleClaudeCommand,
+        handleCodexCommand = commands.handleCodexCommand,
+        onOpenLocalServerOutput = { dialogs.showLocalServerOutputDialog = true },
+        onShowRawPayload = { dialogs.showRawPayloadDialog = it },
         onOpenReplyTelemetry = { msg ->
-            telemetryFocusMessage = msg
-            showSessionStats = true
+            dialogs.telemetryFocusMessage = msg
+            dialogs.showSessionStats = true
         },
-        onPendingMessageAction = { pendingMessageAction = it },
-        onRestoreCheckpoint = { restoreSheetFor = it },
-        onOpenArtifactsDrawer = { showArtifactsDrawer = true },
+        onPendingMessageAction = { dialogs.pendingMessageAction = it },
+        onRestoreCheckpoint = { dialogs.restoreSheetFor = it },
+        onOpenArtifactsDrawer = { dialogs.showArtifactsDrawer = true },
         onSetExpandedToolRuns = { expandedToolRuns = it },
         onUserSentMessage = scrollState.onUserSentMessage,
         onResumeFollowTail = scrollState.onResumeFollowTail,
         onPauseFollowTail = scrollState.onPauseFollowTail,
         onOpenBackgroundTasks = when {
             reviewConversationId != null -> { { nativeTerminalsOpen = true } }
-            canOpenCodexSessionActions -> { { showCodexBackgroundTerminals = true } }
+            canOpenCodexSessionActions -> { { dialogs.showCodexBackgroundTerminals = true } }
             else -> null
         },
         onOpenAgyNativeChild = { childId ->
             if (mode.isAcp && !isReadOnlyChat) {
-                nativeLiveChildId = childId
-                nativeChildrenConversation = currentConv?.id
+                dialogs.nativeLiveChildId = childId
+                dialogs.nativeChildrenConversation = currentConv?.id
             }
         },
         onOpenCodexNativeChild = { childId ->
             if (mode.isCodex) {
-                nativeLiveChildId = childId
-                nativeChildrenConversation = currentConv?.id
+                dialogs.nativeLiveChildId = childId
+                dialogs.nativeChildrenConversation = currentConv?.id
             }
         },
         onQuote = { quoted ->
@@ -567,7 +453,7 @@ fun ChatScreen(
         agyNotInstalled = statuses.agyNotInstalled && mode.isAgy,
         activeRunState = activeRunState,
         activeContextState = activeContextState,
-        isAttachmentMenuOpen = showAttachmentSelector,
+        isAttachmentMenuOpen = dialogs.showAttachmentSelector,
         isModelPopoverOpen = showModelPopover,
         showModelQuota = showModelQuota,
         showContextUsage = showContextUsage && !showTopContext,
@@ -575,22 +461,22 @@ fun ChatScreen(
     )
     val composerCallbacks = ChatComposerCallbacks(
         openClaudeSetup = statuses.openClaudeSetup,
-        handleClaudeCommand = handleClaudeCommand,
-        handleCodexCommand = handleCodexCommand,
+        handleClaudeCommand = commands.handleClaudeCommand,
+        handleCodexCommand = commands.handleCodexCommand,
         showToast = { msg, type -> AppToastHelper.showToast(msg, type) },
         onOpenClaudeLogin = statuses.openClaudeChatLogin,
-        onOpenCloudProjects = { showCloudProjects = true },
-        onOpenCloudPreview = { showCloudPreview = true },
-        onOpenCloudRunCommand = { showCloudRunCommand = true },
-        onOpenModelSelector = { showModelSelector = true },
+        onOpenCloudProjects = { dialogs.showCloudProjects = true },
+        onOpenCloudPreview = { dialogs.showCloudPreview = true },
+        onOpenCloudRunCommand = { dialogs.showCloudRunCommand = true },
+        onOpenModelSelector = { dialogs.showModelSelector = true },
         onSetModelPopoverOpen = { showModelPopover = it },
-        onOpenAcpSettings = { settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
+        onOpenAcpSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
         onOpenAttachmentSelector = {
             showModelPopover = false
-            showAttachmentSelector = !showAttachmentSelector
+            dialogs.showAttachmentSelector = !dialogs.showAttachmentSelector
         },
-        onOpenStopConfirm = { showStopConfirmDialog = true },
-        onSetPaseoDelegateParent = { paseoDelegateParent = it },
+        onOpenStopConfirm = { dialogs.showStopConfirmDialog = true },
+        onSetPaseoDelegateParent = { dialogs.paseoDelegateParent = it },
         onSetPaseoFoldOverride = { fold ->
             viewModel.updateChatDisplayPolicy(chatDisplayPolicy.copy(mode = if (fold == false)
                 ai.antigem.domain.model.ChatDisplayMode.DETAILED else ai.antigem.domain.model.ChatDisplayMode.STANDARD))
@@ -599,11 +485,11 @@ fun ChatScreen(
         onSetExpandedToolRuns = { expandedToolRuns = it },
         onUserSentMessage = scrollState.onUserSentMessage,
         onOpenChatTelemetry = {
-            telemetryFocusMessage = null
-            showSessionStats = true
+            dialogs.telemetryFocusMessage = null
+            dialogs.showSessionStats = true
         },
         onOpenTerminal = onNavigateToTerminal,
-        onOpenCodexGoal = { showCodexGoal = true }
+        onOpenCodexGoal = { dialogs.showCodexGoal = true }
     )
 
     val agentStepPending = !statuses.hasChosenAgents && (isLocalToolsInstalled || AuthPreferences.currentRemoteMode)
@@ -628,7 +514,7 @@ fun ChatScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             ModalNavigationDrawer(
                 drawerState = drawerState,
-                gesturesEnabled = isVisible && settingsRequest == null,
+                gesturesEnabled = isVisible && dialogs.settingsRequest == null,
                 drawerContent = {
                     ChatHistoryDrawerHost(
                         viewModel = viewModel,
@@ -641,11 +527,11 @@ fun ChatScreen(
                         conversationError = conversationError,
                         isActivelyRunning = isActivelyRunning,
                         feedItems = feedItems,
-                        onOpenSettings = { settingsRequest = ChatSettingsRequest() },
-                        onOpenPaseoSettings = { settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.PASEO) },
-                        onOpenAccounts = { showAccountsDialog = true },
-                        onOpenProjects = { showProjectPickerDialog = true },
-                        onOpenProjectInstructions = { projectContextWorkspace = it },
+                        onOpenSettings = { dialogs.settingsRequest = ChatSettingsRequest() },
+                        onOpenPaseoSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.PASEO) },
+                        onOpenAccounts = { dialogs.showAccountsDialog = true },
+                        onOpenProjects = { dialogs.showProjectPickerDialog = true },
+                        onOpenProjectInstructions = { dialogs.projectContextWorkspace = it },
                         onNavigateToTerminal = onNavigateToTerminal,
                         onNavigateToFiles = onNavigateToFiles,
                         isAtBottom = scrollState.isAtBottom,
@@ -662,13 +548,13 @@ fun ChatScreen(
                     newChatAgent = newChatAgent,
                     conversationDirectory = conversationDirectory,
                     isActivelyRunning = isActivelyRunning,
-                    showCodexBackgroundTerminals = showCodexBackgroundTerminals,
-                    onDismissCodexBackgroundTerminals = { showCodexBackgroundTerminals = false },
-                    showCodexGoal = showCodexGoal,
-                    onDismissCodexGoal = { showCodexGoal = false },
-                    nativeChildrenConversation = nativeChildrenConversation,
-                    nativeLiveChildId = nativeLiveChildId,
-                    onDismissNativeChildren = { nativeChildrenConversation = null; nativeLiveChildId = null },
+                    showCodexBackgroundTerminals = dialogs.showCodexBackgroundTerminals,
+                    onDismissCodexBackgroundTerminals = { dialogs.showCodexBackgroundTerminals = false },
+                    showCodexGoal = dialogs.showCodexGoal,
+                    onDismissCodexGoal = { dialogs.showCodexGoal = false },
+                    nativeChildrenConversation = dialogs.nativeChildrenConversation,
+                    nativeLiveChildId = dialogs.nativeLiveChildId,
+                    onDismissNativeChildren = { dialogs.nativeChildrenConversation = null; dialogs.nativeLiveChildId = null },
                 )
                 ChatPaseoDialogsHost(
                     paseoBackend = viewModel.paseoBackend,
@@ -677,509 +563,107 @@ fun ChatScreen(
                     paseoDraft = paseoDraft,
                     boundPaseoWorkspace = boundPaseoWorkspace,
                     conversationDirectory = conversationDirectory,
-                    showWorkspaceDialog = showPaseoWorkspaceDialog,
-                    onDismissWorkspaceDialog = { showPaseoWorkspaceDialog = false },
-                    delegateParentId = paseoDelegateParent,
-                    onDismissDelegateDialog = { paseoDelegateParent = null }
+                    showWorkspaceDialog = dialogs.showPaseoWorkspaceDialog,
+                    onDismissWorkspaceDialog = { dialogs.showPaseoWorkspaceDialog = false },
+                    delegateParentId = dialogs.paseoDelegateParent,
+                    onDismissDelegateDialog = { dialogs.paseoDelegateParent = null }
                 )
                 PendingAgyLoginDialogsHost(
                     agyBackend = viewModel.agyBackend,
                     onForwardLoginCallback = { url, cb -> viewModel.forwardLoginCallback(url, cb) }
                 )
-                val overlayHeader = feedItems.isNotEmpty() && (!mode.isPaseo || conversationError.isNullOrBlank())
-                val isGestureSwipeNav = contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE
-                val isDarkTheme = isAppInDarkTheme()
-                val topBarActiveAgent = if (mode.isPaseo) {
-                    ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) ?: newChatAgent
-                } else {
-                    currentConv?.agent ?: newChatAgent
-                }
-                var topCapsuleDragPx by remember { mutableFloatStateOf(0f) }
-                val smoothTopCapsuleDragPx by animateFloatAsState(
-                    targetValue = if (isGestureSwipeNav) topCapsuleDragPx else 0f,
-                    animationSpec = if (topCapsuleDragPx != 0f || AgclioDesign.reducedMotion) {
-                        androidx.compose.animation.core.snap()
-                    } else {
-                        AppMotion.Springs.snappy()
-                    },
-                    label = "chat_viewport_capsule_parallax"
+                ChatScreenScaffold(
+                    viewModel = viewModel,
+                    drawerState = drawerState,
+                    currentConv = currentConv,
+                    conversations = conversations,
+                    messages = messages,
+                    hasFeedItems = feedItems.isNotEmpty(),
+                    mode = mode,
+                    statuses = statuses,
+                    dialogs = dialogs,
+                    scrollState = scrollState,
+                    draftState = draftState,
+                    linkHandlers = linkHandlers,
+                    timelineUiState = timelineUiState,
+                    timelineCallbacks = timelineCallbacks,
+                    composerUiState = composerUiState,
+                    composerCallbacks = composerCallbacks,
+                    paseoDraft = paseoDraft,
+                    boundPaseoWorkspace = boundPaseoWorkspace,
+                    defaultPaseoWorkspace = defaultPaseoWorkspace,
+                    conversationDirectory = conversationDirectory,
+                    usesAppProject = usesAppProject,
+                    cloudEnabled = cloudEnabled,
+                    cloudProjects = cloudProjects,
+                    usedProjects = usedProjects,
+                    systemConnectionState = systemConnectionState,
+                    conversationError = conversationError,
+                    isLocalToolsInstalled = isLocalToolsInstalled,
+                    isReadOnlyChat = isReadOnlyChat,
+                    isActivelyRunning = isActivelyRunning,
+                    isVisible = isVisible,
+                    isTopBarVisible = isTopBarVisible,
+                    contextNavStyle = contextNavStyle,
+                    showTopContext = showTopContext,
+                    capsuleLongPress = capsuleLongPress,
+                    activeContextState = activeContextState,
+                    activeSessionUsage = activeSessionUsage,
+                    activeReportedUsage = activeReportedUsage,
+                    newChatAgent = newChatAgent,
+                    onOpenNativeReview = reviewConversationId?.let { { nativeReviewOpen = true } },
+                    onOpenNativeTerminals = reviewConversationId?.let { { nativeTerminalsOpen = true } },
+                    conversationBackStack = conversationBackStack,
+                    saveCurrentScroll = saveCurrentScroll,
+                    navigateBackConversation = navigateBackConversation,
+                    composerWidthPx = composerWidthPx,
+                    onComposerWidthChanged = { composerWidthPx = it },
+                    onDockedQuestionChanged = { dockedQuestionId = it },
+                    onTurnStatusChanged = { visibleRunSnapshot = it },
                 )
-                val topAmbientGlowColor by animateColorAsState(
-                    targetValue = agentAmbientGlowColor(topBarActiveAgent),
-                    animationSpec = if (AgclioDesign.reducedMotion) androidx.compose.animation.core.snap() else tween(AppMotion.Durations.SLOW),
-                    label = "chat_top_ambient_glow"
-                )
-                val topAmbientGlowGain by animateFloatAsState(
-                    targetValue = agentAmbientGlowGain(topBarActiveAgent),
-                    animationSpec = if (AgclioDesign.reducedMotion) androidx.compose.animation.core.snap() else tween(AppMotion.Durations.SLOW),
-                    label = "chat_top_ambient_glow_gain"
-                )
-                val ambientGlow = if (isGestureSwipeNav) {
-                    rememberDsAmbientGlow(
-                        animate = isVisible && (!overlayHeader || isActivelyRunning),
-                        running = isActivelyRunning
-                    )
-                } else null
-                DsMaterialHost {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background)
-                    ) {
-                        if (ambientGlow != null) {
-                            Canvas(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(320.dp)
-                                    .align(Alignment.TopCenter)
-                            ) {
-                                val cx = size.width * 0.5f + smoothTopCapsuleDragPx * 0.65f
-                                ambientGlow.draw(
-                                    scope = this,
-                                    glowColor = topAmbientGlowColor,
-                                    lumaGain = topAmbientGlowGain,
-                                    isDarkTheme = isDarkTheme,
-                                    cx = cx,
-                                    glowHeightPx = size.height
-                                )
-                            }
-                        }
-                    Scaffold(
-                        snackbarHost = {},
-                        topBar = {
-                            if (isTopBarVisible) {
-                                Box {
-                                    Box(Modifier.matchParentSize().dsTopEdgeMaterial(
-                                        base = if (isGestureSwipeNav && !overlayHeader) Color.Transparent else MaterialTheme.colorScheme.background,
-                                        backdrop = isVisible && overlayHeader
-                                    ))
-                                    if (ambientGlow != null && overlayHeader) {
-                                        Canvas(
-                                            Modifier.matchParentSize()
-                                        ) {
-                                            val cx = size.width * 0.5f + smoothTopCapsuleDragPx * 0.65f
-                                            ambientGlow.draw(
-                                                scope = this,
-                                                glowColor = topAmbientGlowColor,
-                                                lumaGain = topAmbientGlowGain,
-                                                isDarkTheme = isDarkTheme,
-                                                cx = cx,
-                                                glowHeightPx = 320.dp.toPx(),
-                                                fadeHeaderEdge = true
-                                            )
-                                        }
-                                    }
-                                    ChatTopBar(
-                                        viewModel = viewModel,
-                                        drawerState = drawerState,
-                                        currentConv = currentConv,
-                                        conversations = conversations,
-                                        messages = messages,
-                                        isPaseoChat = mode.isPaseo,
-                                        paseoDraft = paseoDraft,
-                                        boundPaseoWorkspace = boundPaseoWorkspace,
-                                        defaultPaseoWorkspace = defaultPaseoWorkspace,
-                                        conversationDirectory = conversationDirectory,
-                                        usesAppProject = usesAppProject,
-                                        cloudProjects = cloudProjects,
-                                        agentEntries = statuses.agentEntries,
-                                        systemConnectionState = systemConnectionState,
-                                        isLocalToolsInstalled = isLocalToolsInstalled,
-                                        onSaveCurrentScroll = saveCurrentScroll,
-                                        conversationBackStack = conversationBackStack,
-                                        onClearConversationBackStack = { conversationBackStack.clear() },
-                                        onNavigateBackConversation = navigateBackConversation,
-                                        onOpenProjectPicker = { showProjectPickerDialog = true },
-                                        onOpenPaseoWorkspaceDialog = { showPaseoWorkspaceDialog = true },
-                                        onOpenChatTelemetry = {
-                                            telemetryFocusMessage = null
-                                            showSessionStats = true
-                                        },
-                                        sessionStatsOpen = showSessionStats,
-                                        onDismissSessionStats = {
-                                            showSessionStats = false
-                                            telemetryFocusMessage = null
-                                        },
-                                        focusTelemetryMessage = telemetryFocusMessage,
-                                        onViewRawPayload = { showRawPayloadDialog = it },
-                                        showTopContext = showTopContext,
-                                        longPressOpensModel = capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL && !isReadOnlyChat,
-                                        onOpenModelPicker = { showModelSelector = true },
-                                        contextState = activeContextState,
-                                        sessionUsage = activeSessionUsage,
-                                        reportedUsage = activeReportedUsage,
-                                        onOpenNativeReview = reviewConversationId?.let { { nativeReviewOpen = true } },
-                                        onOpenNativeTerminals = reviewConversationId?.let { { nativeTerminalsOpen = true } },
-                                        onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
-                                        enabledAgents = statuses.enabledAgents,
-                                        newChatAgent = newChatAgent,
-                                        onPickAgent = viewModel::setNewChatAgent,
-                                        onOpenAcpSettings = { settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
-                                        onCapsuleDragOffsetChange = { topCapsuleDragPx = it }
-                                    )
-                                }
-                            }
-                        },
-                        containerColor = Color.Transparent,
-                        contentWindowInsets = WindowInsets.statusBars
-                    ) { paddingValues ->
-                        val layoutDirection = LocalLayoutDirection.current
-                        val hasPaseoError = mode.isPaseo && !conversationError.isNullOrBlank()
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(
-                                    start = paddingValues.calculateStartPadding(layoutDirection),
-                                    end = paddingValues.calculateEndPadding(layoutDirection),
-                                    top = if (hasPaseoError) paddingValues.calculateTopPadding() else 0.dp,
-                                    bottom = paddingValues.calculateBottomPadding()
-                                )
-                        ) {
-                            if (mode.isPaseo && !conversationError.isNullOrBlank()) {
-                                Text(conversationError.orEmpty(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                            }
-                            val overlayPadding = with(density) { bottomDockHeight.toDp() }
-                            val capsuleDragFraction = (abs(smoothTopCapsuleDragPx) / with(density) { 84.dp.toPx() }).coerceIn(0f, 1f)
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                            ) {
-                                ChatTimeline(
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .graphicsLayer {
-                                            if (smoothTopCapsuleDragPx != 0f) {
-                                                translationX = smoothTopCapsuleDragPx * 0.42f
-                                                alpha = 1f - capsuleDragFraction * 0.22f
-                                                val s = 1f - capsuleDragFraction * 0.015f
-                                                scaleX = s
-                                                scaleY = s
-                                            }
-                                        }
-                                        .dsMaterialSource(isVisible),
-                                    viewModel = viewModel,
-                                    listState = scrollState.listState,
-                                    emptyScrollState = scrollState.emptyScrollState,
-                                    inputState = draftState.inputState,
-                                    state = timelineUiState,
-                                    callbacks = timelineCallbacks,
-                                    bottomOverlayPadding = overlayPadding,
-                                    topOverlayPadding = if (hasPaseoError) 0.dp else paddingValues.calculateTopPadding()
-                                )
-                                Column(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .onSizeChanged { bottomDockHeight = it.height }
-                                        .navigationBarsPadding()
-                                        .imePadding()
-                                ) {
-                                    ChatComposerArea(
-                                        viewModel = viewModel,
-                                        inputState = draftState.inputState,
-                                        chatInputFocusRequester = scrollState.chatInputFocusRequester,
-                                        fileLinkHandler = linkHandlers.fileLinkHandler,
-                                        state = composerUiState,
-                                        callbacks = composerCallbacks,
-                                        composerWidthPx = composerWidthPx,
-                                        onComposerWidthChanged = { composerWidthPx = it },
-                                        onAttachmentAnchorChanged = { attachmentAnchor = it },
-                                        onDockedQuestionChanged = { dockedQuestionId = it },
-                                        onTurnStatusChanged = { visibleRunSnapshot = it },
-                                        workspacePicker = { close ->
-                                            ChatWorkspacePicker(
-                                                viewModel, currentConv, conversations, mode.isAgy, mode.isPaseo, cloudEnabled,
-                                                cloudProjects, usedProjects, close,
-                                                onOpenWorkspaceFolderBrowser = { showWorkspaceFolderBrowserDialog = true },
-                                                onOpenGitClone = { showGitCloneDialog = true },
-                                                onOpenCloudCreate = { showCloudCreate = true },
-                                                onOpenCloudProjects = { showCloudProjects = true },
-                                                onOpenProjectInstructions = { projectContextWorkspace = it },
-                                                inline = true
-                                            )
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    }
-                }
             }
 
-            ChatCloudDialogsHost(
-                currentConv = currentConv,
-                messages = messages,
-                showCloudProjects = showCloudProjects,
-                showCloudCreate = showCloudCreate,
-                onDismissCloudProjects = { showCloudProjects = false; showCloudCreate = false },
-                onStartChatInCloudProject = viewModel::startCloudChat,
-                showCloudPreview = showCloudPreview,
-                onDismissCloudPreview = { showCloudPreview = false },
-                cloudPreviewInApp = cloudPreviewInApp,
-                onOpenCloudPreviewInApp = { cloudPreviewInApp = it },
-                onDismissCloudPreviewInApp = { cloudPreviewInApp = null },
-                showCloudRunCommand = showCloudRunCommand,
-                onDismissCloudRunCommand = { showCloudRunCommand = false },
-                onRunCloudCommand = { cmd ->
-                    viewModel.sendMessage(ai.antigem.ui.cloud.cloudRunCommandPrompt(cmd))
-                    scrollState.onUserSentMessage()
-                }
-            )
-            projectContextWorkspace?.let { workspace ->
-                ai.antigem.ui.settings.ProjectContextSheet(
-                    workspace = workspace,
-                    onDismiss = { projectContextWorkspace = null }
-                )
-            }
-            CompositionLocalProvider(
-                ai.antigem.ui.components.LocalChatComposerWidth provides
-                    composerWidthPx.takeIf { it > 0 }?.let { with(density) { it.toDp() } }
-            ) {
-                ChatModelSheetsHost(
-                    currentConv = currentConv,
-                    routedControls = backendControls,
-                    isClaudeChat = mode.isClaude,
-                    isCodexChat = mode.isCodex,
-                    isOpenCodeChat = mode.isOpenCode,
-                    isDshChat = mode.isDsh,
-                    isPaseoChat = mode.isPaseo,
-                    claudeBackend = viewModel.claudeBackend,
-                    claudeAccount = viewModel.claudeAccount,
-                    codexBackend = viewModel.codexBackend,
-                    openCodeBackend = viewModel.openCodeBackend,
-                    dshBackend = viewModel.dshBackend,
-                    paseoBackend = viewModel.paseoBackend,
-                    selectedModelId = selectedModelId,
-                    enabledModels = enabledModels,
-                    quotas = quotas,
-                    quotaSummary = quotaSummary,
-                    isRefreshingModels = isRefreshingModels,
-                    showModelSelector = showModelSelector,
-                    onRefreshQuotas = { viewModel.refreshQuotas(force = true, showToastFeedback = false) },
-                    onSelectModel = viewModel::selectModelForConversation,
-                    onReconnectControls = viewModel::reconnectChatControls,
-                    onOpenCodexSettings = { settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.CODEX) },
-                    onOpenOpenCodeProviders = { settingsRequest = ChatSettingsRequest(openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS) },
-                    onOpenDshSettings = {
-                        settingsRequest = ChatSettingsRequest(
-                            section = ai.antigem.ui.settings.SettingsSection.DSH_PAGE,
-                            dshPage = ai.antigem.ui.dsh.DshSettingsPage.ACCOUNT
-                        )
-                    },
-                    onOpenPaseoSettings = { settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.PASEO) },
-                    onDismissModelSelector = { showModelSelector = false }
-                )
-            }
-            ChatSettingsOverlay(
-                request = settingsRequest,
-                isVisible = isVisible,
+            ChatScreenDialogsHost(
                 viewModel = viewModel,
-                statuses = statuses,
-                onInstallLocalTools = { showLocalToolsInstallDialog = true },
-                onNavigateToTerminal = onNavigateToTerminal,
-                onDismiss = { settingsRequest = null },
-            )
-            ChatClaudeDialogsHost(
-                claudeAccount = viewModel.claudeAccount,
-                claudeBackend = viewModel.claudeBackend,
-                showLogin = showClaudeLogin,
-                onDismissLogin = { showClaudeLogin = false },
-                showUsage = showClaudeUsage,
-                onDismissUsage = { showClaudeUsage = false }
-            )
-            if (agentStepPending) {
-                ai.antigem.ui.agents.AgentChoiceDialog(step = 1, total = if (launcherStepPending) 2 else 1) { viewModel.applyAgents(it) }
-            }
-            if (statuses.isApplyingAgents) {
-                ai.antigem.ui.agents.AgentsApplyingDialog()
-            }
-            ChatAccountsDialogHost(
-                visible = showAccountsDialog,
-                viewModel = viewModel,
-                statuses = statuses,
                 drawerState = drawerState,
-                onOpenSettings = { settingsRequest = it },
-                onDismiss = { showAccountsDialog = false },
-            )
-            ChatCheckpointAndActionDialogsHost(
-                viewModel = viewModel,
-                currentConv = currentConv,
-                mode = mode,
-                isReadOnlyChat = isReadOnlyChat,
-                isActivelyRunning = isActivelyRunning,
-                newChatEmpty = messages.isEmpty(),
-                messageCheckpoints = messageCheckpoints,
-                restoreSheetFor = restoreSheetFor,
-                onSetRestoreSheetFor = { restoreSheetFor = it },
-                pendingMessageAction = pendingMessageAction,
-                onClearPendingMessageAction = { pendingMessageAction = null },
-                inputState = draftState.inputState,
-                onUserSentMessage = scrollState.onUserSentMessage,
-            )
-            ChatUtilityDialogsHost(
-                viewModel = viewModel,
                 currentConv = currentConv,
                 conversations = conversations,
                 messages = messages,
                 artifacts = artifacts,
-                isAgyChat = mode.isAgy,
-                isPaseoChat = mode.isPaseo,
-                hasChosenAgents = statuses.hasChosenAgents,
+                mode = mode,
+                statuses = statuses,
+                dialogs = dialogs,
+                commands = commands,
+                draftState = draftState,
+                scrollState = scrollState,
+                linkHandlers = linkHandlers,
+                attachmentActions = attachmentActions,
+                backendControls = backendControls,
+                selectedModelId = selectedModelId,
+                enabledModels = enabledModels,
+                quotas = quotas,
+                quotaSummary = quotaSummary,
+                isRefreshingModels = isRefreshingModels,
+                isVisible = isVisible,
+                isReadOnlyChat = isReadOnlyChat,
+                isActivelyRunning = isActivelyRunning,
+                paseoConnected = paseoConnected,
+                shouldFoldTools = shouldFoldTools,
+                chatDisplayPolicy = chatDisplayPolicy,
+                onClearExpandedToolRuns = { expandedToolRuns = emptySet() },
+                canOpenCodexSessionActions = canOpenCodexSessionActions,
                 cloudEnabled = cloudEnabled,
                 cloudProjects = cloudProjects,
                 usedProjects = usedProjects,
-                showStopConfirmDialog = showStopConfirmDialog,
-                onDismissStopConfirm = { showStopConfirmDialog = false },
-                showLocalTerminalDialog = showLocalTerminalDialog,
-                onDismissLocalTerminal = { showLocalTerminalDialog = false },
-                showLocalServerOutputDialog = showLocalServerOutputDialog,
-                onDismissLocalServerOutput = { showLocalServerOutputDialog = false },
-                showLocalToolsInstallDialog = showLocalToolsInstallDialog,
-                onDismissLocalToolsInstall = { showLocalToolsInstallDialog = false },
-                showRawPayloadDialog = showRawPayloadDialog,
-                onDismissRawPayload = { showRawPayloadDialog = null },
-                showAttachmentSelector = showAttachmentSelector,
-                attachmentAnchor = attachmentAnchor,
-                onDismissAttachmentSelector = { showAttachmentSelector = false },
-                onOpenSkills = {
-                    val draft = draftState.inputState.text.toString()
-                    if (findSlashTrigger(draft) == null) {
-                        val separator = if (draft.isEmpty() || draft.last().isWhitespace()) "" else " "
-                        draftState.inputState.setTextAndPlaceCursorAtEnd("$draft$separator/")
-                    }
-                    runCatching { scrollState.chatInputFocusRequester.requestFocus() }
-                },
-                onOpenMcp = when {
-                    isReadOnlyChat || mode.isPaseo -> null
-                    mode.isClaude -> { { handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp) } }
-                    mode.isCodex -> { { handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MCP) } }
-                    mode.isOpenCode -> { {
-                        settingsRequest = ChatSettingsRequest(
-                            openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.MCP,
-                            openCodeMcpConversation = currentConv
-                        )
-                    } }
-                    mode.isDsh -> { {
-                        settingsRequest = ChatSettingsRequest(
-                            dshPage = ai.antigem.ui.dsh.DshSettingsPage.MCP
-                        )
-                    } }
-                    mode.isAgy || (statuses.isAgyAcpChat && !AuthPreferences.currentRemoteMode) -> { {
-                        openAgyConfig(statuses.isAgyAcpChat, ai.antigem.ui.settings.SettingsSection.MCP)
-                    } }
-                    else -> null
-                },
-                onOpenNativeCli = null,
-                onOpenNativeChildren = if (!isReadOnlyChat && currentConv?.sessionId?.isNotBlank() == true &&
-                    currentConv?.isCloud != true && (mode.isCodex || mode.isAcp)) {
-                    { nativeLiveChildId = null; nativeChildrenConversation = currentConv?.id }
-                } else null,
-                allowCodexPersistentMode = canOpenCodexSessionActions,
-                onOpenCodexGoal = if (canOpenCodexSessionActions) {
-                    { handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL) }
-                } else null,
-                onOpenCodexBackgroundTerminals = if (canOpenCodexSessionActions) {
-                    { handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS) }
-                } else null,
-                paseoFoldLabel = if (mode.isPaseo && messages.isNotEmpty()) {
-                    stringResource(if (shouldFoldTools) R.string.paseo_composer_show_steps else R.string.paseo_composer_fold_steps)
-                } else null,
-                onTogglePaseoFold = if (mode.isPaseo && messages.isNotEmpty()) {
-                    {
-                        viewModel.updateChatDisplayPolicy(chatDisplayPolicy.copy(mode = if (!shouldFoldTools)
-                            ai.antigem.domain.model.ChatDisplayMode.STANDARD else ai.antigem.domain.model.ChatDisplayMode.DETAILED))
-                        expandedToolRuns = emptySet()
-                    }
-                } else null,
-                onDelegatePaseoTask = currentConv?.id?.takeIf {
-                    mode.isPaseo && paseoConnected && !it.startsWith("paseo-draft:")
-                }?.let { delegateId ->
-                    { paseoDelegateParent = delegateId }
-                },
-                onOpenDshSessionRef = if (!isReadOnlyChat && (!AuthPreferences.isRemoteEndpoint() || mode.isDsh)) {
-                    { showDshSessionRefDialog = true }
-                } else null,
-                onOpenDshTrajectory = if (mode.isDsh && !isReadOnlyChat && !dshTrajectory.isEmpty) {
-                    { showDshTrajectoryDialog = true }
-                } else null,
-                onOpenDshGoal = if (mode.isDsh && !isReadOnlyChat) {
-                    { showDshGoalDialog = true }
-                } else null,
-                showAttachFromFiles = showAttachFromFiles,
-                onOpenAttachFromFiles = { showAttachFromFiles = true },
-                onDismissAttachFromFiles = { showAttachFromFiles = false },
-                showProjectPickerDialog = showProjectPickerDialog,
-                onDismissProjectPicker = { showProjectPickerDialog = false },
-                onOpenProjectInstructions = { projectContextWorkspace = it },
-                showGitCloneDialog = showGitCloneDialog,
-                onOpenGitClone = { showGitCloneDialog = true },
-                onDismissGitClone = { showGitCloneDialog = false },
-                showWorkspaceFolderBrowserDialog = showWorkspaceFolderBrowserDialog,
-                onOpenWorkspaceFolderBrowser = { showWorkspaceFolderBrowserDialog = true },
-                onDismissWorkspaceFolderBrowser = { showWorkspaceFolderBrowserDialog = false },
-                showArtifactsDrawer = showArtifactsDrawer,
-                onDismissArtifactsDrawer = { showArtifactsDrawer = false },
-                activeFileDetailsPath = activeFileDetailsPath,
-                onDismissFileDetails = { activeFileDetailsPath = null },
-                activeMarkdownDoc = activeMarkdownDoc,
-                onOpenMarkdownDoc = { activeMarkdownDoc = it },
-                onDismissMarkdownDoc = { activeMarkdownDoc = null },
-                onOpenCloudProjects = { showCloudProjects = true },
-                onOpenCloudCreate = { showCloudCreate = true },
-                fileLinkOpener = linkHandlers.fileLinkOpener,
-                onTakePhotoClick = attachmentActions.onTakePhotoClick,
-                photoPickerLauncher = attachmentActions.pickerLauncher,
-                filePickerLauncher = attachmentActions.pickerLauncher,
+                messageCheckpoints = messageCheckpoints,
+                composerWidthPx = composerWidthPx,
                 agentStepPending = agentStepPending,
                 launcherStepPending = launcherStepPending,
                 setupSteps = setupSteps,
                 onNavigateToIde = onNavigateToIde,
                 onNavigateToTerminal = onNavigateToTerminal,
-                onNavigateToFiles = onNavigateToFiles
+                onNavigateToFiles = onNavigateToFiles,
             )
-            if (showDshSessionRefDialog && !isReadOnlyChat) {
-                UnifiedThreadReferenceDialog(
-                    dshBackend = if (mode.isDsh) viewModel.dshBackend else null,
-                    currentConversationId = currentConv?.id,
-                    onSelectDshNativeMention = { mention ->
-                        showDshSessionRefDialog = false
-                        draftState.inputState.edit {
-                            val prefix = if (length > 0 && !asCharSequence().endsWith(" ")) " " else ""
-                            append("$prefix$mention ")
-                        }
-                    },
-                    onAttachUnifiedThread = { thread ->
-                        showDshSessionRefDialog = false
-                        scope.launch {
-                            viewModel.attachThreadReference(
-                                threadId = thread.id,
-                                title = thread.title,
-                                sourceAgent = thread.primaryAgent,
-                            ).onSuccess {
-                                AppToastHelper.showToast("已附加历史对话引用：${thread.title.ifBlank { "历史对话" }}", ChatToastType.SUCCESS)
-                            }.onFailure { err ->
-                                AppToastHelper.showToast(err.message ?: "无法引用该历史对话。", ChatToastType.ERROR)
-                            }
-                        }
-                    },
-                    onDismiss = { showDshSessionRefDialog = false },
-                )
-            }
-            if (showDshTrajectoryDialog && mode.isDsh) {
-                ai.antigem.ui.dsh.DshTrajectoryDialog(
-                    snapshot = dshTrajectory,
-                    onDismiss = { showDshTrajectoryDialog = false }
-                )
-            }
-            if (showDshGoalDialog && mode.isDsh && !isReadOnlyChat) {
-                ai.antigem.ui.dsh.DshGoalDialog(
-                    backend = viewModel.dshBackend,
-                    onDismiss = { showDshGoalDialog = false }
-                )
-            }
         }
     }
 } // End of fun ChatScreen
