@@ -45,9 +45,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
@@ -485,9 +486,9 @@ private fun DsTopBarLayout(
 }
 
 /**
- * 2D canvas soft shadow drawn behind floating popovers.
- * Unlike 3D RenderNode [Modifier.shadow], this renders inside offscreen alpha/scale layers
- * so popup shadows fade and scale smoothly from frame 1 instead of popping in at alpha == 1f.
+ * Zero-blur vector drop shadow bound directly to the popover's draw layer.
+ * Uses two lightweight stacked rounded rects with no BlurMaskFilter and no clipOutPath,
+ * eliminating offscreen Skia blur passes during 120Hz expand, drag, and fade animations.
  */
 private fun Modifier.dsSoftPopoverShadow(
     elevation: Dp,
@@ -501,37 +502,31 @@ private fun Modifier.dsSoftPopoverShadow(
     if (elevationPx <= 0f || clampedScale <= 0.001f || size.width <= 0f || size.height <= 0f) {
         onDrawBehind {}
     } else {
-        val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
-        val keyBlur = (elevationPx * 0.62f).coerceAtLeast(1f)
-        val keyOffsetY = elevationPx * 0.25f
-        val ambientBlur = (elevationPx * 0.30f).coerceAtLeast(1f)
-        val ambientOffsetY = elevationPx * 0.06f
-        val clipPath = android.graphics.Path().apply {
-            addRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, android.graphics.Path.Direction.CW)
-        }
-        val keyPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.FILL
-            color = Color.Black.copy(alpha = (if (isDark) 0.36f else 0.12f) * clampedScale).toArgb()
-            maskFilter = android.graphics.BlurMaskFilter(keyBlur, android.graphics.BlurMaskFilter.Blur.NORMAL)
-        }
-        val ambientPaint = if (dualPass) {
-            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                style = android.graphics.Paint.Style.FILL
-                color = Color.Black.copy(alpha = (if (isDark) 0.20f else 0.06f) * clampedScale).toArgb()
-                maskFilter = android.graphics.BlurMaskFilter(ambientBlur, android.graphics.BlurMaskFilter.Blur.NORMAL)
-            }
-        } else null
+        val strength = (elevation / 16.dp).coerceIn(0.4f, 1f)
+        val radiusPx = cornerRadius.toPx().coerceIn(0f, minOf(size.width, size.height) / 2f)
+        val nearSpreadX = 0.5.dp.toPx() * strength
+        val nearOffsetY = 1.5.dp.toPx() * strength
+        val nearColor = Color.Black.copy(alpha = (if (isDark) 0.16f else 0.065f) * clampedScale)
+        val nearRadius = CornerRadius(radiusPx + nearSpreadX * 0.5f)
+        val farSpreadX = 1.5.dp.toPx() * strength
+        val farOffsetY = 3.5.dp.toPx() * strength
+        val farColor = Color.Black.copy(alpha = (if (isDark) 0.09f else 0.032f) * clampedScale)
+        val farRadius = CornerRadius(radiusPx + farSpreadX * 0.5f)
         onDrawBehind {
-            drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                native.save()
-                native.clipOutPath(clipPath)
-                native.drawRoundRect(0f, keyOffsetY, size.width, size.height + keyOffsetY, radiusPx, radiusPx, keyPaint)
-                if (ambientPaint != null) {
-                    native.drawRoundRect(0f, ambientOffsetY, size.width, size.height + ambientOffsetY, radiusPx, radiusPx, ambientPaint)
-                }
-                native.restore()
+            if (dualPass) {
+                drawRoundRect(
+                    color = farColor,
+                    topLeft = Offset(-farSpreadX, farOffsetY),
+                    size = Size(size.width + farSpreadX * 2f, size.height),
+                    cornerRadius = farRadius
+                )
             }
+            drawRoundRect(
+                color = nearColor,
+                topLeft = Offset(-nearSpreadX, nearOffsetY),
+                size = Size(size.width + nearSpreadX * 2f, size.height),
+                cornerRadius = nearRadius
+            )
         }
     }
 }
@@ -577,7 +572,19 @@ fun DsFloatingPopover(
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             AgclioDesign.borders.hairline,
-            MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f)
+            Brush.verticalGradient(
+                colors = if (isDark) {
+                    listOf(
+                        Color.White.copy(alpha = 0.16f),
+                        Color.White.copy(alpha = 0.07f)
+                    )
+                } else {
+                    listOf(
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.13f)
+                    )
+                }
+            )
         ),
         shadowElevation = 0.dp,
         tonalElevation = 0.dp
