@@ -14,7 +14,15 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -158,6 +166,7 @@ fun ChatInputBar(
     onQuickModelDragMove: ((Offset) -> Unit)? = null,
     onQuickModelDragEnd: ((Boolean) -> Unit)? = null,
     separateWorkspace: Boolean = false,
+    workspaceCapsuleVisible: Boolean = true,
     workspaceStatus: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -198,12 +207,36 @@ fun ChatInputBar(
             )
 
             if (separateWorkspace && workspaceAction != null) {
+                val reducedMotion = AgclioDesign.reducedMotion
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 32.dp)
+                        .padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Box(Modifier.weight(1f, fill = false), contentAlignment = Alignment.CenterStart) { workspaceAction() }
+                    Box(Modifier.weight(1f, fill = false), contentAlignment = Alignment.CenterStart) {
+                        AnimatedVisibility(
+                            visible = workspaceCapsuleVisible,
+                            enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
+                                scaleIn(
+                                    initialScale = 0.84f,
+                                    transformOrigin = TransformOrigin(0f, 1f),
+                                    animationSpec = AppMotion.Springs.snappy(reducedMotion)
+                                ) +
+                                slideInVertically(animationSpec = AppMotion.Springs.snappy(reducedMotion)) { it / 3 },
+                            exit = fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
+                                scaleOut(
+                                    targetScale = 0.84f,
+                                    transformOrigin = TransformOrigin(0f, 1f),
+                                    animationSpec = AppMotion.Springs.snappy(reducedMotion)
+                                ) +
+                                slideOutVertically(animationSpec = AppMotion.Springs.snappy(reducedMotion)) { it / 3 }
+                        ) {
+                            workspaceAction()
+                        }
+                    }
                     workspaceStatus?.let { status ->
                         Spacer(Modifier.width(8.dp))
                         status()

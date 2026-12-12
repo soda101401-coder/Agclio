@@ -24,6 +24,8 @@ import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.FileLinkHandler
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -148,6 +150,7 @@ internal fun ChatComposerArea(
     onAttachmentAnchorChanged: (IntRect) -> Unit,
     onTurnStatusChanged: (AgentRunSnapshot?) -> Unit,
     onDockedQuestionChanged: (String?) -> Unit,
+    workspaceCapsuleVisible: Boolean = true,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
@@ -356,6 +359,7 @@ internal fun ChatComposerArea(
         quota = if (state.showModelQuota) state.currentQuota else null,
         showModelSelector = true,
         separateWorkspace = separateWorkspace,
+        workspaceCapsuleVisible = workspaceCapsuleVisible || workspaceExpanded || WindowInsets.isImeVisible || !availability.isOnline || !availability.isAuth,
         workspaceStatus = if (state.currentConv != null) {
             val convId = state.currentConv.id
             val latestPlan = remember(state.messages) { activeSessionPlan(state.messages) }

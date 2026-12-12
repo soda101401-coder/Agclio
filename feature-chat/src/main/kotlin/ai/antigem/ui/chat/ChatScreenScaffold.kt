@@ -260,6 +260,7 @@ internal fun ChatScreenScaffold(
                                     onAttachmentAnchorChanged = { dialogs.attachmentAnchor = it },
                                     onDockedQuestionChanged = onDockedQuestionChanged,
                                     onTurnStatusChanged = onTurnStatusChanged,
+                                    workspaceCapsuleVisible = scrollState.showWorkspaceCapsule,
                                     workspacePicker = { close ->
                                         ChatWorkspacePicker(
                                             viewModel, currentConv, conversations, mode.isAgy, mode.isPaseo, cloudEnabled,

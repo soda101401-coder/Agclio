@@ -683,11 +683,27 @@ internal fun ChatTimeline(
 
                     androidx.compose.animation.AnimatedVisibility(
                         visible = isVisible,
-                        enter = AppMotion.Transitions.modalEnter(reducedMotion),
-                        exit = AppMotion.Transitions.modalExit(reducedMotion),
+                        enter = androidx.compose.animation.fadeIn(
+                            AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)
+                        ) + androidx.compose.animation.scaleIn(
+                            initialScale = 0.78f,
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f),
+                            animationSpec = AppMotion.Springs.snappy(reducedMotion)
+                        ) + androidx.compose.animation.slideInVertically(
+                            animationSpec = AppMotion.Springs.snappy(reducedMotion)
+                        ) { it / 2 },
+                        exit = androidx.compose.animation.fadeOut(
+                            AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)
+                        ) + androidx.compose.animation.scaleOut(
+                            targetScale = 0.78f,
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f),
+                            animationSpec = AppMotion.Springs.snappy(reducedMotion)
+                        ) + androidx.compose.animation.slideOutVertically(
+                            animationSpec = AppMotion.Springs.snappy(reducedMotion)
+                        ) { it / 2 },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 12.dp + bottomOverlayPadding)
+                            .padding(bottom = 24.dp + bottomOverlayPadding)
                     ) {
                         ai.antigem.ui.designsystem.DsCircleIconButton(
                             icon = DsRoundedIcons.ArrowDown,
