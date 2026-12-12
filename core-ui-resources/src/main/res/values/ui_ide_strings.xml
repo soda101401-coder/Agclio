@@ -158,4 +158,8 @@
     <string name="ide_screen_no_matches">No matches</string>
     <string name="unified_diff_viewer_staged">Staged</string>
     <string name="unified_diff_viewer_commit">Commit %1$s</string>
+    <string name="unified_diff_viewer_pull_next">Pull for next file</string>
+    <string name="unified_diff_viewer_release_next">Release for next file</string>
+    <string name="unified_diff_viewer_pull_named">Pull for %1$s</string>
+    <string name="unified_diff_viewer_release_named">Release for %1$s</string>
 </resources>

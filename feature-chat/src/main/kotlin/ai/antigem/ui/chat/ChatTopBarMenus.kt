@@ -347,7 +347,7 @@ internal fun ChatTopBarSessionStatsSheet(
                         {
                             Spacer(Modifier.height(6.dp))
                             ai.antigem.ui.designsystem.DsButton(
-                                text = if (contextState.isCompacting) "正在压缩上下文…" else "压缩上下文 (/compact)",
+                                text = if (contextState.isCompacting) stringResource(R.string.agclio_context_compacting) else stringResource(R.string.agclio_context_compact_action),
                                 kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY,
                                 enabled = !contextState.isCompacting,
                                 size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
@@ -708,7 +708,7 @@ internal fun TopBarContextHudPopover(
                     else -> MaterialTheme.colorScheme.primary
                 }
                 val summaryText = when {
-                    contextState.isCompacting -> "正在压缩上下文…"
+                    contextState.isCompacting -> stringResource(R.string.agclio_context_compacting)
                     used != null && max != null && fraction != null ->
                         "${formatHudTokens(used)} / ${formatHudTokens(max)} (${(fraction * 100f).toInt()}%)"
                     used != null -> formatHudTokens(used)
@@ -750,7 +750,7 @@ internal fun TopBarContextHudPopover(
         )
         if (canCompactContext) {
             DsActionItem(
-                text = { Text(if (contextState.isCompacting) "正在压缩上下文…" else "压缩上下文 (/compact)") },
+                text = { Text(if (contextState.isCompacting) stringResource(R.string.agclio_context_compacting) else stringResource(R.string.agclio_context_compact_action)) },
                 enabled = interactive && !contextState.isCompacting,
                 onClick = { closeWithAction(onCompactContext) },
                 leadingIcon = {

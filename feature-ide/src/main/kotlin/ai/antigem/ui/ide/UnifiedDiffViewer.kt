@@ -230,8 +230,10 @@ fun UnifiedDiffViewer(
             DsOverscrollActionContainer(
                 edge = DsOverscrollActionEdge.Bottom,
                 enabled = onNextFile != null,
-                idleLabel = nextFileLabel?.let { "Pull for $it" } ?: "Pull for next file",
-                armedLabel = nextFileLabel?.let { "Release for $it" } ?: "Release for next file",
+                idleLabel = if (nextFileLabel != null) stringResource(R.string.unified_diff_viewer_pull_named, nextFileLabel)
+                else stringResource(R.string.unified_diff_viewer_pull_next),
+                armedLabel = if (nextFileLabel != null) stringResource(R.string.unified_diff_viewer_release_named, nextFileLabel)
+                else stringResource(R.string.unified_diff_viewer_release_next),
                 icon = DsRoundedIcons.ArrowDown,
                 onTrigger = { onNextFile?.invoke() },
                 modifier = Modifier.fillMaxSize()

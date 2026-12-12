@@ -158,4 +158,8 @@
     <string name="ide_screen_no_matches">无匹配项</string>
     <string name="unified_diff_viewer_staged">已暂存</string>
     <string name="unified_diff_viewer_commit">提交 %1$s</string>
+    <string name="unified_diff_viewer_pull_next">上拉切换到下一个文件</string>
+    <string name="unified_diff_viewer_release_next">松手切换到下一个文件</string>
+    <string name="unified_diff_viewer_pull_named">上拉切换到 %1$s</string>
+    <string name="unified_diff_viewer_release_named">松手切换到 %1$s</string>
 </resources>
