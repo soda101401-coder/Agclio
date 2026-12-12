@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -127,7 +130,8 @@ fun PlanProgressCard(
     modifier: Modifier = Modifier,
     initiallyExpanded: Boolean = false,
     animateProgress: Boolean = true,
-    showStatusCounts: Boolean = false
+    showStatusCounts: Boolean = false,
+    embedded: Boolean = false
 ) {
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
     var expanded by remember(block.id, detailed, initiallyExpanded) { mutableStateOf(detailed || initiallyExpanded) }
@@ -145,6 +149,46 @@ fun PlanProgressCard(
         attention?.let { executionStateLabel(it) }
     ).joinToString(" · ").ifBlank { null }
     val title = displayExecutionPlanTitle(shortDiagnosticTitle(block.title).orEmpty())
+    val scheme = MaterialTheme.colorScheme
+
+    if (embedded) {
+        // Flat, borderless vertical-timeline checklist directly inside DsFloatingPopover (no nested card).
+        Column(
+            modifier = modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.xs, vertical = AgclioDesign.spacing.xxs),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = AgclioDesign.spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (summary != null) {
+                    Text(
+                        text = summary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = attention?.let { executionStateColor(it) } ?: scheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+            PlanTimelineBody(
+                block = block,
+                active = active,
+                showStatusCounts = showStatusCounts
+            )
+        }
+        return
+    }
+
     AgentExecutionGroup(
         title = title,
         expanded = expanded, onToggle = { expanded = !expanded },
@@ -155,46 +199,191 @@ fun PlanProgressCard(
             else Icon(DsRoundedIcons.List, null, tint = agentThinkingForeground(), modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
         }
     ) {
-        if (block.title.isNotBlank() && shortDiagnosticTitle(block.title) == null) {
-            Text(block.title, style = AgclioDesign.typography.rowSubtitle)
+        PlanTimelineBody(
+            block = block,
+            active = active,
+            showStatusCounts = showStatusCounts
+        )
+    }
+}
+
+/** Sequential vertical-rail checklist without horizontal dividers between steps. */
+@Composable
+private fun PlanTimelineBody(
+    block: StructuredBlock.PlanProgress,
+    active: Boolean,
+    showStatusCounts: Boolean
+) {
+    val total = block.steps.size
+    val done = block.completedCount
+    val scheme = MaterialTheme.colorScheme
+    val contentColors = chatContentColors()
+
+    if (block.title.isNotBlank() && shortDiagnosticTitle(block.title) == null) {
+        Text(
+            text = block.title,
+            style = AgclioDesign.typography.rowSubtitle,
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs)
+        )
+    }
+    if (total > 0) {
+        DsProgress(
+            progress = (done.toFloat() / total).coerceIn(0f, 1f),
+            color = contentColors.success,
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs)
+        )
+        if (showStatusCounts) {
+            val counts = block.steps.groupingBy { it.executionState }.eachCount()
+            val statusText = listOf(ExecutionState.SUCCESS, ExecutionState.RUNNING, ExecutionState.QUEUED,
+                ExecutionState.WAITING_APPROVAL, ExecutionState.WAITING_INPUT, ExecutionState.FAILED,
+                ExecutionState.REJECTED, ExecutionState.TERMINATED, ExecutionState.CANCELED, ExecutionState.UNKNOWN)
+                .mapNotNull { state -> counts[state]?.takeIf { it > 0 }?.let { count ->
+                    val label = when (state) {
+                        ExecutionState.QUEUED -> stringResource(R.string.agclio_execution_plan_pending)
+                        ExecutionState.RUNNING -> stringResource(R.string.agclio_execution_plan_in_progress)
+                        else -> executionStateLabel(state)
+                    }
+                    stringResource(R.string.agclio_execution_plan_status_count, count, label)
+                } }.joinToString(" · ")
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs)
+            )
         }
-        if (total > 0) {
-            DsProgress(progress = (done.toFloat() / total).coerceIn(0f, 1f),
-                color = chatContentColors().success)
-            if (showStatusCounts) {
-                val counts = block.steps.groupingBy { it.executionState }.eachCount()
-                val statusText = listOf(ExecutionState.SUCCESS, ExecutionState.RUNNING, ExecutionState.QUEUED,
-                    ExecutionState.WAITING_APPROVAL, ExecutionState.WAITING_INPUT, ExecutionState.FAILED,
-                    ExecutionState.REJECTED, ExecutionState.TERMINATED, ExecutionState.CANCELED, ExecutionState.UNKNOWN)
-                    .mapNotNull { state -> counts[state]?.takeIf { it > 0 }?.let { count ->
-                        val label = when (state) {
-                            ExecutionState.QUEUED -> stringResource(R.string.agclio_execution_plan_pending)
-                            ExecutionState.RUNNING -> stringResource(R.string.agclio_execution_plan_in_progress)
-                            else -> executionStateLabel(state)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            block.steps.forEachIndexed { idx, step ->
+                val isLast = idx == block.steps.lastIndex
+                val isDone = step.executionState == ExecutionState.SUCCESS
+                val isRunning = step.executionState == ExecutionState.RUNNING
+                val isFailed = step.executionState == ExecutionState.FAILED
+                val railColor = when {
+                    isDone -> contentColors.success.copy(alpha = 0.45f)
+                    isRunning -> contentColors.activity.copy(alpha = 0.55f)
+                    isFailed -> contentColors.error.copy(alpha = 0.45f)
+                    else -> scheme.outlineVariant.copy(alpha = 0.55f)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min)
+                        .padding(horizontal = AgclioDesign.spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                ) {
+                    Column(
+                        modifier = Modifier.width(18.dp).fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(top = 6.dp).size(18.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when {
+                                isRunning -> Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(contentColors.activity.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(contentColors.activity)
+                                    )
+                                }
+                                isDone -> Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(contentColors.success.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = DsRoundedIcons.Check,
+                                        contentDescription = null,
+                                        tint = contentColors.success,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
+                                isFailed -> Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(contentColors.error.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(contentColors.error)
+                                    )
+                                }
+                                else -> Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .border(1.5.dp, scheme.outlineVariant, CircleShape)
+                                )
+                            }
                         }
-                        stringResource(R.string.agclio_execution_plan_status_count, count, label)
-                    } }.joinToString(" · ")
-                Text(statusText, style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            block.steps.forEach { step ->
-                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    ExecutionStateGlyph(step.executionState, animate = active)
-                    Text(step.text, modifier = Modifier.weight(1f),
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = when (step.executionState) {
-                            ExecutionState.SUCCESS -> MaterialTheme.colorScheme.onSurfaceVariant
-                            ExecutionState.RUNNING -> chatContentColors().activity
-                            else -> MaterialTheme.colorScheme.onSurface
-                        })
+                        if (!isLast) {
+                            Box(
+                                modifier = Modifier
+                                    .width(2.dp)
+                                    .weight(1f)
+                                    .padding(vertical = 2.dp)
+                                    .clip(RoundedCornerShape(AgclioDesign.radii.pill))
+                                    .background(railColor)
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(bottom = if (isLast) 2.dp else 6.dp)
+                            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                            .background(if (isRunning) scheme.surfaceVariant.copy(alpha = 0.55f) else Color.Transparent)
+                            .padding(
+                                horizontal = if (isRunning) AgclioDesign.spacing.sm else 2.dp,
+                                vertical = if (isRunning) 6.dp else 5.dp
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = step.text,
+                            style = AgclioDesign.typography.rowSubtitle,
+                            textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None,
+                            color = when {
+                                isDone -> scheme.onSurfaceVariant
+                                isRunning -> scheme.onSurface
+                                isFailed -> contentColors.error
+                                else -> scheme.onSurface
+                            },
+                            fontWeight = if (isRunning) FontWeight.Medium else FontWeight.Normal
+                        )
+                        if (isRunning) {
+                            Text(
+                                text = stringResource(R.string.agclio_execution_plan_in_progress),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = contentColors.activity
+                            )
+                        }
+                    }
                 }
             }
         }
-        if (block.markdownSummary.isNotBlank()) {
-            SelectionContainer {
-                Text(block.markdownSummary, style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+    }
+    if (block.markdownSummary.isNotBlank()) {
+        SelectionContainer {
+            Text(
+                text = block.markdownSummary,
+                style = AgclioDesign.typography.rowSubtitle,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs)
+            )
         }
     }
 }
@@ -245,35 +434,96 @@ fun SubagentActivityCard(
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
     var expanded by remember(block.id, detailed) { mutableStateOf(detailed) }
     val active = block.status == ExecutionState.RUNNING
-    val summary = listOfNotNull(executionStateLabel(block.status),
-        block.durationMs?.takeIf { it > 0 }?.let(::formatBlockDuration)).joinToString(" · ")
-    AgentExecutionGroup(
-        title = title, expanded = expanded, onToggle = { expanded = !expanded },
-        modifier = modifier, summary = summary, compact = true, active = active,
-        headerContentColor = chatContentColors().executionActionColor(block.status, chatContentColors().collaboration, agentThinkingForeground()),
-        leading = {
-            if (active) AgentWorkingGlyph(runPhase = AgentRunPhase.DELEGATING)
-            else ExecutionStateGlyph(block.status)
+    val scheme = MaterialTheme.colorScheme
+    val contentColors = chatContentColors()
+    val statusColor = when (block.status) {
+        ExecutionState.RUNNING -> contentColors.activity
+        ExecutionState.SUCCESS -> contentColors.success
+        ExecutionState.FAILED -> contentColors.error
+        else -> scheme.onSurfaceVariant
+    }
+    val statusBadge = listOfNotNull(
+        executionStateLabel(block.status),
+        block.durationMs?.takeIf { it > 0 }?.let(::formatBlockDuration)
+    ).joinToString(" · ")
+    val previewLine = block.resultSummary.ifBlank { block.taskPrompt }.trim()
+    val childId = block.childConversationId?.takeIf { it.isNotBlank() }
+    val chevronRotation by AppMotion.disclosureRotation(expanded)
+
+    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(horizontal = AgclioDesign.spacing.md, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(statusColor)
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (previewLine.isNotBlank()) {
+                    Text(
+                        text = previewLine,
+                        fontSize = 11.5.sp,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Text(
+                text = statusBadge,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = statusColor,
+                maxLines = 1
+            )
+            Icon(
+                imageVector = DsRoundedIcons.Right,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(AgclioDesign.iconSizes.sm).rotate(chevronRotation)
+            )
         }
-    ) {
-        block.role.takeIf { it.isNotBlank() && shortDiagnosticTitle(it) == null }?.let {
-            Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        block.agentType.takeIf { it.isNotBlank() && it != title }?.let {
-            Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (block.taskPrompt.isNotBlank()) SelectionContainer {
-            Text(block.taskPrompt, style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (block.resultSummary.isNotBlank()) SelectionContainer {
-            Text(block.resultSummary, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface)
-        }
-        val childId = block.childConversationId?.takeIf { it.isNotBlank() }
-        if (childId != null && onOpenChild != null) {
-            DsButton(text = "查看子对话", onClick = { onOpenChild(childId) },
-                kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.External)
+        DsExpandableContent(expanded = expanded) {
+            DsHairlineDivider()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+            ) {
+                block.agentType.takeIf { it.isNotBlank() && it != title }?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                }
+                if (block.taskPrompt.isNotBlank()) SelectionContainer {
+                    Text(block.taskPrompt, style = AgclioDesign.typography.rowSubtitle, color = scheme.onSurfaceVariant)
+                }
+                if (block.resultSummary.isNotBlank()) SelectionContainer {
+                    Text(block.resultSummary, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                }
+                if (childId != null && onOpenChild != null) {
+                    DsButton(
+                        text = "查看子对话",
+                        onClick = { onOpenChild(childId) },
+                        kind = DsButtonKind.TEXT,
+                        leadingIcon = DsRoundedIcons.External
+                    )
+                }
+            }
         }
     }
 }

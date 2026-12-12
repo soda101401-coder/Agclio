@@ -327,8 +327,6 @@ internal fun ChatFeedItem.isLiveProcess(): Boolean = when (this) {
 }
 
 private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
-    is StructuredBlock.SubagentActivity ->
-        block.status in setOf(ExecutionState.SUCCESS, ExecutionState.RUNNING, ExecutionState.QUEUED, ExecutionState.FAILED)
     is StructuredBlock.CompactionEvent, is StructuredBlock.ModelSwitchEvent -> block.status == ExecutionState.SUCCESS
     else -> false
 }

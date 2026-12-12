@@ -436,7 +436,7 @@ internal fun ChatComposerArea(
                 } else null
                 SideEffect { onTurnStatusChanged(visibleRunSnapshot) }
 
-                val workspaceLabel = stringResource(R.string.workspace_picker_none)
+                val workspaceLabel = stringResource(R.string.project_sidebar_select_project)
                 val cloudLabel = stringResource(R.string.main_ui_cloud)
                 val bottomWorkspaceName = when {
                     currentConv?.isCloud == true -> ai.antigem.data.agent.agy.AgyCloud.projectName(currentConv.cloudProjectId) ?: cloudLabel
@@ -596,15 +596,8 @@ internal fun ChatComposerArea(
                                                         ai.antigem.ui.components.PlanProgressCard(
                                                             block = latestPlan,
                                                             initiallyExpanded = true,
-                                                            showStatusCounts = true
-                                                        )
-                                                        ai.antigem.ui.designsystem.DsHairlineDivider()
-                                                        ExecutionPlanAgentStatus(
-                                                            viewModel = viewModel,
-                                                            conversation = state.currentConv,
-                                                            messages = state.messages,
-                                                            snapshot = activeSnapshot,
-                                                            nativeConversations = chatSubagents
+                                                            showStatusCounts = false,
+                                                            embedded = true
                                                         )
                                                     }
                                                 }
