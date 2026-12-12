@@ -496,7 +496,9 @@ fun ChatHistoryDrawer(
     }
     LaunchedEffect(workspaceHistory) {
         if (workspaceHistory != null) {
-            listState.scrollToItem(1)
+            // 详情数据首帧还没测量，强滚到 index 1 会让列表用旧高度定位，出现行重叠。
+            // 从顶部进入，等布局稳定后再由用户滚动。
+            listState.scrollToItem(0)
         } else if (workspaceListPosition != null) {
             val (index, offset) = workspaceListPosition!!
             workspaceListPosition = null
@@ -1021,7 +1023,7 @@ fun ChatHistoryDrawer(
                             }
                         } else {
                             val detailTree = buildVisibleChatTree(detailChats, subagentsByParent, visibleExpandedParents)
-                            items(detailTree, key = { it.conv.id }) { item -> historyRow(item) }
+                            items(detailTree, key = { "detail-${it.conv.id}" }) { item -> historyRow(item) }
                         }
                     } else if (!groupByWorkspace) {
                         val visibleTree =

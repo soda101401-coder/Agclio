@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root{--bg:#f3f4f6;--card:#ffffff;--inset:#f7f8fa;--ink:#111214;--muted:#8b8f97;--line:#eceef1;--press:rgba(0,0,0,.05);--sel:#e8eaee}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,"PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;padding:16px}
+  .phone{max-width:420px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+  .cap{font-size:12px;color:var(--muted);margin-bottom:-6px}
+  .card{background:var(--card);border-radius:18px;overflow:hidden}
+  /* 行：最小高度 + 上下内边距，内容多则自然变高，绝不固定高度 */
+  .row{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 14px;
+       background:var(--card);transition:background .12s ease;cursor:pointer;
+       -webkit-tap-highlight-color:transparent}
+  .row:active{background:var(--press)}
+  .row + .row{border-top:1px solid var(--line)}
+  .grow{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:9px 0}
+  .title{font-size:15px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+  .meta{font-size:12.5px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .time{font-size:12.5px;color:var(--muted);flex:none}
+  .chev{width:22px;text-align:center;color:var(--muted);transition:transform .22s cubic-bezier(.2,.8,.2,1);flex:none}
+  .open .chev{transform:rotate(180deg)}
+  /* 展开：grid 0fr→1fr，子项由布局推动，不使用绝对定位或负偏移 */
+  .fold{display:grid;grid-template-rows:0fr;transition:grid-template-rows .26s cubic-bezier(.2,.8,.2,1)}
+  .fold>div{overflow:hidden;min-height:0}
+  .open .fold{grid-template-rows:1fr}
+  .fold .row{border-top:1px solid var(--line)}
+  .fold .row:first-child{border-top:0}
+  .icon{width:22px;height:22px;display:grid;place-items:center;font-size:15px;color:var(--muted);flex:none}
+  .all{display:flex;align-items:center;justify-content:space-between;min-height:46px;padding:0 14px;color:var(--muted);font-size:13.5px;border-top:1px solid var(--line)}
+  .note{font-size:12px;color:var(--muted);line-height:1.6;padding:0 4px}
+</style></head>
+<body>
+<div class="phone">
+  <div class="cap">折叠状态 · 按一下有底色反馈，不缩放</div>
+  <div class="card" id="ws">
+    <div class="row" onclick="document.getElementById('ws').classList.toggle('open')">
+      <span class="icon">📁</span>
+      <div class="grow"><div class="title">Agclio-latest</div><div class="meta">6 条对话</div></div>
+      <span class="chev">⌄</span>
+    </div>
+    <div class="fold"><div>
+      <div class="row"><span class="icon">◇</span><div class="grow"><div class="title">Greeting</div></div><span class="time">14:53</span></div>
+      <div class="row"><span class="icon">◇</span><div class="grow"><div class="title">&lt;antigem-expansion command=""&gt; [Agclio] 帮我看看这个布局为什么重叠，长标题要能折两行</div></div><span class="time">14:51</span></div>
+      <div class="row"><span class="icon">◇</span><div class="grow"><div class="title">New Chat</div></div><span class="time">06:47</span></div>
+      <div class="all"><span>查看全部 6 条对话</span><span>→</span></div>
+    </div></div>
+  </div>
+
+  <div class="cap">展开过程：整行高度由内容决定，下面的卡片被推下去，不重叠</div>
+  <div class="card">
+    <div class="row"><span class="icon">📁</span><div class="grow"><div class="title">Agclio</div><div class="meta">81 条对话</div></div><span class="chev">›</span></div>
+  </div>
+
+  <div class="note">
+    规则：① 行高只用 <b>min-height + padding</b>，长标题最多两行，绝不用固定高度；
+    ② 展开容器用 0fr→1fr 过渡，子项参与布局，不用位移或裁剪拼动画；
+    ③ 按压反馈只改背景，不加缩放、不加位移，避免和展开动画打架。
+  </div>
+</div>
+</body></html>
