@@ -269,7 +269,6 @@
     <string name="settings_dialog_live_preview">"实时预览"</string>
     <string name="settings_dialog_how_does_agclio_connect_to_agy_hub">检查项目结构。</string>
     <string name="settings_dialog_agclio_connects_via_grpc_web_to_stream">项目包含公共设计系统及独立的功能模块。</string>
-    <string name="settings_dialog_separate_terminal_app_icon">独立终端图标</string>
     <string name="settings_dialog_added">"已添加"</string>
     <string name="settings_dialog_test_refresh">"测试&amp;刷新"</string>
     <string name="settings_dialog_add_server">"添加服务器"</string>
@@ -466,7 +465,6 @@
     <string name="agclio_ui_fold_from_steps">%1$d 步起</string>
     <string name="agclio_ui_running_glow">运行流光</string>
     <string name="agclio_ui_custom">自定义</string>
-    <string name="agclio_ui_icon_style">图标样式</string>
     <string name="agclio_ui_glow_preview">运行预览</string>
     <string name="agclio_ui_glow_preview_off">流光关闭</string>
     <string name="agclio_ui_restricted_settings">Android 13+：若开关不可用，请在应用信息中允许受限设置。</string>

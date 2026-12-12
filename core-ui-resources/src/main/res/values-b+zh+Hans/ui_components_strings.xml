@@ -14,7 +14,7 @@
     <string name="app_permissions_dialog_welcome_to_agclio">"欢迎来到 Agclio"</string>
     <string name="app_permissions_dialog_allow_a_few_things_so_agclio_can">"按需要授予 Agclio 以下可选权限。"</string>
     <string name="app_permissions_dialog_permissions">"权限"</string>
-    <string name="app_permissions_dialog_of_3_allowed">"%1$s 允许 3 个"</string>
+    <string name="app_permissions_dialog_of_3_allowed">"%1$s 允许 2 个"</string>
     <string name="app_permissions_dialog_you_can_change_these_anytime_in_android">"你可以随时在 Android 设置中更改这些设置。"</string>
     <string name="app_permissions_dialog_continue">"继续"</string>
     <string name="app_permissions_dialog_required">"必填"</string>
@@ -257,8 +257,6 @@
     <string name="app_permissions_notifications_subtitle">"显示任务进度和服务控制"</string>
     <string name="app_permissions_files_title">"文件"</string>
     <string name="app_permissions_files_subtitle">"打开设备存储中的项目和文件"</string>
-    <string name="app_permissions_microphone_title">"麦克风"</string>
-    <string name="app_permissions_microphone_subtitle">"语音输入消息和语音笔记"</string>
     <string name="message_bubble_copied_prompt">"已复制提示词"</string>
     <string name="message_bubble_copied_response">"已复制回复"</string>
     <string name="message_bubble_image_preview">"图片预览"</string>

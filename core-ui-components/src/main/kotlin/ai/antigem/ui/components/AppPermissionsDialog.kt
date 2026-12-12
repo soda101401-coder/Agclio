@@ -56,13 +56,6 @@ object PermissionUtils {
 
     fun hasStoragePermission(context: Context): Boolean =
         AppStoragePermissionManager.hasStoragePermission(context)
-
-    fun hasAudioPermission(context: Context): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-    }
 }
 
 @Composable
@@ -85,7 +78,6 @@ fun AppPermissionsDialog(
 
     var hasNotification by remember { mutableStateOf(PermissionUtils.hasNotificationPermission(context)) }
     var hasStorage by remember { mutableStateOf(PermissionUtils.hasStoragePermission(context)) }
-    var hasAudio by remember { mutableStateOf(PermissionUtils.hasAudioPermission(context)) }
 
     BackHandler {
         onDismissOrCompleted()
@@ -97,7 +89,6 @@ fun AppPermissionsDialog(
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasNotification = PermissionUtils.hasNotificationPermission(context)
                 hasStorage = PermissionUtils.hasStoragePermission(context)
-                hasAudio = PermissionUtils.hasAudioPermission(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -111,12 +102,6 @@ fun AppPermissionsDialog(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasNotification = granted || PermissionUtils.hasNotificationPermission(context)
-    }
-
-    val audioLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasAudio = granted || PermissionUtils.hasAudioPermission(context)
     }
 
     val storageLegacyLauncher = rememberLauncherForActivityResult(
@@ -140,7 +125,7 @@ fun AppPermissionsDialog(
 
     val textPrimary = MaterialTheme.colorScheme.onSurface
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
-    val allowedCount = listOf(hasNotification, hasStorage, hasAudio).count { it }
+    val allowedCount = listOf(hasNotification, hasStorage).count { it }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -206,7 +191,7 @@ fun AppPermissionsDialog(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 DsProgress(
-                    progress = allowedCount / 3f,
+                    progress = allowedCount / 2f,
                     tone = DsStatusTone.SUCCESS,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -238,15 +223,6 @@ fun AppPermissionsDialog(
                         required = false,
                         isGranted = hasStorage,
                         onAllow = { requestStorage() }
-                    )
-                    DsInsetDivider()
-                    PermissionRow(
-                        icon = DsRoundedIcons.Mic,
-                        title = stringResource(R.string.app_permissions_microphone_title),
-                        subtitle = stringResource(R.string.app_permissions_microphone_subtitle),
-                        required = false,
-                        isGranted = hasAudio,
-                        onAllow = { audioLauncher.launch(Manifest.permission.RECORD_AUDIO) }
                     )
                 }
 

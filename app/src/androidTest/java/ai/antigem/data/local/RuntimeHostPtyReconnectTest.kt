@@ -1,6 +1,6 @@
 package ai.antigem.data.local
 
-import ai.antigem.TerminalActivity
+import ai.antigem.MainActivity
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,7 +25,7 @@ class RuntimeHostPtyReconnectTest {
 
     @Test fun nativePtyReattachesWithoutChangingExecution() {
         assumeTrue(AndroidHostRuntime.rustAvailable(context))
-        ActivityScenario.launch(TerminalActivity::class.java).use { scenario ->
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val before = LocalTerminalManager.sessions.value.map { it.id }.toSet()
             scenario.onActivity { LocalTerminalManager.openAndroidTerminal(it) }
             var selected: LocalPtySession? = null
@@ -73,7 +73,7 @@ class RuntimeHostPtyReconnectTest {
             RuntimeEnvironmentType.INDEPENDENT_LINUX -> RuntimeHostKind.LINUX_PTY
             RuntimeEnvironmentType.ANDROID_NATIVE -> RuntimeHostKind.ANDROID_PTY
         }
-        ActivityScenario.launch(TerminalActivity::class.java).use { scenario ->
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val title = "Runtime PTY acceptance"
             scenario.onActivity { LocalTerminalManager.createNewSession(it, sessionTitle = title) }
             awaitCondition { LocalTerminalManager.sessions.value.any { it.name == title } }

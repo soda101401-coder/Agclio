@@ -14,7 +14,7 @@
     <string name="app_permissions_dialog_welcome_to_agclio">"Welcome to Agclio"</string>
     <string name="app_permissions_dialog_allow_a_few_things_so_agclio_can">"Choose which optional permissions Agclio can use."</string>
     <string name="app_permissions_dialog_permissions">"Permissions"</string>
-    <string name="app_permissions_dialog_of_3_allowed">"%1$s of 3 allowed"</string>
+    <string name="app_permissions_dialog_of_3_allowed">"%1$s of 2 allowed"</string>
     <string name="app_permissions_dialog_you_can_change_these_anytime_in_android">"You can change these anytime in Android settings."</string>
     <string name="app_permissions_dialog_continue">"Continue"</string>
     <string name="app_permissions_dialog_required">"Required"</string>
@@ -257,8 +257,6 @@
     <string name="app_permissions_notifications_subtitle">"Shows task progress and service controls"</string>
     <string name="app_permissions_files_title">"Files"</string>
     <string name="app_permissions_files_subtitle">"Open projects and files on your storage"</string>
-    <string name="app_permissions_microphone_title">"Microphone"</string>
-    <string name="app_permissions_microphone_subtitle">"Dictate messages and voice notes"</string>
     <string name="message_bubble_copied_prompt">"Copied prompt"</string>
     <string name="message_bubble_copied_response">"Copied response"</string>
     <string name="message_bubble_image_preview">"Image Preview"</string>

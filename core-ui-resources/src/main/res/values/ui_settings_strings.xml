@@ -269,7 +269,6 @@
     <string name="settings_dialog_live_preview">"Live Preview"</string>
     <string name="settings_dialog_how_does_agclio_connect_to_agy_hub">Check the project structure.</string>
     <string name="settings_dialog_agclio_connects_via_grpc_web_to_stream">The project contains a shared design system and independent feature modules.</string>
-    <string name="settings_dialog_separate_terminal_app_icon">Separate terminal icon</string>
     <string name="settings_dialog_added">"Added"</string>
     <string name="settings_dialog_test_refresh">"Test &amp; Refresh"</string>
     <string name="settings_dialog_add_server">"Add Server"</string>
@@ -466,7 +465,6 @@
     <string name="agclio_ui_fold_from_steps">From %1$d steps</string>
     <string name="agclio_ui_running_glow">Running glow</string>
     <string name="agclio_ui_custom">Custom</string>
-    <string name="agclio_ui_icon_style">Icon style</string>
     <string name="agclio_ui_glow_preview">Running preview</string>
     <string name="agclio_ui_glow_preview_off">Glow off</string>
     <string name="agclio_ui_restricted_settings">Android 13+: if the switch is unavailable, allow restricted settings in app info.</string>
