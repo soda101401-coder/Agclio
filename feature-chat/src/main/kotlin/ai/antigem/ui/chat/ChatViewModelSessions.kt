@@ -1,0 +1,618 @@
+package ai.antigem.ui.chat
+
+import ai.antigem.core.resources.R
+import ai.antigem.data.agent.AgentBackendRegistry
+import ai.antigem.data.local.RuntimeEnvironments
+import android.app.Application
+import androidx.lifecycle.viewModelScope
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.Conversation
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import ai.antigem.ui.chat.ChatViewModel.*
+
+internal fun ChatViewModel.terminateInstanceImpl(conversationId: String) {
+    val conversation = conversationFor(conversationId)
+    if (conversation == null) {
+        // The AGY instance list also includes native work without a history row.
+        if (agyBackend.activeInstances.value.any { it.conversationId == conversationId })
+            agyBackend.terminateInstance(conversationId)
+        return
+    }
+    when (backendRegistry.ownerOf(conversation)) {
+        AgentBackendRegistry.Owner.ACP -> acpBackend.cancel(conversationId)
+        AgentBackendRegistry.Owner.PASEO -> paseoBackend.stopAgent(conversationId)
+        AgentBackendRegistry.Owner.NATIVE -> if (conversation.agent == AgentKind.AGY)
+            agyBackend.terminateInstance(conversationId)
+    }
+}
+
+internal fun ChatViewModel.canChangeWorkingDirectoryImpl(conversation: Conversation?): Boolean =
+    conversation?.acpProvider != null ||
+        (conversation?.agent == AgentKind.CODEX && !conversation.paseo && codexBackend.canChangeWorkingDirectory())
+
+
+internal fun ChatViewModel.changeWorkingDirectoryImpl(conversationId: String, path: String): String? {
+    val target = store.currentConversation.value?.takeIf { it.id == conversationId }
+        ?: return getApplication<Application>().getString(R.string.agent_working_directory_unavailable)
+    return when (backendRegistry.ownerOf(target)) {
+        AgentBackendRegistry.Owner.ACP -> acpBackend.changeWorkingDirectory(conversationId, path)
+        AgentBackendRegistry.Owner.NATIVE -> if (target.agent == AgentKind.CODEX)
+            codexBackend.changeWorkingDirectory(conversationId, path).also { error ->
+                if (error == null && target.id.startsWith("codex-new-")) {
+                    val app = getApplication<Application>()
+                    val host = RuntimeEnvironments.hostProjectPath(app, path)
+                    val root = ai.antigem.data.local.LocalEnvironmentManager.getProjectsDir(app)
+                    val project = if (host.startsWith(root.absolutePath + "/"))
+                        ai.antigem.data.daemon.ProjectItem(java.io.File(path).name, path) else null
+                    ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(project)
+                }
+            }
+        else getApplication<Application>().getString(R.string.agent_working_directory_unavailable)
+        else -> getApplication<Application>().getString(R.string.agent_working_directory_unavailable)
+    }
+}
+
+
+internal fun ChatViewModel.onProjectChangedImpl(projectPath: String) {
+    applyChatWorkspace(projectPath)
+}
+
+/** Change only the selected chat, using its owner's existing workspace semantics. */
+
+internal fun ChatViewModel.applyChatWorkspace(projectPath: String, onError: (String) -> Unit = {}): Boolean {
+    val conversation = store.currentConversation.value ?: return false
+    val desired = projectPath.removePrefix("file://").trimEnd('/')
+    val owner = backendRegistry.ownerOf(conversation)
+    val checkDirectory = owner == AgentBackendRegistry.Owner.NATIVE &&
+        (conversation.agent == AgentKind.OPENCODE || conversation.agent == AgentKind.CODEX)
+    fun matches(): Boolean = store.currentConversation.value?.let {
+        val cwd = it.workingDirectory?.removePrefix("file://")?.trimEnd('/')
+        it.id == conversation.id && it.workspaceUri.removePrefix("file://").trimEnd('/') == desired &&
+            (!checkDirectory || cwd == null || cwd == desired)
+    } == true
+    if (matches()) return true
+    when (owner) {
+        AgentBackendRegistry.Owner.ACP -> return acpBackend.updateWorkspace(conversation.id, projectPath)
+        AgentBackendRegistry.Owner.PASEO -> paseoBackend.setDraftProject(projectPath)
+        AgentBackendRegistry.Owner.NATIVE -> when (conversation.agent) {
+            AgentKind.AGY -> agyBackend.onProjectChanged(projectPath)
+            AgentKind.CODEX -> if (codexBackend.canChangeWorkingDirectory()) {
+                codexBackend.updateWorkspace(projectPath)?.let {
+                    onError(it)
+                    return false
+                }
+            } else codexBackend.setWorkspaceOfNewChat(projectPath)
+            AgentKind.CLAUDE -> claudeBackend.setWorkspaceOfNewChat(projectPath)
+            AgentKind.OPENCODE -> openCodeBackend.setWorkspaceOfNewChat(projectPath)
+            AgentKind.DSH -> dshBackend.setWorkspaceOfNewChat(projectPath)
+        }
+    }
+    return matches()
+}
+
+
+internal fun ChatViewModel.canChangeChatWorkspaceImpl(conversation: Conversation?): Boolean {
+    if (conversation == null) return true
+    return when (backendRegistry.ownerOf(conversation)) {
+        AgentBackendRegistry.Owner.ACP -> acpBackend.canUpdateWorkspace(conversation.id)
+        AgentBackendRegistry.Owner.PASEO -> conversation.id.startsWith("paseo-draft:")
+        AgentBackendRegistry.Owner.NATIVE -> when (conversation.agent) {
+            AgentKind.AGY -> agyBackend.canChangeWorkspace(conversation.id)
+            AgentKind.CODEX -> codexBackend.canChangeWorkspace(conversation.id)
+            AgentKind.CLAUDE -> claudeBackend.canChangeWorkspace()
+            AgentKind.OPENCODE -> openCodeBackend.canChangeWorkspace(conversation.id)
+            AgentKind.DSH -> dshBackend.canChangeWorkspace(conversation.id)
+        }
+    }
+}
+
+/** Publish the active project only after the selected chat accepts it. */
+
+internal fun ChatViewModel.selectChatWorkspaceImpl(project: ai.antigem.data.daemon.ProjectItem?): Boolean {
+    if (store.currentConversation.value == null) startNewChat()
+    val conversation = store.currentConversation.value
+    if (conversation?.acpProvider != null && project == null) {
+        agentUiHooks.onErrorMessage("当前 ACP 会话的工作区已绑定，无法切换。")
+        return false
+    }
+    if (conversation?.paseo != true && conversation?.acpProvider == null && conversation?.agent == AgentKind.AGY) {
+        agyBackend.setNewChatCloudProject(null)
+    }
+    var failure: String? = null
+    if (!applyChatWorkspace(project?.path.orEmpty()) { failure = it }) {
+        agentUiHooks.onErrorMessage(failure ?: "当前会话的工作区无法切换，请新建会话或使用原生工作目录设置。")
+        return false
+    }
+    ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(project)
+    return true
+}
+
+
+internal fun ChatViewModel.startNewChatDefaultImpl() {
+    startNewChat(newChatAgent.value.takeIf { it in enabledAgents.value }
+        ?: if (AgentKind.AGY in enabledAgents.value) AgentKind.AGY else enabledAgents.value.firstOrNull() ?: AgentKind.AGY)
+}
+
+
+internal fun ChatViewModel.startNewAcpChatImpl(provider: ai.antigem.data.agent.acp.AcpProvider) {
+    val hostAgent = enabledAgents.value.firstOrNull { it != AgentKind.AGY }
+        ?: newChatAgent.value.takeIf { it in enabledAgents.value }
+        ?: enabledAgents.value.firstOrNull()
+        ?: AgentKind.OPENCODE
+    startNewChat(hostAgent, nativeOnly = false, provider = provider)
+}
+
+
+internal fun ChatViewModel.startCloudChatImpl(projectId: String) {
+    startNewChat(AgentKind.AGY, nativeOnly = true)
+    agyBackend.setNewChatCloudProject(projectId)
+}
+
+
+internal fun ChatViewModel.startNewChatInternal(
+    agent: AgentKind,
+    nativeOnly: Boolean,
+    provider: ai.antigem.data.agent.acp.AcpProvider? = if (nativeOnly) null else acpPrefs.provider(agent),
+) {
+    if (provider != null) acpBackend.executionUnavailable()?.let { agentUiHooks.onErrorMessage(it); return }
+    saveCurrentAttachments()
+    if (provider != null) {
+        val workspace = store.currentConversation.value?.workspaceUri?.takeIf { it.isNotBlank() }
+            ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path.orEmpty()
+        backendRegistry.detachAllExcept()
+        paseoBackend.detach()
+        restoreAttachmentsFor(null)
+        store.currentConversation.value = acpBackend.create(agent, provider, workspace)
+        return
+    }
+    backendRegistry.detachAllExcept(keep = agent)
+    restoreAttachmentsFor(null)
+    backendRegistry.backendOf(agent).startNewChat()
+}
+/** Switch an unsent AGY session between native Hub and official ACP (`agy acp`). */
+
+internal fun ChatViewModel.switchAgyProtocolImpl(expectedId: String?, useAcp: Boolean): Boolean {
+    val current = store.currentConversation.value
+    val isFresh = current?.id == expectedId && current?.paseo != true && current?.isCloud != true &&
+        messages.value.isEmpty() && !isCurrentChatActivelyRunning.value &&
+        !isLoadingConversation.value && _attachments.value.isEmpty() && !_isUploadingAttachment.value
+    if (!isFresh) {
+        agentUiHooks.onErrorMessage("请新建会话后切换运行方式。")
+        return false
+    }
+    if (useAcp && ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+        agentUiHooks.onErrorMessage("远程模式下暂不支持切换本机 AGY ACP。")
+        return false
+    }
+    val workspace = current?.workspaceUri?.removePrefix("file://").orEmpty()
+    acpPrefs.select(AgentKind.AGY, if (useAcp) "acp" else "")
+    claudePrefs.setNewChatAgent(AgentKind.AGY)
+    startNewChatInternal(AgentKind.AGY, nativeOnly = !useAcp)
+    if (workspace.isNotBlank() && store.currentConversation.value?.paseo != true) {
+        onProjectChanged(workspace)
+    }
+    return true
+}
+
+/** Select Team before the first send. The configured Paseo daemon owns the actual Agent. */
+
+internal suspend fun ChatViewModel.enterTeamModeImpl(expectedId: String?, agent: AgentKind, modelId: String): Boolean {
+    val origin = store.currentConversation.value
+    fun reject(message: String): Boolean {
+        agentUiHooks.onErrorMessage(message)
+        return false
+    }
+    fun fresh(): Boolean {
+        val current = store.currentConversation.value
+        return current?.id == expectedId && current?.paseo != true &&
+            (current == null || current.title == "New Chat") && current?.isCloud != true &&
+            messages.value.isEmpty() && !isCurrentChatActivelyRunning.value &&
+            !isLoadingConversation.value && _attachments.value.isEmpty() && !_isUploadingAttachment.value
+    }
+    if (!fresh()) return reject("请在未发送消息的新会话中选择 Team。")
+    if (agent !in enabledAgents.value) return reject("主智能体尚未启用。")
+    val providerId = ai.antigem.data.agent.paseo.teamProviderId(agent)
+        ?: return reject("当前智能体不支持 Paseo 协作工具。")
+    val config = paseoBackend.connectionConfig.value
+    val injected = try {
+        paseoBackend.prepareTeam(providerId)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        return reject(error.message ?: "无法验证 Paseo 协作工具。")
+    }
+    if (!injected) return reject("请在 Paseo 设置中开启「注入 Paseo 工具」。")
+    if (!fresh() || !paseoBackend.connected.value || paseoBackend.connectionConfig.value != config)
+        return reject("会话或 Paseo 服务已切换，请重试。")
+    val liveProvider = paseoBackend.providers.value.firstOrNull { it.id == providerId && it.available }
+        ?: return reject("Paseo Provider 已不可用。")
+    // Exact IDs only. If the host has a different model catalogue, require explicit selection.
+    val matchingModel = liveProvider.models.firstOrNull { it.id == modelId }?.id
+    val workspace = if (config.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO)
+        origin?.workspaceUri?.removePrefix("file://").orEmpty() else ""
+    saveCurrentAttachments()
+    backendRegistry.detachAllExcept(keep = null)
+    restoreAttachmentsFor(null)
+    paseoBackend.startNewChat(workspace, providerId, matchingModel)
+    claudePrefs.setNewChatAgent(agent)
+    return true
+}
+
+/** Leave an unsent Team draft; an existing daemon session is never migrated or stopped here. */
+
+internal fun ChatViewModel.leaveTeamModeImpl(expectedId: String?, plan: Boolean? = null): Boolean {
+    val current = store.currentConversation.value
+    if (current == null || current.id != expectedId || !current.paseo ||
+        !current.id.startsWith("paseo-draft:") || messages.value.isNotEmpty() ||
+        isCurrentChatActivelyRunning.value || _attachments.value.isNotEmpty() || _isUploadingAttachment.value) {
+        agentUiHooks.onErrorMessage("请新建会话后切换运行方式。")
+        return false
+    }
+    val agent = ai.antigem.data.agent.paseo.paseoAgentKind(current.paseoProvider)
+        ?: return false
+    if (agent !in enabledAgents.value) {
+        agentUiHooks.onErrorMessage("主智能体尚未启用。")
+        return false
+    }
+    val workspace = current.workspaceUri.takeIf {
+        paseoBackend.connectionConfig.value.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO
+    }.orEmpty().removePrefix("file://")
+    claudePrefs.setNewChatAgent(agent)
+    startNewChat(agent, nativeOnly = plan != null)
+    if (plan != null && agent == AgentKind.CODEX) codexBackend.setPlanMode(plan)
+    if (workspace.isNotBlank() && store.currentConversation.value?.paseo != true) onProjectChanged(workspace)
+    return store.currentConversation.value?.paseo != true
+}
+
+internal fun ChatViewModel.openOpenCodeChildImpl(parentId: String, childId: String) {
+    if (store.currentConversation.value?.id != parentId) return
+    val child = openCodeBackend.conversations.value.firstOrNull {
+        it.id == childId && it.parentConversationId == parentId
+    }
+    if (child != null) {
+        selectConversation(childId)
+        return
+    }
+    viewModelScope.launch {
+        openCodeBackend.discoverNativeChild(parentId, childId)
+            .onSuccess {
+                if (store.currentConversation.value?.id == parentId) selectConversation(childId)
+            }
+            .onFailure {
+                if (store.currentConversation.value?.id == parentId)
+                    agentUiHooks.onErrorMessage(it.message ?: "无法打开子 Agent。")
+            }
+    }
+}
+
+
+internal fun ChatViewModel.activeTargetEngineKey(): String {
+    val conv = store.currentConversation.value
+    val acp = conv?.acpProvider?.takeIf { it.isNotBlank() }
+    if (acp != null) return "acp:$acp"
+    return (conv?.agent ?: newChatAgent.value).name.lowercase()
+}
+
+
+internal suspend fun ChatViewModel.attachThreadReferenceImpl(
+    threadId: String,
+    title: String,
+    sourceAgent: String,
+): Result<Unit> {
+    val target = activeTargetEngineKey()
+    val handoff = ai.antigem.data.history.UnifiedConversationStore.handoff(
+        id = threadId,
+        targetAgent = target,
+        mode = "reference",
+    ).getOrElse { return Result.failure(it) }
+    val hidden = ai.antigem.data.history.UnifiedConversationStore.formatHiddenHandoffBlock(handoff)
+        ?: return Result.failure(IllegalStateException("该对话暂无可引用的有效内容。"))
+    val item = PendingThreadContext(
+        threadId = threadId,
+        title = handoff.title.ifBlank { title.ifBlank { "历史对话" } },
+        sourceAgent = handoff.sourceAgent.ifBlank { sourceAgent },
+        mode = "reference",
+        hiddenBlock = hidden,
+    )
+    _pendingThreadContexts.update { current ->
+        current.filterNot { it.threadId == threadId } + item
+    }
+    return Result.success(Unit)
+}
+
+
+internal suspend fun ChatViewModel.handoffConversationToEngineImpl(
+    conversationId: String,
+    title: String,
+    sourceAgent: String,
+    targetAgent: AgentKind,
+    targetAcpProvider: ai.antigem.data.agent.acp.AcpProvider? = null,
+): Result<Unit> {
+    val targetKey = targetAcpProvider?.let { "acp:${it.id}" } ?: targetAgent.name.lowercase()
+    var handoffResult = ai.antigem.data.history.UnifiedConversationStore.handoff(
+        id = conversationId,
+        targetAgent = targetKey,
+        mode = "continue",
+    )
+    if (handoffResult.isFailure) {
+        val liveConv = conversations.value.firstOrNull { it.id == conversationId }
+            ?: store.currentConversation.value?.takeIf { it.id == conversationId }
+        if (liveConv != null && ai.antigem.data.agent.UnifiedHistorySync.mirrorNow(this, liveConv)) {
+            handoffResult = ai.antigem.data.history.UnifiedConversationStore.handoff(
+                id = conversationId,
+                targetAgent = targetKey,
+                mode = "continue",
+            )
+        }
+    }
+    val handoff = handoffResult.getOrElse { return Result.failure(it) }
+    val hidden = ai.antigem.data.history.UnifiedConversationStore.formatHiddenHandoffBlock(handoff)
+        ?: return Result.failure(IllegalStateException("该对话暂无可接力的有效内容。"))
+    if (targetAcpProvider != null) {
+        startNewAcpChat(targetAcpProvider)
+    } else {
+        startNewChat(targetAgent)
+    }
+    _pendingThreadContexts.value = listOf(
+        PendingThreadContext(
+            threadId = conversationId,
+            title = handoff.title.ifBlank { title.ifBlank { "历史对话" } },
+            sourceAgent = handoff.sourceAgent.ifBlank { sourceAgent },
+            mode = "continue",
+            hiddenBlock = hidden,
+        )
+    )
+    return Result.success(Unit)
+}
+
+
+internal fun ChatViewModel.selectConversationImpl(id: String) {
+    val target = requireConversation(id) ?: return
+    val owner = backendRegistry.ownerOf(target)
+    val acpConversation = if (owner == AgentBackendRegistry.Owner.ACP) {
+        acpBackend.sessions.value[id]?.transcript?.conversation ?: return
+    } else null
+    val switching = store.currentConversation.value?.id != id
+    if (switching) saveCurrentAttachments()
+    when (owner) {
+        AgentBackendRegistry.Owner.ACP -> {
+            backendRegistry.detachAllExcept()
+            paseoBackend.detach()
+            store.currentConversation.value = acpConversation
+            if (!switching) acpBackend.ensureConnected(id)
+        }
+        AgentBackendRegistry.Owner.PASEO -> {
+            backendRegistry.detachAllExcept(keep = null)
+            paseoBackend.selectConversation(id)
+        }
+        AgentBackendRegistry.Owner.NATIVE -> {
+            backendRegistry.detachAllExcept(keep = target.agent)
+            backendRegistry.backendOf(target.agent).selectConversation(id)
+        }
+    }
+    if (switching) {
+        restoreAttachmentsFor(id)
+        clearPendingThreadContexts()
+    }
+}
+
+internal fun ChatViewModel.startPersistentStreamImpl(conversationId: String) {
+    val target = conversationFor(conversationId) ?: return
+    if (backendRegistry.ownerOf(target) == AgentBackendRegistry.Owner.NATIVE && target.agent == AgentKind.AGY) {
+        agyBackend.startPersistentStream(conversationId)
+    }
+}
+
+internal fun ChatViewModel.deleteConversationImpl(id: String) {
+    val target = requireConversation(id) ?: return
+    val owner = backendRegistry.ownerOf(target)
+    if (owner == AgentBackendRegistry.Owner.PASEO) {
+        ai.antigem.ui.components.AppToastHelper.showToast("Paseo 会话由 Daemon 保管；这里不删除其历史记录。", ai.antigem.ui.components.ChatToastType.INFO)
+        return
+    }
+    if (owner == AgentBackendRegistry.Owner.ACP) {
+        acpBackend.delete(id) {
+            if (discardConversationDraft(id) && isAcpActive) startNewChat()
+        }
+        return
+    }
+    backendRegistry.backendOf(target.agent).deleteConversation(id)
+    if (discardConversationDraft(id) && isAcpActive) startNewChat()
+    // The owning backend releases saved copies after confirming native deletion.
+}
+/** Clear local draft resources after the owning backend accepts deletion. */
+
+internal fun ChatViewModel.discardConversationDraft(id: String): Boolean {
+    draftStore.clear(id)
+    _conversationAttachments.remove(id)?.forEach({ discardAttachment(it) })
+    if (store.currentConversation.value?.id != id) return false
+    val activeAttachments = _attachments.value
+    _attachments.value = emptyList()
+    activeAttachments.forEach({ discardAttachment(it) })
+    return true
+}
+
+
+internal fun ChatViewModel.forkConversationImpl(id: String) {
+    val target = requireConversation(id) ?: return
+    val owner = backendRegistry.ownerOf(target)
+    if (owner == AgentBackendRegistry.Owner.ACP) {
+        if (!acpBackend.canFork(id)) agentUiHooks.onErrorMessage("当前 ACP 尚未开放可安全使用的原生分叉。")
+        else acpBackend.fork(id) { created -> selectConversation(created) }
+        return
+    }
+    if (owner == AgentBackendRegistry.Owner.PASEO) {
+        ai.antigem.ui.components.AppToastHelper.showToast("Paseo 会话暂不支持在本地分叉。", ai.antigem.ui.components.ChatToastType.INFO)
+        return
+    }
+    saveCurrentAttachments()
+    backendRegistry.detachAllExcept(keep = target.agent)
+    restoreAttachmentsFor(null)
+    backendRegistry.backendOf(target.agent).forkConversation(id)
+}
+
+internal fun ChatViewModel.draftProtocolChoicesImpl(agent: AgentKind) = buildList {
+    add(ai.antigem.data.agent.AgentControlChoice("", "原生协议"))
+    if (ai.antigem.data.agent.acp.AcpPreferences.builtIn(agent) != null) add(ai.antigem.data.agent.AgentControlChoice("acp", "ACP"))
+    for (provider in acpProviders.value.filter { it.enabled }) {
+        add(ai.antigem.data.agent.AgentControlChoice(provider.id, provider.name))
+    }
+}
+
+
+internal fun ChatViewModel.reconnectChatControlsImpl() {
+    store.currentConversation.value?.let { backendRegistry.controlBackend(it)?.connect(it.id) }
+}
+
+
+internal fun ChatViewModel.selectChatOptionImpl(optionId: String, choiceId: String, expectedConversationId: String?) {
+    val current = store.currentConversation.value
+        ?.takeIf { expectedConversationId == null || it.id == expectedConversationId } ?: return
+    val backend = backendRegistry.controlBackend(current) ?: return
+    val controls = backend.controls(current.id) ?: return
+    if (controls.connection != ai.antigem.data.agent.AgentConnection.READY ||
+        controls.options.none { it.id == optionId && it.choices.any { choice -> choice.id == choiceId } }) return
+    backend.selectOption(current.id, optionId, choiceId)
+}
+
+
+internal fun ChatViewModel.answerChatApprovalImpl(conversationId: String?, requestId: String, choiceId: String?) {
+    val current = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return
+    val backend = backendRegistry.controlBackend(current) ?: return
+    val request = backend.controls(current.id)?.approval?.takeIf { it.id == requestId } ?: return
+    if (choiceId != null && request.choices.none { it.id == choiceId }) return
+    backend.answerApproval(current.id, requestId, choiceId)
+}
+
+
+internal fun ChatViewModel.selectModelForConversationImpl(conversationId: String?, modelId: String) {
+    val current = store.currentConversation.value
+    if (current?.id != conversationId) return
+    if (current != null && backendRegistry.ownerOf(current) == AgentBackendRegistry.Owner.ACP) {
+        val controls = backendRegistry.controlBackend(current)?.controls(current.id)
+            ?.takeIf { it.conversationId == current.id && it.connection == ai.antigem.data.agent.AgentConnection.READY }
+            ?: return
+        if (controls.models.none { it.id == modelId }) return
+    }
+    backendRegistry.selectModel(current, modelId)
+}
+
+internal fun ChatViewModel.renameConversationImpl(id: String, title: String) {
+    val target = requireConversation(id) ?: return
+    backendRegistry.renameConversation(target, title)
+}
+
+/** Archives / unarchives a chat, each agent the way it stores it (AGY annotations, OpenCode session, Claude bridge list). */
+
+internal fun ChatViewModel.setConversationArchivedImpl(id: String, archived: Boolean) {
+    val target = requireConversation(id) ?: return
+    if (!backendRegistry.setArchived(target, archived)) {
+        ai.antigem.ui.components.AppToastHelper.showToast("Paseo Daemon 不支持取消归档。", ai.antigem.ui.components.ChatToastType.INFO)
+    }
+}
+
+/** Sidebar archive view (archived chats only). Kept in memory only: the app always starts on the normal list. */
+
+internal fun ChatViewModel.nativeAgentForMessage(messageId: String): AgentKind? =
+    backendRegistry.nativeAgentForMessage(store.currentConversation.value, messageId)
+
+
+internal fun ChatViewModel.approveAndExecuteTerminalToolImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, scope: String? = null) {
+    when (nativeAgentForMessage(messageId)) {
+        AgentKind.CODEX -> codexBackend.approveTool(toolCall)
+        AgentKind.OPENCODE -> openCodeBackend.approveTool(toolCall)
+        AgentKind.CLAUDE -> claudeBackend.approveTool(toolCall)
+        AgentKind.AGY -> agyBackend.approveAndExecuteTerminalTool(toolCall, messageId, scope)
+        AgentKind.DSH -> dshBackend.respondApproval(toolCall.id, allow = true)
+        null -> Unit
+    }
+}
+
+
+internal fun ChatViewModel.rejectTerminalToolImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, reason: String? = null) {
+    when (nativeAgentForMessage(messageId)) {
+        AgentKind.CODEX -> codexBackend.rejectTool(toolCall, reason)
+        AgentKind.OPENCODE -> openCodeBackend.rejectTool(toolCall, reason)
+        AgentKind.CLAUDE -> claudeBackend.rejectTool(toolCall, reason)
+        AgentKind.AGY -> agyBackend.rejectTerminalTool(toolCall, messageId, reason)
+        AgentKind.DSH -> dshBackend.respondApproval(toolCall.id, allow = false, reason = reason)
+        null -> Unit
+    }
+}
+
+
+internal fun ChatViewModel.approveAllPendingToolsImpl(list: List<PendingToolApproval>) {
+    list.forEach { approveAndExecuteTerminalTool(it.toolCall, it.messageId) }
+}
+
+
+internal fun ChatViewModel.rejectAllPendingToolsImpl(list: List<PendingToolApproval>, reason: String? = null) {
+    list.forEach { rejectTerminalTool(it.toolCall, it.messageId, reason) }
+}
+
+
+internal fun ChatViewModel.terminateRunningTerminalToolImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) {
+    val conversation = store.currentConversation.value ?: return
+    if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.NATIVE) {
+        when (nativeAgentForMessage(messageId)) {
+            AgentKind.AGY -> agyBackend.terminateRunningTerminalTool(toolCall, messageId)
+            AgentKind.CODEX, AgentKind.OPENCODE, AgentKind.CLAUDE, AgentKind.DSH -> backendRegistry.stopStreaming(conversation)
+            null -> Unit
+        }
+    } else if (messages.value.any { it.id == messageId && it.conversationId == conversation.id }) {
+        backendRegistry.stopStreaming(conversation)
+    }
+}
+
+
+internal fun ChatViewModel.proceedAfterTerminationImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, userInstructions: String?) {
+    if (nativeAgentForMessage(messageId) == AgentKind.AGY) {
+        agyBackend.proceedAfterTermination(toolCall, messageId, userInstructions)
+    } else store.terminatedToolDialog.value = null
+}
+
+
+internal fun ChatViewModel.submitUserChoicesImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, summaryDisplay: String) {
+    when (nativeAgentForMessage(messageId)) {
+        AgentKind.CODEX -> codexBackend.submitChoices(toolCall, responses)
+        AgentKind.OPENCODE -> openCodeBackend.submitChoices(toolCall, responses)
+        AgentKind.CLAUDE -> claudeBackend.submitChoices(toolCall, responses, summaryDisplay)
+        AgentKind.AGY -> agyBackend.submitUserChoices(toolCall, messageId, responses, summaryDisplay)
+        AgentKind.DSH, null -> Unit
+    }
+}
+
+
+internal fun ChatViewModel.skipUserChoicesImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto> = emptyList()) {
+    when (nativeAgentForMessage(messageId)) {
+        AgentKind.CODEX -> codexBackend.cancelChoices(toolCall)
+        AgentKind.OPENCODE -> openCodeBackend.cancelChoices(toolCall)
+        AgentKind.CLAUDE -> claudeBackend.skipChoices(toolCall)
+        AgentKind.AGY -> agyBackend.skipUserChoices(toolCall, messageId, responses)
+        AgentKind.DSH, null -> Unit
+    }
+}
+
+
+internal fun ChatViewModel.cancelUserChoicesImpl(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) {
+    when (nativeAgentForMessage(messageId)) {
+        AgentKind.CODEX -> codexBackend.cancelChoices(toolCall)
+        AgentKind.OPENCODE -> openCodeBackend.cancelChoices(toolCall)
+        AgentKind.CLAUDE -> claudeBackend.cancelChoices(toolCall)
+        AgentKind.AGY -> agyBackend.cancelUserChoices(toolCall, messageId)
+        AgentKind.DSH, null -> Unit
+    }
+}
+
+
+/** Other chats (any agent) still running in the project at [path]. */
+internal fun ChatViewModel.runningChatsInProjectImpl(path: String): Int {
+    val open = store.currentConversation.value?.id
+    return allConversations.value.count {
+        it.id != open && (it.isRunning || it.notFullyIdle) && ai.antigem.data.checkpoint.ProjectCheckpoints.pathOf(it.workspaceUri) == path
+    }
+}
+

@@ -1,0 +1,392 @@
+package ai.antigem.ui.chat
+
+import ai.antigem.core.resources.R
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.viewModelScope
+import ai.antigem.data.remote.PromptExpansion
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ChatAttachment
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import android.util.Log
+import java.util.UUID
+
+internal fun ChatViewModel.saveCurrentAttachments() {
+    val id = store.currentConversation.value?.id?.takeIf { it.isNotBlank() } ?: return
+    val current = _attachments.value
+    if (current.isEmpty()) _conversationAttachments.remove(id)
+    else _conversationAttachments[id] = current
+}
+
+
+internal fun ChatViewModel.restoreAttachmentsFor(conversationId: String?) {
+    attachmentFocusVersion++
+    attachmentPreparations = 0
+    _isUploadingAttachment.value = false
+    val restored = conversationId?.takeIf { it.isNotBlank() }?.let { _conversationAttachments.remove(it) }.orEmpty()
+    _attachments.value = restored
+}
+
+
+internal fun ChatViewModel.attachmentFocus(): Pair<String?, Long> = store.currentConversation.value?.id to attachmentFocusVersion
+
+
+internal fun ChatViewModel.notifyAttachmentFocusChanged() {
+    ai.antigem.ui.components.AppToastHelper.showToast(
+        "会话已切换，未完成的附件准备已取消，请在目标会话中重新选择。",
+        ai.antigem.ui.components.ChatToastType.INFO
+    )
+}
+
+
+internal suspend fun ChatViewModel.prepareAttachments(focus: Pair<String?, Long>, block: suspend () -> Unit) {
+    if (attachmentFocus() != focus) return
+    attachmentPreparations++
+    _isUploadingAttachment.value = true
+    try {
+        block()
+    } finally {
+        if (attachmentFocusVersion == focus.second) {
+            attachmentPreparations--
+            _isUploadingAttachment.value = attachmentPreparations > 0
+        }
+    }
+}
+
+// Uploads may finish after the user has switched away from the owning conversation.
+
+internal fun ChatViewModel.updatePreparedAttachment(id: String, transform: (ChatAttachment) -> ChatAttachment?) {
+    fun update(list: List<ChatAttachment>): List<ChatAttachment> =
+        if (list.any { it.id == id }) list.mapNotNull { if (it.id == id) transform(it) else it } else list
+    _attachments.update(::update)
+    for ((conversationId, list) in _conversationAttachments) {
+        val updated = update(list)
+        if (updated !== list) {
+            if (updated.isEmpty()) _conversationAttachments.remove(conversationId)
+            else _conversationAttachments[conversationId] = updated
+        }
+    }
+}
+
+/**
+ * Android's picker. An image becomes a shrunk copy the model sees directly; any other file is streamed (never read
+ * into memory) to the bridge machine and the agent gets its path there.
+ */
+
+internal fun ChatViewModel.addAttachmentsFromUrisImpl(uris: List<android.net.Uri>, context: android.content.Context) {
+    if (uris.isEmpty()) return
+    val appContext = context.applicationContext
+    val focus = attachmentFocus()
+    viewModelScope.launch {
+        prepareAttachments(focus) {
+            for (uri in uris) {
+                if (attachmentFocus() != focus) break
+                addFromUri(uri, appContext, focus)
+            }
+            if (attachmentFocus() != focus) notifyAttachmentFocusChanged()
+        }
+    }
+}
+
+
+internal fun ChatViewModel.newAttachmentId() = "att_${UUID.randomUUID()}"
+
+
+internal suspend fun ChatViewModel.addFromUri(uri: android.net.Uri, context: android.content.Context, focus: Pair<String?, Long>) {
+    var fileName = "attachment_${System.currentTimeMillis()}"
+    try {
+        val contentResolver = context.contentResolver
+        var fileSize = 0L
+        withContext(Dispatchers.IO) {
+            contentResolver.query(uri, null, null, null, null)?.use {
+                if (it.moveToFirst()) {
+                    val nameIndex = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    val sizeIndex = it.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                    if (nameIndex >= 0) fileName = it.getString(nameIndex) ?: fileName
+                    if (sizeIndex >= 0 && !it.isNull(sizeIndex)) fileSize = it.getLong(sizeIndex)
+                }
+            }
+        }
+
+        if (attachmentFocus() != focus) return
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        val mimeType = contentResolver.getType(uri)
+            ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            ?: "application/octet-stream"
+
+        if (mimeType.startsWith("image/")) {
+            val shrunk = withContext(Dispatchers.IO) { ai.antigem.data.files.ImageShrinker.fromUri(context, uri, mimeType, fileSize) }
+            if (attachmentFocus() != focus) return
+            if (shrunk != null) {
+                // Use negotiated native image input; stage only when capability is unavailable.
+                if (isAcpActive && !acpBackend.supportsDirectAttachment(
+                        store.currentConversation.value?.id, shrunk.mimeType)) {
+                    startCopy(uri, context, fileName, fileSize, mimeType, shrunk)
+                    return
+                }
+                val attachment = ChatAttachment(
+                    id = newAttachmentId(),
+                    name = ai.antigem.data.files.ImageShrinker.nameFor(fileName, shrunk),
+                    path = "",
+                    isImage = true,
+                    localUri = uri.toString(),
+                    size = shrunk.bytes.size.toLong(),
+                    mimeType = shrunk.mimeType,
+                    base64 = android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP)
+                )
+                val saved = withContext(Dispatchers.IO) {
+                    ai.antigem.data.files.AttachedFiles.saveLocal(context, attachment,
+                        contentResolver.openInputStream(uri) ?: error("无法读取原始图片。"), fileName)
+                }
+                if (attachmentFocus() == focus) _attachments.update { it + saved }
+                else withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
+                return
+            }
+            // an image Android cannot decode (e.g. TIFF) goes to the agent as a file
+        }
+        val isDshActive = !isPaseoActive && !isAcpActive &&
+            (store.currentConversation.value?.agent ?: newChatAgent.value) == AgentKind.DSH
+        if (isPaseoActive || isDshActive) {
+            val limit = 50L * 1024 * 1024
+            val agentLabel = if (isDshActive) ai.antigem.domain.model.AgentNames.chat(ai.antigem.domain.model.AgentKind.DSH) else "Paseo"
+            require(fileSize <= limit) { "$agentLabel 文件不能超过 50 MB：$fileName" }
+            val attachment = ChatAttachment(id = newAttachmentId(), name = fileName, path = "",
+                size = fileSize, mimeType = mimeType)
+            val saved = withContext(Dispatchers.IO) {
+                ai.antigem.data.files.AttachedFiles.saveLocal(context, attachment,
+                    contentResolver.openInputStream(uri) ?: error("无法读取附件。"), maxBytes = limit)
+            }
+            if (attachmentFocus() == focus) _attachments.update { it + saved }
+            else withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
+            return
+        }
+        val origin = currentSendOrigin()
+        val directText = !origin.cloud &&
+            ai.antigem.data.files.AttachedFiles.isInlineTextMime(mimeType) &&
+            if (isAcpActive) acpBackend.supportsDirectAttachment(origin.conversationId, mimeType)
+            else origin.agent in setOf(AgentKind.AGY, AgentKind.CODEX, AgentKind.OPENCODE, AgentKind.CLAUDE)
+        if (directText && fileSize <= ai.antigem.data.files.AttachedFiles.INLINE_TEXT_BYTES) {
+            val bytes = withContext(Dispatchers.IO) {
+                contentResolver.openInputStream(uri)?.use { ai.antigem.data.files.AttachedFiles.readInlineText(it) }
+            }
+            if (attachmentFocus() != focus) return
+            if (bytes != null && origin.snapshot().matchesDestination(currentSendOrigin().snapshot()) &&
+                _attachments.value.filter { !it.reference && ai.antigem.data.files.AttachedFiles.isInlineTextMime(it.mimeType.orEmpty()) }
+                    .sumOf { it.size } + bytes.size <= 1024 * 1024) {
+                val attachment = ChatAttachment(
+                    id = newAttachmentId(), name = fileName, path = "",
+                    size = bytes.size.toLong(), mimeType = mimeType,
+                    base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                )
+                val saved = withContext(Dispatchers.IO) {
+                    ai.antigem.data.files.AttachedFiles.saveLocal(context, attachment, bytes.inputStream())
+                }
+                if (attachmentFocus() == focus) _attachments.update { it + saved }
+                else withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
+                return
+            }
+            if (!origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) return
+        }
+        startCopy(uri, context, fileName, fileSize, mimeType)
+    } catch (t: Throwable) {
+        if (t is kotlinx.coroutines.CancellationException) throw t
+        Log.e("ChatViewModel", "Failed to add attachment from uri $uri: ${t.message}")
+        ai.antigem.ui.components.AppToastHelper.showToast(
+            getApplication<Application>().getString(R.string.main_ui_could_not_attach, fileName, t.message ?: t.javaClass.simpleName),
+            ai.antigem.ui.components.ChatToastType.ERROR
+        )
+    }
+}
+
+/** Streams a picked file to [AttachedFiles.UPLOADS_DIR] on the bridge machine; its chip shows the progress. */
+
+internal fun ChatViewModel.startCopy(uri: android.net.Uri, context: android.content.Context, fileName: String, fileSize: Long, mimeType: String,
+    image: ai.antigem.data.files.ImageShrinker.Shrunk? = null) {
+    val id = newAttachmentId()
+    val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+    val folder = ai.antigem.data.files.AttachedFiles.newUploadFolder(
+        UUID.randomUUID().toString().replace("-", "").take(16), currentSendOrigin().localRuntimeId)
+    if (connection != ai.antigem.data.local.RustPublicServices.editorConnectionScope())
+        throw java.io.IOException("附件所属连接已切换，请重新选择。")
+    val sharedUpload = !folder.startsWith(ai.antigem.data.files.AttachedFiles.UPLOADS_DIR + "/")
+    val safeName = fileName.map { c -> if (c == '/' || c == '\\' || c == '\u0060' || c.isISOControl()) '_' else c }
+        .joinToString("").trim().take(80).let { if (it.isBlank() || it == "." || it == "..") "attachment" else it }
+    _attachments.value = _attachments.value + ChatAttachment(
+        id = id,
+        name = fileName,
+        path = "",
+        localUri = uri.toString(),
+        size = fileSize,
+        mimeType = image?.mimeType ?: mimeType,
+        isImage = image != null,
+        base64 = image?.let { android.util.Base64.encodeToString(it.bytes, android.util.Base64.NO_WRAP) },
+        reference = true
+    )
+    uploadFolders[id] = folder to connection
+    _attachmentProgress.update { it + (id to 0f) }
+    val job = viewModelScope.launch {
+        var sentTotal = 0L
+        var lastPercent = -1
+        val result = ai.antigem.data.files.FileExplorerApi.uploadScoped(
+            input = { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("无法读取该文件") },
+            length = -1,
+            targetPath = "$folder/$safeName",
+            conflict = if (sharedUpload) "fail" else "rename",
+            scope = connection,
+            marker = null
+        ) { sent ->
+            sentTotal = sent
+            if (fileSize > 0) {
+                val percent = (sent * 100 / fileSize).toInt().coerceIn(0, 100)
+                if (percent != lastPercent) {
+                    lastPercent = percent
+                    _attachmentProgress.update { m -> if (id in m) m + (id to percent / 100f) else m }
+                }
+            }
+        }
+        // Rust returns its host path; the prompt must contain the
+        // selected runtime's path. Reserved uploads use conflict=fail.
+        val path = result.path?.let { if (sharedUpload) "$folder/$safeName" else it }
+        if (result.ok && !path.isNullOrBlank() &&
+            connection == ai.antigem.data.local.RustPublicServices.editorConnectionScope()) {
+            ai.antigem.data.files.AttachedFiles.uploadFolderOf(path)?.let { actual ->
+                uploadFolders.computeIfPresent(id) { _, _ -> actual to connection }
+            }
+            val size = sentTotal
+            updatePreparedAttachment(id) { it.copy(path = path, size = size) }
+        } else if (isActive) {
+            updatePreparedAttachment(id) { null }
+            uploadFolders.remove(id)?.let { (dir, scope) ->
+                ai.antigem.data.files.FileExplorerApi.deleteScoped(listOf(dir), scope)
+            }
+            ai.antigem.ui.components.AppToastHelper.showToast(
+                context.getString(
+                    R.string.main_ui_could_not_copy_to_the_agent_s,
+                    fileName,
+                    result.error ?: context.getString(R.string.main_ui_unknown_error)
+                ),
+                ai.antigem.ui.components.ChatToastType.ERROR
+            )
+        }
+    }
+    uploadJobs[id] = job
+    job.invokeOnCompletion {
+        uploadJobs.remove(id)
+        _attachmentProgress.update { it - id }
+    }
+}
+
+/**
+ * Files picked in the app's Files screen: they are already on the agent's machine, so nothing is copied and the
+ * agent opens the originals. An image also goes to the model as a shrunk copy, so the model sees it right away.
+ */
+
+internal fun ChatViewModel.addExplorerFilesImpl(entries: List<ai.antigem.data.files.ExplorerEntry>) {
+    val files = entries.filter { !it.isDir }
+    if (files.isEmpty()) return
+    val focus = attachmentFocus()
+    viewModelScope.launch {
+        prepareAttachments(focus) {
+            for (e in files) {
+                if (attachmentFocus() != focus) break
+                if (_attachments.value.any { it.reference && it.path == e.path }) continue
+                val mime = ai.antigem.data.files.AttachedFiles.mimeOf(e.name)
+                var att = ChatAttachment(
+                    id = newAttachmentId(),
+                    name = e.name,
+                    path = e.path,
+                    size = e.size,
+                    mimeType = mime,
+                    url = ai.antigem.data.files.FileExplorerApi.rawUrl(e.path),
+                    reference = true
+                )
+                if (mime.startsWith("image/")) {
+                    val shrunk = try {
+                        shrinkBridgeImage(e, mime)
+                    } catch (t: Throwable) {
+                        if (t is kotlinx.coroutines.CancellationException) throw t
+                        Log.w("ChatViewModel", "Could not prepare ${e.path} as an image: ${t.message}")
+                        null
+                    }
+                    if (shrunk != null) {
+                        att = att.copy(isImage = true, mimeType = shrunk.mimeType, base64 = android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP))
+                    }
+                }
+                if (attachmentFocus() != focus) break
+                _attachments.value = _attachments.value + att
+            }
+            if (attachmentFocus() != focus) notifyAttachmentFocusChanged()
+        }
+    }
+}
+
+
+/** The shrunk copy of an image on the bridge machine: read in place when this phone can, else downloaded (streamed) first. */
+internal suspend fun ChatViewModel.shrinkBridgeImage(e: ai.antigem.data.files.ExplorerEntry, mime: String): ai.antigem.data.files.ImageShrinker.Shrunk? =
+    withContext(Dispatchers.IO) {
+        val api = ai.antigem.data.files.FileExplorerApi
+        if (api.isLocallyReadable(e.path)) return@withContext ai.antigem.data.files.ImageShrinker.fromFile(java.io.File(e.path), mime)
+        if (e.size > ChatViewModel.MAX_IMAGE_DOWNLOAD_BYTES) return@withContext null
+        val dir = java.io.File(getApplication<Application>().cacheDir, "attach-images").apply { mkdirs() }
+        val tmp = java.io.File(dir, UUID.randomUUID().toString())
+        try {
+            if (!api.download(e.path, tmp).ok) null else ai.antigem.data.files.ImageShrinker.fromFile(tmp, mime)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+/** Editing a sent message puts its files back as chips. */
+
+internal fun ChatViewModel.restoreAttachedFiles(raw: String) {
+    val refs = ai.antigem.data.files.AttachedFiles.parse(raw)
+    if (refs.isEmpty()) return
+    addExplorerFiles(refs.map { ai.antigem.data.files.ExplorerEntry(name = it.path.trimEnd('/').substringAfterLast('/'), path = it.path, isDir = false, size = it.size) })
+}
+
+/** The text of a sent message as the user typed it (no hidden instructions, no file list). */
+
+internal fun ChatViewModel.editableText(raw: String): String =
+    PromptExpansion.collapse(ai.antigem.data.files.AttachedFiles.extract(raw, "edit").first)
+
+
+internal fun ChatViewModel.removeAttachmentImpl(attachmentId: String) {
+    val target = _attachments.value.find { it.id == attachmentId }
+    _attachments.value = _attachments.value.filter { it.id != attachmentId }
+    if (target != null) discardAttachment(target)
+}
+
+/**
+ * An attachment removed before it was sent: its copy stops and what the app made for it is deleted. A file the user
+ * picked in Files is their own and is never touched.
+ */
+
+internal fun ChatViewModel.discardAttachment(target: ChatAttachment) {
+    val job = uploadJobs.remove(target.id)
+    job?.cancel()
+    if (!target.localUri.isNullOrBlank()) viewModelScope.launch(Dispatchers.IO) {
+        ai.antigem.data.files.AttachedFiles.discardLocal(getApplication(), target)
+    }
+    if (target.reference) {
+        val (folder, connection) = uploadFolders.remove(target.id) ?: return
+        val delete: () -> Unit = { viewModelScope.launch(Dispatchers.IO) {
+            ai.antigem.data.files.FileExplorerApi.deleteScoped(listOf(folder), connection)
+        } }
+        // a running copy is removed once it has stopped (the bridge drops the partial file itself)
+        if (job != null) job.invokeOnCompletion { delete() } else delete()
+        return
+    }
+    if (target.path.isNotBlank() && !target.path.startsWith("content://") && !target.path.startsWith("/data/")) {
+        viewModelScope.launch(Dispatchers.IO) {
+            agyHubClient.deleteMediaArtifact(target.path)
+        }
+    }
+}
+
