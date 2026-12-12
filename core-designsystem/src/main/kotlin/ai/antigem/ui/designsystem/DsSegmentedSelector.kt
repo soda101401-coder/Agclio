@@ -330,7 +330,7 @@ fun <T> DsSlidingSelector(
                             scaleX = s
                             scaleY = s
                         }
-                        .pointerInput(outerInteraction) { outerInteraction.detectPress(this) }
+                        .pointerInput(outerInteraction) { outerInteraction.detectPress(this, ignoreConsumed = true) }
                 } else {
                     Modifier
                 }
@@ -342,7 +342,13 @@ fun <T> DsSlidingSelector(
                 .clip(shape)
                 .background(containerColor)
                 .then(if (border != null) Modifier.border(border, shape) else Modifier)
-                .dsTouchGlow(shape = shape, enabled = enabled && interactionEnabled, pressedScale = 1f)
+                .dsTouchGlow(
+                    shape = shape,
+                    enabled = enabled && interactionEnabled,
+                    pressedScale = 1f,
+                    interaction = outerInteraction,
+                    observePointer = false,
+                )
         )
         Row(
             modifier = Modifier

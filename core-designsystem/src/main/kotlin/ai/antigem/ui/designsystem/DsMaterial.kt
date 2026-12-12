@@ -93,6 +93,20 @@ fun DsMaterialHost(
 }
 
 /**
+ * Clears ancestor backdrop capture locals inside a [dsMaterialSource] subtree so child overlays or
+ * buttons inside the captured content can never recursively sample the same [LayerBackdrop] that is
+ * recording them (which would trigger a RuntimeShader render-feedback crash in LIQUID_GLASS mode).
+ */
+@Composable
+fun DsClearMaterialBackdrop(content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalMaterialBackdrop provides null,
+        LocalLiquidBackdrop provides null,
+        content = content,
+    )
+}
+
+/**
  * Capture only the visible scrollable content when blur is enabled.
  * Never capture floating chrome inside its own source; returns [this] with zero overhead when blur is off.
  */
@@ -196,7 +210,12 @@ fun Modifier.dsSubtleSpecularHighlight(
  * - FROSTED: renders hardware-accelerated Haze uniform blur.
  */
 @Composable
-fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color, pressedScale: Float = 1.05f): Modifier {
+fun Modifier.dsMaterialBackdrop(
+    shape: Shape,
+    base: Color,
+    pressedScale: Float = 1.05f,
+    adaptiveLuminance: Boolean = false,
+): Modifier {
     val state = LocalMaterialBackdrop.current
     val liquidBackdrop = LocalLiquidBackdrop.current
     val isDark = isAppInDarkTheme()
@@ -213,15 +232,15 @@ fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color, pressedScale: Float =
     val radius = radiusDp.dp
     if (isLiquidGlass) {
         if (liquidBackdrop != null) {
-            val sampleLayer = rememberGraphicsLayer()
-            val luminance = rememberDsGlassLuminance(sampleLayer, enabled = true)
+            val sampleLayer = if (adaptiveLuminance) rememberGraphicsLayer() else null
+            val luminance = if (sampleLayer != null) rememberDsGlassLuminance(sampleLayer, enabled = true) else null
             val interaction = rememberDsGlassInteraction()
             val reducedMotion = LocalReducedMotion.current
             return dsDrawInteractiveLiquidGlass(
                 isDark = isDark,
                 backdrop = liquidBackdrop,
                 layer = sampleLayer,
-                luminance = { luminance.value },
+                luminance = { luminance?.value ?: 0.5f },
                 shape = shape,
                 interaction = interaction,
                 reducedMotion = reducedMotion,

@@ -271,7 +271,7 @@ fun ChatInputBar(
                     } else Modifier)
                     .then(
                         when {
-                            hasGlassBackdrop -> Modifier.dsMaterialBackdrop(composerShape, composerBase)
+                            hasGlassBackdrop -> Modifier.dsMaterialBackdrop(composerShape, composerBase, pressedScale = 1f)
                             !showActiveGlow -> Modifier.dsSubtleSpecularHighlight(composerShape)
                             else -> Modifier
                         }

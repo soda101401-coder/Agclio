@@ -11,6 +11,7 @@ import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsClearMaterialBackdrop
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsEdgeMaterial
@@ -519,6 +520,7 @@ fun ChatHistoryDrawer(
                         modifier = Modifier.fillMaxSize().dsMaterialSource(isOpen).padding(horizontal = 16.dp)
                     ) {
                         item("history-intro") {
+                            DsClearMaterialBackdrop {
                             ChatHistoryDrawerIntro(
                                 isOpen = isOpen,
                                 searchActive = searchActive,
@@ -586,6 +588,7 @@ fun ChatHistoryDrawer(
                                 },
                                 onRequestKeyboardShow = { keyboard?.show() }
                             )
+                            }
                         }
                         stickyHeader(key = "history-filters") {
                             ChatHistoryDrawerStickyHeader(

@@ -56,7 +56,11 @@ fun DsPageFrame(
                             .fillMaxSize()
                             .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                     ) {
-                        Box(Modifier.fillMaxSize().dsMaterialSource(visible = true), content = content)
+                        Box(Modifier.fillMaxSize().dsMaterialSource(visible = true)) {
+                            DsClearMaterialBackdrop {
+                                content()
+                            }
+                        }
                         header?.let { headerContent ->
                             Box(
                                 Modifier

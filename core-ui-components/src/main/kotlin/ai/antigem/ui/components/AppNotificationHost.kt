@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsClearMaterialBackdrop
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.DsNotificationSnackbarRenderer
 import ai.antigem.ui.designsystem.DsWindowNotificationOverlay
@@ -50,7 +51,9 @@ fun AppNotificationHost(content: @Composable () -> Unit) {
         DsMaterialHost(enabled = hasActiveToast) {
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().dsMaterialSource(visible = hasActiveToast)) {
-                    content()
+                    DsClearMaterialBackdrop {
+                        content()
+                    }
                 }
                 DsWindowNotificationOverlay(state = state, backdrop = hasActiveToast)
             }

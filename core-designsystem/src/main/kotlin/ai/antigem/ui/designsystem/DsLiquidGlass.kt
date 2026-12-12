@@ -4,6 +4,8 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -146,9 +148,13 @@ class DsGlassInteraction(
     var touchPosition by mutableStateOf(Offset.Zero)
         private set
 
-    suspend fun detectPress(pointer: PointerInputScope) =
+    suspend fun detectPress(
+        pointer: PointerInputScope,
+        ignoreConsumed: Boolean = false,
+    ) =
         with(pointer) {
             dsInspectDragGestures(
+                ignoreConsumed = ignoreConsumed,
                 onDragStart = { down ->
                     touchPosition = down.position
                     animationScope.launch { pressAnimation.animateTo(1f, pressSpec) }
@@ -178,15 +184,17 @@ fun Modifier.dsTouchGlow(
     enabled: Boolean = true,
     pressedScale: Float = 1f,
     glowRadiusScale: Float = 1.25f,
+    interaction: DsGlassInteraction? = null,
+    observePointer: Boolean = true,
 ): Modifier {
     val reducedMotion = LocalReducedMotion.current
     if (!enabled || reducedMotion) return this
     val isDark = isAppInDarkTheme()
     val accent = MaterialTheme.colorScheme.primary
-    val interaction = rememberDsGlassInteraction()
+    val activeInteraction = interaction ?: rememberDsGlassInteraction()
     val scaleModifier = if (pressedScale != 1f) {
         Modifier.graphicsLayer {
-            val s = lerp(1f, pressedScale, interaction.pressProgress)
+            val s = lerp(1f, pressedScale, activeInteraction.pressProgress)
             scaleX = s
             scaleY = s
         }
@@ -197,12 +205,12 @@ fun Modifier.dsTouchGlow(
         .then(scaleModifier)
         .drawWithContent {
             drawContent()
-            val press = interaction.pressProgress
+            val press = activeInteraction.pressProgress
             if (press > 0.001f && size.width > 0f && size.height > 0f) {
                 val outline = shape.createOutline(size, layoutDirection, this)
                 val clipOutlinePath = Path().apply { addOutline(outline) }
                 val radius = (size.minDimension * glowRadiusScale).coerceAtLeast(1f)
-                val center = interaction.touchPosition
+                val center = activeInteraction.touchPosition
                 clipPath(clipOutlinePath) {
                     if (isDark) {
                         drawRect(
@@ -233,7 +241,13 @@ fun Modifier.dsTouchGlow(
                 }
             }
         }
-        .pointerInput(interaction) { interaction.detectPress(this) }
+        .then(
+            if (observePointer) {
+                Modifier.pointerInput(activeInteraction) { activeInteraction.detectPress(this) }
+            } else {
+                Modifier
+            }
+        )
 }
 
 /**
@@ -340,6 +354,7 @@ internal fun Modifier.dsDrawInteractiveLiquidGlass(
 
 /** Observe-only press/drag inspector that never consumes pointer events. */
 internal suspend fun PointerInputScope.dsInspectDragGestures(
+    ignoreConsumed: Boolean = false,
     onDragStart: (down: PointerInputChange) -> Unit = {},
     onDragEnd: (change: PointerInputChange) -> Unit = {},
     onDragCancel: () -> Unit = {},
@@ -352,6 +367,7 @@ internal suspend fun PointerInputScope.dsInspectDragGestures(
         onDrag(down, Offset.Zero)
         val upEvent = dsTrackDrag(
             pointerId = down.id,
+            ignoreConsumed = ignoreConsumed,
             onDrag = { onDrag(it, it.positionChange()) },
         )
         if (upEvent == null) {
@@ -364,6 +380,7 @@ internal suspend fun PointerInputScope.dsInspectDragGestures(
 
 private suspend inline fun AwaitPointerEventScope.dsTrackDrag(
     pointerId: PointerId,
+    ignoreConsumed: Boolean = false,
     onDrag: (PointerInputChange) -> Unit,
 ): PointerInputChange? {
     val isPointerUp = currentEvent.changes.fastFirstOrNull { it.id == pointerId }?.pressed != true
@@ -371,7 +388,7 @@ private suspend inline fun AwaitPointerEventScope.dsTrackDrag(
     var pointer = pointerId
     while (true) {
         val change = dsAwaitDragOrUp(pointer) ?: return null
-        if (change.isConsumed) return null
+        if (!ignoreConsumed && change.isConsumed) return null
         if (change.changedToUpIgnoreConsumed()) return change
         onDrag(change)
         pointer = change.id

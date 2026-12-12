@@ -168,8 +168,10 @@ internal fun ChatComposerWorkspaceControl(
         Surface(
             modifier = Modifier
                 .dsReportButtonAnchor { onAnchorChange(it) }
-                .pressScaleFeedback(pressed = capsulePressed)
-                .then(if (wsGlass) Modifier.dsMaterialBackdrop(wsShape, wsBase) else Modifier.dsSubtleSpecularHighlight(wsShape)),
+                .then(
+                    if (wsGlass) Modifier.dsMaterialBackdrop(wsShape, wsBase, pressedScale = 1.05f)
+                    else Modifier.pressScaleFeedback(pressed = capsulePressed).dsSubtleSpecularHighlight(wsShape)
+                ),
             shape = wsShape,
             color = if (wsGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(wsBase),
             border = BorderStroke(
@@ -346,8 +348,10 @@ private fun ExecutionPlanCapsule(
         ),
         modifier = modifier
             .widthIn(max = 204.dp)
-            .pressScaleFeedback(interactionSource)
-            .then(if (pillGlass) Modifier.dsMaterialBackdrop(pillShape, pillBase) else Modifier.dsSubtleSpecularHighlight(pillShape))
+            .then(
+                if (pillGlass) Modifier.dsMaterialBackdrop(pillShape, pillBase, pressedScale = 1.05f)
+                else Modifier.pressScaleFeedback(interactionSource).dsSubtleSpecularHighlight(pillShape)
+            )
     ) {
         Row(
             modifier = Modifier

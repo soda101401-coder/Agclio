@@ -285,7 +285,7 @@ private fun FileExplorerBody(
                     visible = visible,
                     crumbs = crumbs,
                     folderName = folderName,
-                    isVisible = isVisible
+                    isVisible = materialVisible
                 )
             }
 

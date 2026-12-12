@@ -561,7 +561,7 @@ fun DsFloatingPopover(
         )
     } else Modifier
     val surfaceModifier = when {
-        glass -> modifier.then(shadowMod).dsMaterialBackdrop(shape, base)
+        glass -> modifier.then(shadowMod).dsMaterialBackdrop(shape, base, pressedScale = 1f)
         !fixedDark && backdrop && base.alpha > 0f -> modifier.then(shadowMod).dsSubtleSpecularHighlight(shape)
         else -> modifier.then(shadowMod)
     }

@@ -10,7 +10,6 @@ import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
-import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
@@ -217,7 +216,6 @@ internal fun ChatTopBarCollapsibleCapsule(
                 shadowElevation = topControlShadow,
                 backdropBase = topControlBase,
                 modifier = Modifier
-                    .then(if (!capsuleExpanded) Modifier.pressScaleFeedback(capsuleInteraction) else Modifier)
                     .onSizeChanged { size ->
                         if (contextHudState != null && !capsuleExpanded && size.width > 0) {
                             contextHudState.collapsedWidthDp = with(capsuleDensity) { size.width.toDp() }
@@ -510,7 +508,6 @@ internal fun ChatTopBarGestureSwipeCapsule(
                 shadowElevation = topControlShadow,
                 backdropBase = topControlBase,
                 modifier = Modifier
-                    .pressScaleFeedback(interaction)
                     .onSizeChanged { size ->
                         if (contextHudState != null && size.width > 0) {
                             contextHudState.collapsedWidthDp = with(density) { size.width.toDp() }

@@ -150,7 +150,7 @@ fun DsGroupedCard(
     val isDark = isAppInDarkTheme()
     val groupShape = RoundedCornerShape(AgclioDesign.radii.cardGroup)
     Surface(
-        modifier = modifier.fillMaxWidth().dsTouchGlow(shape = groupShape),
+        modifier = modifier.fillMaxWidth(),
         shape = groupShape,
         color = containerColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
@@ -191,7 +191,7 @@ fun DsSettingsGroup(
         repeat(count) { index ->
             val rowShape = dsGroupedRowShape(index, count, outside = outer, inside = inner)
             Surface(
-                modifier = Modifier.fillMaxWidth().dsTouchGlow(shape = rowShape),
+                modifier = Modifier.fillMaxWidth(),
                 shape = rowShape,
                 color = containerColor,
                 contentColor = contentColor,

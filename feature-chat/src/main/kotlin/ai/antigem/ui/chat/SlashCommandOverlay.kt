@@ -64,7 +64,7 @@ fun SlashCommandOverlay(
     ai.antigem.ui.designsystem.DsFloatingPopover(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(0.dp),
-        backdrop = true
+        backdrop = false
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),

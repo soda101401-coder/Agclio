@@ -304,7 +304,7 @@ fun SettingsDialog(
                     else -> null
                 }
                 DsPageFrame(
-                    overlayHeader = true,
+                    overlayHeader = !hasOwnHeader,
                     containerColor = canvasBg,
                     // All settings pages draw through the gesture area; each scroll container owns the safe bottom inset.
                     insets = WindowInsets.statusBars.union(WindowInsets.imeAnimationTarget),
