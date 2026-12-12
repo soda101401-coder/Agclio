@@ -59,7 +59,6 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory {
             hubPort = BuildConfig.HUB_PORT,
             browserMcpPort = BuildConfig.BROWSER_MCP_PORT,
             apkSuffix = BuildConfig.APK_SUFFIX,
-            hasChroot = BuildConfig.HAS_CHROOT,
             isDebug = BuildConfig.DEBUG
         )
         ai.antigem.data.preferences.AuthPreferences.configureBuildPorts(
@@ -128,12 +127,6 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory {
         }
         ai.antigem.ui.components.CodeBlockHooks.commandRunDialog = { cmd, onDismiss ->
             ai.antigem.ui.components.ChatCommandRunDialog(command = cmd, onDismiss = onDismiss)
-        }
-        ai.antigem.ui.components.CodeBlockHooks.changelogScreen = { bg, border ->
-            ai.antigem.ui.settings.ChangelogScreen(cardBg = bg, cardBorder = border)
-        }
-        ai.antigem.ui.components.CodeBlockHooks.whatsNewCard = { bg, border, onClick ->
-            ai.antigem.ui.settings.WhatsNewCard(cardBg = bg, cardBorder = border, onClick = onClick)
         }
         ai.antigem.data.remote.LocalMcpRegistry.register(object : ai.antigem.data.remote.LocalMcpEndpointProvider {
             override val endpoint = ai.antigem.data.remote.AndroidLocalBridgeServer.McpEndpoint.THEME

@@ -126,7 +126,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        runStartupStep("resetTerminalLauncherOnce") { resetTerminalLauncherOnce() }
         runStartupStep("AndroidLocalBridgeServer") { ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this) }
         if (!openChatRunIntent(intent)) handleIncomingFileIntent(intent)
         android.util.Log.i("MainActivity", "[AppStartupTiming] onCreateBeforeSetContentMs=${android.os.SystemClock.elapsedRealtime() - createStartMs}")
@@ -162,27 +161,10 @@ class MainActivity : ComponentActivity() {
             }
             var activeMode by rememberSaveable { mutableStateOf(initialViewMode) }
             var previousViewMode by rememberSaveable { mutableStateOf(AppViewMode.CHAT) }
-            var settingsOpen by rememberSaveable { mutableStateOf(false) }
-            var settingsSection by rememberSaveable { mutableStateOf<String?>(null) }
-            var settingsDetail by rememberSaveable { mutableStateOf<String?>(null) }
             val currentViewMode = activeMode
 
-            fun closeSettings() {
-                settingsOpen = false
-                settingsSection = null
-                settingsDetail = null
-            }
-
             fun navigateToRoute(route: AppRoute) {
-                if (route is AppRoute.Settings) {
-                    navigateToRoute(AppRoute.Chat)
-                    settingsSection = route.sectionId
-                    settingsDetail = route.detailId
-                    settingsOpen = true
-                    return
-                }
                 val target = route.toViewModeOrNull() ?: return
-                if (target != AppViewMode.CHAT) closeSettings()
                 if (activeMode != target) {
                     previousViewMode = activeMode
                     activeMode = target
@@ -190,10 +172,6 @@ class MainActivity : ComponentActivity() {
             }
 
             fun goBack(): Boolean {
-                if (settingsOpen) {
-                    closeSettings()
-                    return true
-                }
                 if (activeMode == AppViewMode.CHAT) return false
                 activeMode = previousViewMode.takeUnless {
                     it == activeMode
@@ -239,10 +217,6 @@ class MainActivity : ComponentActivity() {
 
             val appNavigator = remember {
                 object : ai.antigem.navigation.AppNavigator {
-                    override val settingsRoute: AppRoute.Settings?
-                        get() = if (settingsOpen) AppRoute.Settings(settingsSection, settingsDetail) else null
-
-                    override fun dismissSettings() = closeSettings()
                     override fun navigateTo(route: AppRoute) = navigateToRoute(route)
                     override fun navigateBack(): Boolean = goBack()
                 }
@@ -250,8 +224,8 @@ class MainActivity : ComponentActivity() {
 
             GeminiTheme(
                 darkTheme = useDarkTheme,
-                terminalSystemBars = currentViewMode == AppViewMode.TERMINAL && !settingsOpen && !showFullScreenInstaller,
-                groupedSystemBars = settingsOpen || showFullScreenInstaller || currentViewMode == AppViewMode.RUN
+                terminalSystemBars = currentViewMode == AppViewMode.TERMINAL && !showFullScreenInstaller,
+                groupedSystemBars = showFullScreenInstaller || currentViewMode == AppViewMode.RUN
             ) {
                 DsMaterialHost {
                 ai.antigem.ui.components.AppNotificationHost {
@@ -288,7 +262,7 @@ class MainActivity : ComponentActivity() {
                         )
                     } else {
                         val backProgress = rememberAppPredictiveBackProgress(
-                            enabled = currentViewMode != AppViewMode.CHAT && !settingsOpen
+                            enabled = currentViewMode != AppViewMode.CHAT
                         ) { goBack() }
                         val isBackPreview = backProgress.isPreviewActive
                         val backDestination = previousViewMode.takeIf { it != currentViewMode } ?: AppViewMode.CHAT
@@ -370,12 +344,6 @@ class MainActivity : ComponentActivity() {
                                             isVisible = currentViewMode == AppViewMode.IDE,
                                             onNavigateToChat = {
                                                 navigateToRoute(AppRoute.Chat)
-                                            },
-                                            onExecuteRunCommand = { cmd ->
-                                                // Connect with terminal / chat execution
-                                            },
-                                            onNavigateToTerminal = {
-                                                navigateToRoute(AppRoute.Terminal)
                                             },
                                         )
                                     }
@@ -578,23 +546,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         return true
-    }
-
-    /**
-     * One time after the update that made the separate terminal icon opt-in: if the icon is on (most users only got it by
-     * confirming the old first-launch dialog, which had it preselected), switch it off and show that dialog again with
-     * "hidden" preselected, so people who really use it can turn it back on with one tap.
-     */
-    private fun resetTerminalLauncherOnce() {
-        val prefs = appAuthPrefs
-        if (!prefs.takeTerminalLauncherResetSync()) return
-        val launcher = ai.antigem.data.device.TerminalLauncherManager
-        if (!launcher.isLauncherEnabled(this)) return
-        launcher.applyLauncherSetting(this, enabled = false, style = launcher.getLauncherStyle(this))
-        lifecycleScope.launch {
-            prefs.setTerminalLauncherEnabled(false)
-            prefs.setHasSeenTerminalLauncherOnboarding(false)
-        }
     }
 
     /**

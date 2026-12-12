@@ -56,7 +56,6 @@ import ai.antigem.theme.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import ai.antigem.ui.components.AttachmentSelectorBottomSheet
 import ai.antigem.ui.components.RawPayloadDialog
-import ai.antigem.ui.components.LocalTerminalDialog
 import ai.antigem.ui.components.parseMarkdownBlocks
 import ai.antigem.ui.components.FileDetailsDialog
 import ai.antigem.ui.components.MarkdownDocViewerModal
@@ -218,18 +217,13 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     artifacts: List<ArtifactSnapshot>,
     isAgyChat: Boolean,
     isPaseoChat: Boolean,
-    hasChosenAgents: Boolean,
     cloudEnabled: Boolean,
     cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
     usedProjects: List<ProjectItem>,
     showStopConfirmDialog: Boolean,
     onDismissStopConfirm: () -> Unit,
-    showLocalTerminalDialog: Boolean,
-    onDismissLocalTerminal: () -> Unit,
     showLocalServerOutputDialog: Boolean,
     onDismissLocalServerOutput: () -> Unit,
-    showLocalToolsInstallDialog: Boolean,
-    onDismissLocalToolsInstall: () -> Unit,
     showRawPayloadDialog: String?,
     onDismissRawPayload: () -> Unit,
     showAttachmentSelector: Boolean,
@@ -260,12 +254,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onTakePhotoClick: () -> Unit,
     photoPickerLauncher: androidx.activity.compose.ManagedActivityResultLauncher<String, List<android.net.Uri>>,
     filePickerLauncher: androidx.activity.compose.ManagedActivityResultLauncher<String, List<android.net.Uri>>,
-    agentStepPending: Boolean,
-    launcherStepPending: Boolean,
-    setupSteps: Int,
     onNavigateToIde: () -> Unit,
-    onNavigateToTerminal: () -> Unit,
-    onNavigateToFiles: (() -> Unit)?,
     onOpenSkills: (() -> Unit)? = null,
     onOpenMcp: (() -> Unit)? = null,
     onOpenNativeCli: (() -> Unit)? = null,
@@ -281,7 +270,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onOpenDshGoal: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     if (showStopConfirmDialog) {
         DsConfirmDialog(
             title = stringResource(R.string.chat_screen_stop_generation),
@@ -299,13 +287,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
 
     TerminatedToolDialogHost(viewModel)
 
-    // Fully Working Local Terminal (Termux Shell with close button above)
-    if (showLocalTerminalDialog) {
-        LocalTerminalDialog(
-            onDismiss = { onDismissLocalTerminal() }
-        )
-    }
-
     // Local Server Output & Logs Dialog
     if (showLocalServerOutputDialog) {
         ai.antigem.ui.components.LocalServerOutputDialog(
@@ -313,57 +294,12 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         )
     }
 
-    // Local Tools Setup & Progress Dialog (unified with FullScreenLocalToolsInstaller)
-    if (showLocalToolsInstallDialog) {
-        // ui-native: the existing full-screen installer needs its own edge-to-edge window and insets.
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { onDismissLocalToolsInstall() },
-            properties = androidx.compose.ui.window.DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            ai.antigem.ui.settings.FullScreenLocalToolsInstaller(
-                authPreferences = viewModel.authPreferences,
-                onSkip = { onDismissLocalToolsInstall() },
-                onComplete = { onDismissLocalToolsInstall() }
-            )
-        }
-    }
-
-    // Raw Request Payload Inspector Dialog (Developer Mode)
-    if (showRawPayloadDialog != null) {
+    // Raw Request Payload Inspector Dialog (Developer Mode / Debug Builds)
+    val isDevModeEnabled by viewModel.isDevModeEnabled.collectAsStateWithLifecycle()
+    if (showRawPayloadDialog != null && (isDevModeEnabled || ai.antigem.data.preferences.AppBuildConfig.isDebug)) {
         RawPayloadDialog(
             payloadJson = showRawPayloadDialog,
             onDismiss = { onDismissRawPayload() }
-        )
-    }
-
-    // Terminal Launcher First-Launch Onboarding Dialog: tells users the separate terminal icon exists,
-    // with "hidden" preselected (the icon is off by default; most users only need the in-app terminal)
-    if (launcherStepPending && hasChosenAgents && !agentStepPending) {
-        ai.antigem.ui.onboarding.TerminalLauncherOnboardingDialog(
-            step = if (setupSteps == 2) 2 else 1,
-            total = if (setupSteps == 2) 2 else 1,
-            initialEnabled = remember(context) { ai.antigem.data.device.TerminalLauncherManager.isLauncherEnabled(context) },
-            initialStyle = remember(context) { ai.antigem.data.device.TerminalLauncherManager.getLauncherStyle(context) },
-            onConfirm = { enabled, style ->
-                scope.launch {
-                    viewModel.authPreferences.setTerminalLauncherEnabled(enabled)
-                    viewModel.authPreferences.setTerminalLauncherStyle(style)
-                    viewModel.authPreferences.setHasSeenTerminalLauncherOnboarding(true)
-                    ai.antigem.data.device.TerminalLauncherManager.applyLauncherSetting(
-                        context = context,
-                        enabled = enabled,
-                        style = style
-                    )
-                }
-            },
-            onDismiss = {
-                scope.launch {
-                    viewModel.authPreferences.setHasSeenTerminalLauncherOnboarding(true)
-                }
-            }
         )
     }
 

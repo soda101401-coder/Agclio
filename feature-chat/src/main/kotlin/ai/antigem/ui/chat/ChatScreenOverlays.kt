@@ -36,7 +36,6 @@ internal fun ChatSettingsOverlay(
     isVisible: Boolean,
     viewModel: ChatViewModel,
     statuses: ChatAgentStatuses,
-    onInstallLocalTools: () -> Unit,
     onNavigateToTerminal: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -90,7 +89,6 @@ internal fun ChatSettingsOverlay(
             codexMcpThreadId = active.codexMcpThreadId,
             claudeMcpConversation = active.claudeMcpConversation,
             openCodeMcpConversation = active.openCodeMcpConversation,
-            onInstallLocalTools = onInstallLocalTools,
             onOpenLocalTerminal = onNavigateToTerminal,
             onOpenProject = { project ->
                 viewModel.selectChatWorkspace(project)

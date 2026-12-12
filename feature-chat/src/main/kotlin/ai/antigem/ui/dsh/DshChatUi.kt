@@ -19,7 +19,6 @@ import ai.antigem.ui.agents.AgentSheetHeader
 import ai.antigem.ui.components.AgentRequestFrame
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -27,12 +26,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.draw.clip
 import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsCard
-import ai.antigem.ui.designsystem.DsCompactRow
 import ai.antigem.ui.designsystem.DsButtonKind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -60,17 +56,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import ai.antigem.protocol.dsh.DshAgentTeamState
 import ai.antigem.protocol.dsh.DshBackgroundJob
-import ai.antigem.protocol.dsh.DshGoalState
-import ai.antigem.protocol.dsh.DshSessionRefCandidate
-import ai.antigem.protocol.dsh.DshTrajectorySnapshot
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import ai.antigem.ui.designsystem.DsTextField
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -263,137 +252,6 @@ internal fun DshActionCardsPanel(
                     )
                 }
             }
-        }
-    }
-}
-
-/**
- * Compact DSH Goal status strip (`ui-goal`) docked above the composer when a
- * session has an active, paused, or blocked long-horizon goal.
- */
-@Composable
-internal fun DshGoalBar(
-    goal: DshGoalState,
-    onEdit: suspend (String) -> Result<DshGoalState?>,
-    onPause: suspend () -> Result<DshGoalState?>,
-    onResume: suspend () -> Result<DshGoalState?>,
-    onClear: suspend () -> Result<Unit>,
-    modifier: Modifier = Modifier
-) {
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var showEditDialog by remember { mutableStateOf(false) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    val (phaseLabel, phaseTone) = when (goal.phase) {
-        "paused" -> "已暂停" to DsStatusTone.WARNING
-        "blocked" -> "已阻塞" to DsStatusTone.DANGER
-        else -> "目标" to DsStatusTone.SUCCESS
-    }
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(AgclioDesign.radii.md),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                DsStatusPill(label = phaseLabel, tone = phaseTone)
-                Text(
-                    text = goal.objective,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(enabled = !busy) { showEditDialog = true }
-                )
-                Icon(
-                    imageVector = if (goal.phase == "paused") DsRoundedIcons.Play else DsRoundedIcons.Pause,
-                    contentDescription = if (goal.phase == "paused") "恢复目标" else "暂停目标",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clickable(enabled = !busy) {
-                            scope.launch {
-                                busy = true
-                                errorMsg = null
-                                val res = if (goal.phase == "paused") onResume() else onPause()
-                                res.onFailure { errorMsg = it.message ?: "操作失败" }
-                                busy = false
-                            }
-                        }
-                )
-                Icon(
-                    imageVector = DsRoundedIcons.Edit,
-                    contentDescription = "编辑目标",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(17.dp)
-                        .clickable(enabled = !busy) { showEditDialog = true }
-                )
-                Icon(
-                    imageVector = DsRoundedIcons.Close,
-                    contentDescription = "清除目标",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(17.dp)
-                        .clickable(enabled = !busy) {
-                            scope.launch {
-                                busy = true
-                                errorMsg = null
-                                onClear().onFailure { errorMsg = it.message ?: "清除目标失败" }
-                                busy = false
-                            }
-                        }
-                )
-            }
-            errorMsg?.let { err ->
-                Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-        }
-    }
-
-    if (showEditDialog) {
-        var draft by remember(goal.id, goal.revision) { mutableStateOf(goal.objective) }
-        DsConfirmDialog(
-            title = "编辑当前目标",
-            confirmLabel = "保存",
-            dismissLabel = "取消",
-            confirmEnabled = !busy && draft.isNotBlank(),
-            onDismiss = { if (!busy) showEditDialog = false },
-            onConfirm = {
-                scope.launch {
-                    busy = true
-                    errorMsg = null
-                    onEdit(draft.trim())
-                        .onSuccess { showEditDialog = false }
-                        .onFailure { errorMsg = it.message ?: "更新目标失败" }
-                    busy = false
-                }
-            }
-        ) {
-            DsTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                label = "目标描述",
-                singleLine = false,
-                minLines = 3,
-                maxLines = 6,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 }
@@ -808,85 +666,6 @@ private fun DshTeamBoardDialog(
                 }
             }
 
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun DshSessionRefPickerDialog(
-    backend: DshChatBackend,
-    onSelect: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var query by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
-    var items by remember { mutableStateOf<List<DshSessionRefCandidate>>(emptyList()) }
-
-    LaunchedEffect(query) {
-        loading = true
-        items = backend.sessionRefCandidates(query.trim()).getOrElse { emptyList() }
-        loading = false
-    }
-
-    DsBottomSheet(
-        onDismiss = onDismiss,
-        skipPartiallyExpanded = true
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = AgclioDesign.spacing.lg)
-                .padding(bottom = AgclioDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-        ) {
-            AgentSheetHeader(
-                agent = AgentKind.DSH,
-                title = "引用历史会话",
-                detail = "@session"
-            )
-
-            DsSearchField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = "搜索历史会话标题…",
-                clearDescription = "清空搜索",
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                if (loading && items.isEmpty()) {
-                    Text(
-                        text = "正在检索可引用会话…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else if (items.isEmpty()) {
-                    Text(
-                        text = "未找到匹配的 DSH 会话。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    DsGroupedCard {
-                        items.forEachIndexed { idx, item ->
-                            if (idx > 0) DsInsetDivider()
-                            DsCompactRow(
-                                title = item.title,
-                                subtitle = item.mention + (if (!item.sameWorkspace && !item.cwd.isNullOrBlank()) " · ${item.cwd}" else ""),
-                                onClick = { onSelect(item.mention) }
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }

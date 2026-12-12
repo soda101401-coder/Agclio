@@ -65,7 +65,8 @@ fun ChatScreen(
     val agyHubUrl by viewModel.agyHubUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentHubUrl)
     val showModelQuota by viewModel.authPreferences.showModelQuota.collectAsStateWithLifecycle(initialValue = true)
     val showContextUsage by viewModel.authPreferences.showContextUsage.collectAsStateWithLifecycle(initialValue = true)
-    val hasSeenTerminalLauncherOnboarding by viewModel.authPreferences.hasSeenTerminalLauncherOnboarding.collectAsStateWithLifecycle(initialValue = true)
+    val isDevModeEnabled by viewModel.isDevModeEnabled.collectAsStateWithLifecycle()
+    val canInspectRawPayload = isDevModeEnabled || ai.antigem.data.preferences.AppBuildConfig.isDebug
     val defaultFoldMinimum by viewModel.authPreferences.completedToolFoldMinimum.collectAsStateWithLifecycle(initialValue = 0)
     remember(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
     val contextNavStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsStateWithLifecycle()
@@ -365,7 +366,7 @@ fun ChatScreen(
         handleClaudeCommand = commands.handleClaudeCommand,
         handleCodexCommand = commands.handleCodexCommand,
         onOpenLocalServerOutput = { dialogs.showLocalServerOutputDialog = true },
-        onShowRawPayload = { dialogs.showRawPayloadDialog = it },
+        onShowRawPayload = if (canInspectRawPayload) { { dialogs.showRawPayloadDialog = it } } else null,
         onOpenReplyTelemetry = { msg ->
             dialogs.telemetryFocusMessage = msg
             dialogs.showSessionStats = true
@@ -493,11 +494,6 @@ fun ChatScreen(
     )
 
     val agentStepPending = !statuses.hasChosenAgents && (isLocalToolsInstalled || AuthPreferences.currentRemoteMode)
-    val launcherStepPending = !hasSeenTerminalLauncherOnboarding
-    var setupSteps by remember { mutableIntStateOf(0) }
-    LaunchedEffect(agentStepPending, launcherStepPending) {
-        if (agentStepPending && launcherStepPending) setupSteps = 2
-    }
 
     CompositionLocalProvider(
         LocalChatVisualStyle provides chatVisualStyle,
@@ -658,11 +654,8 @@ fun ChatScreen(
                 messageCheckpoints = messageCheckpoints,
                 composerWidthPx = composerWidthPx,
                 agentStepPending = agentStepPending,
-                launcherStepPending = launcherStepPending,
-                setupSteps = setupSteps,
                 onNavigateToIde = onNavigateToIde,
                 onNavigateToTerminal = onNavigateToTerminal,
-                onNavigateToFiles = onNavigateToFiles,
             )
         }
     }

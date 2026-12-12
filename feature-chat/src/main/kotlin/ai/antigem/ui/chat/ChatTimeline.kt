@@ -129,7 +129,7 @@ internal class ChatTimelineCallbacks(
     val handleClaudeCommand: (ai.antigem.data.agent.claude.ClaudeAppCommand) -> Unit,
     val handleCodexCommand: (ai.antigem.data.agent.codex.CodexChatBackend.AppCommand) -> Unit,
     val onOpenLocalServerOutput: () -> Unit,
-    val onShowRawPayload: (String?) -> Unit,
+    val onShowRawPayload: ((String) -> Unit)?,
     val onOpenReplyTelemetry: (ChatMessage) -> Unit,
     val onPendingMessageAction: (PendingMessageAction?) -> Unit,
     val onRestoreCheckpoint: (Pair<ChatMessage, CheckpointSummary>?) -> Unit,
@@ -552,12 +552,13 @@ internal fun ChatTimeline(
                                                             )
                                                         )
                                                     }
-                                                    if (rawPayload != null) {
+                                                    val showRawPayload = callbacks.onShowRawPayload
+                                                    if (rawPayload != null && showRawPayload != null) {
                                                         add(
                                                             InteractiveUiMenuAction(
                                                                 label = rawLabel,
                                                                 icon = DsRoundedIcons.Code,
-                                                                onClick = { callbacks.onShowRawPayload.invoke(rawPayload) }
+                                                                onClick = { showRawPayload(rawPayload) }
                                                             )
                                                         )
                                                     }

@@ -282,9 +282,6 @@ internal fun ChatViewModel.forwardLoginCallbackImpl(url: String, onResult: (Resu
 internal fun ChatViewModel.setLocalToolsEnabledImpl(enabled: Boolean) {
     viewModelScope.launch {
         authPreferences.setLocalToolsEnabled(enabled)
-        if (enabled) {
-            authPreferences.setTerminalToolEnabled(true)
-        }
     }
 }
 

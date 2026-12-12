@@ -6,18 +6,12 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
-import ai.antigem.domain.model.AgentKind
-import ai.antigem.domain.model.AgentRunPhase
-import ai.antigem.domain.model.AgentRunSnapshot
-import ai.antigem.domain.model.ChatMessage
-import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.displayExecutionPlanTitle
-import ai.antigem.ui.components.planRunStatusLabel
 import ai.antigem.ui.designsystem.DsAnchoredPopupMotion
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -53,7 +47,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,7 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,9 +62,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 @Composable
 internal fun ChatComposerExecutionPlanSlot(
@@ -302,97 +291,6 @@ internal fun ChatComposerWorkspaceControl(
                     }
                 }
             }
-        }
-    }
-}
-
-/** Read-only projection inside the existing plan popup; no extra agent state store. */
-@Composable
-private fun ExecutionPlanAgentStatus(
-    viewModel: ChatViewModel,
-    conversation: Conversation,
-    messages: List<ChatMessage>,
-    snapshot: AgentRunSnapshot?,
-    nativeConversations: List<Conversation>
-) {
-    val acpChildren = if (conversation.acpProvider != null) key(conversation.id) {
-        val flow = remember(viewModel, conversation.id) {
-            viewModel.activeAcp.map { session ->
-                session?.takeIf { it.transcript.conversation.id == conversation.id }?.nativeChildren.orEmpty()
-            }.distinctUntilChanged()
-        }
-        flow.collectAsStateWithLifecycle(initialValue = emptyList()).value
-    } else emptyList()
-    val children = remember(messages, acpChildren, nativeConversations) {
-        val live = acpChildren.map { it.toActivity() } + nativeConversations.map { child ->
-            StructuredBlock.SubagentActivity(
-                id = child.id, childConversationId = child.id,
-                status = when {
-                    child.runPhase == AgentRunPhase.WAITING_APPROVAL -> ExecutionState.WAITING_APPROVAL
-                    child.runPhase == AgentRunPhase.WAITING_INPUT -> ExecutionState.WAITING_INPUT
-                    child.runPhase == AgentRunPhase.COMPLETED -> ExecutionState.SUCCESS
-                    child.runPhase == AgentRunPhase.FAILED -> ExecutionState.FAILED
-                    child.runPhase == AgentRunPhase.CANCELED -> ExecutionState.CANCELED
-                    child.runPhase == AgentRunPhase.INTERRUPTED -> ExecutionState.TERMINATED
-                    child.runPhase.isActive || child.isRunning -> ExecutionState.RUNNING
-                    else -> ExecutionState.UNKNOWN
-                },
-                role = child.subagentRole.orEmpty().ifBlank { child.title },
-                agentType = child.subagentTypeName.orEmpty(),
-                resultSummary = child.runSummary.orEmpty()
-            )
-        }
-        planSubagents(messages, live)
-    }
-    val agentName = conversation.acpProviderName?.takeIf(String::isNotBlank)
-        ?: if (conversation.paseo) "Paseo" else when (conversation.agent) {
-            AgentKind.AGY -> ai.antigem.domain.model.AgentNames.chat(AgentKind.AGY)
-            AgentKind.CODEX -> "Codex"
-            AgentKind.OPENCODE -> "OpenCode"
-            AgentKind.CLAUDE -> "Claude Code"
-            AgentKind.DSH -> ai.antigem.domain.model.AgentNames.chat(AgentKind.DSH)
-        }
-    val phase = snapshot?.phase
-    val mainState = when (phase) {
-        AgentRunPhase.WAITING_APPROVAL -> ExecutionState.WAITING_APPROVAL
-        AgentRunPhase.WAITING_INPUT -> ExecutionState.WAITING_INPUT
-        AgentRunPhase.COMPLETED -> ExecutionState.SUCCESS
-        AgentRunPhase.FAILED -> ExecutionState.FAILED
-        AgentRunPhase.CANCELED -> ExecutionState.CANCELED
-        AgentRunPhase.INTERRUPTED -> ExecutionState.TERMINATED
-        AgentRunPhase.QUEUED, AgentRunPhase.WAITING_MODEL -> ExecutionState.QUEUED
-        null, AgentRunPhase.IDLE -> ExecutionState.UNKNOWN
-        else -> ExecutionState.RUNNING
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.agclio_execution_plan_agent_status),
-                style = AgclioDesign.typography.sectionTitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            snapshot?.takeIf { it.activeSubagentCountKnown == true && it.activeSubagentCount > 0 }?.activeSubagentCount?.let {
-                Text(
-                    pluralStringResource(R.plurals.agclio_execution_plan_active_agents, it, it),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        ai.antigem.ui.components.PlanAgentStatusRow(
-            title = stringResource(R.string.agclio_execution_plan_main_agent, agentName),
-            detail = snapshot?.targetObject.orEmpty(),
-            status = mainState,
-            statusLabel = planRunStatusLabel(snapshot),
-            mainAgent = true
-        )
-        children.forEach { child ->
-            ai.antigem.ui.components.PlanAgentStatusRow(
-                title = child.role.ifBlank { child.agentType }.ifBlank { stringResource(R.string.agclio_execution_plan_subagent) },
-                detail = child.taskPrompt.ifBlank { child.resultSummary },
-                status = child.status
-            )
         }
     }
 }

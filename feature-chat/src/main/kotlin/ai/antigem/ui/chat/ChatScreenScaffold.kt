@@ -199,7 +199,7 @@ internal fun ChatScreenScaffold(
                                     dialogs.telemetryFocusMessage = null
                                 },
                                 focusTelemetryMessage = dialogs.telemetryFocusMessage,
-                                onViewRawPayload = { dialogs.showRawPayloadDialog = it },
+                                onViewRawPayload = timelineCallbacks.onShowRawPayload,
                                 showTopContext = showTopContext,
                                 longPressOpensModel = capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL && !isReadOnlyChat,
                                 onOpenModelPicker = { dialogs.showModelSelector = true },

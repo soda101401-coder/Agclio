@@ -7,7 +7,7 @@ import kotlinx.serialization.Serializable
 
 /**
  * AntiGem CN 统一 Navigation 3 路由契约：
- * 所有主功能入口与设置分区通过类型安全 NavKey 表达，解耦功能页面间的直接跳转依赖。
+ * 所有主功能入口通过类型安全 NavKey 表达，解耦功能页面间的直接跳转依赖。
  */
 sealed interface AppRoute : NavKey {
     @Serializable data object Chat : AppRoute
@@ -15,7 +15,6 @@ sealed interface AppRoute : NavKey {
     @Serializable data object Terminal : AppRoute
     @Serializable data object Files : AppRoute
     @Serializable data object Run : AppRoute
-    @Serializable data class Settings(val sectionId: String? = null, val detailId: String? = null) : AppRoute
 }
 
 fun AppViewMode.toAppRoute(): AppRoute = when (this) {
@@ -32,13 +31,10 @@ fun AppRoute.toViewModeOrNull(): AppViewMode? = when (this) {
     AppRoute.Terminal -> AppViewMode.TERMINAL
     AppRoute.Files -> AppViewMode.FILES
     AppRoute.Run -> AppViewMode.RUN
-    is AppRoute.Settings -> null
 }
 
 /** 统一导航动作契约，由主宿主（MainActivity）通过 LocalAppNavigator 提供。 */
 interface AppNavigator {
-    val settingsRoute: AppRoute.Settings? get() = null
-    fun dismissSettings() = Unit
     fun navigateTo(route: AppRoute)
     fun navigateBack(): Boolean = false
 }

@@ -64,8 +64,6 @@ fun IdeScreen(
     onProjectChanged: (String) -> Unit = {},
     isVisible: Boolean = true,
     onNavigateToChat: () -> Unit,
-    onExecuteRunCommand: (command: String) -> Unit = {},
-    onNavigateToTerminal: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current

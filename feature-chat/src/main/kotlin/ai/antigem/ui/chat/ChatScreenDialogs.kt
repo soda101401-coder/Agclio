@@ -30,9 +30,7 @@ internal class ChatScreenDialogState(
     showClaudeUsageState: MutableState<Boolean>,
     showModelSelectorState: MutableState<Boolean>,
     showAccountsDialogState: MutableState<Boolean>,
-    showLocalTerminalDialogState: MutableState<Boolean>,
     showPaseoWorkspaceDialogState: MutableState<Boolean>,
-    showLocalToolsInstallDialogState: MutableState<Boolean>,
     showLocalServerOutputDialogState: MutableState<Boolean>,
     showProjectPickerDialogState: MutableState<Boolean>,
     projectContextWorkspaceState: MutableState<String?>,
@@ -69,9 +67,7 @@ internal class ChatScreenDialogState(
     var showClaudeUsage by showClaudeUsageState
     var showModelSelector by showModelSelectorState
     var showAccountsDialog by showAccountsDialogState
-    var showLocalTerminalDialog by showLocalTerminalDialogState
     var showPaseoWorkspaceDialog by showPaseoWorkspaceDialogState
-    var showLocalToolsInstallDialog by showLocalToolsInstallDialogState
     var showLocalServerOutputDialog by showLocalServerOutputDialogState
     var showProjectPickerDialog by showProjectPickerDialogState
     var projectContextWorkspace by projectContextWorkspaceState
@@ -117,9 +113,7 @@ internal fun rememberChatScreenDialogState(
         mutableStateOf(false)
     }
     val showAccountsDialogState = remember { mutableStateOf(false) }
-    val showLocalTerminalDialogState = rememberSaveable { mutableStateOf(false) }
     val showPaseoWorkspaceDialogState = rememberSaveable { mutableStateOf(false) }
-    val showLocalToolsInstallDialogState = remember { mutableStateOf(false) }
     val showLocalServerOutputDialogState = remember { mutableStateOf(false) }
     val showProjectPickerDialogState = remember { mutableStateOf(false) }
     val projectContextWorkspaceState = remember { mutableStateOf<String?>(null) }
@@ -159,9 +153,7 @@ internal fun rememberChatScreenDialogState(
         showClaudeUsageState = showClaudeUsageState,
         showModelSelectorState = showModelSelectorState,
         showAccountsDialogState = showAccountsDialogState,
-        showLocalTerminalDialogState = showLocalTerminalDialogState,
         showPaseoWorkspaceDialogState = showPaseoWorkspaceDialogState,
-        showLocalToolsInstallDialogState = showLocalToolsInstallDialogState,
         showLocalServerOutputDialogState = showLocalServerOutputDialogState,
         showProjectPickerDialogState = showProjectPickerDialogState,
         projectContextWorkspaceState = projectContextWorkspaceState,
@@ -301,11 +293,8 @@ internal fun BoxScope.ChatScreenDialogsHost(
     messageCheckpoints: Map<String, ai.antigem.data.checkpoint.CheckpointSummary>,
     composerWidthPx: Int,
     agentStepPending: Boolean,
-    launcherStepPending: Boolean,
-    setupSteps: Int,
     onNavigateToIde: () -> Unit,
     onNavigateToTerminal: () -> Unit,
-    onNavigateToFiles: (() -> Unit)?,
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -380,7 +369,6 @@ internal fun BoxScope.ChatScreenDialogsHost(
         isVisible = isVisible,
         viewModel = viewModel,
         statuses = statuses,
-        onInstallLocalTools = { dialogs.showLocalToolsInstallDialog = true },
         onNavigateToTerminal = onNavigateToTerminal,
         onDismiss = { dialogs.settingsRequest = null },
     )
@@ -393,7 +381,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
         onDismissUsage = { dialogs.showClaudeUsage = false }
     )
     if (agentStepPending) {
-        ai.antigem.ui.agents.AgentChoiceDialog(step = 1, total = if (launcherStepPending) 2 else 1) { viewModel.applyAgents(it) }
+        ai.antigem.ui.agents.AgentChoiceDialog(step = 1, total = 1) { viewModel.applyAgents(it) }
     }
     if (statuses.isApplyingAgents) {
         ai.antigem.ui.agents.AgentsApplyingDialog()
@@ -429,18 +417,13 @@ internal fun BoxScope.ChatScreenDialogsHost(
         artifacts = artifacts,
         isAgyChat = mode.isAgy,
         isPaseoChat = mode.isPaseo,
-        hasChosenAgents = statuses.hasChosenAgents,
         cloudEnabled = cloudEnabled,
         cloudProjects = cloudProjects,
         usedProjects = usedProjects,
         showStopConfirmDialog = dialogs.showStopConfirmDialog,
         onDismissStopConfirm = { dialogs.showStopConfirmDialog = false },
-        showLocalTerminalDialog = dialogs.showLocalTerminalDialog,
-        onDismissLocalTerminal = { dialogs.showLocalTerminalDialog = false },
         showLocalServerOutputDialog = dialogs.showLocalServerOutputDialog,
         onDismissLocalServerOutput = { dialogs.showLocalServerOutputDialog = false },
-        showLocalToolsInstallDialog = dialogs.showLocalToolsInstallDialog,
-        onDismissLocalToolsInstall = { dialogs.showLocalToolsInstallDialog = false },
         showRawPayloadDialog = dialogs.showRawPayloadDialog,
         onDismissRawPayload = { dialogs.showRawPayloadDialog = null },
         showAttachmentSelector = dialogs.showAttachmentSelector,
@@ -535,12 +518,7 @@ internal fun BoxScope.ChatScreenDialogsHost(
         onTakePhotoClick = attachmentActions.onTakePhotoClick,
         photoPickerLauncher = attachmentActions.pickerLauncher,
         filePickerLauncher = attachmentActions.pickerLauncher,
-        agentStepPending = agentStepPending,
-        launcherStepPending = launcherStepPending,
-        setupSteps = setupSteps,
-        onNavigateToIde = onNavigateToIde,
-        onNavigateToTerminal = onNavigateToTerminal,
-        onNavigateToFiles = onNavigateToFiles
+        onNavigateToIde = onNavigateToIde
     )
     if (dialogs.showDshSessionRefDialog && !isReadOnlyChat) {
         UnifiedThreadReferenceDialog(
