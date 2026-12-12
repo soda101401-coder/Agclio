@@ -182,7 +182,6 @@ internal fun ComposerModelCardPopover(
                 onDismiss()
                 if (action == PopoverExit.OPEN_PICKER) onOpenFullPicker()
             },
-            modifier = Modifier.width(composerWidth),
             contentAlignment = Alignment.Center
         ) {
             DsFloatingPopover(

@@ -308,7 +308,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             val backProgress = rememberAppPredictiveBackProgress(
                                 enabled = currentViewMode != AppViewMode.CHAT,
-                                holdOffscreenAfterCommit = true
+                                holdOffscreenAfterCommit = false
                             ) { goBack() }
                             val isBackPreview = backProgress.isPreviewActive
                             val backDestination = previousViewMode.takeIf { it != currentViewMode } ?: AppViewMode.CHAT

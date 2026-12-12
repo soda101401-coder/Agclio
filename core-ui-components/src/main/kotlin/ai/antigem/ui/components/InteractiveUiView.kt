@@ -13,6 +13,7 @@ import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -201,11 +202,16 @@ fun InteractiveUiView(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Frameless rounded canvas: lets the HTML content speak directly without double borders
+        val canvasShape = RoundedCornerShape(16.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(canvasShape)
+                .border(
+                    width = AgclioDesign.borders.hairline,
+                    color = scheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.45f),
+                    shape = canvasShape
+                )
         ) {
             if (fileMissing && watchedFile != null) {
                 Box(

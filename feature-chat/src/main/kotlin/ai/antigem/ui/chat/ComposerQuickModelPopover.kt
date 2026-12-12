@@ -154,7 +154,6 @@ internal fun ComposerQuickModelPopover(
                 pendingSelection = null
                 if (picked != null) onSelect(picked) else onDismiss()
             },
-            modifier = Modifier.width(composerWidth),
             contentAlignment = Alignment.Center
         ) {
             DsFloatingPopover(
