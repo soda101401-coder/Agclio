@@ -1,0 +1,468 @@
+package ai.antigem.ui.designsystem
+
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+/**
+ * Diff-based vertical rolling text (Telegram ticker style).
+ *
+ * Compares the incoming [text] with the previous value, keeps the longest common prefix and suffix
+ * stationary, and vertically rolls only the changed middle segment using [AppMotion.Transitions.tickerSlide].
+ */
+@Composable
+fun DsRollingText(
+    text: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    fontWeight: FontWeight? = null,
+    maxLines: Int = 1,
+    overflow: TextOverflow = TextOverflow.Ellipsis,
+    direction: Int = 1,
+) {
+    val reducedMotion = AgclioDesign.reducedMotion
+    if (reducedMotion) {
+        Text(
+            text = text,
+            modifier = modifier,
+            style = style,
+            color = color,
+            fontWeight = fontWeight,
+            maxLines = maxLines,
+            overflow = overflow,
+        )
+        return
+    }
+
+    var previousText by remember { mutableStateOf(text) }
+    val (prefixLen, suffixLen) = remember(previousText, text) {
+        computeCommonAffixLengths(previousText, text)
+    }
+    SideEffect {
+        if (previousText != text) {
+            previousText = text
+        }
+    }
+
+    val prefix = text.substring(0, prefixLen)
+    val suffix = if (suffixLen > 0) text.substring(text.length - suffixLen) else ""
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (prefix.isNotEmpty()) {
+            Text(
+                text = prefix,
+                style = style,
+                color = color,
+                fontWeight = fontWeight,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        AnimatedContent(
+            targetState = text,
+            transitionSpec = {
+                AppMotion.Transitions.tickerSlide(
+                    horizontal = false,
+                    direction = direction,
+                    reducedMotion = false,
+                ) using SizeTransform(clip = false)
+            },
+            label = "ds_rolling_text",
+        ) { target ->
+            val start = prefixLen.coerceAtMost(target.length)
+            val end = (target.length - suffixLen).coerceIn(start, target.length)
+            val middle = target.substring(start, end)
+            if (middle.isNotEmpty()) {
+                Text(
+                    text = middle,
+                    style = style,
+                    color = color,
+                    fontWeight = fontWeight,
+                    maxLines = maxLines,
+                    overflow = overflow,
+                    softWrap = maxLines > 1,
+                )
+            }
+        }
+        if (suffix.isNotEmpty()) {
+            Text(
+                text = suffix,
+                style = style,
+                color = color,
+                fontWeight = fontWeight,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+private fun computeCommonAffixLengths(oldText: String, newText: String): Pair<Int, Int> {
+    if (oldText == newText) return newText.length to 0
+    val minLen = minOf(oldText.length, newText.length)
+    var prefix = 0
+    while (prefix < minLen && oldText[prefix] == newText[prefix]) {
+        prefix++
+    }
+    var suffix = 0
+    while (
+        suffix < (minLen - prefix) &&
+        oldText[oldText.length - 1 - suffix] == newText[newText.length - 1 - suffix]
+    ) {
+        suffix++
+    }
+    return prefix to suffix
+}
+
+/** Edge where [DsOverscrollActionContainer] listens for overscroll pull gestures. */
+enum class DsOverscrollActionEdge {
+    Top,
+    Bottom,
+}
+
+/**
+ * Reusable overscroll-to-trigger action container (Telegram channel-jump / pull-to-create pattern).
+ *
+ * When the child scroll container reaches [edge] and the user keeps dragging, a compact glass
+ * indicator with a circular progress ring (`0% -> 100%`) and [DsRollingText] label emerges.
+ * Crossing the threshold fires a tactile haptic pulse; releasing executes [onTrigger].
+ */
+@Composable
+fun DsOverscrollActionContainer(
+    edge: DsOverscrollActionEdge,
+    enabled: Boolean,
+    idleLabel: String,
+    armedLabel: String,
+    icon: ImageVector,
+    onTrigger: () -> Unit,
+    modifier: Modifier = Modifier,
+    threshold: Dp = 76.dp,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val reducedMotion = AgclioDesign.reducedMotion
+    val thresholdPx = with(density) { threshold.toPx() }.coerceAtLeast(1f)
+    val maxPullPx = thresholdPx * 1.45f
+
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentOnTrigger by rememberUpdatedState(onTrigger)
+
+    val pullOffset = remember { Animatable(0f) }
+    var armed by remember { mutableStateOf(false) }
+    var rawPullPx by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(enabled) {
+        if (!enabled && pullOffset.value != 0f) {
+            armed = false
+            rawPullPx = 0f
+            pullOffset.snapTo(0f)
+        }
+    }
+
+    val connection = remember(edge, thresholdPx, maxPullPx, reducedMotion) {
+        object : NestedScrollConnection {
+            private fun signedPullDelta(deltaY: Float): Float = when (edge) {
+                DsOverscrollActionEdge.Top -> deltaY
+                DsOverscrollActionEdge.Bottom -> -deltaY
+            }
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (!currentEnabled || source != NestedScrollSource.UserInput) return Offset.Zero
+                val delta = signedPullDelta(available.y)
+                if (delta < 0f && rawPullPx > 0f) {
+                    val consumed = (-delta).coerceAtMost(rawPullPx)
+                    rawPullPx = (rawPullPx - consumed).coerceAtLeast(0f)
+                    val damped = (rawPullPx * 0.48f).coerceAtMost(maxPullPx)
+                    val nowArmed = damped >= thresholdPx
+                    if (nowArmed != armed) armed = nowArmed
+                    scope.launch { pullOffset.snapTo(damped) }
+                    val yConsumed = when (edge) {
+                        DsOverscrollActionEdge.Top -> -consumed
+                        DsOverscrollActionEdge.Bottom -> consumed
+                    }
+                    return Offset(0f, yConsumed)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (!currentEnabled || source != NestedScrollSource.UserInput) return Offset.Zero
+                val delta = signedPullDelta(available.y)
+                if (delta > 0f) {
+                    rawPullPx = (rawPullPx + delta).coerceAtMost(maxPullPx / 0.48f)
+                    val damped = (rawPullPx * 0.48f).coerceAtMost(maxPullPx)
+                    val nowArmed = damped >= thresholdPx
+                    if (nowArmed && !armed) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    armed = nowArmed
+                    scope.launch { pullOffset.snapTo(damped) }
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (rawPullPx > 0f || pullOffset.value > 0f) {
+                    val shouldTrigger = currentEnabled && armed
+                    rawPullPx = 0f
+                    armed = false
+                    if (shouldTrigger) {
+                        currentOnTrigger()
+                    }
+                    if (reducedMotion) {
+                        pullOffset.snapTo(0f)
+                    } else {
+                        pullOffset.animateTo(0f, animationSpec = AppMotion.Springs.snappy())
+                    }
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    val currentOffset = pullOffset.value
+    val progress = (currentOffset / thresholdPx).coerceIn(0f, 1f)
+    val contentShift = when (edge) {
+        DsOverscrollActionEdge.Top -> currentOffset * 0.5f
+        DsOverscrollActionEdge.Bottom -> -currentOffset * 0.5f
+    }
+
+    Box(modifier = modifier.nestedScroll(connection)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (!reducedMotion && abs(contentShift) > 0.5f) {
+                        translationY = contentShift
+                    }
+                },
+            content = content,
+        )
+
+        if (enabled && progress > 0.04f) {
+            val alignment = if (edge == DsOverscrollActionEdge.Top) {
+                Alignment.TopCenter
+            } else {
+                Alignment.BottomCenter
+            }
+            DsOverscrollActionBadge(
+                progress = progress,
+                armed = armed,
+                icon = icon,
+                label = if (armed) armedLabel else idleLabel,
+                modifier = Modifier
+                    .align(alignment)
+                    .padding(vertical = AgclioDesign.spacing.md)
+                    .graphicsLayer {
+                        alpha = (progress * 1.4f).coerceIn(0f, 1f)
+                        val scale = if (armed) 1.04f else 0.92f + 0.08f * progress
+                        scaleX = scale
+                        scaleY = scale
+                    },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DsOverscrollActionBadge(
+    progress: Float,
+    armed: Boolean,
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    val ringColor = if (armed) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+        shadowElevation = AgclioDesign.elevation.sm,
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                start = AgclioDesign.spacing.sm,
+                end = AgclioDesign.spacing.md,
+                top = AgclioDesign.spacing.xs,
+                bottom = AgclioDesign.spacing.xs,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        ) {
+            Box(
+                modifier = Modifier.size(28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                    drawArc(
+                        color = trackColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        style = stroke,
+                    )
+                    drawArc(
+                        color = ringColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f * progress,
+                        useCenter = false,
+                        style = stroke,
+                    )
+                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = ringColor,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            DsRollingText(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (armed) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                fontWeight = if (armed) FontWeight.SemiBold else FontWeight.Medium,
+                direction = if (armed) 1 else -1,
+            )
+        }
+    }
+}
+
+/**
+ * In-place nested submenu host for [DsAnchoredPopup].
+ *
+ * Smoothly resizes the same glass popup container via [animateContentSize] and slides horizontally
+ * between menu levels without dismissing and re-opening a second popup window.
+ */
+@Composable
+fun <T> DsNestedPopupContent(
+    targetState: T,
+    isForward: (from: T, to: T) -> Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.(T) -> Unit,
+) {
+    val reducedMotion = AgclioDesign.reducedMotion
+    Box(
+        modifier = modifier.animateContentSize(
+            animationSpec = if (reducedMotion) snap() else AppMotion.Springs.snappy(),
+        ),
+    ) {
+        AnimatedContent(
+            targetState = targetState,
+            transitionSpec = {
+                AppMotion.Transitions.tickerSlide(
+                    horizontal = true,
+                    direction = if (isForward(initialState, targetState)) 1 else -1,
+                    reducedMotion = reducedMotion,
+                ) using SizeTransform(clip = false)
+            },
+            label = "ds_nested_popup_content",
+        ) { state ->
+            Column(modifier = Modifier.fillMaxWidth()) {
+                content(state)
+            }
+        }
+    }
+}
+
+/** Compact back header row for second-level pages inside [DsNestedPopupContent]. */
+@Composable
+fun DsPopupBackHeader(
+    title: String,
+    onBack: () -> Unit,
+) {
+    DsActionItem(
+        text = {
+            Text(
+                text = title,
+                style = AgclioDesign.typography.rowTitle,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = DsRoundedIcons.Back,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        onClick = onBack,
+    )
+    DsHairlineDivider()
+}

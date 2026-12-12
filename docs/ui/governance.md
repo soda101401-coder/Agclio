@@ -31,14 +31,15 @@
 
 ## 高频交互与动效标准（Telegram 式交互原语）
 
-下列 6 套动效原语统一在 `core-designsystem` 单点沉淀、复用 `AppMotion` 弹簧曲线并遵循减弱动效（`AgclioDesign.reducedMotion`）；所有落点必须严守「不改动聊天主舞台既有入口职责」边界（例如聊天顶栏右侧固定为「新建对话 `+`」，不得替换为 `⋮` 菜单）：
+下列 7 套动效原语统一在 `core-designsystem` 单点沉淀、复用 `AppMotion` 弹簧曲线并遵循减弱动效（`AgclioDesign.reducedMotion`）；所有落点必须严守「不改动聊天主舞台既有入口职责」边界（例如聊天顶栏右侧固定为「新建对话 `+`」，不得替换为 `⋮` 菜单）：
 
 1. **多选态顶/底栏原位胶囊变形（`FileExplorer`、`BackupsSettingsProjectsPage`）**：进入多选态时禁止硬切整条 ActionMode，原有悬浮圆钮原地旋切（`←` ↔ `×`），中心标题原地弹簧展开为「已选 N 项」毛玻璃胶囊，底部悬浮胶囊原位变形为批量操作栏，退出时原路回弹。
 2. **首页顶部引擎胶囊下拉上下文 HUD（`ChatTopBar`）**：保留聊天主舞台极简顶栏与右侧 `+` 新建入口；按住顶部中间引擎胶囊（如 `Qoder CLI`）下拉或轻点，1:1 跟手撑开为圆角毛玻璃上下文 HUD（上下文水位条 + 一键压缩、当前工作区/Git 状态与活跃后台任务、本轮耗时及权限/思考快捷切换），左右圆钮同步淡出让位，上推或点击空白处回弹。
-3. **越界蓄力进度环触发动作（`DsOverscrollAction`）**：滚至边界后继续拖拽，浮出圆形图标与进度环，跨过 100% 阈值触发轻弹与触觉反馈、松手执行；适用于**聊天区越界蓄力新建对话**（手势与顶部胶囊下拉错开避免冲突），以及**Diff / 文件阅读器（`UnifiedDiffViewer`、`NativeArtifactPreview`）底部上拉切下一文件**。
+3. **越界蓄力进度环触发动作（`DsOverscrollActionContainer`）**：滚至边界后继续拖拽，浮出圆形图标与进度环，跨过 100% 阈值触发轻弹与触觉反馈、松手执行；适用于**聊天区越界蓄力新建对话**（手势与顶部胶囊下拉错开避免冲突），以及**Diff / 文件阅读器（`UnifiedDiffViewer`、`NativeArtifactPreview`）底部上拉切下一文件**。
 4. **侧边栏项目文件夹轻叠堆展开（`ChatHistoryDrawer`）**：仅对「对话数 ≥ 2 且当前折叠」的工作区卡片在底部露 1–2 层 6dp 轻景深薄边，展开时最近 3 条对话带交错弹簧散开，单条对话项目保持扁平，不套用于无真实数据的空态页。
-5. **锚定毛玻璃弹层原地二级子菜单（`DsAnchoredPopup` / `DsChoiceMenu`）**：菜单项含子级选择时，禁止关闭弹层再跳第二个弹窗；在同一个毛玻璃容器内用 `animateContentSize` 平滑缩放并横滑切入子菜单（带 `← 返回`）。优先落于已有 `⋮` 或多级弹层的页面：`VideoPlayerUi`（倍速子菜单）、`AgentApprovalPanel`（始终允许子菜单）、`FileExplorerBars`（排序/新建子菜单）、`IdeScreenTopBar` / `GitSourceControlHeader`、`ChatHistoryDrawerItemRow`、`LocalTerminalDialogChrome`；**不改动聊天页顶部右侧 `+` 按钮**。
+5. **锚定毛玻璃弹层原地二级子菜单（`DsAnchoredPopup` / `DsChoiceMenu` / `DsNestedPopupContent`）**：菜单项含子级选择时，禁止关闭弹层再跳第二个弹窗；在同一个毛玻璃容器内用 `animateContentSize` 平滑缩放并横滑切入子菜单（带 `← 返回`）。优先落于已有 `⋮` 或多级弹层的页面：`VideoPlayerUi`（倍速子菜单）、`AgentApprovalPanel`（始终允许子菜单）、`FileExplorerBars`（排序/新建子菜单）、`IdeScreenTopBar` / `GitSourceControlHeader`、`ChatHistoryDrawerItemRow`、`LocalTerminalDialogChrome`；**不改动聊天页顶部右侧 `+` 按钮**。
 6. **顶栏原位搜索胶囊 + 键盘上方命中跳转条（`NativeArtifactPreview`、`TextReaderHeader`、`FileExplorerBars`）**：进入搜索时顶栏原位展开为毛玻璃搜索胶囊，输入关键词后紧贴键盘上方（`imePadding`）浮出 `1 / N` 命中计数、列表总览与 `↑ ↓` 逐条跳转条。
+7. **差异翻页滚字（`DsRollingText`）**：文案或数字发生增量切换时，自动比对前后字符串的最长公共前缀与公共后缀，保持不变部分静止，仅对变化的字符/数字段执行纵向翻页滚动（复用 `AppMotion.Transitions.tickerSlide`），减弱动效下直接瞬切。优先落于 Agent 思考/执行状态与耗时（`ThinkingAccordion`、`AgentExecutionGroup`）、Token 统计切换（`TokenUsageDetailsSheet`）、多选计数（`已选择 N 项`）、搜索命中计数（`1 / N`）及越界蓄力提示文案。
 
 ## 公共组件管理与预览
 

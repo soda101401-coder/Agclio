@@ -3,10 +3,16 @@ package ai.antigem.ui.designsystem
 import ai.antigem.theme.AgclioDesign
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -18,6 +24,7 @@ data class DsChoiceMenuOption(
     val label: String,
     val subtitle: String? = null,
     val enabled: Boolean = true,
+    val children: List<DsChoiceMenuOption> = emptyList(),
 )
 
 /**
@@ -25,7 +32,9 @@ data class DsChoiceMenuOption(
  *
  * It anchors next to the row it changes (M05), carries the shared selection check and owns the
  * loading / failure / empty states, so screens stop hand-rolling a content dialog or a full sheet
- * for a handful of words. Long or searchable lists belong to [DsContentSheet] instead.
+ * for a handful of words. Options with non-empty [DsChoiceMenuOption.children] drill into an
+ * in-place submenu inside the same glass popup container. Long or searchable lists belong to
+ * [DsContentSheet] instead.
  */
 @Composable
 fun DsAnchoredChoiceMenu(
@@ -43,11 +52,17 @@ fun DsAnchoredChoiceMenu(
     onRetry: (() -> Unit)? = null,
     emptyText: String? = null,
 ) {
+    var activeSubmenuId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(expanded) {
+        if (!expanded) activeSubmenuId = null
+    }
+    val hasNested = remember(options) { options.any { it.children.isNotEmpty() } }
+
     DsAnchoredPopup(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         maxMenuWidth = maxMenuWidth,
-        fitContent = errorText == null,
+        fitContent = errorText == null && !hasNested,
     ) {
         when {
             loading -> DsLoadingRow(loadingLabel)
@@ -80,35 +95,100 @@ fun DsAnchoredChoiceMenu(
                     )
                 }
             }
-            else -> options.forEach { option ->
-                DsActionItem(
-                    text = {
-                        Column {
-                            Text(
-                                text = option.label,
-                                style = AgclioDesign.typography.rowTitle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            option.subtitle?.takeIf { it.isNotBlank() }?.let {
-                                Text(
-                                    text = it,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    },
-                    selected = option.id == selectedId,
-                    enabled = option.enabled && option.id != selectedId,
-                    onClick = {
-                        onSelect(option.id)
-                        onDismissRequest()
-                    },
+            !hasNested -> {
+                ChoiceMenuOptionList(
+                    options = options,
+                    selectedId = selectedId,
+                    onSelect = onSelect,
+                    onDismissRequest = onDismissRequest,
+                    onOpenSubmenu = {},
                 )
             }
+            else -> {
+                DsNestedPopupContent(
+                    targetState = activeSubmenuId,
+                    isForward = { from, to -> from == null && to != null },
+                ) { submenuId ->
+                    val parent = submenuId?.let { id -> options.firstOrNull { it.id == id } }
+                    if (parent == null) {
+                        ChoiceMenuOptionList(
+                            options = options,
+                            selectedId = selectedId,
+                            onSelect = onSelect,
+                            onDismissRequest = onDismissRequest,
+                            onOpenSubmenu = { activeSubmenuId = it },
+                        )
+                    } else {
+                        DsPopupBackHeader(
+                            title = parent.label,
+                            onBack = { activeSubmenuId = null },
+                        )
+                        ChoiceMenuOptionList(
+                            options = parent.children,
+                            selectedId = selectedId,
+                            onSelect = onSelect,
+                            onDismissRequest = onDismissRequest,
+                            onOpenSubmenu = {},
+                        )
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun ChoiceMenuOptionList(
+    options: List<DsChoiceMenuOption>,
+    selectedId: String?,
+    onSelect: (String) -> Unit,
+    onDismissRequest: () -> Unit,
+    onOpenSubmenu: (String) -> Unit,
+) {
+    options.forEach { option ->
+        val isSubmenu = option.children.isNotEmpty()
+        DsActionItem(
+            text = {
+                Column {
+                    Text(
+                        text = option.label,
+                        style = AgclioDesign.typography.rowTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    option.subtitle?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            },
+            selected = if (isSubmenu) null else option.id == selectedId,
+            trailingIcon = if (isSubmenu) {
+                {
+                    Icon(
+                        imageVector = DsRoundedIcons.Right,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(AgclioDesign.iconSizes.sm),
+                    )
+                }
+            } else {
+                null
+            },
+            enabled = option.enabled && (isSubmenu || option.id != selectedId),
+            onClick = {
+                if (isSubmenu) {
+                    onOpenSubmenu(option.id)
+                } else {
+                    onSelect(option.id)
+                    onDismissRequest()
+                }
+            },
+        )
     }
 }
