@@ -59,7 +59,7 @@ import ai.antigem.ui.designsystem.dsMaterialCardColor
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -714,7 +714,7 @@ fun TurnExecutionSummaryCard(
     }
     val statusSuffix = if (failureCount > 0) "$failureCount 项未通过" else null
     val statusColor = contentColors.error
-    val chevronRotation by AppMotion.disclosureRotation(expanded && content != null)
+    val chevronRotation = AppMotion.disclosureRotation(expanded && content != null)
 
     // Historical execution record card stays static with a neutral border;
     // live running phase is shown separately by AgentWorkingSpinner.
@@ -724,78 +724,81 @@ fun TurnExecutionSummaryCard(
         showSurface = true,
         cornerRadius = AgclioDesign.radii.lg
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onToggle)
-                .heightIn(min = AgclioDesign.sizes.agentExecutionRow)
-                .padding(horizontal = AgclioDesign.spacing.md, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-        ) {
-            Icon(
-                imageVector = if (stepCount > 0) DsRoundedIcons.ExecutionTrace else DsRoundedIcons.Agent,
-                contentDescription = null,
-                tint = if (failureCount > 0) contentColors.error else scheme.onSurfaceVariant,
-                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
-            )
+        // Single Column avoids DsCard's Arrangement.spacedBy(8.dp) snapping in/out when DsExpandableContent mounts.
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+                    .heightIn(min = AgclioDesign.sizes.agentExecutionRow)
+                    .padding(horizontal = AgclioDesign.spacing.md, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
-                Text(
-                    text = primaryTitle,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                Icon(
+                    imageVector = if (stepCount > 0) DsRoundedIcons.ExecutionTrace else DsRoundedIcons.Agent,
+                    contentDescription = null,
+                    tint = if (failureCount > 0) contentColors.error else scheme.onSurfaceVariant,
+                    modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
                 )
-                if (!secondaryCount.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                ) {
                     Text(
-                        text = "· $secondaryCount",
-                        fontSize = 12.5.sp,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-                if (!statusSuffix.isNullOrBlank()) {
-                    Text(
-                        text = "· $statusSuffix",
-                        fontSize = 12.sp,
+                        text = primaryTitle,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = statusColor,
+                        color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (!secondaryCount.isNullOrBlank()) {
+                        Text(
+                            text = "· $secondaryCount",
+                            fontSize = 12.5.sp,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                    if (!statusSuffix.isNullOrBlank()) {
+                        Text(
+                            text = "· $statusSuffix",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = statusColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
+                Icon(
+                    imageVector = DsRoundedIcons.Right,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(AgclioDesign.iconSizes.md)
+                        .graphicsLayer { rotationZ = chevronRotation.value }
+                )
             }
-            Icon(
-                imageVector = DsRoundedIcons.Right,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant,
-                modifier = Modifier
-                    .size(AgclioDesign.iconSizes.md)
-                    .rotate(chevronRotation)
-            )
-        }
-        DsExpandableContent(expanded = expanded && content != null) {
-            DsHairlineDivider(
-                color = scheme.outlineVariant.copy(alpha = if (dark) 0.45f else 0.55f)
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = AgclioDesign.spacing.sm,
-                        end = AgclioDesign.spacing.sm,
-                        top = AgclioDesign.spacing.sm,
-                        bottom = AgclioDesign.spacing.sm
-                    ),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-            ) {
-                content?.invoke(this)
+            DsExpandableContent(expanded = expanded && content != null) {
+                DsHairlineDivider(
+                    color = scheme.outlineVariant.copy(alpha = if (dark) 0.45f else 0.55f)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = AgclioDesign.spacing.sm,
+                            end = AgclioDesign.spacing.sm,
+                            top = AgclioDesign.spacing.sm,
+                            bottom = AgclioDesign.spacing.sm
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                ) {
+                    content?.invoke(this)
+                }
             }
         }
     }

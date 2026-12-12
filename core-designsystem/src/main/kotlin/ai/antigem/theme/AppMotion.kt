@@ -25,6 +25,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -48,7 +49,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -190,6 +193,15 @@ object AppMotion {
 
         fun jellyTrail(): SpringSpec<Float> =
             spring(dampingRatio = 0.72f, stiffness = 480f, visibilityThreshold = 0.5f)
+
+        /** M03: critically damped disclosure spring — smooth, interruptible, zero list-jitter overshoot. */
+        fun disclosureSize(reducedMotion: Boolean = false): SpringSpec<IntSize> =
+            if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f, visibilityThreshold = IntSize.VisibilityThreshold)
+            else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f, visibilityThreshold = IntSize.VisibilityThreshold)
+
+        fun disclosureFloat(reducedMotion: Boolean = false): SpringSpec<Float> =
+            if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f)
+            else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f)
     }
 
     fun <T> standardTween(durationMs: Int = Durations.NORMAL, reducedMotion: Boolean = false): TweenSpec<T> =
@@ -197,12 +209,14 @@ object AppMotion {
 
     /** M03: right-facing disclosure chevrons share rotation and timing. */
     @Composable
-    fun disclosureRotation(expanded: Boolean): androidx.compose.runtime.State<Float> =
-        animateFloatAsState(
+    fun disclosureRotation(expanded: Boolean): androidx.compose.runtime.State<Float> {
+        val reduced = LocalReducedMotion.current
+        return animateFloatAsState(
             targetValue = if (expanded) 90f else 0f,
-            animationSpec = standardTween(Durations.FAST, LocalReducedMotion.current),
+            animationSpec = if (reduced) snap() else Springs.disclosureFloat(),
             label = "disclosure_rotation"
         )
+    }
 
     /** Normalized linear cycle, owned by the visible consumer. Read State in draw/layout. */
     @Composable
@@ -436,13 +450,17 @@ object AppMotion {
 
         fun expand(reducedMotion: Boolean): EnterTransition =
             if (reducedMotion) EnterTransition.None
-            else expandVertically(animationSpec = spring(dampingRatio = 0.86f, stiffness = 650f)) +
-                fadeIn(standardTween(Durations.FAST))
+            else expandVertically(
+                animationSpec = Springs.disclosureSize(),
+                expandFrom = Alignment.Top
+            ) + fadeIn(tween(Durations.NORMAL, easing = Easings.EmphasizedDecelerate))
 
         fun collapse(reducedMotion: Boolean): ExitTransition =
             if (reducedMotion) ExitTransition.None
-            else shrinkVertically(animationSpec = standardTween(Durations.FAST)) +
-                fadeOut(standardTween(Durations.MICRO))
+            else shrinkVertically(
+                animationSpec = Springs.disclosureSize(),
+                shrinkTowards = Alignment.Top
+            ) + fadeOut(tween(Durations.FAST, easing = Easings.EmphasizedAccelerate))
 
         fun selectionBarEnter(reducedMotion: Boolean = false): EnterTransition =
             if (reducedMotion) EnterTransition.None

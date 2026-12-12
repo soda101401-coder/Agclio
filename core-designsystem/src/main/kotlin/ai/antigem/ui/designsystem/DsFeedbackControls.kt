@@ -43,7 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -426,7 +426,7 @@ fun DsDisclosureHeader(
 ) {
     val colors = MaterialTheme.colorScheme
     val secondaryColor = contentColor ?: colors.onSurfaceVariant
-    val rotation by AppMotion.disclosureRotation(expanded)
+    val rotation = AppMotion.disclosureRotation(expanded)
     Row(
         modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm))
             .clickable(onClick = onToggle)
@@ -447,7 +447,7 @@ fun DsDisclosureHeader(
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(DsRoundedIcons.Right, contentDescription = null,
-            tint = secondaryColor, modifier = Modifier.size(AgclioDesign.iconSizes.md).rotate(rotation))
+            tint = secondaryColor, modifier = Modifier.size(AgclioDesign.iconSizes.md).graphicsLayer { rotationZ = rotation.value })
     }
 }
 

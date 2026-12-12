@@ -137,22 +137,24 @@ fun AgentExecutionGroup(
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val body: @Composable ColumnScope.() -> Unit = {
-        DsDisclosureHeader(
-            title = title, expanded = expanded, onToggle = onToggle, summary = summary,
-            summaryContent = summaryContent,
-            modifier = Modifier,
-            leading = leading, compact = compact, contentColor = headerContentColor,
-            minHeight = if (compact) AgclioDesign.sizes.agentExecutionCompactRow else AgclioDesign.sizes.agentExecutionRow
-        )
-        if (content != null) DsExpandableContent(expanded) {
-            Column(
-                Modifier.fillMaxWidth().padding(
-                    start = AgclioDesign.spacing.sm, end = AgclioDesign.spacing.sm,
-                    bottom = AgclioDesign.spacing.sm
-                ),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                content = content
+        Column(modifier = Modifier.fillMaxWidth()) {
+            DsDisclosureHeader(
+                title = title, expanded = expanded, onToggle = onToggle, summary = summary,
+                summaryContent = summaryContent,
+                modifier = Modifier,
+                leading = leading, compact = compact, contentColor = headerContentColor,
+                minHeight = if (compact) AgclioDesign.sizes.agentExecutionCompactRow else AgclioDesign.sizes.agentExecutionRow
             )
+            if (content != null) DsExpandableContent(expanded) {
+                Column(
+                    Modifier.fillMaxWidth().padding(
+                        start = AgclioDesign.spacing.sm, end = AgclioDesign.spacing.sm,
+                        bottom = AgclioDesign.spacing.sm
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                    content = content
+                )
+            }
         }
     }
     if (cardWhenExpanded) AgentExecutionSurface(active = active, modifier = modifier,
