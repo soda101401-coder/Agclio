@@ -39,7 +39,7 @@ DOCUMENTED_EXCEPTIONS = {
 }
 
 LEGACY_PATTERN = re.compile(
-    r"(?<!Ds)(?<!fun\s)\b(AlertDialog|ModalBottomSheet|DropdownMenu|OutlinedTextField|FilledTonalButton|OutlinedButton|TextButton|Button|Switch|Checkbox|RadioButton|Slider|TopAppBar|CenterAlignedTopAppBar)\s*\("
+    r"(?<!Ds)(?<!fun\s)\b(AlertDialog|ModalBottomSheet|DropdownMenu|OutlinedTextField|FilledTonalButton|OutlinedButton|TextButton|Button|Switch|Checkbox|RadioButton|Slider|TopAppBar|CenterAlignedTopAppBar|HorizontalDivider)\s*\("
 )
 
 
@@ -176,7 +176,10 @@ def scan() -> int:
 
 # New call sites outside the design system must reuse its components, or explain
 # a genuinely different native/rendering contract on the call site itself.
+# Raw Dialog( / androidx.compose.ui.window.Dialog( outside core-designsystem/ must use
+# DsFullScreenDialog or DsModalDialog; deprecated DsContentDialog( must use DsBottomSheet or DsConfirmDialog.
 SURFACE_PATTERN = re.compile(r"\b(Surface|Card|ElevatedCard|OutlinedCard|Dialog|Popup)\s*(?:\(|\{)")
+DEPRECATED_DIALOG_PATTERN = re.compile(r"\b(DsContentDialog)\s*\(")
 EMOJI_PATTERN = re.compile(
     r"[\U0001F300-\U0001FAFF\u2600-\u26FF\u2700-\u27BF\uFE0F]"
 )
@@ -198,7 +201,6 @@ CANONICAL_STATUS_FILES = {"RuntimeStatusPresentation.kt", "AgentExecutionGroup.k
 
 
 
-SETTINGS_CONTENT_DIALOG_PATTERN = re.compile(r"\bDsContentDialog\s*\(")
 ROW_START_PATTERN = re.compile(r"\bRow\s*(?:\(|\{)")
 DS_BUTTON_PATTERN = re.compile(r"\bDsButton\s*\(")
 SHEET_START_PATTERN = re.compile(r"\b(?:DsBottomSheet|SettingsSheet)\s*\(")
@@ -213,20 +215,7 @@ def settings_layout_findings(path: str, source: str) -> list[tuple[str, str, int
     hits: list[tuple[str, str, int]] = []
     is_settings = path.startswith("feature-settings/") and "/ui/" in path
 
-    # 1. Forbid new raw DsContentDialog in feature-settings (use SettingsSubPage / SettingsSheet / DsConfirmDialog).
-    if is_settings:
-        prev = ""
-        for lineno, line in enumerate(lines, 1):
-            stripped = line.strip()
-            native = bool(NATIVE_REASON.search(line) or (prev.strip().startswith("//") and NATIVE_REASON.search(prev)))
-            prev = line
-            if not stripped or stripped.startswith(("//", "*", "/*", "import ")) or native:
-                continue
-            code = re.sub(r'"(?:\\.|[^"\\])*"', '""', line).split("//", 1)[0]
-            if SETTINGS_CONTENT_DIALOG_PATTERN.search(code):
-                hits.append(("settings:content-dialog", stripped, lineno))
-
-    # 2. Forbid piling 2+ DsButton calls inside a single Row in feature-settings.
+    # 1. Forbid piling 2+ DsButton calls inside a single Row in feature-settings.
     if is_settings:
         i = 0
         while i < len(lines):
@@ -314,7 +303,7 @@ def findings(path: str, source: str) -> list[tuple[str, str, int]]:
         if kind == "ui" and not path.startswith(("core-designsystem/",)) and not native:
             # Remove quoted strings and trailing comments before matching ordinary Kotlin calls.
             code = re.sub(r'"(?:\\.|[^"\\])*"', '""', line).split("//", 1)[0]
-            for pattern in (LEGACY_PATTERN, SURFACE_PATTERN):
+            for pattern in (LEGACY_PATTERN, SURFACE_PATTERN, DEPRECATED_DIALOG_PATTERN):
                 for match in pattern.finditer(code):
                     if re.search(r"\bfun\s*$", code[:match.start()]):
                         continue
@@ -542,6 +531,20 @@ def self_test() -> None:
     assert findings(path, "modifier.animateItem()")[0][0] == "review:motion"
     assert findings(path, "withFrameMillis { clock = it }")[0][0] == "review:motion"
     assert not findings(path, 'val label = "tween(220)"')
+    # Guardrails for DsContentDialog, raw Dialog / androidx.compose.ui.window.Dialog, and HorizontalDivider.
+    ds_path = "core-designsystem/src/main/kotlin/ai/antigem/ui/designsystem/Sample.kt"
+    assert findings(path, "DsContentDialog(onDismiss = close) {}")[0][0] == "component:DsContentDialog"
+    assert not findings(path, "// ui-native: legacy modal contract\nDsContentDialog(onDismiss = close) {}")
+    assert not findings(ds_path, "DsContentDialog(onDismiss = close) {}")
+    assert findings(path, "androidx.compose.ui.window.Dialog(onDismissRequest = close) {}")[0][0] == "component:Dialog"
+    assert not findings(path, "DsFullScreenDialog(onDismissRequest = close) {}")
+    assert not findings(path, "DsModalDialog(onDismissRequest = close) {}")
+    assert not findings(ds_path, "androidx.compose.ui.window.Dialog(onDismissRequest = close) {}")
+    assert findings(path, "HorizontalDivider()")[0][0] == "component:HorizontalDivider"
+    assert findings(path, "androidx.compose.material3.HorizontalDivider()")[0][0] == "component:HorizontalDivider"
+    assert not findings(path, "// ui-native: custom divider\nHorizontalDivider()")
+    assert not findings(path, "DsHairlineDivider()\nDsInsetDivider()")
+    assert not findings(ds_path, "HorizontalDivider()")
     print("UI check self-tests passed")
 
 
