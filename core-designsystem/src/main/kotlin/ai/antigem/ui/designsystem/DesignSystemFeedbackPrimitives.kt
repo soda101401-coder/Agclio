@@ -1,0 +1,401 @@
+package ai.antigem.ui.designsystem
+
+import androidx.compose.runtime.getValue
+import ai.antigem.theme.pressScaleFeedback
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
+
+/** 悬浮菜单与选择器内的标准选项行（柔和灰选中高亮 + 右侧勾选）。 */
+@Composable
+fun DsChoiceRow(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    leading: (@Composable () -> Unit)? = null,
+    badge: String? = null,
+    enabled: Boolean = true,
+    titleFontWeight: FontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+) {
+    val bg by dsAnimatedSelectionFill(selected)
+    val scheme = MaterialTheme.colorScheme
+    val minimum = if (enabled) 4.5f else 3f
+    val titleColor = dsReadableForeground(bg, if (enabled) scheme.onSurface
+        else scheme.onSurface.copy(alpha = AgclioDesign.alpha.disabled), minimum)
+    val subtitleColor = dsReadableForeground(bg, scheme.onSurfaceVariant, minimum)
+    val iconColor = dsReadableForeground(bg, if (selected) scheme.onSurface else scheme.onSurfaceVariant, 3f)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .clickable(enabled = enabled, onClick = onClick)
+            .defaultMinSize(minHeight = AgclioDesign.sizes.touchTarget)
+            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (leading != null) {
+            Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) { leading() }
+            Spacer(Modifier.width(AgclioDesign.spacing.md))
+        } else if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconColor,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(AgclioDesign.spacing.md))
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = title,
+                    style = AgclioDesign.typography.rowTitle,
+                    fontWeight = titleFontWeight,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!badge.isNullOrBlank()) {
+                    val badgeFill = dsSoftSelectedFill()
+                    Surface(
+                        shape = RoundedCornerShape(AgclioDesign.radii.pill),
+                        color = badgeFill
+                    ) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = dsReadableForeground(badgeFill, scheme.onSurfaceVariant),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = subtitleColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(AgclioDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+            DsAnimatedSelectionCheck(selected, enabled)
+        }
+    }
+}
+
+/** 轻量胶囊预设/筛选芯片（对标设置页风格预设芯片）。 */
+@Composable
+fun DsPresetChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    enabled: Boolean = true
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val fill by dsAnimatedSelectionFill(selected, unselectedColor = dsGroupedCardColor())
+    val content = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurface)
+    val iconTint = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurfaceVariant, 3f)
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interaction,
+        shape = RoundedCornerShape(AgclioDesign.radii.pill),
+        color = fill,
+        contentColor = content,
+        border = BorderStroke(
+            width = if (selected) AgclioDesign.borders.thin else AgclioDesign.borders.hairline,
+            color = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+        ),
+        modifier = modifier.semantics { this.selected = selected }.pressScaleFeedback(interaction)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        ) {
+            if (leadingIcon != null) {
+                Icon(leadingIcon, contentDescription = null, tint = iconTint,
+                    modifier = Modifier.size(AgclioDesign.iconSizes.sm))
+            }
+            Text(
+                text = label,
+                style = AgclioDesign.typography.sectionTitle.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+                color = content
+            )
+        }
+    }
+}
+
+/**
+ * Grok 式集中状态语义等级：常态信息使用 [NEUTRAL]，仅真实成功/警告/危险或错误使用语义色。
+ */
+enum class DsStatusTone {
+    NEUTRAL,
+    SUCCESS,
+    WARNING,
+    DANGER
+}
+
+@Composable
+fun dsStatusContentColor(tone: DsStatusTone): Color = when (tone) {
+    DsStatusTone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+    DsStatusTone.SUCCESS -> AppColors.success
+    DsStatusTone.WARNING -> AppColors.warning
+    DsStatusTone.DANGER -> AppColors.danger
+}
+
+/** One shared set of rounded feedback icons; a specific neutral DS icon may retain its meaning. */
+internal fun dsFeedbackIcon(tone: DsStatusTone, icon: ImageVector? = null): ImageVector = when (tone) {
+    DsStatusTone.NEUTRAL -> icon?.takeIf { DsRoundedIcons.contains(it) } ?: DsRoundedIcons.About
+    DsStatusTone.SUCCESS -> DsRoundedIcons.Success
+    DsStatusTone.WARNING -> DsRoundedIcons.Warning
+    DsStatusTone.DANGER -> DsRoundedIcons.Error
+}
+
+@Composable
+fun DsStatusPill(
+    label: String,
+    tone: DsStatusTone = DsStatusTone.NEUTRAL,
+    icon: ImageVector? = null,
+    modifier: Modifier = Modifier,
+    lifecycleDot: Boolean = false,
+    numeric: Boolean = false,
+    preserveIcon: Boolean = false
+) {
+    val bgColor = dsTonalActionFill(dsGroupedCardColor(), MaterialTheme.colorScheme.onSurface, lightweight = true)
+    val contentColor = dsReadableForeground(bgColor, MaterialTheme.colorScheme.onSurface)
+    val semanticColor = dsStatusContentColor(tone)
+    // Preserve semantic status hues (e.g. green SUCCESS dot on light neutral pills) instead of
+    // clamping slightly-below-3:1 greens/ambers to black.
+    val iconColor = if (tone == DsStatusTone.NEUTRAL) {
+        dsReadableForeground(bgColor, semanticColor, 3f)
+    } else {
+        semanticColor
+    }
+    val statusIcon = if (preserveIcon && icon != null) icon
+        else if (tone != DsStatusTone.NEUTRAL || icon != null) dsFeedbackIcon(tone, icon) else null
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(AgclioDesign.radii.pill),
+        color = bgColor
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (lifecycleDot) {
+                Box(Modifier.size(7.dp).background(iconColor, CircleShape))
+            } else if (statusIcon != null) {
+                Icon(
+                    imageVector = statusIcon,
+                    contentDescription = null,
+                    tint = iconColor,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = if (numeric) MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum") else MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+fun DsStatusPill(
+    label: String,
+    dotColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val tone = when (dotColor) {
+        AppColors.danger -> DsStatusTone.DANGER
+        AppColors.warning -> DsStatusTone.WARNING
+        AppColors.success -> DsStatusTone.SUCCESS
+        else -> DsStatusTone.NEUTRAL
+    }
+    DsStatusPill(label = label, tone = tone, modifier = modifier, lifecycleDot = true)
+}
+
+enum class DsEmptyStateKind { PAGE, SEARCH, INLINE }
+
+/**
+ * Grok-inspired monochrome empty state: clean line icon + bold near-black title + muted gray subtitle
+ * + optional solid high-contrast pill CTA button. No colored background blobs.
+ */
+@Composable
+fun DsEmptyState(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    kind: DsEmptyStateKind = DsEmptyStateKind.PAGE
+) {
+    if (kind == DsEmptyStateKind.INLINE) {
+        Row(modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!actionLabel.isNullOrBlank() && onAction != null) DsButton(actionLabel, onAction)
+        }
+        return
+    }
+    val search = kind == DsEmptyStateKind.SEARCH
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = if (search) 20.dp else 32.dp, vertical = if (search) 16.dp else 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(if (search) 24.dp else 32.dp)
+        )
+        Spacer(Modifier.height(if (search) 8.dp else 14.dp))
+        Text(
+            text = title,
+            fontSize = if (search) 14.sp else 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = subtitle,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+        if (!actionLabel.isNullOrBlank() && onAction != null) {
+            Spacer(Modifier.height(20.dp))
+            DsPrimaryPillButton(
+                text = actionLabel,
+                onClick = onAction
+            )
+        }
+    }
+}
+
+/** Inline feedback uses a neutral card; semantic color is confined to the leading icon. */
+@Composable
+fun DsHintBanner(
+    text: String,
+    icon: ImageVector? = null,
+    modifier: Modifier = Modifier,
+    tone: DsStatusTone = DsStatusTone.NEUTRAL,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    preserveIcon: Boolean = false
+) {
+    val fill = dsGroupedCardColor()
+    val readableTone = dsReadableForeground(fill, dsStatusContentColor(tone), 3f)
+    val readableText = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurface)
+    val hasAction = actionLabel != null && onAction != null
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(AgclioDesign.radii.md),
+        color = fill,
+        contentColor = readableText
+    ) {
+        BoxWithConstraints(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            val bannerMaxWidth = maxWidth
+            val stackAction = bannerMaxWidth < 240.dp ||
+                androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
+            val message: @Composable RowScope.() -> Unit = {
+                Icon(
+                    imageVector = if (preserveIcon && icon != null) icon else dsFeedbackIcon(tone, icon),
+                    contentDescription = null,
+                    tint = readableTone,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = readableText,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (hasAction && stackAction) {
+                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md), content = message)
+                    DsButton(actionLabel!!, onAction!!, modifier = Modifier.align(Alignment.End), kind = DsButtonKind.SECONDARY)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                    message()
+                    if (hasAction) {
+                        DsButton(actionLabel!!, onAction!!, modifier = Modifier.widthIn(max = bannerMaxWidth * 0.44f),
+                            kind = DsButtonKind.SECONDARY, minHeight = 36.dp)
+                    }
+                }
+            }
+        }
+    }
+}

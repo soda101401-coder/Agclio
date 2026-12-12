@@ -1,0 +1,437 @@
+package ai.antigem.ui.designsystem
+
+import ai.antigem.theme.pressScaleFeedback
+import ai.antigem.theme.AppMotion
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.theme.LocalDarkWorkspaceUi
+import androidx.compose.foundation.LocalIndication
+
+/** 悬浮圆形图标按钮（44dp，用于聊天首页顶栏、极简操作入口）。 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun DsCircleIconButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = AgclioDesign.sizes.topBarCircleButton,
+    iconSize: Dp = 20.dp,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    shadowElevation: Dp = if (isAppInDarkTheme()) 0.dp else 1.dp,
+    border: BorderStroke? = if (isAppInDarkTheme()) BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) else null,
+    onLongClick: (() -> Unit)? = null,
+    longClickLabel: String? = null,
+    separatedSurface: Boolean = false,
+    animatePress: Boolean = true
+) {
+    val isDark = isAppInDarkTheme()
+    val foreground = dsReadableForeground(containerColor, contentColor, 3f)
+    val glass = separatedSurface && dsMaterialHasBackdrop() && containerColor.alpha > 0f
+    val fill = if (separatedSurface) dsMaterialCardColor(containerColor) else containerColor
+    val surfaceColor = if (glass) Color.Transparent else fill
+    val resolvedShadow = if (glass || fill.alpha >= 0.85f) shadowElevation else 0.dp
+    val shadowMod = if (resolvedShadow > 0.dp) {
+        val shadowColor = Color.Black.copy(alpha = if (isDark) 0.48f else 0.14f)
+        Modifier.shadow(
+            elevation = resolvedShadow,
+            shape = CircleShape,
+            clip = false,
+            ambientColor = shadowColor,
+            spotColor = shadowColor
+        )
+    } else Modifier
+    val backdropMod = if (glass) {
+        Modifier.clip(CircleShape).background(containerColor.copy(alpha = 1f)).dsMaterialBackdrop(CircleShape, containerColor)
+    } else Modifier
+    val interaction = remember { MutableInteractionSource() }
+    val pressModifier = if (animatePress) Modifier.pressScaleFeedback(interaction) else Modifier
+    if (onLongClick != null) {
+        Surface(
+            shape = CircleShape, color = surfaceColor, shadowElevation = 0.dp, border = border,
+            modifier = modifier.size(size).then(pressModifier).then(shadowMod).then(backdropMod)
+        ) {
+            Box(Modifier.fillMaxSize().combinedClickable(
+                interactionSource = interaction, indication = LocalIndication.current, role = Role.Button,
+                onClick = onClick, onLongClick = onLongClick, onLongClickLabel = longClickLabel
+            ), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription, tint = foreground, modifier = Modifier.size(iconSize))
+            }
+        }
+        return
+    }
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        shape = CircleShape,
+        color = surfaceColor,
+        shadowElevation = 0.dp,
+        border = border,
+        modifier = modifier.size(size).then(pressModifier).then(shadowMod).then(backdropMod)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = foreground,
+                modifier = Modifier.size(iconSize)
+            )
+        }
+    }
+}
+
+/** 高对比度胶囊主按钮（浅色黑底白字，深色白底黑字，用于保存、升级、确认等主要操作）。 */
+@Composable
+fun DsPrimaryPillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: ImageVector? = null,
+    containerColor: Color = dsHighContrastFill(),
+    contentColor: Color = dsOnHighContrastFill()
+) {
+    DsButton(
+        text = text, onClick = onClick, modifier = modifier, enabled = enabled,
+        leadingIcon = leadingIcon, containerColor = containerColor, contentColor = contentColor,
+        minHeight = AgclioDesign.sizes.primaryPillHeight
+    )
+}
+
+/** Workspace/chat/editor header: shared slots keep compact content and native system insets. */
+@OptIn(ExperimentalMaterial3Api::class)
+/** Painted layer for compact top-bar controls; callers retain input, backdrop, and motion. */
+@Composable
+fun DsTopBarCapsuleSurface(
+    color: Color,
+    border: BorderStroke,
+    modifier: Modifier = Modifier,
+    shadowElevation: Dp = AgclioDesign.elevation.flat,
+    backdropBase: Color? = null,
+    content: @Composable () -> Unit = {},
+) {
+    val isDark = isAppInDarkTheme()
+    val glass = backdropBase != null && dsMaterialHasBackdrop() && backdropBase.alpha > 0f
+    val shadowMod = if (shadowElevation > 0.dp && (glass || color.alpha >= 0.85f)) {
+        val shadowColor = Color.Black.copy(alpha = if (isDark) 0.48f else 0.14f)
+        Modifier.shadow(
+            elevation = shadowElevation,
+            shape = CircleShape,
+            clip = false,
+            ambientColor = shadowColor,
+            spotColor = shadowColor
+        )
+    } else Modifier
+    val backdropMod = if (glass && backdropBase != null) {
+        Modifier.clip(CircleShape).background(backdropBase.copy(alpha = 1f)).dsMaterialBackdrop(CircleShape, backdropBase)
+    } else Modifier
+    Surface(
+        modifier = modifier.then(shadowMod).then(backdropMod),
+        shape = CircleShape,
+        color = if (glass) Color.Transparent else color,
+        border = border,
+        shadowElevation = AgclioDesign.elevation.flat,
+        content = content,
+    )
+}
+
+@Composable
+fun DsWorkspaceTopBar(
+    title: @Composable () -> Unit,
+    navigationIcon: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    expandedHeight: Dp = 64.dp,
+    containerColor: Color = MaterialTheme.colorScheme.background,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    TopAppBar(
+        title = title,
+        navigationIcon = navigationIcon,
+        actions = actions,
+        modifier = modifier,
+        expandedHeight = expandedHeight,
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = containerColor)
+    )
+}
+
+/** 统一二级页与设置页顶栏（左侧关闭/返回 + 21sp 粗标题 + 右侧主操作插槽）。 */
+@Composable
+fun DsTopBar(
+    title: String,
+    navigationIcon: ImageVector,
+    navigationDescription: String?,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    DsTopBarLayout(title, navigationIcon, navigationDescription, onNavigateBack, modifier, false, actions)
+}
+
+/** Scroll-aware variant; caller supplies scroll state from its existing list. */
+@Composable
+fun DsTopBar(
+    title: String,
+    navigationIcon: ImageVector,
+    navigationDescription: String?,
+    onNavigateBack: () -> Unit,
+    scrolled: Boolean,
+    modifier: Modifier = Modifier,
+    titleLeading: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    DsTopBarLayout(title, navigationIcon, navigationDescription, onNavigateBack, modifier, scrolled, actions, titleLeading)
+}
+
+@Composable
+private fun DsTopBarLayout(
+    title: String,
+    navigationIcon: ImageVector,
+    navigationDescription: String?,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier,
+    scrolled: Boolean,
+    actions: @Composable RowScope.() -> Unit,
+    titleLeading: (@Composable () -> Unit)? = null
+) {
+    val reduced = AgclioDesign.reducedMotion
+    val canvas = dsGroupedCanvasColor()
+    val buttonFill = dsMaterialCardColor(dsGroupedCardColor())
+    val buttonBorder = BorderStroke(
+        AgclioDesign.borders.hairline,
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    )
+    // 顶部用共享渐隐代替实色分隔：内容滚到顶栏下方时自然淡出，不再出现硬边。
+    Column(modifier = modifier.dsTopEdgeMaterial(base = canvas, backdrop = false).fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = AgclioDesign.sizes.listRow)
+                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)
+        ) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 56.dp)
+                    .semantics { heading() },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+            ) {
+                titleLeading?.invoke()
+                AnimatedContent(
+                    targetState = title,
+                    transitionSpec = { AppMotion.Transitions.pageSwitch(reduced) },
+                    label = "top_bar_title"
+                ) { currentTitle ->
+                    Text(
+                        text = currentTitle,
+                        style = AgclioDesign.typography.pageTitle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+            IconButton(
+                onClick = onNavigateBack,
+                modifier = Modifier.align(Alignment.CenterStart).size(AgclioDesign.sizes.touchTarget)
+            ) {
+                DsTopBarCapsuleSurface(
+                    color = buttonFill,
+                    border = buttonBorder,
+                    backdropBase = dsGroupedCardColor(),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            navigationIcon,
+                            contentDescription = navigationDescription,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(AgclioDesign.iconSizes.md)
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.align(Alignment.CenterEnd),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                content = actions
+            )
+        }
+    }
+}
+
+/** 锚定悬浮菜单容器（24dp 圆角 + 独立表面 + 轻量阴影）。 */
+@Composable
+fun DsFloatingPopover(
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(8.dp),
+    containerColor: Color? = null,
+    cornerRadius: Dp = AgclioDesign.radii.popover,
+    shadowElevation: Dp? = null,
+    backdrop: Boolean = false,
+    animateSizeChanges: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val isDark = isAppInDarkTheme()
+    val shape = RoundedCornerShape(cornerRadius)
+    val base = containerColor ?: dsElevatedFloatingSurfaceColor()
+    val fixedDark = LocalDarkWorkspaceUi.current
+    val glass = !fixedDark && backdrop && dsMaterialHasBackdrop() && base.alpha > 0f
+    val materialColor = if (fixedDark) base.copy(alpha = 1f) else dsMaterialCardColor(base)
+    val resolvedShadow = shadowElevation ?: if (isDark) 14.dp else 16.dp
+    val shadowMod = if (resolvedShadow > 0.dp && (glass || materialColor.alpha >= 0.85f)) {
+        val ambientColor = Color.Black.copy(alpha = if (isDark) 0.85f else 0.40f)
+        val spotColor = Color.Black.copy(alpha = if (isDark) 0.95f else 0.50f)
+        Modifier.shadow(
+            elevation = resolvedShadow,
+            shape = shape,
+            clip = false,
+            ambientColor = ambientColor,
+            spotColor = spotColor
+        )
+    } else Modifier
+    val surfaceModifier = if (glass) {
+        modifier.then(shadowMod).clip(shape).background(base.copy(alpha = 1f)).dsMaterialBackdrop(shape, base)
+    } else {
+        modifier.then(shadowMod)
+    }
+    Surface(
+        modifier = surfaceModifier,
+        shape = shape,
+        color = if (glass) Color.Transparent else materialColor,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(
+            AgclioDesign.borders.hairline,
+            MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f)
+        ),
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp
+    ) {
+        // Animate the measured content inside Surface so its shape, border and shadow resize together.
+        val sizeModifier = if (animateSizeChanges) {
+            Modifier.animateContentSize(
+                animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
+                alignment = Alignment.TopStart
+            )
+        } else Modifier
+        Column(
+            modifier = sizeModifier.padding(contentPadding),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            content = content
+        )
+    }
+}
+
+/**
+ * Plain floating Dialog window. Compose owns the surface, shadow and motion;
+ * the platform window must not introduce a second background, shadow, or animation.
+ */
+@Composable
+fun ApplyPlainPopoverWindow(
+    gravity: Int = android.view.Gravity.CENTER,
+    yOffsetDp: Dp = 0.dp,
+    matchParentWidth: Boolean = false,
+    xOffsetDp: Dp = 0.dp
+) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val xPx = with(density) { xOffsetDp.roundToPx() }
+    val yPx = with(density) { yOffsetDp.roundToPx() }
+    androidx.compose.runtime.DisposableEffect(window, gravity, xPx, yPx, matchParentWidth) {
+        window?.apply {
+            clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND or
+                android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            setDimAmount(0f)
+            setWindowAnimations(0)
+            setBackgroundBlurRadius(0)
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            decorView.elevation = 0f
+            setGravity(gravity)
+            attributes = attributes.apply { x = xPx; y = yPx }
+            setLayout(
+                if (matchParentWidth) android.view.WindowManager.LayoutParams.MATCH_PARENT
+                else android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                android.view.WindowManager.LayoutParams.WRAP_CONTENT
+            )
+        }
+        onDispose { }
+    }
+}
+
+/** An icon-only action with the app's shared press feedback. */
+@Composable
+fun DsIconButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    iconSize: Dp = AgclioDesign.iconSizes.md,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    loadingIndicatorSize: Dp = iconSize
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val canClick = enabled && !loading
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.semantics { contentDescription = label }.pressScaleFeedback(interactionSource),
+        enabled = canClick,
+        interactionSource = interactionSource
+    ) {
+        if (loading) {
+            DsActivityIndicator(modifier = Modifier.size(loadingIndicatorSize), color = tint)
+        } else {
+            Icon(icon, contentDescription = null, tint = if (canClick || loading) tint else tint.copy(alpha = minOf(tint.alpha, AgclioDesign.alpha.disabled)), modifier = Modifier.size(iconSize))
+        }
+    }
+}
