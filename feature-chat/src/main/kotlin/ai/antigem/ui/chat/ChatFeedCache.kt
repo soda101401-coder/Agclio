@@ -147,10 +147,16 @@ internal fun applyDisplayPolicyAndFolding(
             }
         }
     }
-    if (policy.mode == ChatDisplayMode.DETAILED) return filtered
+    val mergedDiffs = mergeTurnFileDiffsInFeed(filtered)
+    if (policy.mode == ChatDisplayMode.DETAILED) return mergedDiffs
     // The display mode owns whether records fold. Legacy zero/unset thresholds
     // must not silently disable STANDARD; DETAILED is the explicit opt-out.
-    return foldCompletedTools(filtered, expandedKeys, if (concise) 1 else foldMinimum.coerceAtLeast(1))
+    return foldCompletedTools(
+        items = mergedDiffs,
+        expandedKeys = expandedKeys,
+        minimum = if (concise) 1 else foldMinimum.coerceAtLeast(1),
+        omitPureThinking = concise
+    )
 }
 
 /** Provider message IDs are fragments, not turns. Keep narration in order and
@@ -159,6 +165,7 @@ internal fun applyDisplayPolicyAndFolding(
 private inline fun forEachFoldRun(
     items: List<ChatFeedItem>,
     minimum: Int,
+    omitPureThinking: Boolean = false,
     onPlain: (List<ChatFeedItem>) -> Unit,
     onGroup: (String, List<ChatFeedItem>) -> Unit
 ) {
@@ -176,7 +183,19 @@ private inline fun forEachFoldRun(
             } else if (item.isExecutionBoundary()) break
             end++
         }
-        if (records.isNotEmpty() && (records.size >= minimum || records.any { it.isLiveProcess() || it.isSystemNotice() })) {
+        val pureCompletedThinking = records.isNotEmpty() &&
+            records.all { it.isThinkingStep() && !it.isLiveProcess() }
+        if (pureCompletedThinking) {
+            if (omitPureThinking) {
+                var plainStart = start
+                for (index in start until end) {
+                    if (!items[index].isExecutionStep()) continue
+                    if (plainStart < index) onPlain(items.subList(plainStart, index))
+                    plainStart = index + 1
+                }
+                start = plainStart
+            }
+        } else if (records.isNotEmpty() && (records.size >= minimum || records.any { it.isLiveProcess() || it.isSystemNotice() })) {
             var plainStart = start
             for (index in start until end) {
                 val item = items[index]
@@ -212,9 +231,10 @@ internal fun collectFoldableGroupKeys(items: List<ChatFeedItem>, minimum: Int = 
 internal fun foldCompletedTools(
     items: List<ChatFeedItem>,
     expandedKeys: Set<String>,
-    minimum: Int
+    minimum: Int,
+    omitPureThinking: Boolean = false
 ): List<ChatFeedItem> = buildList {
-    forEachFoldRun(items, minimum, onPlain = { addAll(it) }) { firstKey, slice ->
+    forEachFoldRun(items, minimum, omitPureThinking = omitPureThinking, onPlain = { addAll(it) }) { firstKey, slice ->
         val group = ChatFeedItem.CompletedTools(
             firstBlockKey = firstKey,
             count = slice.size,
@@ -307,10 +327,91 @@ internal fun ChatFeedItem.isLiveProcess(): Boolean = when (this) {
 }
 
 private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
-    is StructuredBlock.FileDiff, is StructuredBlock.SubagentActivity ->
+    is StructuredBlock.SubagentActivity ->
         block.status in setOf(ExecutionState.SUCCESS, ExecutionState.RUNNING, ExecutionState.QUEUED, ExecutionState.FAILED)
     is StructuredBlock.CompactionEvent, is StructuredBlock.ModelSwitchEvent -> block.status == ExecutionState.SUCCESS
     else -> false
+}
+
+/** Merges multiple [StructuredBlock.FileDiff] blocks within the same user turn into one unified A2UI diff card. */
+internal fun mergeTurnFileDiffsInFeed(items: List<ChatFeedItem>): List<ChatFeedItem> {
+    if (items.count { it is ChatFeedItem.Structured && it.block is StructuredBlock.FileDiff } <= 1) return items
+    val out = ArrayList<ChatFeedItem>(items.size)
+    var index = 0
+    while (index < items.size) {
+        var end = index
+        val diffIndices = mutableListOf<Int>()
+        while (end < items.size) {
+            val item = items[end]
+            if (end > index && ((item is ChatFeedItem.User && !item.message.isSupplement) ||
+                    item is ChatFeedItem.Summary || item is ChatFeedItem.Divider)) break
+            if (item is ChatFeedItem.Structured && item.block is StructuredBlock.FileDiff) {
+                diffIndices.add(end)
+            }
+            end++
+        }
+        if (diffIndices.size <= 1) {
+            for (i in index until end) out.add(items[i])
+        } else {
+            val diffPairs = diffIndices.map { i ->
+                val structured = items[i] as ChatFeedItem.Structured
+                structured to (structured.block as StructuredBlock.FileDiff)
+            }
+            val grouped = LinkedHashMap<String, MutableList<ai.antigem.domain.model.FileDiffEntry>>()
+            diffPairs.forEach { (_, diff) ->
+                diff.entries.forEach { entry ->
+                    val key = entry.path.trim().ifBlank { "未命名文件" }
+                    grouped.getOrPut(key) { mutableListOf() }.add(entry)
+                }
+            }
+            val mergedEntries = grouped.map { (path, list) ->
+                val first = list.first()
+                val last = list.last()
+                val changeType = when {
+                    last.changeType == "delete" -> "delete"
+                    first.changeType == "add" -> "add"
+                    else -> last.changeType.ifBlank { first.changeType }
+                }
+                val anyAdded = list.any { it.addedLines != null }
+                val anyRemoved = list.any { it.removedLines != null }
+                val previews = list.map { it.diffPreview.trimEnd() }.filter { it.isNotBlank() }
+                ai.antigem.domain.model.FileDiffEntry(
+                    path = path,
+                    changeType = changeType,
+                    addedLines = if (anyAdded) list.sumOf { it.addedLines ?: 0 } else null,
+                    removedLines = if (anyRemoved) list.sumOf { it.removedLines ?: 0 } else null,
+                    diffPreview = previews.joinToString("
+")
+                )
+            }
+            val firstItem = diffPairs.first().first
+            val firstBlock = diffPairs.first().second
+            val lastBlock = diffPairs.last().second
+            val mergedStatus = when {
+                diffPairs.any { it.second.status.isActive } -> ExecutionState.RUNNING
+                diffPairs.any { it.second.status == ExecutionState.FAILED } -> ExecutionState.FAILED
+                else -> lastBlock.status
+            }
+            val mergedItem = firstItem.copy(
+                block = StructuredBlock.FileDiff(
+                    id = "merged_diff_${firstBlock.id}",
+                    sequence = firstBlock.sequence,
+                    timestampMs = lastBlock.timestampMs,
+                    status = mergedStatus,
+                    entries = mergedEntries,
+                    summary = "代码改动 · ${mergedEntries.size} 个文件"
+                )
+            )
+            val firstDiffPos = diffIndices.first()
+            val diffIndexSet = diffIndices.toHashSet()
+            for (i in index until end) {
+                if (i == firstDiffPos) out.add(mergedItem)
+                else if (i !in diffIndexSet) out.add(items[i])
+            }
+        }
+        index = end
+    }
+    return out
 }
 
 internal fun ChatFeedItem.isFailedExecutionRecord(): Boolean = when (this) {

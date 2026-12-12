@@ -54,12 +54,13 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.lerp
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -288,54 +289,179 @@ fun FileDiffCard(
     showDiffPreview: Boolean = true
 ) {
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
-    var expanded by remember(block.id, detailed, initiallyExpanded, showDiffPreview) {
-        mutableStateOf(showDiffPreview && (detailed || initiallyExpanded))
+    val defaultOpenAll = showDiffPreview && (detailed || initiallyExpanded)
+    var expandedPaths by remember(block.id, defaultOpenAll) {
+        mutableStateOf(
+            if (defaultOpenAll) block.entries.mapIndexed { idx, e -> "${idx}_${e.path}" }.toSet()
+            else emptySet()
+        )
     }
     val links = LocalFileLinkHandler.current
     val totalAdded = block.entries.sumOf { it.addedLines ?: 0 }
     val totalRemoved = block.entries.sumOf { it.removedLines ?: 0 }
+    val scheme = MaterialTheme.colorScheme
     val contentColors = chatContentColors()
-    val diffStatSummary: (@Composable () -> Unit)? = if (totalAdded > 0 || totalRemoved > 0) {
-        {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (totalAdded > 0) {
-                    Text(
-                        text = "+$totalAdded",
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = contentColors.editing,
-                        maxLines = 1
-                    )
-                }
-                if (totalRemoved > 0) {
-                    Text(
-                        text = "-$totalRemoved",
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = contentColors.success,
-                        maxLines = 1
-                    )
-                }
+    val dark = isAppInDarkTheme()
+    val allKeys = remember(block.entries) { block.entries.mapIndexed { idx, e -> "${idx}_${e.path}" }.toSet() }
+    val allExpanded = allKeys.isNotEmpty() && expandedPaths.containsAll(allKeys)
+    val zebraTint = scheme.onSurface.copy(alpha = if (dark) 0.03f else 0.022f)
+
+    // Unified A2UI-style full-bleed card without nested frames or capsule pills.
+    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+        ) {
+            Text(
+                text = "代码改动 · ${block.entries.size} 个文件",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (totalAdded > 0) {
+                Text(
+                    text = "+$totalAdded",
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColors.success,
+                    maxLines = 1
+                )
+            }
+            if (totalRemoved > 0) {
+                Text(
+                    text = "-$totalRemoved",
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColors.error,
+                    maxLines = 1
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            if (showDiffPreview && block.entries.any { it.diffPreview.isNotBlank() }) {
+                Text(
+                    text = if (allExpanded) "全部收起" else "全部展开",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+                        .clickable {
+                            expandedPaths = if (allExpanded) emptySet() else allKeys
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
             }
         }
-    } else null
-
-    val title = if (showDiffPreview) shortDiagnosticTitle(block.summary) ?: "文件变更（${block.entries.size} 个文件）"
-        else "文件变更（${block.entries.size} 个文件）"
-    AgentExecutionGroup(
-        title = title,
-        expanded = expanded, onToggle = { expanded = !expanded },
-        modifier = modifier, summaryContent = diffStatSummary, compact = true,
-        headerContentColor = contentColors.editing,
-        leading = { Icon(DsRoundedIcons.Diff, null, tint = contentColors.editing, modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)) }
-    ) {
-        if (showDiffPreview && block.summary.isNotBlank() && shortDiagnosticTitle(block.summary) == null) {
-            Text(block.summary, style = AgclioDesign.typography.rowSubtitle)
-        }
-        block.entries.forEach { entry ->
-            FileDiffEntrySection(entry = if (showDiffPreview) entry else entry.copy(diffPreview = ""),
-                eventId = block.id, links = links)
+        block.entries.forEachIndexed { idx, entry ->
+            DsHairlineDivider()
+            val rowKey = "${idx}_${entry.path}"
+            val rowExpanded = showDiffPreview && rowKey in expandedPaths
+            val fileName = entry.path.substringAfterLast('/').ifBlank { entry.path }
+            val parentPath = entry.path.substringBeforeLast('/', "").takeIf { it.isNotBlank() }
+            val dotColor = when {
+                entry.changeType.equals("add", ignoreCase = true) -> contentColors.success
+                entry.changeType.equals("delete", ignoreCase = true) -> contentColors.error
+                else -> scheme.primary
+            }
+            val chevronRotation by AppMotion.disclosureRotation(rowExpanded)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (idx % 2 == 1) zebraTint else Color.Transparent)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (showDiffPreview && entry.diffPreview.isNotBlank()) {
+                                expandedPaths = if (rowExpanded) expandedPaths - rowKey else expandedPaths + rowKey
+                            } else if (entry.path.isNotBlank() && !entry.changeType.equals("delete", ignoreCase = true)) {
+                                links.onOpenFile(entry.path)
+                            }
+                        }
+                        .padding(horizontal = AgclioDesign.spacing.md, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = fileName,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (parentPath != null) {
+                            Text(
+                                text = parentPath,
+                                fontSize = 11.sp,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    entry.addedLines?.takeIf { it > 0 }?.let {
+                        Text(
+                            text = "+$it",
+                            fontSize = 11.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                            color = contentColors.success
+                        )
+                    }
+                    entry.removedLines?.takeIf { it > 0 }?.let {
+                        Text(
+                            text = "-$it",
+                            fontSize = 11.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                            color = contentColors.error
+                        )
+                    }
+                    if (showDiffPreview && entry.diffPreview.isNotBlank()) {
+                        Icon(
+                            imageVector = DsRoundedIcons.Right,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(AgclioDesign.iconSizes.sm)
+                                .rotate(chevronRotation)
+                        )
+                    }
+                }
+                DsExpandableContent(expanded = rowExpanded) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = AgclioDesign.spacing.md,
+                                end = AgclioDesign.spacing.md,
+                                bottom = AgclioDesign.spacing.sm
+                            )
+                    ) {
+                        FileDiffEntrySection(
+                            entry = entry,
+                            eventId = block.id,
+                            links = links
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -706,15 +832,19 @@ fun TurnExecutionSummaryCard(
     val dark = isAppInDarkTheme()
     val scheme = MaterialTheme.colorScheme
     val contentColors = chatContentColors()
-    val primaryTitle = summaryText.takeIf { it.isNotBlank() } ?: "执行记录"
+    val primaryTitle = when {
+        summaryText.isNotBlank() -> summaryText
+        countsLabel.isNotBlank() -> countsLabel
+        else -> "执行记录"
+    }
     val secondaryCount = when {
         summaryText.isNotBlank() -> null
-        content == null && expanded && countsLabel.isNotBlank() -> countsLabel
+        countsLabel.isNotBlank() -> null
         else -> "$stepCount 项"
     }
     val statusSuffix = if (failureCount > 0) "$failureCount 项未通过" else null
     val statusColor = contentColors.error
-    val chevronRotation = AppMotion.disclosureRotation(expanded && content != null)
+    val chevronRotation by AppMotion.disclosureRotation(expanded && content != null)
 
     // Historical execution record card stays static with a neutral border;
     // live running phase is shown separately by AgentWorkingSpinner.
@@ -724,81 +854,78 @@ fun TurnExecutionSummaryCard(
         showSurface = true,
         cornerRadius = AgclioDesign.radii.lg
     ) {
-        // Single Column avoids DsCard's Arrangement.spacedBy(8.dp) snapping in/out when DsExpandableContent mounts.
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle)
+                .heightIn(min = AgclioDesign.sizes.agentExecutionRow)
+                .padding(horizontal = AgclioDesign.spacing.md, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        ) {
+            Icon(
+                imageVector = if (stepCount > 0) DsRoundedIcons.ExecutionTrace else DsRoundedIcons.Agent,
+                contentDescription = null,
+                tint = if (failureCount > 0) contentColors.error else scheme.onSurfaceVariant,
+                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
+            )
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggle)
-                    .heightIn(min = AgclioDesign.sizes.agentExecutionRow)
-                    .padding(horizontal = AgclioDesign.spacing.md, vertical = 4.dp),
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
             ) {
-                Icon(
-                    imageVector = if (stepCount > 0) DsRoundedIcons.ExecutionTrace else DsRoundedIcons.Agent,
-                    contentDescription = null,
-                    tint = if (failureCount > 0) contentColors.error else scheme.onSurfaceVariant,
-                    modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon)
+                Text(
+                    text = primaryTitle,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                ) {
+                if (!secondaryCount.isNullOrBlank()) {
                     Text(
-                        text = primaryTitle,
-                        fontSize = 13.sp,
+                        text = "· $secondaryCount",
+                        fontSize = 12.5.sp,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+                if (!statusSuffix.isNullOrBlank()) {
+                    Text(
+                        text = "· $statusSuffix",
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = scheme.onSurface,
+                        color = statusColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!secondaryCount.isNullOrBlank()) {
-                        Text(
-                            text = "· $secondaryCount",
-                            fontSize = 12.5.sp,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
-                    if (!statusSuffix.isNullOrBlank()) {
-                        Text(
-                            text = "· $statusSuffix",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = statusColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
-                Icon(
-                    imageVector = DsRoundedIcons.Right,
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(AgclioDesign.iconSizes.md)
-                        .graphicsLayer { rotationZ = chevronRotation.value }
-                )
             }
-            DsExpandableContent(expanded = expanded && content != null) {
-                DsHairlineDivider(
-                    color = scheme.outlineVariant.copy(alpha = if (dark) 0.45f else 0.55f)
-                )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = AgclioDesign.spacing.sm,
-                            end = AgclioDesign.spacing.sm,
-                            top = AgclioDesign.spacing.sm,
-                            bottom = AgclioDesign.spacing.sm
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-                ) {
-                    content?.invoke(this)
-                }
+            Icon(
+                imageVector = DsRoundedIcons.Right,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(AgclioDesign.iconSizes.md)
+                    .rotate(chevronRotation)
+            )
+        }
+        DsExpandableContent(expanded = expanded && content != null) {
+            DsHairlineDivider(
+                color = scheme.outlineVariant.copy(alpha = if (dark) 0.45f else 0.55f)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = AgclioDesign.spacing.sm,
+                        end = AgclioDesign.spacing.sm,
+                        top = AgclioDesign.spacing.sm,
+                        bottom = AgclioDesign.spacing.sm
+                    ),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+            ) {
+                content?.invoke(this)
             }
         }
     }

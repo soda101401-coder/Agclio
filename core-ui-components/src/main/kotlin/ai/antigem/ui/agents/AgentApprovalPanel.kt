@@ -14,6 +14,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -159,6 +160,7 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
     var feedback by remember(item.key) { mutableStateOf("") }
     var alwaysMenu by remember(item.key) { mutableStateOf(false) }
     var overflow by remember(item.key) { mutableStateOf(false) }
+    var previewExpanded by remember(item.key) { mutableStateOf(false) }
 
     fun submitOnce(action: () -> Unit) {
         if (submitted) return
@@ -251,46 +253,51 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
                     modifier = Modifier.fillMaxWidth()
                 )
             } else {
-                if (item.always.isNotEmpty()) {
-                    Box(Modifier.fillMaxWidth()) {
-                        DsButton(
-                            text = stringResource(R.string.agent_approval_panel_always),
-                            onClick = { alwaysMenu = true },
-                            kind = DsButtonKind.OUTLINE,
-                            enabled = !submitted,
-                            leadingIcon = DsRoundedIcons.Down,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        DsAnchoredPopup(expanded = alwaysMenu, onDismissRequest = { alwaysMenu = false }) {
-                            item.always.forEach { choice ->
-                                DsActionItem(
-                                    text = {
-                                        Column {
-                                            Text(choice.label, fontSize = 13.5.sp)
-                                            choice.description?.let {
-                                                Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (item.always.isNotEmpty()) {
+                        Box {
+                            DsIconButton(
+                                icon = DsRoundedIcons.More,
+                                label = stringResource(R.string.agent_approval_panel_always),
+                                onClick = { alwaysMenu = true },
+                                enabled = !submitted
+                            )
+                            DsAnchoredPopup(expanded = alwaysMenu, onDismissRequest = { alwaysMenu = false }) {
+                                item.always.forEach { choice ->
+                                    DsActionItem(
+                                        text = {
+                                            Column {
+                                                Text(choice.label, fontSize = 13.5.sp)
+                                                choice.description?.let {
+                                                    Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
                                             }
+                                        },
+                                        enabled = !submitted,
+                                        onClick = {
+                                            alwaysMenu = false
+                                            submitOnce(choice.onClick)
                                         }
-                                    },
-                                    enabled = !submitted,
-                                    onClick = {
-                                        alwaysMenu = false
-                                        submitOnce(choice.onClick)
-                                    }
-                                )
+                                    )
+                                }
                             }
                         }
                     }
+                    DsActionPair(
+                        secondaryLabel = denyLabel,
+                        primaryLabel = item.primary.label,
+                        onSecondary = { denying = true },
+                        onPrimary = { submitOnce(item.primary.onClick) },
+                        secondaryEnabled = !submitted,
+                        primaryEnabled = !submitted,
+                        primaryLoading = submitted,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-                DsActionPair(
-                    secondaryLabel = denyLabel,
-                    primaryLabel = item.primary.label,
-                    onSecondary = { denying = true },
-                    onPrimary = { submitOnce(item.primary.onClick) },
-                    secondaryEnabled = !submitted,
-                    primaryEnabled = !submitted,
-                    primaryLoading = submitted
-                )
             }
         }
     ) {
@@ -344,11 +351,17 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
             )
         }
         if (!item.preview.isNullOrBlank()) {
+            val isLongPreview = item.preview.length > 90 || item.preview.count { it == '
+' } >= 2
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(AgclioDesign.radii.sm),
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = isLongPreview || !item.reason.isNullOrBlank()) {
+                        previewExpanded = !previewExpanded
+                    }
             ) {
                 Text(
                     previewText(item.preview),
@@ -356,22 +369,28 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.heightIn(max = 170.dp).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp)
+                    maxLines = if (previewExpanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (previewExpanded) {
+                        Modifier.heightIn(max = 170.dp).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 7.dp)
+                    } else {
+                        Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    }
                 )
             }
         }
         if (!item.markdown.isNullOrBlank()) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(AgclioDesign.radii.sm),
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(10.dp)) {
+                Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(10.dp)) {
                     MarkdownContent(content = item.markdown)
                 }
             }
         }
-        item.reason?.takeIf { it.isNotBlank() }?.let {
+        item.reason?.takeIf { it.isNotBlank() && (item.preview.isNullOrBlank() || previewExpanded) }?.let {
             Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
         }
     }

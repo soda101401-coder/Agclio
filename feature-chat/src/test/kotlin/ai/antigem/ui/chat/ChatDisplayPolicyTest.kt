@@ -408,6 +408,40 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
+    fun completedPureThinkingStaysLightweightInlineAndOmittedInConcise() {
+        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c",
+            role = MessageRole.USER, content = "Explain"))
+        val thought = ChatFeedItem.AssistantThinking("a1", "short reasoning", 1200L, false)
+        val answer = tool(1).copy(messageId = "a1", block = MarkdownBlock.Paragraph("Direct answer"))
+        val standard = display(listOf(prompt, thought, answer), ChatDisplayMode.STANDARD)
+        assertFalse(standard.any { it is ChatFeedItem.CompletedTools })
+        assertEquals(listOf(prompt, thought, answer), standard)
+        val concise = display(listOf(prompt, thought, answer), ChatDisplayMode.CONCISE)
+        assertEquals(listOf(prompt, answer), concise)
+    }
+
+    @Test
+    fun turnFileDiffsMergeIntoSingleSurfacedCardOutsideExecutionCapsule() {
+        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c",
+            role = MessageRole.USER, content = "Edit files"))
+        val diff1 = ChatFeedItem.Structured("a1", StructuredBlock.FileDiff(
+            id = "d1", sequence = 1, status = ExecutionState.SUCCESS,
+            entries = listOf(ai.antigem.domain.model.FileDiffEntry(path = "A.kt", changeType = "modify", addedLines = 5, removedLines = 2))
+        ))
+        val diff2 = ChatFeedItem.Structured("a2", StructuredBlock.FileDiff(
+            id = "d2", sequence = 2, status = ExecutionState.SUCCESS,
+            entries = listOf(ai.antigem.domain.model.FileDiffEntry(path = "B.kt", changeType = "add", addedLines = 9, removedLines = 0))
+        ))
+        val answer = tool(3).copy(messageId = "a2", block = MarkdownBlock.Paragraph("Done"))
+        val result = display(listOf(prompt, tool(0), diff1, diff2, answer), ChatDisplayMode.STANDARD)
+        assertEquals(1, result.filterIsInstance<ChatFeedItem.CompletedTools>().size)
+        val surfacedDiffs = result.filterIsInstance<ChatFeedItem.Structured>()
+            .mapNotNull { it.block as? StructuredBlock.FileDiff }
+        assertEquals(1, surfacedDiffs.size)
+        assertEquals(listOf("A.kt", "B.kt"), surfacedDiffs.single().entries.map { it.path })
+    }
+
+    @Test
     fun systemErrorsAreVisibleButPrivateSystemTextIsNot() {
         val hidden = ChatMessage(id = "system", conversationId = "c", role = MessageRole.SYSTEM, content = "internal")
         assertTrue(ChatFeedCache.getOrParse(hidden).isEmpty())
