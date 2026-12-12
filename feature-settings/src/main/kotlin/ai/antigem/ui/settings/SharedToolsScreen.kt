@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsGroupedCard
 import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -154,24 +155,30 @@ internal fun SharedToolsScreen(cardBg: Color) {
     }
     val uriHandler = LocalUriHandler.current
     licenseTool?.let { tool ->
-        DsContentDialog(
-            onDismiss = { licenseTool = null },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+        SettingsSheet(
+            title = stringResource(R.string.shared_tools_sdk_license),
+            onDismiss = { licenseTool = null }
         ) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                DsSectionHeader(
-                    stringResource(R.string.shared_tools_sdk_license),
-                    modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter)
-                )
-                Text(stringResource(R.string.shared_tools_sdk_license_note), modifier = Modifier.padding(SettingsDesign.PageGutter),
-                    style = AgclioDesign.typography.rowSubtitle)
-                DsActionItem(text = { Text(stringResource(R.string.shared_tools_sdk_terms)) },
-                    onClick = { uriHandler.openUri("https://developer.android.com/studio#terms-and-conditions") })
-                DsActionItem(text = { Text(stringResource(R.string.shared_tools_sdk_accept)) },
-                    onClick = { licenseTool = null; SharedTools.install(context, tool, acceptedSdkLicense = true) })
-                DsActionItem(text = { Text(stringResource(R.string.shared_tools_sdk_cancel)) },
-                    onClick = { licenseTool = null })
+            Text(
+                stringResource(R.string.shared_tools_sdk_license_note),
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            DsGroupedCard {
+                Column(Modifier.fillMaxWidth()) {
+                    DsActionItem(
+                        text = { Text(stringResource(R.string.shared_tools_sdk_terms)) },
+                        onClick = { uriHandler.openUri("https://developer.android.com/studio#terms-and-conditions") }
+                    )
+                    DsActionItem(
+                        text = { Text(stringResource(R.string.shared_tools_sdk_accept)) },
+                        onClick = { licenseTool = null; SharedTools.install(context, tool, acceptedSdkLicense = true) }
+                    )
+                    DsActionItem(
+                        text = { Text(stringResource(R.string.shared_tools_sdk_cancel)) },
+                        onClick = { licenseTool = null }
+                    )
+                }
             }
         }
     }
@@ -884,50 +891,50 @@ private fun CliRepositoryImportSection(
     }
 
     if (showCaptureSheet) {
-        DsContentDialog(
-            onDismiss = { showCaptureSheet = false },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+        val candidates = environments.flatMap { env ->
+            envStatuses?.get(env.id).orEmpty()
+                .filter { it.installed && it.compatible }
+                .map { item -> env to item }
+        }
+        SettingsSubPage(
+            title = stringResource(R.string.cli_import_capture_title),
+            onBack = { showCaptureSheet = false }
         ) {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp)
-            ) {
-                DsSectionHeader(
-                    stringResource(R.string.cli_import_capture_title),
-                    subtitle = stringResource(R.string.cli_import_capture_detail),
-                    modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter)
-                )
-                var anyCandidate = false
-                environments.forEach { env ->
-                    val installed = envStatuses?.get(env.id).orEmpty().filter { it.installed && it.compatible }
-                    installed.forEach { item ->
-                        anyCandidate = true
-                        DsActionItem(
-                            text = {
-                                Column {
-                                    Text("${env.title} · ${item.toolId}")
-                                    Text(item.path.orEmpty(), style = AgclioDesign.typography.rowSubtitle)
-                                }
-                            },
-                            onClick = {
-                                showCaptureSheet = false
-                                importBusy = true
-                                scope.launch {
-                                    try {
-                                        importFeedback = listOf(
-                                            SharedTools.importCliFromEnvironmentToStore(context, item.toolId, env)
-                                        )
-                                        refreshTick++
-                                    } finally {
-                                        importBusy = false
+            Text(
+                stringResource(R.string.cli_import_capture_detail),
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (candidates.isEmpty()) {
+                DsEmptyState(icon = DsRoundedIcons.Download, title = stringResource(R.string.cli_import_capture_empty))
+            } else {
+                DsGroupedCard {
+                    Column(Modifier.fillMaxWidth()) {
+                        candidates.forEach { (env, item) ->
+                            DsActionItem(
+                                text = {
+                                    Column {
+                                        Text("${env.title} · ${item.toolId}")
+                                        Text(item.path.orEmpty(), style = AgclioDesign.typography.rowSubtitle)
                                     }
-                                }
-                            },
-                        )
+                                },
+                                onClick = {
+                                    showCaptureSheet = false
+                                    importBusy = true
+                                    scope.launch {
+                                        try {
+                                            importFeedback = listOf(
+                                                SharedTools.importCliFromEnvironmentToStore(context, item.toolId, env)
+                                            )
+                                            refreshTick++
+                                        } finally {
+                                            importBusy = false
+                                        }
+                                    }
+                                },
+                            )
+                        }
                     }
-                }
-                if (!anyCandidate) {
-                    DsEmptyState(icon = DsRoundedIcons.Download, title = stringResource(R.string.cli_import_capture_empty))
                 }
             }
         }

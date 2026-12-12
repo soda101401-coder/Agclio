@@ -49,7 +49,13 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsObjectRow
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsTopBar
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.ExperimentalMaterial3Api
 import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -83,11 +89,14 @@ import androidx.compose.ui.platform.LocalContext
 import ai.antigem.data.local.LocalCliJobs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
@@ -95,6 +104,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 
 object SettingsDesign {
     val PageGutter: Dp @Composable get() = AgclioDesign.spacing.lg
@@ -170,6 +181,7 @@ internal fun SettingsSubPage(
     canSave: Boolean = true,
     scrollContent: Boolean = true,
     titleLeading: (@Composable () -> Unit)? = null,
+    actions: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     // ui-native: full-screen settings page modal host
@@ -177,8 +189,20 @@ internal fun SettingsSubPage(
         onDismissRequest = onBack,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        val view = LocalView.current
+        val window = (view.parent as? DialogWindowProvider)?.window
         val background = dsGroupedCanvasColor()
-        ai.antigem.theme.ApplyDialogSystemBars(background)
+        if (window != null) {
+            SideEffect {
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                WindowCompat.getInsetsController(window, view).apply {
+                    val useDarkIcons = background.luminance() > 0.179f
+                    isAppearanceLightStatusBars = useDarkIcons
+                    isAppearanceLightNavigationBars = useDarkIcons
+                }
+            }
+        }
         val scrollState = rememberScrollState()
         DsPageFrame(
             containerColor = background,
@@ -187,6 +211,7 @@ internal fun SettingsSubPage(
             overlayHeader = true,
             header = {
                 SettingsTopBar(title, onBack, scrolled = scrollState.value > 0, titleLeading = titleLeading) {
+                    actions?.invoke(this)
                     if (onSave != null) DsButton(
                         text = stringResource(R.string.claude_providers_page_save),
                         onClick = onSave,
@@ -432,6 +457,126 @@ internal fun AgentSettingsStatusHeader(
 }
 
 /** Shared short-form surface: the keyboard can shrink the scroll area, but not cover the actions. */
+/**
+ * Unified adaptive bottom sheet for one-off settings side-tasks (sign-in, quick overview,
+ * short forms, and confirmations without deep hierarchy). Wraps content height and dismisses
+ * via swipe/scrim without redundant Close buttons.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SettingsSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    subtitle: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    headerActions: (@Composable RowScope.() -> Unit)? = null,
+    scrollContent: Boolean = true,
+    footer: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = SettingsDesign.PageGutter)
+                .padding(bottom = SettingsDesign.PageGutter),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+        ) {
+            DsSheetHeader(
+                title = title,
+                subtitle = subtitle,
+                leading = leading,
+                actions = headerActions
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+                content = content
+            )
+            footer?.invoke()
+        }
+    }
+}
+
+/**
+ * Declarative settings sub-page for searchable single-choice lists. Callers supply data only;
+ * top bar, search bar, grouped card surface, selection check, and empty state are managed here.
+ */
+@Composable
+internal fun <T> SettingsPickerSubPage(
+    title: String,
+    items: List<T>,
+    onBack: () -> Unit,
+    onSelect: (T) -> Unit,
+    itemTitle: (T) -> String,
+    itemSubtitle: (T) -> String? = { null },
+    isSelected: (T) -> Boolean = { false },
+    itemEnabled: (T) -> Boolean = { true },
+    itemTrailing: (@Composable (T) -> Unit)? = null,
+    searchable: Boolean = items.size > 8,
+    searchPlaceholder: String = "搜索…",
+    emptyTitle: String = "暂无可选项",
+    headerContent: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(items, query) {
+        val q = query.trim()
+        if (q.isEmpty()) items
+        else items.filter { item ->
+            itemTitle(item).contains(q, ignoreCase = true) ||
+                itemSubtitle(item)?.contains(q, ignoreCase = true) == true
+        }
+    }
+    SettingsSubPage(title = title, onBack = onBack) {
+        headerContent?.invoke(this)
+        if (searchable) {
+            DsSearchField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = searchPlaceholder,
+                clearDescription = stringResource(R.string.accounts_ui_close),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (filtered.isEmpty()) {
+            DsEmptyState(
+                icon = DsRoundedIcons.Search,
+                title = emptyTitle,
+                kind = DsEmptyStateKind.INLINE
+            )
+        } else {
+            DsGroupedCard {
+                Column(Modifier.fillMaxWidth()) {
+                    filtered.forEachIndexed { index, item ->
+                        if (index > 0) ai.antigem.ui.designsystem.DsHairlineDivider()
+                        val selected = isSelected(item)
+                        DsObjectRow(
+                            title = itemTitle(item),
+                            subtitle = itemSubtitle(item),
+                            enabled = itemEnabled(item),
+                            onClick = { onSelect(item) },
+                            trailing = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                                ) {
+                                    itemTrailing?.invoke(item)
+                                    if (selected) DsSelectionCheck()
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun SettingsFormDialog(
     title: String,
@@ -439,27 +584,12 @@ internal fun SettingsFormDialog(
     footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    ai.antigem.ui.designsystem.DsContentDialog(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier.fillMaxWidth().imePadding().padding(AgclioDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-        ) {
-            Text(title, style = AgclioDesign.typography.pageTitle)
-            Column(
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
-                    .heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                content = content
-            )
-            if (footer != null) footer()
-            else DsButton(
-                text = stringResource(R.string.accounts_ui_close),
-                onClick = onDismiss,
-                kind = DsButtonKind.TEXT,
-                modifier = Modifier.align(Alignment.End)
-            )
-        }
-    }
+    SettingsSheet(
+        title = title,
+        onDismiss = onDismiss,
+        footer = footer,
+        content = content
+    )
 }
 
 /** Secondary details and short forms stay off the main action path. */

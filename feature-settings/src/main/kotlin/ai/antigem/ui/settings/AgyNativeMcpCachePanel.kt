@@ -72,16 +72,7 @@ internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: S
 
 @Composable
 private fun AgyMcpReadOnlyDialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    DsContentDialog(onDismiss = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                content()
-            }
-            DsButton(text = "关闭", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
-        }
-    }
+    SettingsSheet(title = title, onDismiss = onDismiss, content = content)
 }
 
 /** Reuse the native MCP page; these are bounded usage observations, never connection badges. */
@@ -175,25 +166,40 @@ internal fun AgyNativeMcpCliPanel(snapshot: AgyNativeConfigSnapshot, enabled: Bo
             icon = DsRoundedIcons.Mcp, enabled = enabled && !loading, showChevron = true,
             onClick = { open = true; output = null; server = ""; read() })
     }
-    if (open) DsContentDialog(onDismiss = { if (!loading) open = false }) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("AGY 原生 MCP", style = MaterialTheme.typography.titleLarge)
-            if (loading) DsLoadingRow(label = "正在执行 AGY 原生命令…")
-            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-            output?.let { raw ->
-                Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
-                    SelectionContainer { Text(raw.ifBlank { "CLI 未返回列表内容" }, style = MaterialTheme.typography.bodySmall) }
+    if (open) SettingsSubPage(
+        title = "AGY 原生 MCP",
+        onBack = { if (!loading) open = false }
+    ) {
+        if (loading) DsLoadingRow(label = "正在执行 AGY 原生命令…")
+        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        output?.let { raw ->
+            DsGroupedCard {
+                SelectionContainer {
+                    Text(
+                        raw.ifBlank { "CLI 未返回列表内容" },
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.md)
+                    )
                 }
-                DsTextField(value = server, onValueChange = { server = it }, label = "列表中的 MCP 原生名称",
-                    enabled = !loading, singleLine = true,
-                        placeholder = "例如 github",
-                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-                val valid = !loading && enabled && AgyNativePluginManager.validName(server.trim())
-                DsActionPair(secondaryLabel = "停用", primaryLabel = "启用",
-                    onSecondary = { read(false) }, onPrimary = { read(true) },
-                    primaryEnabled = valid, secondaryEnabled = valid)
             }
-            DsButton(text = "关闭", onClick = { open = false }, enabled = !loading, modifier = Modifier.fillMaxWidth())
+            DsTextField(
+                value = server,
+                onValueChange = { server = it },
+                label = "列表中的 MCP 原生名称",
+                enabled = !loading,
+                singleLine = true,
+                placeholder = "例如 github",
+                colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+            )
+            val valid = !loading && enabled && AgyNativePluginManager.validName(server.trim())
+            DsActionPair(
+                secondaryLabel = "停用",
+                primaryLabel = "启用",
+                onSecondary = { read(false) },
+                onPrimary = { read(true) },
+                primaryEnabled = valid,
+                secondaryEnabled = valid
+            )
         }
     }
 }

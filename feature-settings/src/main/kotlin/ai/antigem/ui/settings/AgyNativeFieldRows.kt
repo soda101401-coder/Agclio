@@ -48,20 +48,13 @@ internal fun AgyNativeMcpFieldRows(snapshot: AgyNativeConfigSnapshot, server: St
         }
     }
     tool?.let { activeTool ->
-        DsContentDialog(
-            onDismiss = { tool = null },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+        SettingsSubPage(
+            title = activeTool,
+            onBack = { tool = null }
         ) {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(activeTool, style = AgclioDesign.typography.rowTitle)
-                AgyNativeFieldRows(nativeAgyToolFields(snapshot.text, server, activeTool), enabled) { field ->
-                    tool = null
-                    onEdit(field)
-                }
+            AgyNativeFieldRows(nativeAgyToolFields(snapshot.text, server, activeTool), enabled) { field ->
+                tool = null
+                onEdit(field)
             }
         }
     }

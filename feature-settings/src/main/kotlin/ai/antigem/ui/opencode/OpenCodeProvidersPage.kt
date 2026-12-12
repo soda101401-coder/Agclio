@@ -1,7 +1,8 @@
 package ai.antigem.ui.opencode
 
 import ai.antigem.ui.settings.SettingsInsetBlock
-import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.settings.SettingsSheet
+import ai.antigem.ui.settings.SettingsSubPage
 import androidx.compose.ui.window.DialogProperties
 
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -424,35 +425,34 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
         val (providerId, models) = activeGroup
         val providerOn = providerId !in hiddenProviders
         var query by remember(providerId) { mutableStateOf("") }
-        DsContentDialog(
-            onDismiss = { editingProviderId = null },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+        SettingsSubPage(
+            title = models.first().baseName,
+            onBack = { editingProviderId = null },
+            scrollContent = false,
+            actions = {
+                DsSwitch(checked = providerOn, onCheckedChange = { backend.setProviderEnabled(providerId, it) })
+            }
         ) {
-            Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(models.first().baseName, style = AgclioDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                    DsSwitch(checked = providerOn, onCheckedChange = { backend.setProviderEnabled(providerId, it) })
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    DsButton(text = stringResource(R.string.open_code_providers_page_all_on), kind = DsButtonKind.TEXT, enabled = providerOn, onClick = { backend.setProviderModelsEnabled(providerId, true) })
-                    DsButton(text = stringResource(R.string.open_code_providers_page_all_off), kind = DsButtonKind.TEXT, enabled = providerOn, onClick = { backend.setProviderModelsEnabled(providerId, false) })
-                }
-                if (models.size > 12) {
-                    DsSearchField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = stringResource(R.string.open_code_providers_page_search_models, models.size.toString()),
-                        clearDescription = stringResource(R.string.accounts_ui_close),
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
-                    )
-                }
-                val visible = models.filter { query.isBlank() || it.displayName.contains(query, true) || it.id.contains(query, true) }
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DsButton(text = stringResource(R.string.open_code_providers_page_all_on), kind = DsButtonKind.TEXT, enabled = providerOn, onClick = { backend.setProviderModelsEnabled(providerId, true) })
+                DsButton(text = stringResource(R.string.open_code_providers_page_all_off), kind = DsButtonKind.TEXT, enabled = providerOn, onClick = { backend.setProviderModelsEnabled(providerId, false) })
+            }
+            if (models.size > 12) {
+                DsSearchField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = stringResource(R.string.open_code_providers_page_search_models, models.size.toString()),
+                    clearDescription = stringResource(R.string.accounts_ui_close),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            val visible = models.filter { query.isBlank() || it.displayName.contains(query, true) || it.id.contains(query, true) }
+            DsGroupedCard(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
                     items(visible, key = { it.id }) { m ->
                         val modelMark = remember(m.id, m.displayName) { BrandMarks.forModel(m.id, m.displayName) }
                         Row(
-                            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -483,24 +483,21 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
 @Composable
 private fun AllProvidersSheet(list: List<OpenCodeAuth.Integration>, onDismiss: () -> Unit, onPick: (OpenCodeAuth.Integration) -> Unit) {
     var query by remember { mutableStateOf("") }
-    DsContentDialog(
-        onDismiss = onDismiss,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    SettingsSubPage(
+        title = stringResource(R.string.open_code_providers_page_connect_a_provider),
+        onBack = onDismiss,
+        scrollContent = false
     ) {
-        Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Text(stringResource(R.string.open_code_providers_page_connect_a_provider), style = AgclioDesign.typography.rowTitle)
-            Spacer(Modifier.height(10.dp))
-            DsSearchField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = stringResource(R.string.open_code_providers_page_search_providers, list.size.toString()),
-                clearDescription = stringResource(R.string.accounts_ui_close),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            val shown = list.filter { query.isBlank() || it.name.contains(query, true) || it.id.contains(query, true) }
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
+        DsSearchField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = stringResource(R.string.open_code_providers_page_search_providers, list.size.toString()),
+            clearDescription = stringResource(R.string.accounts_ui_close),
+            modifier = Modifier.fillMaxWidth()
+        )
+        val shown = list.filter { query.isBlank() || it.name.contains(query, true) || it.id.contains(query, true) }
+        DsGroupedCard(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                 items(shown, key = { it.id }) { integ ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(AgclioDesign.radii.sm)).clickable { onPick(integ) }.padding(horizontal = 8.dp, vertical = 10.dp),
@@ -592,26 +589,20 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
         }
     }
 
-    DsContentDialog(
-        onDismiss = onDismiss,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val signInMark = remember(integ.id, integ.name) { BrandMarks.forProvider(integ.id, integ.name) }
-                if (signInMark != null) {
-                    BrandLogo(spec = signInMark, size = BrandLogoSizes.Detail, tone = BrandLogoTone.BrandColor)
-                } else {
-                    AgentBrandLogo(ai.antigem.domain.model.AgentKind.OPENCODE, size = BrandLogoSizes.Detail, tone = BrandLogoTone.BrandColor)
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(integ.name, style = AgclioDesign.typography.rowTitle)
-                    Text(if (integ.connected) stringResource(R.string.open_code_providers_page_add_another_account) else stringResource(R.string.open_code_providers_page_connect_your_account), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+    val signInMark = remember(integ.id, integ.name) { BrandMarks.forProvider(integ.id, integ.name) }
+    SettingsSheet(
+        title = integ.name,
+        subtitle = if (integ.connected) stringResource(R.string.open_code_providers_page_add_another_account) else stringResource(R.string.open_code_providers_page_connect_your_account),
+        leading = {
+            if (signInMark != null) {
+                BrandLogo(spec = signInMark, size = BrandLogoSizes.Detail, tone = BrandLogoTone.BrandColor)
+            } else {
+                AgentBrandLogo(ai.antigem.domain.model.AgentKind.OPENCODE, size = BrandLogoSizes.Detail, tone = BrandLogoTone.BrandColor)
             }
-            Spacer(Modifier.height(14.dp))
+        },
+        onDismiss = onDismiss
+    ) {
+        Column(Modifier.fillMaxWidth()) {
 
             val m = method
             when {

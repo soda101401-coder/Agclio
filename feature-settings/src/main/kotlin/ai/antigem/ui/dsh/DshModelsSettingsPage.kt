@@ -14,7 +14,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.settings.SettingsPickerSubPage
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -708,62 +708,20 @@ private fun AddProviderCard(
             }
 
             if (showCatalogPicker) {
-                DsContentDialog(
-                    onDismiss = { showCatalogPicker = false },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text("选择内置模型厂商", style = MaterialTheme.typography.titleLarge)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 400.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            dormantCatalogRows.forEachIndexed { idx, candidate ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            selectedCatalogIdx = idx
-                                            showCatalogPicker = false
-                                        }
-                                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(candidate.entry.displayName, style = AgclioDesign.typography.rowTitle)
-                                        Text(
-                                            candidate.entry.provider,
-                                            style = AgclioDesign.typography.rowSubtitle,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    if (idx == selectedCatalogIdx) {
-                                        Icon(
-                                            imageVector = DsRoundedIcons.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        DsButton(
-                            text = "关闭",
-                            kind = DsButtonKind.SECONDARY,
-                            onClick = { showCatalogPicker = false },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
+                SettingsPickerSubPage(
+                    title = "选择内置模型厂商",
+                    items = dormantCatalogRows.withIndex().toList(),
+                    onBack = { showCatalogPicker = false },
+                    onSelect = { indexed ->
+                        selectedCatalogIdx = indexed.index
+                        showCatalogPicker = false
+                    },
+                    itemTitle = { it.value.entry.displayName },
+                    itemSubtitle = { it.value.entry.provider },
+                    isSelected = { it.index == selectedCatalogIdx },
+                    searchPlaceholder = "搜索模型厂商",
+                    emptyTitle = "没有匹配的模型厂商"
+                )
             }
         } else {
             // Custom API route (`llm-pi-ai` -> `providers.<route>`)

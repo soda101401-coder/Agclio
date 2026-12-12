@@ -6,7 +6,7 @@ import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCircleIconButton
-import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.settings.SettingsSheet
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import androidx.compose.foundation.layout.*
@@ -54,35 +54,28 @@ fun AccountsDialog(
         codex?.let { AccountOverviewItem(it, codexIdentity, onCodexSettings) },
         dsh?.let { AccountOverviewItem(it, dshIdentity, onDshSettings) }
     )
-    DsContentDialog(onDismiss = onDismiss, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.accounts_ui_accounts), style = AgclioDesign.typography.pageTitle,
-                    modifier = Modifier.weight(1f))
-                DsCircleIconButton(
-                    icon = DsRoundedIcons.Close,
-                    contentDescription = stringResource(R.string.accounts_ui_close),
-                    onClick = onDismiss, size = 36.dp, iconSize = 18.dp
-                )
-            }
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                if (items.isNotEmpty()) {
-                    DsGroupedCard {
-                        Column {
-                            items.forEachIndexed { index, item ->
-                                if (index > 0) ai.antigem.ui.designsystem.DsHairlineDivider(Modifier.padding(start = 60.dp, end = 12.dp))
-                                AccountOverviewRow(item) {
-                                    onDismiss()
-                                    item.onManage()
-                                }
-                            }
+    SettingsSheet(
+        title = stringResource(R.string.accounts_ui_accounts),
+        onDismiss = onDismiss
+    ) {
+        if (items.isNotEmpty()) {
+            DsGroupedCard {
+                Column {
+                    items.forEachIndexed { index, item ->
+                        if (index > 0) ai.antigem.ui.designsystem.DsHairlineDivider(Modifier.padding(start = 60.dp, end = 12.dp))
+                        AccountOverviewRow(item) {
+                            onDismiss()
+                            item.onManage()
                         }
                     }
-                } else {
-                    Text(stringResource(R.string.accounts_ui_no_agents), style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        } else {
+            Text(
+                stringResource(R.string.accounts_ui_no_agents),
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

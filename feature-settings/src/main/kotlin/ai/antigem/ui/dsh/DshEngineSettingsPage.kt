@@ -13,7 +13,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsChoiceRow
-import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.settings.SettingsPickerSubPage
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -1034,100 +1034,29 @@ private fun SubagentSettingsCard(
     }
 
     if (showDefaultPicker) {
-        DsContentDialog(
-            onDismiss = { showDefaultPicker = false },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("选择子智能体默认模型", style = MaterialTheme.typography.titleLarge)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 400.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                defaultModel = null
-                                showDefaultPicker = false
-                            }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DsRadioButton(
-                            selected = defaultModel == null,
-                            onClick = {
-                                defaultModel = null
-                                showDefaultPicker = false
-                            }
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text("与父 Agent 相同", style = AgclioDesign.typography.rowTitle)
-                            Text(
-                                "不覆盖默认模型，直接继承父会话",
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    allChoices.forEach { choice ->
-                        val selected = defaultModel?.key == choice.route.key
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    defaultModel = choice.route
-                                    showDefaultPicker = false
-                                }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            DsRadioButton(
-                                selected = selected,
-                                onClick = {
-                                    defaultModel = choice.route
-                                    showDefaultPicker = false
-                                }
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    choice.modelName,
-                                    style = AgclioDesign.typography.rowTitle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    "${choice.providerName} · ${choice.route.model}",
-                                    style = AgclioDesign.typography.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (!choice.available) {
-                                DsStatusPill(label = "不可用", tone = DsStatusTone.WARNING)
-                            }
-                        }
-                    }
+        SettingsPickerSubPage(
+            title = "选择子智能体默认模型",
+            items = listOf(null) + allChoices,
+            onBack = { showDefaultPicker = false },
+            onSelect = { choice ->
+                defaultModel = choice?.route
+                showDefaultPicker = false
+            },
+            itemTitle = { choice -> choice?.modelName ?: "与父 Agent 相同" },
+            itemSubtitle = { choice ->
+                choice?.let { "${it.providerName} · ${it.route.model}" } ?: "不覆盖默认模型，直接继承父会话"
+            },
+            isSelected = { choice ->
+                if (choice == null) defaultModel == null else defaultModel?.key == choice.route.key
+            },
+            itemTrailing = { choice ->
+                if (choice != null && !choice.available) {
+                    DsStatusPill(label = "不可用", tone = DsStatusTone.WARNING)
                 }
-                DsButton(
-                    text = "关闭",
-                    kind = DsButtonKind.SECONDARY,
-                    onClick = { showDefaultPicker = false },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
+            },
+            searchPlaceholder = "搜索模型名称或厂商",
+            emptyTitle = "没有匹配的模型"
+        )
     }
 }
 
