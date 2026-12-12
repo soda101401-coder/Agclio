@@ -424,7 +424,9 @@ fun FileExplorer(
             }
             ExplorerPrefs.addRecentFolder(l.path)
         }.onFailure {
-            if (!loaded) loadError = it.message else snack(it.message ?: context.getString(R.string.workspace_file_cannot_open_folder))
+            val message = it.message?.takeIf { detail -> detail.isNotBlank() }
+                ?: context.getString(R.string.workspace_file_cannot_open_folder)
+            if (!loaded) loadError = message else snack(message)
         }
         return res.isSuccess
     }
@@ -479,7 +481,11 @@ fun FileExplorer(
                     loadError = null
                     loaded = true
                     selected.keys.retainAll(keep.intersect(l.entries.map { it.path }.toSet()))
-                }.onFailure { if (!silent) snack(it.message ?: context.getString(R.string.workspace_file_refresh_failed)) }
+                }.onFailure {
+                    val message = it.message?.takeIf { detail -> detail.isNotBlank() }
+                        ?: context.getString(R.string.workspace_file_refresh_failed)
+                    if (!loaded) loadError = message else if (!silent) snack(message)
+                }
             } finally {
                 if (generation == listingGeneration) refreshing = false
             }
