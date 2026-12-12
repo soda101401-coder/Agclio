@@ -51,7 +51,8 @@ import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import androidx.compose.runtime.Composable
@@ -265,13 +266,16 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend,
         loading = false
     }
     val plan = (usage?.subscription_type ?: status?.auth?.subscriptionType)?.let { ai.antigem.ui.agents.claudePlanLabel(it) }
-    DsContentDialog(onDismiss = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                stringResource(R.string.claude_chat_controls_usage),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            DsSheetHeader(title = stringResource(R.string.claude_chat_controls_usage))
             Column(
                 Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -310,9 +314,6 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
             )
             }
-            DsActionGroup(actions = listOf(
-                DsAction(stringResource(R.string.accounts_ui_close), onDismiss, DsButtonKind.PRIMARY)
-            ))
         }
     }
 }

@@ -6,7 +6,8 @@ import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigTarget
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsSheetHeader
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -18,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -116,12 +118,19 @@ fun ProjectContextSheet(
     val copyPathDesc = stringResource(R.string.project_context_copy_path)
     val insetSurfaceColor = dsGroupedCanvasColor()
 
-    if (editing == null) DsContentDialog(
-        title = titleText,
-        closeLabel = stringResource(R.string.accounts_ui_close),
+    if (editing == null) DsBottomSheet(
         onDismiss = onDismiss,
-        modifier = Modifier.fillMaxWidth()
+        skipPartiallyExpanded = true
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+        ) {
+            DsSheetHeader(title = titleText)
         DsInsetBlock(
             modifier = Modifier.clickable {
                 clipboard.setText(AnnotatedString(cleanWorkspace))
@@ -183,6 +192,7 @@ fun ProjectContextSheet(
                 showChevron = true,
                 onClick = { editing = item.fileName to AgyNativeConfigTarget(item.kind, workspace = workspace) }
             )
+        }
         }
         }
     }

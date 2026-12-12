@@ -29,8 +29,7 @@ import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.ui.graphics.Color
 import ai.antigem.domain.model.ThinkingLevel
 import ai.antigem.domain.model.ThinkingPreference
-import ai.antigem.ui.designsystem.DsContentDialog
-import androidx.compose.ui.window.DialogProperties
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -50,15 +49,16 @@ fun ThinkingSelectorBottomSheet(
     var selectedLevel by remember { mutableStateOf(currentPreference.level) }
     var customTokensText by remember { mutableStateOf(currentPreference.customTokens.toString()) }
 
-    DsContentDialog(
+    DsBottomSheet(
         onDismiss = onDismiss,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        skipPartiallyExpanded = true
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp)
+                .navigationBarsPadding()
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.lg)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

@@ -113,14 +113,16 @@ fun FileDetailsDialog(
         }
     }
 
-    ai.antigem.ui.designsystem.DsContentDialog(
+    ai.antigem.ui.designsystem.DsBottomSheet(
         onDismiss = onDismiss,
-        modifier = Modifier.padding(horizontal = AgclioDesign.spacing.sm)
+        skipPartiallyExpanded = true
     ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(AgclioDesign.spacing.lg)
+                    .navigationBarsPadding()
+                    .padding(horizontal = AgclioDesign.spacing.lg)
+                    .padding(bottom = AgclioDesign.spacing.lg)
                     .verticalScroll(rememberScrollState())
             ) {
                 // Header: Icon + Name + Badge
@@ -212,13 +214,6 @@ fun FileDetailsDialog(
                         )
                     }
                 }
-                Spacer(Modifier.height(AgclioDesign.spacing.lg))
-
-                DsButton(
-                    text = stringResource(R.string.accounts_ui_close),
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
     }
 }
