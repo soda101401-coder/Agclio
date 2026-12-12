@@ -101,6 +101,30 @@ class BouncyOverscrollEffectTest {
     }
 
     @Test
+    fun cancellingAnArmedPullDoesNotNotifyRelease() = runTest {
+        val e = effect()
+        var releases = 0
+        e.onPullReleased = { releases++ }
+        e.drag(-300f, FakeList(1000f))
+        assertTrue(e.isUserPulling)
+        e.settle()
+        assertTrue(!e.isUserPulling)
+        e.release(Velocity.Zero)
+        assertEquals(0, releases)
+    }
+
+    @Test
+    fun aFingerPullNotifiesReleaseOnlyOnce() = runTest {
+        val e = effect()
+        var releases = 0
+        e.onPullReleased = { releases++ }
+        e.drag(-300f, FakeList(1000f))
+        e.release(Velocity.Zero)
+        e.release(Velocity.Zero)
+        assertEquals(1, releases)
+    }
+
+    @Test
     fun pullAtTheBottomMovesTheContentUp() = runTest {
         val e = effect(); val list = FakeList(1000f)
         e.drag(-200f, list)

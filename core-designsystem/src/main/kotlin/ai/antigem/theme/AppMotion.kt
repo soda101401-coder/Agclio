@@ -185,6 +185,20 @@ object AppMotion {
         fun <T> predictiveBackCancel(): SpringSpec<T> =
             spring(dampingRatio = 0.92f, stiffness = 620f)
 
+        /** Chat edge-pull capsule: fast tracking until armed, then a spring into the badge. */
+        fun <T> chatPullWidth(reducedMotion: Boolean): FiniteAnimationSpec<T> =
+            if (reducedMotion) snap() else spring(dampingRatio = 0.64f, stiffness = 480f)
+
+        fun <T> chatPullHeight(armed: Boolean, reducedMotion: Boolean): FiniteAnimationSpec<T> =
+            when {
+                reducedMotion -> snap()
+                armed -> spring(dampingRatio = 0.62f, stiffness = 460f)
+                else -> spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1800f)
+            }
+
+        fun <T> chatPullBadge(reducedMotion: Boolean): FiniteAnimationSpec<T> =
+            if (reducedMotion) snap() else spring(dampingRatio = 0.56f, stiffness = 520f)
+
         /** Preserve the existing critically damped edge-return physics. */
         fun <T> overscrollReturn(): SpringSpec<T> =
             spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 200f)

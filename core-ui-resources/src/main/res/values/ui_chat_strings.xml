@@ -191,4 +191,6 @@
         <item>One task, parallel paths</item>
         <item>Hand it off to multiple agents in parallel.</item>
     </string-array>
+    <string name="chat_screen_pull_new_chat">Pull up to start a new chat</string>
+    <string name="chat_screen_pull_new_chat_release">Release to start a new chat</string>
 </resources>

@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
@@ -10,10 +11,8 @@ import ai.antigem.ui.components.rememberBouncyLazyScroll
 import ai.antigem.ui.components.rememberBouncyOverscrollEffect
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,7 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +49,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -79,18 +79,29 @@ internal class ChatPullUpNewChatState(
         }
     }
 
+    private fun unbindBounce(effect: BouncyOverscrollEffect?) {
+        effect?.onPullReleased = null
+        if (activeBounce === effect) activeBounce = null
+    }
+
     @Composable
     fun rememberChatBounce(listState: LazyListState): BouncyLazyScroll {
         val bouncy = rememberBouncyLazyScroll(listState)
         val effect = bouncy.overscrollEffect as? BouncyOverscrollEffect
-        SideEffect { bindBounce(effect) }
+        DisposableEffect(this, effect) {
+            bindBounce(effect)
+            onDispose { unbindBounce(effect) }
+        }
         return bouncy
     }
 
     @Composable
     fun emptyScrollModifier(emptyScrollState: ScrollState): Modifier {
         val bounce = rememberBouncyOverscrollEffect()
-        SideEffect { bindBounce(bounce) }
+        DisposableEffect(this, bounce) {
+            bindBounce(bounce)
+            onDispose { unbindBounce(bounce) }
+        }
         val canScroll by remember(emptyScrollState) {
             derivedStateOf { emptyScrollState.canScrollForward || emptyScrollState.canScrollBackward }
         }
@@ -131,7 +142,7 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
     val reducedMotion = AgclioDesign.reducedMotion
     val haptic = LocalHapticFeedback.current
     val isDark = isAppInDarkTheme()
-    val pullUpPx = (-(state.activeBounce?.offsetY ?: 0f)).coerceAtLeast(0f)
+    val pullUpPx = (-(state.activeBounce?.takeIf { it.isUserPulling }?.offsetY ?: 0f)).coerceAtLeast(0f)
     val rawProgress = (pullUpPx / state.thresholdPx).coerceIn(0f, 1.35f)
     val clampedProgress = rawProgress.coerceIn(0f, 1f)
     val armed = pullUpPx >= state.thresholdPx
@@ -148,27 +159,17 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
     val targetPillHeight = if (armed) 52.dp else lerp(46.dp, 88.dp, clampedProgress)
     val pillWidth by animateDpAsState(
         targetValue = targetPillWidth,
-        animationSpec = if (reducedMotion) AppMotion.Springs.snappy(true) else spring(
-            dampingRatio = 0.64f,
-            stiffness = 480f,
-        ),
+        animationSpec = AppMotion.Springs.chatPullWidth(reducedMotion),
         label = "pull_new_chat_pill_w",
     )
     val pillHeight by animateDpAsState(
         targetValue = targetPillHeight,
-        animationSpec = if (armed && !reducedMotion) {
-            spring(dampingRatio = 0.62f, stiffness = 460f)
-        } else {
-            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1800f)
-        },
+        animationSpec = AppMotion.Springs.chatPullHeight(armed, reducedMotion),
         label = "pull_new_chat_pill_h",
     )
     val badgeScale by animateFloatAsState(
         targetValue = if (armed) 1.08f else 0.88f + 0.12f * clampedProgress,
-        animationSpec = if (reducedMotion) AppMotion.Springs.snappy(true) else spring(
-            dampingRatio = 0.56f,
-            stiffness = 520f,
-        ),
+        animationSpec = AppMotion.Springs.chatPullBadge(reducedMotion),
         label = "pull_new_chat_badge_scale",
     )
     val arrowAlpha by animateFloatAsState(
@@ -263,7 +264,7 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
                     .padding(horizontal = 12.dp, vertical = 4.dp),
             ) {
                 Text(
-                    text = "新建对话",
+                    text = stringResource(R.string.chat_screen_new_chat),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = accentColor,
@@ -273,7 +274,7 @@ internal fun BoxScope.ChatPullUpNewChatOverlay(
 
         // Bottom hint text rolling smoothly between idle and armed states
         DsRollingText(
-            text = if (armed) "松开新建对话" else "上滑新建对话",
+            text = stringResource(if (armed) R.string.chat_screen_pull_new_chat_release else R.string.chat_screen_pull_new_chat),
             style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
             fontWeight = FontWeight.Medium,
             color = if (armed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,

@@ -84,7 +84,7 @@ fun Modifier.bounceWhenNotScrollable(active: Boolean, effect: BouncyOverscrollEf
             detectVerticalDragGestures(
                 onDragStart = { tracker.resetTracking() },
                 onDragEnd = { effect.release(tracker.calculateVelocity()) },
-                onDragCancel = { effect.release(Velocity.Zero) },
+                onDragCancel = { effect.settle() },
                 onVerticalDrag = { change, dy ->
                     tracker.addPointerInputChange(change)
                     change.consume()
@@ -152,6 +152,9 @@ class BouncyOverscrollEffect constructor(
      * e.g. for a pull-to-refresh driven by the bounce: positive = pulled down past the top.
      */
     var onPullReleased: ((offsetY: Float) -> Unit)? = null
+    /** Only active finger displacement, not inertial fling or spring-back. */
+    var isUserPulling by mutableStateOf(false)
+        private set
     /** Size of the list on screen (the rubber band's scale); set on every layout. */
     private var width = 0f
     private var height = 0f
@@ -189,15 +192,18 @@ class BouncyOverscrollEffect constructor(
             offsetY = shown(raw(offsetY, height) + over.y, height)
             pulled += Offset(0f, over.y)
         }
+        isUserPulling = isInProgress
         return takenBack + scrolled + pulled
     }
 
     override suspend fun applyToFling(velocity: Velocity, performFling: suspend (Velocity) -> Velocity) {
+        val notify = isUserPulling
+        isUserPulling = false
         stopRelease()
         val job = if (isInProgress) {
             // let go while pulled: no fling, the content springs back
             performFling(Velocity.Zero)
-            onPullReleased?.invoke(offsetY)
+            if (notify) onPullReleased?.invoke(offsetY)
             startRelease(pullReleaseBounce(velocity))
         } else {
             // a normal fling; when it hits the end, the speed left makes the content bounce past it and back
@@ -211,7 +217,9 @@ class BouncyOverscrollEffect constructor(
      * so the list cannot scroll): springs back when pulled, or bounces with the flick's [velocity].
      */
     fun release(velocity: Velocity) {
-        if (isInProgress) onPullReleased?.invoke(offsetY)
+        val notify = isUserPulling && isInProgress
+        isUserPulling = false
+        if (notify) onPullReleased?.invoke(offsetY)
         springBack(velocity)
     }
 
@@ -222,6 +230,7 @@ class BouncyOverscrollEffect constructor(
 
     /** Springs back from where it is, unless that is already happening (never leaves the content moved). */
     fun settle() {
+        isUserPulling = false
         // not a release by the finger: no onPullReleased
         if (releaseJob?.isActive != true && isInProgress) springBack(Velocity.Zero)
     }

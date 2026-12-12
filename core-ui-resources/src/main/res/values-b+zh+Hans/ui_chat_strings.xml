@@ -191,4 +191,6 @@
         <item>一个任务，多路并进</item>
         <item>交给多个 Agent 分头处理吧。</item>
     </string-array>
+    <string name="chat_screen_pull_new_chat">上滑新建对话</string>
+    <string name="chat_screen_pull_new_chat_release">松开新建对话</string>
 </resources>
