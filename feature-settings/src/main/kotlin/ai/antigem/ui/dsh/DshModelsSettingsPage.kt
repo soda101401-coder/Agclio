@@ -616,6 +616,7 @@ private fun AddProviderCard(
                 label = "API Key",
                 placeholder = "粘贴该厂商的 API Key",
                 visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 singleLine = true,
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
@@ -776,6 +777,7 @@ private fun AddProviderCard(
                 label = if (protocol == PROTOCOL_GEMINI) "API Key（Gemini 协议必填）" else "API Key（本地无鉴权可留空）",
                 placeholder = "sk-...",
                 visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 singleLine = true,
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
@@ -912,6 +914,7 @@ private fun EditProviderCard(
             label = if (row.credential?.configured == true) "更新 API Key（留空保持当前密钥）" else "API Key",
             placeholder = row.credential?.masked ?: "粘贴新的 API Key",
             visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             singleLine = true,
             enabled = !busy,
             modifier = Modifier.fillMaxWidth()
