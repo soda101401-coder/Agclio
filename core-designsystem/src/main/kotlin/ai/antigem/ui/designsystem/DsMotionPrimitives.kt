@@ -347,7 +347,7 @@ private fun DsOverscrollActionBadge(
         modifier = modifier,
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-        shadowElevation = AgclioDesign.elevation.sm,
+        shadowElevation = AgclioDesign.elevation.raised,
     ) {
         Row(
             modifier = Modifier.padding(

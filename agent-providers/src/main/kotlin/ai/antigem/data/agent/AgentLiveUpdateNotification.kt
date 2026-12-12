@@ -437,8 +437,9 @@ internal object AgentLiveUpdateNotification {
             if (ops.isNotBlank() || steps != null) {
                 return listOfNotNull(agent, ops.takeIf { it.isNotBlank() }, steps).joinToString(" · ")
             }
-            if (snap.phase.needsAttention && !snap.notice.isNullOrBlank()) {
-                return "$agent · ${snap.notice.trim()}"
+            val notice = snap.notice?.trim()
+            if (snap.phase.needsAttention && !notice.isNullOrEmpty()) {
+                return "$agent · $notice"
             }
             val model = snap.displayName.trim().takeIf { it.isNotEmpty() && !it.equals(agent, ignoreCase = true) }
                 ?: conversation?.modelId?.trim()?.takeIf { it.isNotEmpty() && !it.equals(agent, ignoreCase = true) }

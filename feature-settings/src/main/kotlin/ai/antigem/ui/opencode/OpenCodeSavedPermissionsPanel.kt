@@ -78,8 +78,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
     val footerText = listOfNotNull(
         "规则由审批时选择“始终允许”后写入 OpenCode 当前项目。这里可以编辑或撤销已有规则；上方权限模式仍独立控制新会话的默认审批策略。",
         unsupportedNote
-    ).joinToString("
-")
+    ).joinToString("\n")
 
     SettingsSection(footer = footerText) {
     SettingsContentCard {

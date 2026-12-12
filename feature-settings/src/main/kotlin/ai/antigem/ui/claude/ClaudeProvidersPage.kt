@@ -206,9 +206,7 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
 
     SettingsSectionFooter(
         "OpenRouter、Kimi、DeepSeek、Z.ai…… 它们的模型会出现在聊天的模型选择器里，排在 Claude 自家模型之后。" +
-            "用它们的聊天会用自己的密钥、请求头和额度限制；你的 Claude 登录和其他聊天都不受影响。
-
-" +
+            "用它们的聊天会用自己的密钥、请求头和额度限制；你的 Claude 登录和其他聊天都不受影响。\n\n" +
             stringResource(R.string.claude_providers_page_third_party_models_work_better_in_opencode) + "：" +
             "Claude Code 只支持 Anthropic 的 API，因此这里的提供商必须提供兼容 Anthropic 的端点，工具调用和" +
             "思考过程可能在中途出错。OpenCode 则按各家自己的格式通信：200+ 内置提供商、任何 " +

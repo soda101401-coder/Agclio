@@ -281,8 +281,7 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
                             "还原前会保存文件当前的状态；撤销点成功创建后可用于撤销还原。",
                             "在对话中回退（编辑）只会改变对话。文件只能通过还原点回退。",
                             "这些副本保存在与桥接服务同一台机器上（~/.antigem_bridge/checkpoints），也就是项目所在的机器。"
-                        ).joinToString("
-") { "• $it" }
+                        ).joinToString("\n") { "• $it" }
                     )
                 }
                 Spacer(Modifier.height(24.dp))
