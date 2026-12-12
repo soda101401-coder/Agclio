@@ -265,8 +265,13 @@ internal fun buildInteractiveDocument(
         """
         <style id="agclio-inline-fit">
         html, body {
+            background: transparent !important;
+            background-image: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
             min-height: 0 !important;
             height: auto !important;
+            width: 100% !important;
             max-width: 100% !important;
             overflow-x: hidden !important;
         }
