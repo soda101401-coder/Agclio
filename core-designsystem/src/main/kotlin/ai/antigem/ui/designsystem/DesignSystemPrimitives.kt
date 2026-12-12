@@ -623,15 +623,16 @@ fun DsFloatingPopover(
     val fixedDark = LocalDarkWorkspaceUi.current
     val glass = !fixedDark && backdrop && dsMaterialHasBackdrop() && base.alpha > 0f
     val materialColor = if (fixedDark) base.copy(alpha = 1f) else dsMaterialCardColor(base)
-    val resolvedShadow = shadowElevation ?: if (isDark) 10.dp else 12.dp
+    val resolvedShadow = shadowElevation ?: if (isDark) 14.dp else 16.dp
     val shadowMod = if (resolvedShadow > 0.dp && (glass || materialColor.alpha >= 0.85f)) {
-        val shadowColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.16f)
+        val ambientColor = Color.Black.copy(alpha = if (isDark) 0.85f else 0.40f)
+        val spotColor = Color.Black.copy(alpha = if (isDark) 0.95f else 0.50f)
         Modifier.shadow(
             elevation = resolvedShadow,
             shape = shape,
             clip = false,
-            ambientColor = shadowColor,
-            spotColor = shadowColor
+            ambientColor = ambientColor,
+            spotColor = spotColor
         )
     } else Modifier
     val surfaceModifier = if (glass) {

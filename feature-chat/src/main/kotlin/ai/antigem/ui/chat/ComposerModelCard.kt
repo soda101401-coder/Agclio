@@ -610,7 +610,7 @@ private fun ControlSelector(
                 .semantics { if (options.any { it.confirming } || localPendingId != null) stateDescription = "正在确认设置" },
             style = DsSlidingSelectorStyle.HighContrast,
             equalWidth = false,
-            unselectedContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+            unselectedContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.94f),
             size = DsSlidingSelectorSize.Compact,
             itemSpacing = spacing,
             itemContentPadding = PaddingValues(vertical = DsSlidingSelectorSize.Compact.verticalPadding),
@@ -635,7 +635,7 @@ private fun ControlSelector(
 @Composable
 private fun composerPanelSecondaryTextColor(): Color {
     val colors = MaterialTheme.colorScheme
-    return lerp(colors.onSurfaceVariant, colors.onSurface, if (ai.antigem.theme.isAppInDarkTheme()) 0.45f else 0.48f)
+    return lerp(colors.onSurfaceVariant, colors.onSurface, if (ai.antigem.theme.isAppInDarkTheme()) 0.62f else 0.64f)
 }
 
 private fun compactPermissionLabel(label: String): String = when (label) {
