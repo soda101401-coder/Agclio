@@ -77,7 +77,7 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
             when (allowed) {
                 null -> FocusMode.UNAVAILABLE
                 false -> FocusMode.DENIED
-                true -> if (config.fontScale > 1.15f) FocusMode.STANDARD else FocusMode.CUSTOM
+                true -> if (config.fontScale > 1.35f) FocusMode.STANDARD else FocusMode.CUSTOM
             }
         }
         return FocusPresentation(
@@ -222,5 +222,30 @@ internal class AgentLiveUpdateLayout(private val context: Context) {
         } finally {
             source.recycle()
         }
+    }
+
+    /** Crisp rounded-square status badge for native Live Updates (avoids MediaStyle gradient cards). */
+    fun brandLargeIcon(iconRes: Int, accent: Int): Bitmap {
+        val size = 128
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF1A1E29.toInt()
+        }
+        val radius = size * 0.26f
+        canvas.drawRoundRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), radius, radius, bgPaint)
+        val glyph = statusGlyph(iconRes, accent)
+        try {
+            val inset = size * 0.14f
+            canvas.drawBitmap(
+                glyph,
+                null,
+                RectF(inset, inset, size - inset, size - inset),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            )
+        } finally {
+            glyph.recycle()
+        }
+        return bitmap
     }
 }

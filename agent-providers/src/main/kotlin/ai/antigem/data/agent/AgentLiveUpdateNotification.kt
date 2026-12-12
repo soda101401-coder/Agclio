@@ -196,7 +196,12 @@ internal object AgentLiveUpdateNotification {
             val builder = Notification.Builder(app, CHANNEL_ID)
                 .setSmallIcon(actionIconOf(singlePhase))
                 .setColor(badgeColor)
-                .apply { if (subText.isNotBlank()) setSubText(subText) }
+                .apply {
+                    if (focus?.mode != AgentLiveUpdateLayout.FocusMode.CUSTOM) {
+                        setLargeIcon(layout.brandLargeIcon(actionIconOf(singlePhase), badgeColor))
+                    }
+                    if (subText.isNotBlank()) setSubText(subText)
+                }
                 .setContentTitle(styledTitle)
                 .setContentText(contentText)
                 .apply {
@@ -275,9 +280,12 @@ internal object AgentLiveUpdateNotification {
                 AgentRunPhase.FAILED -> app.getString(R.string.agent_live_update_finished_failed)
                 else -> app.getString(R.string.agent_live_update_finished_stopped)
             }
+            val finColor = badgeColorOf(resolveIslandPalette(app), phase)
+            val finLayout = AgentLiveUpdateLayout(app)
             val builder = Notification.Builder(app, CHANNEL_ID)
                 .setSmallIcon(actionIconOf(phase))
-                .setColor(badgeColorOf(resolveIslandPalette(app), phase))
+                .setColor(finColor)
+                .setLargeIcon(finLayout.brandLargeIcon(actionIconOf(phase), finColor))
                 .setSubText(listOfNotNull(displayName.ifBlank { agentShortLabel(agent) }, elapsed).joinToString(" · "))
                 .setContentTitle(buildSemanticContent(phase, phaseLabel))
                 .setContentText(finishedText)
