@@ -466,55 +466,86 @@ internal class RustManagedDaemon(
                 runCatching { runtime.resolveExecutable("sh", runtime.homePath, installEnv) }.getOrNull()
             } else null
 
+            val hasExplicitRegistry = installEnv.keys.any { it.equals("npm_config_registry", ignoreCase = true) }
+            val registries: List<String?> = if (hasExplicitRegistry) listOf(null) else LinuxImageSources.npmRegistries()
+
             if (pnpm != null && sh != null) {
                 val globalBinDir = "${runtime.homePath}/.local/bin"
                 val globalDir = "${runtime.homePath}/.local/share/pnpm/global"
-                val pnpmEnv = installEnv + mapOf("PNPM_HOME" to globalBinDir)
-                onProgressLine("检测到 pnpm，优先使用 pnpm 并发安装 ${spec.npmPackage}…")
-                val pnpmResult = runtime.executeArgvLive(
-                    argv = listOf(
-                        sh, "-c",
-                        "mkdir -p \"\$1\" \"\$2\" && exec \"\$3\" add -g --global-bin-dir \"\$1\" --global-dir \"\$2\" --reporter=append-only \"\$4\"",
-                        "sh", globalBinDir, globalDir, pnpm, spec.npmPackage
-                    ),
-                    workingDir = runtime.homePath,
-                    environment = pnpmEnv,
-                ) { line -> onProgressLine(redactSensitive(line)) }
-                if (pnpmResult.exitCode == 0) {
-                    val binary = resolveBinary(context, runtime)
-                    if (binary != null) {
-                        return@withUse Result.success(binary)
+                for ((idx, registry) in registries.withIndex()) {
+                    val pnpmEnv = installEnv + buildMap {
+                        put("PNPM_HOME", globalBinDir)
+                        if (registry != null) put("npm_config_registry", registry)
                     }
-                    onProgressLine("pnpm 安装完成但未在 PATH 中找到 ${spec.cliName}，改用 npm 重试…")
-                } else {
-                    onProgressLine("pnpm 安装退出 (exit=${pnpmResult.exitCode})，自动回退到 npm…")
+                    val sourceLabel = registry ?: "自定义 npm registry"
+                    onProgressLine("检测到 pnpm，优先从 $sourceLabel 并发安装 ${spec.npmPackage}…")
+                    val pnpmResult = runtime.executeArgvLive(
+                        argv = listOf(
+                            sh, "-c",
+                            "mkdir -p \"\$1\" \"\$2\" && exec \"\$3\" add -g --global-bin-dir \"\$1\" --global-dir \"\$2\" --reporter=append-only \"\$4\"",
+                            "sh", globalBinDir, globalDir, pnpm, spec.npmPackage
+                        ),
+                        workingDir = runtime.homePath,
+                        environment = pnpmEnv,
+                    ) { line -> onProgressLine(redactSensitive(line)) }
+                    if (pnpmResult.exitCode == 0) {
+                        val binary = resolveBinary(context, runtime)
+                        if (binary != null) {
+                            return@withUse Result.success(binary)
+                        }
+                        onProgressLine("pnpm 安装完成但未在 PATH 中找到 ${spec.cliName}，改用 npm 重试…")
+                        break
+                    }
+                    if (idx + 1 < registries.size) {
+                        onProgressLine("pnpm 从 $sourceLabel 安装失败 (exit=${pnpmResult.exitCode})，切换下一个镜像源重试…")
+                    } else {
+                        onProgressLine("pnpm 安装退出 (exit=${pnpmResult.exitCode})，自动回退到 npm…")
+                    }
                 }
             }
 
             val npm = runCatching { runtime.resolveExecutable("npm", runtime.homePath, installEnv) }.getOrNull()
                 ?: return@withUse Result.failure(IOException("未在运行环境中找到 npm 或 pnpm，请先安装 Node.js 20+"))
-            onProgressLine("使用 npm 安装 ${spec.npmPackage}（首次需下载完整依赖树，已开启实时下载日志）…")
-            val result = runtime.executeArgvLive(
-                argv = listOf(
-                    npm, "install", "-g",
-                    "--no-audit",
-                    "--no-fund",
-                    "--no-update-notifier",
-                    "--prefer-offline",
-                    "--progress=false",
-                    "--loglevel=http",
-                    "--fetch-retries=3",
-                    "--fetch-retry-mintimeout=2000",
-                    "--fetch-retry-maxtimeout=10000",
-                    spec.npmPackage,
-                ),
-                workingDir = runtime.homePath,
-                environment = installEnv,
-            ) { line -> onProgressLine(redactSensitive(line)) }
-            if (result.exitCode != 0) {
-                return@withUse Result.failure(
-                    IOException("安装 ${spec.npmPackage} 失败 (exit=${result.exitCode}): ${redactSensitive(result.output).takeLast(300)}")
-                )
+            var lastNpmFailure: String? = null
+            var npmInstalled = false
+            for ((idx, registry) in registries.withIndex()) {
+                val sourceLabel = registry ?: "自定义 npm registry"
+                onProgressLine("使用 npm 从 $sourceLabel 安装 ${spec.npmPackage}（首次需下载完整依赖树，已开启实时下载日志）…")
+                val argv = buildList {
+                    add(npm)
+                    add("install")
+                    add("-g")
+                    if (registry != null) {
+                        add("--registry")
+                        add(registry)
+                    }
+                    add("--no-audit")
+                    add("--no-fund")
+                    add("--no-update-notifier")
+                    add("--prefer-offline")
+                    add("--progress=false")
+                    add("--loglevel=http")
+                    add("--fetch-retries=3")
+                    add("--fetch-retry-mintimeout=2000")
+                    add("--fetch-retry-maxtimeout=10000")
+                    add(spec.npmPackage)
+                }
+                val result = runtime.executeArgvLive(
+                    argv = argv,
+                    workingDir = runtime.homePath,
+                    environment = installEnv,
+                ) { line -> onProgressLine(redactSensitive(line)) }
+                if (result.exitCode == 0) {
+                    npmInstalled = true
+                    break
+                }
+                lastNpmFailure = "安装 ${spec.npmPackage} 失败 (exit=${result.exitCode}): ${redactSensitive(result.output).takeLast(300)}"
+                if (idx + 1 < registries.size) {
+                    onProgressLine("npm 从 $sourceLabel 安装失败 (exit=${result.exitCode})，自动切换下一个镜像源重试…")
+                }
+            }
+            if (!npmInstalled) {
+                return@withUse Result.failure(IOException(lastNpmFailure ?: "安装 ${spec.npmPackage} 失败"))
             }
             val binary = resolveBinary(context, runtime) ?: return@withUse Result.failure(
                 IOException("安装完成但未找到 ${spec.cliName} 可执行文件，请检查 npm 全局 bin 路径")

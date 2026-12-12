@@ -454,29 +454,49 @@ object DshLocalRuntime {
         return try {
             val publishedVersion = RuntimeEnvironments.withUse(runtime) {
                 Files.createDirectories(hostStageDir.toPath())
-                onProgressLine("正在下载 $NPM_PACKAGE 到独立目录（完成后自动归档至公共软件仓库）…")
-                val result = runtime.executeArgvLive(
-                    argv = listOf(
-                        npm, "install",
-                        "--prefix", guestStagePath,
-                        "--no-audit",
-                        "--no-fund",
-                        "--no-update-notifier",
-                        "--prefer-offline",
-                        "--progress=false",
-                        "--loglevel=http",
-                        "--fetch-retries=3",
-                        "--fetch-retry-mintimeout=2000",
-                        "--fetch-retry-maxtimeout=10000",
-                        "$NPM_PACKAGE@latest",
-                    ),
-                    workingDir = runtime.homePath,
-                    environment = installEnv,
-                ) { line -> onProgressLine(RustManagedDaemon.redactSensitive(line)) }
-                if (result.exitCode != 0) {
-                    throw IOException(
-                        "安装 $NPM_PACKAGE 失败 (exit=${result.exitCode}): ${RustManagedDaemon.redactSensitive(result.output).takeLast(300)}"
-                    )
+                val hasExplicitRegistry = installEnv.keys.any { it.equals("npm_config_registry", ignoreCase = true) }
+                val registries: List<String?> = if (hasExplicitRegistry) listOf(null) else LinuxImageSources.npmRegistries()
+                var lastFailure: String? = null
+                var installedOk = false
+                for ((idx, registry) in registries.withIndex()) {
+                    val sourceLabel = registry ?: "自定义 npm registry"
+                    onProgressLine("正在从 $sourceLabel 下载 $NPM_PACKAGE 到独立目录（完成后自动归档至公共软件仓库）…")
+                    val argv = buildList {
+                        add(npm)
+                        add("install")
+                        add("--prefix")
+                        add(guestStagePath)
+                        if (registry != null) {
+                            add("--registry")
+                            add(registry)
+                        }
+                        add("--no-audit")
+                        add("--no-fund")
+                        add("--no-update-notifier")
+                        add("--prefer-offline")
+                        add("--progress=false")
+                        add("--loglevel=http")
+                        add("--fetch-retries=3")
+                        add("--fetch-retry-mintimeout=2000")
+                        add("--fetch-retry-maxtimeout=10000")
+                        add("$NPM_PACKAGE@latest")
+                    }
+                    val result = runtime.executeArgvLive(
+                        argv = argv,
+                        workingDir = runtime.homePath,
+                        environment = installEnv,
+                    ) { line -> onProgressLine(RustManagedDaemon.redactSensitive(line)) }
+                    if (result.exitCode == 0) {
+                        installedOk = true
+                        break
+                    }
+                    lastFailure = "安装 $NPM_PACKAGE 失败 (exit=${result.exitCode}): ${RustManagedDaemon.redactSensitive(result.output).takeLast(300)}"
+                    if (idx + 1 < registries.size) {
+                        onProgressLine("从 $sourceLabel 下载失败 (exit=${result.exitCode})，自动切换下一个镜像源重试…")
+                    }
+                }
+                if (!installedOk) {
+                    throw IOException(lastFailure ?: "安装 $NPM_PACKAGE 失败")
                 }
                 val pkgFile = File(hostStageDir, "node_modules/@deepseek-ai/dsh/package.json")
                 val binEntry = File(hostStageDir, "node_modules/.bin/dsh")

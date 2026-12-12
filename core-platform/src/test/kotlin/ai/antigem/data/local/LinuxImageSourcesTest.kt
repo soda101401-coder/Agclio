@@ -4,11 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LinuxImageSourcesTest {
-    @Test fun cellularNetworkOverridesLocale() {
-        assertTrue(LinuxImageSources.preferDomestic("cn", "US"))
-        assertFalse(LinuxImageSources.preferDomestic("us", "CN"))
-        assertTrue(LinuxImageSources.preferDomestic("", "CN"))
-        assertFalse(LinuxImageSources.preferDomestic(null, ""))
+    @Test fun deviceLocaleAndTimeZoneDetermineDomesticPreference() {
+        assertTrue(LinuxImageSources.preferDomestic(java.util.Locale("zh", "CN"), "UTC"))
+        assertTrue(LinuxImageSources.preferDomestic(java.util.Locale("zh"), "America/Los_Angeles"))
+        assertTrue(LinuxImageSources.preferDomestic(java.util.Locale("en", "US"), "Asia/Shanghai"))
+        assertTrue(LinuxImageSources.preferDomestic(java.util.Locale("en", "US"), "Asia/Urumqi"))
+        assertFalse(LinuxImageSources.preferDomestic(java.util.Locale("zh", "TW"), "Asia/Taipei"))
+        assertFalse(LinuxImageSources.preferDomestic(java.util.Locale("zh", "HK"), "Asia/Hong_Kong"))
+        assertFalse(LinuxImageSources.preferDomestic(java.util.Locale("en", "US"), "America/Los_Angeles"))
+        assertEquals(
+            listOf(LinuxImageSources.NPM_MIRROR_REGISTRY, LinuxImageSources.NPM_OFFICIAL_REGISTRY),
+            LinuxImageSources.npmRegistries(domestic = true),
+        )
+        assertEquals(
+            listOf(LinuxImageSources.NPM_OFFICIAL_REGISTRY, LinuxImageSources.NPM_MIRROR_REGISTRY),
+            LinuxImageSources.npmRegistries(domestic = false),
+        )
     }
 
     @Test fun domesticCoverageAndInternationalFallback() {

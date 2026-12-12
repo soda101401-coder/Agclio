@@ -14,8 +14,39 @@ internal object LinuxImageSources {
         val sampleNanos: Long, val sampleBytes: Int,
     )
 
-    fun preferDomestic(networkCountry: String?, region: String): Boolean =
-        (networkCountry?.takeIf { it.isNotBlank() } ?: region).equals("CN", ignoreCase = true)
+    const val NPM_MIRROR_REGISTRY = "https://registry.npmmirror.com"
+    const val NPM_OFFICIAL_REGISTRY = "https://registry.npmjs.org"
+
+    private val CHINA_TIMEZONE_IDS = setOf(
+        "Asia/Shanghai",
+        "Asia/Chongqing",
+        "Asia/Harbin",
+        "Asia/Urumqi",
+        "Asia/Kashgar",
+        "PRC",
+    )
+
+    /**
+     * Determines domestic mirror preference purely from device language/region and time zone,
+     * independent of carrier/SIM or proxy network state.
+     */
+    fun preferDomestic(
+        locale: java.util.Locale = java.util.Locale.getDefault(),
+        timeZoneId: String = java.util.TimeZone.getDefault().id,
+    ): Boolean {
+        if (locale.country.equals("CN", ignoreCase = true)) return true
+        if (locale.language.equals("zh", ignoreCase = true) &&
+            !locale.country.equals("TW", ignoreCase = true) &&
+            !locale.country.equals("HK", ignoreCase = true) &&
+            !locale.country.equals("MO", ignoreCase = true)
+        ) return true
+        return timeZoneId in CHINA_TIMEZONE_IDS
+    }
+
+    /** Ordered npm/pnpm registries for package installation with automatic failover. */
+    fun npmRegistries(domestic: Boolean = preferDomestic()): List<String> =
+        if (domestic) listOf(NPM_MIRROR_REGISTRY, NPM_OFFICIAL_REGISTRY)
+        else listOf(NPM_OFFICIAL_REGISTRY, NPM_MIRROR_REGISTRY)
 
     private fun lxc(distro: LinuxTerminalRuntime, label: String, base: String): Source {
         val directory = when (distro) {

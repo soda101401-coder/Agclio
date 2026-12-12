@@ -656,10 +656,7 @@ object LinuxEnvironmentManager {
 
     private suspend fun provision(context: Context, distro: LinuxTerminalRuntime, stage: Path): String {
         require(Files.isDirectory(stage, NOFOLLOW_LINKS))
-        val country = runCatching {
-            context.getSystemService(android.telephony.TelephonyManager::class.java)?.networkCountryIso
-        }.getOrNull()
-        val domestic = LinuxImageSources.preferDomestic(country, java.util.Locale.getDefault().country)
+        val domestic = LinuxImageSources.preferDomestic()
         val repo = "library/" + distro.image.substringBefore(':')
         val (localRegistries, globalRegistries) = registrySources(repo).partition {
             it.label in setOf("DaoCloud Mirror", "1ms Mirror")
