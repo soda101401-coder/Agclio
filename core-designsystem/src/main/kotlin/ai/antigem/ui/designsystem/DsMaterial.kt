@@ -248,3 +248,31 @@ fun Modifier.dsEdgeMaterial(
 @Composable
 fun Modifier.dsTopEdgeMaterial(base: Color, backdrop: Boolean = true): Modifier =
     dsEdgeMaterial(base = base, edge = DsEdge.Top, backdrop = backdrop, solidFraction = 0f)
+
+/**
+ * Whisper-light translucent edge veil for screens whose top/bottom chrome consists entirely of
+ * floating glass capsules (e.g. main chat stage, matching Telegram chat).
+ * Keeps scrolled messages crisp around the floating capsules while gently protecting status-bar
+ * and gesture-bar legibility without full-width blur or an opaque shelf.
+ */
+@Composable
+fun Modifier.dsFloatingChromeEdgeScrim(
+    base: Color,
+    edge: DsEdge = DsEdge.Top
+): Modifier {
+    val veil = remember(base, edge) {
+        when (edge) {
+            DsEdge.Top -> Brush.verticalGradient(
+                0f to base.copy(alpha = 0.56f),
+                0.48f to base.copy(alpha = 0.24f),
+                1f to base.copy(alpha = 0f)
+            )
+            DsEdge.Bottom -> Brush.verticalGradient(
+                0f to base.copy(alpha = 0f),
+                0.52f to base.copy(alpha = 0.22f),
+                1f to base.copy(alpha = 0.56f)
+            )
+        }
+    }
+    return background(veil)
+}

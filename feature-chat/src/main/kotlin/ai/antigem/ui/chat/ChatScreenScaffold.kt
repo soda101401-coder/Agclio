@@ -10,9 +10,8 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.DsMaterialHost
-import ai.antigem.ui.designsystem.dsEdgeMaterial
+import ai.antigem.ui.designsystem.dsFloatingChromeEdgeScrim
 import ai.antigem.ui.designsystem.dsMaterialSource
-import ai.antigem.ui.designsystem.dsTopEdgeMaterial
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -106,14 +105,16 @@ internal fun ChatScreenScaffold(
                 topBar = {
                     if (isTopBarVisible) {
                         Box {
-                            Box(
-                                Modifier
-                                    .matchParentSize()
-                                    .dsTopEdgeMaterial(
-                                        base = MaterialTheme.colorScheme.background,
-                                        backdrop = isVisible && overlayHeader
-                                    )
-                            )
+                            if (overlayHeader) {
+                                Box(
+                                    Modifier
+                                        .matchParentSize()
+                                        .dsFloatingChromeEdgeScrim(
+                                            base = MaterialTheme.colorScheme.background,
+                                            edge = DsEdge.Top
+                                        )
+                                )
+                            }
                             ChatTopBar(
                                 viewModel = viewModel,
                                 drawerState = drawerState,
@@ -220,16 +221,16 @@ internal fun ChatScreenScaffold(
                                 .zIndex(1f)
                                 .onSizeChanged { bottomDockHeight = it.height }
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .dsEdgeMaterial(
-                                        base = MaterialTheme.colorScheme.background,
-                                        edge = DsEdge.Bottom,
-                                        backdrop = isVisible && hasFeedItems,
-                                        solidFraction = 0.24f
-                                    )
-                            )
+                            if (hasFeedItems) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .dsFloatingChromeEdgeScrim(
+                                            base = MaterialTheme.colorScheme.background,
+                                            edge = DsEdge.Bottom
+                                        )
+                                )
+                            }
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()

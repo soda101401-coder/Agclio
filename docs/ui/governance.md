@@ -32,3 +32,4 @@
 ## 公共组件治理与验收范围
 
 提交前执行 `python3 scripts/check_ui_design_system.py --base <基线提交>`。必要平台例外在调用处写 `// ui-native: 具体原因`。编译、构建及人工验收分工见[开发规范](../CONTRIBUTING.md)。
+- **全胶囊悬浮顶/底栏（聊天主舞台，对齐 Telegram 聊天页）**：当顶部/底部所有控件均已由悬浮毛玻璃胶囊承载时，背景仅铺轻透渐变面纱（`dsFloatingChromeEdgeScrim`，顶部/底部约 56%→0% 柔和衰减），不对整条区域叠全宽模糊，让消息内容在胶囊周围保持清晰通透。
