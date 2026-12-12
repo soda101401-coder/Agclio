@@ -247,14 +247,17 @@ class MainActivity : ComponentActivity() {
                             }
                         val failed = conv.runStatus.contains("FAIL", ignoreCase = true) ||
                             conv.runStatus.contains("ERROR", ignoreCase = true)
-                        val title = if (failed) "$agentLabel 执行中断" else "$agentLabel 已完成"
+                        val title = getString(
+                            if (failed) R.string.agent_live_update_notice_interrupted else R.string.agent_live_update_notice_done,
+                            agentLabel
+                        )
                         val convSubtitle = conv.title.trim().ifEmpty { conv.modelId.substringAfterLast(':') }
                         ai.antigem.ui.components.AppToastHelper.showNotice(
                             message = title,
                             subtitle = convSubtitle.takeIf { it.isNotBlank() },
                             type = if (failed) ai.antigem.ui.components.ChatToastType.ERROR else ai.antigem.ui.components.ChatToastType.SUCCESS,
                             longDuration = true,
-                            actionLabel = if (failed) "排查" else "查看",
+                            actionLabel = getString(if (failed) R.string.agent_live_update_action_details else R.string.agent_live_update_action_open),
                             showAppLogo = true,
                             dedupeKey = "bg_agent_done:${conv.id}",
                             onAction = {
@@ -279,11 +282,11 @@ class MainActivity : ComponentActivity() {
                             if (!viewingSameChat && notifiedAttention.add(key)) {
                                 val agentLabel = snap.displayName.takeIf { it.isNotBlank() } ?: snap.agent.name
                                 ai.antigem.ui.components.AppToastHelper.showNotice(
-                                    message = "$agentLabel 等待确认",
+                                    message = getString(R.string.agent_live_update_notice_waiting, agentLabel),
                                     subtitle = snap.label.takeIf { it.isNotBlank() },
                                     type = ai.antigem.ui.components.ChatToastType.INFO,
                                     longDuration = true,
-                                    actionLabel = "去处理",
+                                    actionLabel = getString(R.string.agent_live_update_action_review),
                                     showAppLogo = true,
                                     dedupeKey = "bg_agent_attn:$key",
                                     onAction = {

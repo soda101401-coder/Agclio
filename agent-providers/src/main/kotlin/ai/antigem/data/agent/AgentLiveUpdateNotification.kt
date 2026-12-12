@@ -221,7 +221,7 @@ internal object AgentLiveUpdateNotification {
                     applyLiveUpdateStyle(this, active, contentText)
                     openPendingIntent?.let { pi ->
                         setContentIntent(pi)
-                        val actionLabel = if (singlePhase?.needsAttention == true) "去处理" else "查看"
+                        val actionLabel = app.getString(if (singlePhase?.needsAttention == true) R.string.agent_live_update_action_review else R.string.agent_live_update_action_open)
                         addAction(Notification.Action.Builder(null, actionLabel, pi).build())
                     }
                 }
@@ -303,7 +303,7 @@ internal object AgentLiveUpdateNotification {
                 .apply {
                     buildOpenConversationIntent(app, conversationId)?.let { pi ->
                         setContentIntent(pi)
-                        val actionLabel = if (phase == AgentRunPhase.FAILED) "排查" else "查看结果"
+                        val actionLabel = app.getString(if (phase == AgentRunPhase.FAILED) R.string.agent_live_update_action_details else R.string.agent_live_update_action_results)
                         addAction(Notification.Action.Builder(null, actionLabel, pi).build())
                     }
                 }

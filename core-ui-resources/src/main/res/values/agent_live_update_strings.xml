@@ -22,4 +22,11 @@
     <string name="agent_live_update_finished_done">View task results</string>
     <string name="agent_live_update_finished_failed">View execution details</string>
     <string name="agent_live_update_finished_stopped">View conversation</string>
+    <string name="agent_live_update_notice_done">%1$s finished</string>
+    <string name="agent_live_update_notice_interrupted">%1$s was interrupted</string>
+    <string name="agent_live_update_notice_waiting">%1$s is awaiting confirmation</string>
+    <string name="agent_live_update_action_open">View</string>
+    <string name="agent_live_update_action_review">Review</string>
+    <string name="agent_live_update_action_details">View details</string>
+    <string name="agent_live_update_action_results">View results</string>
 </resources>

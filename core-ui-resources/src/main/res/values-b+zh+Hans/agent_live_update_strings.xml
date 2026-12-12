@@ -21,4 +21,11 @@
     <string name="agent_live_update_finished_done">点击查看执行结果</string>
     <string name="agent_live_update_finished_failed">点击查看执行详情</string>
     <string name="agent_live_update_finished_stopped">点击查看会话</string>
+    <string name="agent_live_update_notice_done">%1$s 已完成</string>
+    <string name="agent_live_update_notice_interrupted">%1$s 执行中断</string>
+    <string name="agent_live_update_notice_waiting">%1$s 等待确认</string>
+    <string name="agent_live_update_action_open">查看</string>
+    <string name="agent_live_update_action_review">去处理</string>
+    <string name="agent_live_update_action_details">排查</string>
+    <string name="agent_live_update_action_results">查看结果</string>
 </resources>

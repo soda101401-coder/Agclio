@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 
 private enum class FileTopBarMode { NORMAL, SELECTION, PICK_SELECTION, SEARCH }
 private enum class FileMenuPage { MAIN, VIEW_OPTIONS }
-private enum class LocalDockScope { HOME, PROJECTS }
+private enum class LocalDockScope { HOME, PROJECTS, OTHER }
 
 @Composable
 private fun FileExplorerTopBarCircleButton(
@@ -1011,8 +1011,15 @@ internal fun FileExplorerFloatingBottomDock(
                     )
                 }
             } else {
-                val atHome = state.path == state.home || state.path == "~"
-                val selectedScope = if (atHome) LocalDockScope.HOME else LocalDockScope.PROJECTS
+                val currentPath = state.path.trimEnd('/')
+                val atHome = currentPath == "~" || (state.home.isNotBlank() && currentPath == state.home.trimEnd('/'))
+                val projectsPath = state.roots.firstOrNull { it.kind == "projects" }?.path
+                    ?: state.projects.firstOrNull()?.path?.let(::parentOf)
+                val selectedScope = when {
+                    atHome -> LocalDockScope.HOME
+                    projectsPath?.trimEnd('/') == currentPath -> LocalDockScope.PROJECTS
+                    else -> LocalDockScope.OTHER
+                }
                 val options = listOf(
                     DsSegmentOption(LocalDockScope.HOME, stringResource(R.string.workspace_file_home)),
                     DsSegmentOption(LocalDockScope.PROJECTS, stringResource(R.string.agy_cloud_ui_projects))
@@ -1025,17 +1032,15 @@ internal fun FileExplorerFloatingBottomDock(
                         when (target) {
                             LocalDockScope.HOME -> if (!atHome) state.go("~")
                             LocalDockScope.PROJECTS -> {
-                                val cachedTarget = state.roots.firstOrNull { it.kind == "projects" }?.path
-                                    ?: state.projects.firstOrNull()?.path?.let(::parentOf)
-                                if (cachedTarget != null && cachedTarget != state.path) {
-                                    state.go(cachedTarget)
+                                if (projectsPath != null && projectsPath.trimEnd('/') != currentPath) {
+                                    state.go(projectsPath)
                                 } else {
                                     state.scope.launch {
                                         val loadedRoots = state.src().roots().second
                                         state.roots = loadedRoots
                                         val resolved = loadedRoots.firstOrNull { it.kind == "projects" }?.path
                                             ?: state.projects.firstOrNull()?.path?.let(::parentOf)
-                                        if (resolved != null && resolved != state.path) {
+                                        if (resolved != null && resolved.trimEnd('/') != currentPath) {
                                             state.go(resolved)
                                         } else {
                                             state.placesOpen = true
@@ -1043,6 +1048,7 @@ internal fun FileExplorerFloatingBottomDock(
                                     }
                                 }
                             }
+                            LocalDockScope.OTHER -> Unit
                         }
                     },
                     modifier = Modifier.fillMaxHeight(),
