@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -87,10 +89,9 @@ fun StemRenderingScreen() {
                 )
                 DsExpandableContent(expanded = showBundle || status is RenderBundle.Status.Downloading ||
                     status == RenderBundle.Status.Extracting || status is RenderBundle.Status.Failed) {
-                    Column(Modifier.padding(AgclioDesign.spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                        when (val st = status) {
-                            is RenderBundle.Status.Downloading -> {
+                    when (val st = status) {
+                        is RenderBundle.Status.Downloading -> {
+                            Column(Modifier.padding(AgclioDesign.spacing.md), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                                 if (st.total > 0) {
                                     DsProgress(
                                         progress = (st.done.toFloat() / st.total).coerceIn(0f, 1f),
@@ -103,15 +104,31 @@ fun StemRenderingScreen() {
                                 DsButton(text = stringResource(R.string.accounts_ui_cancel),
                                     onClick = { RenderBundle.cancel() }, kind = DsButtonKind.TEXT)
                             }
-                            RenderBundle.Status.Extracting -> DsLoadingRow(label = stringResource(R.string.stem_rendering_screen_unpacking))
-                            else -> {
-                                if (st is RenderBundle.Status.Failed) DsHintBanner(text = st.message, tone = DsStatusTone.DANGER)
-                                if (installed) {
+                        }
+                        RenderBundle.Status.Extracting -> {
+                            Box(Modifier.padding(AgclioDesign.spacing.md)) {
+                                DsLoadingRow(label = stringResource(R.string.stem_rendering_screen_unpacking))
+                            }
+                        }
+                        else -> {
+                            if (installed) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    if (st is RenderBundle.Status.Failed) {
+                                        Box(Modifier.padding(AgclioDesign.spacing.md)) {
+                                            DsHintBanner(text = st.message, tone = DsStatusTone.DANGER)
+                                        }
+                                    }
+                                    DsHairlineDivider()
                                     DsSettingsRow(title = stringResource(R.string.stem_rendering_screen_clear_tikz_cache, mb(cacheBytes)),
                                         enabled = cacheBytes > 0, onClick = { RenderBundle.clearCache(); cacheTick++ })
-                                    DsSettingsRow(title = stringResource(R.string.browser_screen_remove), destructive = true,
+                                    DsInsetDivider()
+                                    DsDangerRow(label = stringResource(R.string.browser_screen_remove),
+                                        detail = "需确认", standalone = false,
                                         onClick = { confirmRemove = true })
-                                } else {
+                                }
+                            } else {
+                                Column(Modifier.padding(AgclioDesign.spacing.md), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                                    if (st is RenderBundle.Status.Failed) DsHintBanner(text = st.message, tone = DsStatusTone.DANGER)
                                     DsButton(text = if (st is RenderBundle.Status.Failed) stringResource(R.string.checkpoint_restore_sheet_try_again)
                                         else stringResource(R.string.stem_rendering_screen_download_bundle),
                                         onClick = { RenderBundle.download(context) }, kind = DsButtonKind.PRIMARY,

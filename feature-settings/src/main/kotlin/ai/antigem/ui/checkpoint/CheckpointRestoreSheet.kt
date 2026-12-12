@@ -1,5 +1,6 @@
 package ai.antigem.ui.checkpoint
 
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -129,13 +130,6 @@ fun CheckpointRestoreSheet(
                 SheetState.Working -> Busy("正在还原…")
                 is SheetState.Failed -> {
                     Notice(DsRoundedIcons.Error, AppColors.danger, s.message)
-                    Spacer(Modifier.height(12.dp))
-                    DsButton(
-                        text = stringResource(R.string.accounts_ui_close),
-                        onClick = onDismiss,
-                        kind = DsButtonKind.SECONDARY,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
                 is SheetState.Ready -> {
                     val pv = s.preview
@@ -172,14 +166,13 @@ fun CheckpointRestoreSheet(
                     Spacer(Modifier.height(18.dp))
                     val nothingToRestore = !mode.chat && pv.files.isEmpty()
                     if (onDelete != null) {
-                        DsButton(
-                            text = stringResource(R.string.browser_screen_delete),
+                        DsDangerRow(
+                            label = stringResource(R.string.browser_screen_delete),
+                            detail = "需确认",
+                            icon = DsRoundedIcons.Delete,
                             onClick = onDelete,
-                            kind = DsButtonKind.TEXT,
-                            contentColor = AppColors.danger,
-                            modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(10.dp))
                     }
                     DsActionPair(
                         secondaryLabel = stringResource(R.string.accounts_ui_cancel),

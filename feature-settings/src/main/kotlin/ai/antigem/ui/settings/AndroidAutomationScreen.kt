@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -110,15 +112,14 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
         )
 
         DsGroupedCard(containerColor = cardBg) {
-            Column(Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             if (!running) {
-                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)) {
+                Column(Modifier.fillMaxWidth()) {
                     AgentSettingAction(
                         title = stringResource(R.string.android_automation_screen_open_accessibility), icon = DsRoundedIcons.Settings,
                         onClick = { pendingEnableAction = { AndroidAutomation.openAccessibilitySettings(context) } }
                     )
                     if (adbDevice != null) {
+                        DsInsetDivider()
                         AgentSettingAction(
                             icon = DsRoundedIcons.Device,
                             title = if (enablingViaAdb) stringResource(R.string.android_automation_screen_turning_on) else stringResource(R.string.android_automation_screen_turn_on_with_adb),
@@ -134,6 +135,9 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                                 }
                             }
                         )
+                    }
+                    if (shizuku == ShizukuAutomation.Status.UNAUTHORIZED || shizuku == ShizukuAutomation.Status.READY) {
+                        DsInsetDivider()
                     }
                     when (shizuku) {
                         ShizukuAutomation.Status.UNAUTHORIZED -> AgentSettingAction(
@@ -168,6 +172,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                         )
                         else -> Unit
                     }
+                    DsInsetDivider()
                     AgentSettingAction(
                         icon = DsRoundedIcons.Security,
                         title = if (enablingViaRoot) "正在开启…" else "通过 Root 开启",
@@ -188,6 +193,11 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                         }
                     )
                 }
+                DsHairlineDivider()
+                Column(
+                    Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+                ) {
                 Hint(shizuku.label)
                 shizukuError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER) }
                 adbError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER) }
@@ -211,10 +221,10 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                         )
                     }
                 }
+                }
             } else {
                 AgentSettingAction(title = stringResource(R.string.android_automation_screen_turn_off_in_accessibility),
                     icon = DsRoundedIcons.Settings, onClick = { AndroidAutomation.openAccessibilitySettings(context) })
-            }
             }
         }
             }

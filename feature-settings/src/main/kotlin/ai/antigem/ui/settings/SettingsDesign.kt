@@ -632,33 +632,44 @@ internal fun AgentSettingsDetails(
     title: String,
     icon: ImageVector,
     subtitle: String? = null,
+    standalone: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
-    DsSettingsGroup(1) {
+    val row: @Composable () -> Unit = {
         DsSettingsRow(title = title, icon = icon, subtitle = subtitle, showChevron = true, onClick = { open = true })
+    }
+    if (standalone) {
+        DsSettingsGroup(1) { row() }
+    } else {
+        row()
     }
     if (open) SettingsFormDialog(title = title, onDismiss = { open = false }, content = content)
 }
 
 /** Common agent controls. Backends retain ownership of install, update and restart. */
 @Composable
-internal fun AgentSettingAction(title: String, icon: ImageVector, enabled: Boolean = true,
-    busy: Boolean = false, destructive: Boolean = false, onClick: () -> Unit) {
-    if (destructive) {
-        ai.antigem.ui.designsystem.DsDangerRow(
-            label = title,
-            onClick = { if (enabled && !busy) onClick() },
-        )
-    } else {
-        ai.antigem.ui.designsystem.DsSettingsRow(
-            title = title,
-            icon = icon,
-            showChevron = true,
-            enabled = enabled && !busy,
-            onClick = onClick,
-        )
-    }
+internal fun AgentSettingAction(
+    title: String,
+    icon: ImageVector,
+    enabled: Boolean = true,
+    busy: Boolean = false,
+    destructive: Boolean = false,
+    detail: String? = null,
+    onClick: () -> Unit,
+) {
+    ai.antigem.ui.designsystem.DsSettingsRow(
+        title = title,
+        icon = icon,
+        trailingText = detail,
+        trailing = if (busy) {
+            { DsActivityIndicator(diameter = 16.dp) }
+        } else null,
+        showChevron = !busy,
+        destructive = destructive,
+        enabled = enabled && !busy,
+        onClick = onClick,
+    )
 }
 
 @Composable

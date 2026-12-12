@@ -59,6 +59,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ai.antigem.ui.designsystem.DsDangerRow
 
 class ManageSpaceActivity : ComponentActivity() {
 
@@ -255,21 +256,30 @@ internal fun ManageSpaceScreen(
             // ================================================================
             // Manual Scan Trigger (no auto-scan on open or after each deletion)
             // ================================================================
-            DsActionGroup(
-                actions = listOf(
-                    DsAction(
-                        label = when {
+            if (!hasScanned) {
+                DsButton(
+                    text = if (isCalculating) "正在扫描存储空间…" else "开始扫描存储空间",
+                    onClick = { refreshSizes() },
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = DsButtonKind.PRIMARY,
+                    enabled = !isBusy,
+                    loading = isCalculating,
+                )
+            } else {
+                DsSettingsGroup(1) {
+                    DsSettingsRow(
+                        title = when {
                             isCalculating -> "正在扫描存储空间…"
                             isCleaning -> "正在清理选中项…"
-                            hasScanned -> "重新扫描存储空间"
-                            else -> "开始扫描存储空间"
+                            else -> "重新扫描存储空间"
                         },
-                        onClick = { refreshSizes() },
-                        kind = if (hasScanned) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
+                        icon = DsRoundedIcons.Refresh,
+                        showChevron = !isBusy,
                         enabled = !isBusy,
+                        onClick = { refreshSizes() },
                     )
-                )
-            )
+                }
+            }
             if (!hasScanned && !isCalculating) {
                 Hint("点击上方「开始扫描存储空间」后才会统计磁盘占用；清理单项后会自动更新数值，不再重复全盘扫描。")
             }
@@ -339,40 +349,35 @@ internal fun ManageSpaceScreen(
             // Layer 2: One-Click Comprehensive Safe Cleanup
             // ================================================================
             DsSectionHeader("一键全面安全清理")
-            DsActionGroup(
-                actions = listOf(
-                    DsAction(
-                        label = when {
-                            isCalculating -> "正在扫描可清理空间…"
-                            isCleaning -> "正在清理缓存…"
-                            !hasScanned -> "请先点击上方扫描可清理空间"
-                            else -> "一键安全清理（可释放 ${Formatter.formatFileSize(context, safeCacheTotal)}）"
-                        },
-                        onClick = {
-                            isCleaning = true
-                            scope.launch(Dispatchers.IO) {
-                                val reclaimed = runCatching {
-                                    AppStorageCleaner.clearAllSafeStorage(
-                                        context = context,
-                                        onClearRamCache = { HubMediaResolver.clearRamCache() },
-                                    )
-                                }.getOrDefault(0L)
-                                withContext(Dispatchers.Main) {
-                                    val delta = if (reclaimed > 0L) reclaimed else safeCacheTotal
-                                    totalDataBytes = (totalDataBytes - delta).coerceAtLeast(0L)
-                                    report = report.copy(
-                                        safeCache = AppStorageCleaner.SafeCacheSummary(0L, 0L, 0L, 0L, 0L, 0L)
-                                    )
-                                    lastActionMessage = "已完成全面安全清理，本次释放 ${Formatter.formatFileSize(context, reclaimed)}。"
-                                    isCleaning = false
-                                }
+            if (hasScanned && safeCacheTotal > 0L) {
+                DsButton(
+                    text = if (isCleaning) "正在清理缓存…" else "一键安全清理（可释放 ${Formatter.formatFileSize(context, safeCacheTotal)}）",
+                    onClick = {
+                        isCleaning = true
+                        scope.launch(Dispatchers.IO) {
+                            val reclaimed = runCatching {
+                                AppStorageCleaner.clearAllSafeStorage(
+                                    context = context,
+                                    onClearRamCache = { HubMediaResolver.clearRamCache() },
+                                )
+                            }.getOrDefault(0L)
+                            withContext(Dispatchers.Main) {
+                                val delta = if (reclaimed > 0L) reclaimed else safeCacheTotal
+                                totalDataBytes = (totalDataBytes - delta).coerceAtLeast(0L)
+                                report = report.copy(
+                                    safeCache = AppStorageCleaner.SafeCacheSummary(0L, 0L, 0L, 0L, 0L, 0L)
+                                )
+                                lastActionMessage = "已完成全面安全清理，本次释放 ${Formatter.formatFileSize(context, reclaimed)}。"
+                                isCleaning = false
                             }
-                        },
-                        kind = DsButtonKind.PRIMARY,
-                        enabled = !isBusy && hasScanned && safeCacheTotal > 0L,
-                    )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = DsButtonKind.PRIMARY,
+                    enabled = !isBusy,
+                    loading = isCleaning,
                 )
-            )
+            }
             DsSettingsGroup(5) { index ->
                 val sc = report.safeCache
                 when (index) {
@@ -415,15 +420,12 @@ internal fun ManageSpaceScreen(
             // ================================================================
             DsSectionHeader("多余工具与闲置环境")
             if (bulkRedundantTools.isNotEmpty()) {
-                DsActionGroup(
-                    actions = listOf(
-                        DsAction(
-                            label = stringResource(R.string.manage_space_bulk_tools, Formatter.formatFileSize(context, bulkRedundantBytes)),
-                            onClick = { confirmCleanAllTools = true },
-                            kind = DsButtonKind.SECONDARY,
-                            enabled = !isBusy,
-                        )
-                    )
+                DsDangerRow(
+                    label = stringResource(R.string.manage_space_bulk_tools, Formatter.formatFileSize(context, bulkRedundantBytes)),
+                    icon = DsRoundedIcons.Delete,
+                    detail = "需确认",
+                    enabled = !isBusy,
+                    onClick = { confirmCleanAllTools = true },
                 )
             }
             if (isCalculating && redundantTools.isEmpty()) {
@@ -449,15 +451,10 @@ internal fun ManageSpaceScreen(
                         title = item.title,
                         subtitle = "${item.subtitle} · ${Formatter.formatFileSize(context, item.bytes)}",
                         icon = DsRoundedIcons.Terminal,
-                        trailing = {
-                            DsButton(
-                                text = stringResource(R.string.manage_space_activity_clean_item),
-                                kind = DsButtonKind.TEXT,
-                                size = DsButtonSize.COMPACT,
-                                enabled = !isBusy,
-                                onClick = { pendingDeleteTool = item }
-                            )
-                        }
+                        trailingText = stringResource(R.string.manage_space_activity_clean_item),
+                        showChevron = true,
+                        enabled = !isBusy,
+                        onClick = { pendingDeleteTool = item }
                     )
                 }
             }
@@ -481,15 +478,10 @@ internal fun ManageSpaceScreen(
                             Formatter.formatFileSize(context, report.orphanFilesBytes)
                         ),
                         icon = DsRoundedIcons.Warning,
-                        trailing = {
-                            DsButton(
-                                text = stringResource(R.string.manage_space_activity_clean_item),
-                                kind = DsButtonKind.TEXT,
-                                size = DsButtonSize.COMPACT,
-                                enabled = !isBusy,
-                                onClick = { confirmCleanOrphans = true }
-                            )
-                        }
+                        trailingText = stringResource(R.string.manage_space_activity_clean_item),
+                        showChevron = true,
+                        enabled = !isBusy,
+                        onClick = { confirmCleanOrphans = true }
                     )
                     "prune30" -> DsSettingsRow(
                         title = "清理 30 天前的对话历史与日志",
@@ -499,15 +491,10 @@ internal fun ManageSpaceScreen(
                             "扫描后显示可释放空间（保留最近 30 天记录与所有登录配置）"
                         },
                         icon = DsRoundedIcons.History,
-                        trailing = {
-                            DsButton(
-                                text = stringResource(R.string.manage_space_activity_clean_item),
-                                kind = DsButtonKind.TEXT,
-                                size = DsButtonSize.COMPACT,
-                                enabled = !isBusy && hasScanned && report.historyOlderThan30DaysBytes > 0L,
-                                onClick = { pendingPruneHistoryDays = 30 }
-                            )
-                        }
+                        trailingText = stringResource(R.string.manage_space_activity_clean_item),
+                        showChevron = true,
+                        enabled = !isBusy && hasScanned && report.historyOlderThan30DaysBytes > 0L,
+                        onClick = { pendingPruneHistoryDays = 30 }
                     )
                     else -> DsSettingsRow(
                         title = "清理 90 天前的对话历史与日志",
@@ -517,15 +504,10 @@ internal fun ManageSpaceScreen(
                             "扫描后显示可释放空间（保留最近 90 天记录与所有登录配置）"
                         },
                         icon = DsRoundedIcons.History,
-                        trailing = {
-                            DsButton(
-                                text = stringResource(R.string.manage_space_activity_clean_item),
-                                kind = DsButtonKind.TEXT,
-                                size = DsButtonSize.COMPACT,
-                                enabled = !isBusy && hasScanned && report.historyOlderThan90DaysBytes > 0L,
-                                onClick = { pendingPruneHistoryDays = 90 }
-                            )
-                        }
+                        trailingText = stringResource(R.string.manage_space_activity_clean_item),
+                        showChevron = true,
+                        enabled = !isBusy && hasScanned && report.historyOlderThan90DaysBytes > 0L,
+                        onClick = { pendingPruneHistoryDays = 90 }
                     )
                 }
             }
@@ -537,15 +519,10 @@ internal fun ManageSpaceScreen(
                         title = "按模型清理历史：${entry.target.displayName}",
                         subtitle = "${entry.fileCount} 个历史/日志文件 · ${Formatter.formatFileSize(context, entry.bytes)}",
                         icon = DsRoundedIcons.Agent,
-                        trailing = {
-                            DsButton(
-                                text = stringResource(R.string.manage_space_activity_clean_item),
-                                kind = DsButtonKind.TEXT,
-                                size = DsButtonSize.COMPACT,
-                                enabled = !isBusy,
-                                onClick = { pendingClearAgentHistory = entry }
-                            )
-                        }
+                        trailingText = stringResource(R.string.manage_space_activity_clean_item),
+                        showChevron = true,
+                        enabled = !isBusy,
+                        onClick = { pendingClearAgentHistory = entry }
                     )
                 }
             }
@@ -555,18 +532,15 @@ internal fun ManageSpaceScreen(
             // Danger Zone: Factory Reset
             // ================================================================
             DsSectionHeader(stringResource(R.string.manage_space_activity_danger_zone_factory_reset))
-            DsSettingsGroup(1) {
-                DsSettingsRow(
-                    title = stringResource(R.string.manage_space_activity_wipe_all_app_data),
-                    icon = DsRoundedIcons.Delete,
-                    destructive = true,
-                    showChevron = true,
-                    onClick = {
-                        resetCountdown = 5
-                        showResetConfirmation = true
-                    }
-                )
-            }
+            DsDangerRow(
+                label = stringResource(R.string.manage_space_activity_wipe_all_app_data),
+                detail = "需确认",
+                icon = DsRoundedIcons.Delete,
+                onClick = {
+                    resetCountdown = 5
+                    showResetConfirmation = true
+                }
+            )
             Hint(stringResource(R.string.manage_space_activity_performs_a_complete_wipe_of_all_app))
         }
     }

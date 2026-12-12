@@ -61,6 +61,8 @@ import kotlinx.coroutines.ensureActive
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsJoinedActionPair
 
 /**
  * Settings → Project checkpoints: on / off / per project, how long checkpoints are kept, and every project's
@@ -386,10 +388,31 @@ private fun ProjectCard(
             Text(stringResource(R.string.project_checkpoints_screen_run_git_init_in_this_folder_to), fontSize = 11.5.sp, color = muted)
         }
         if (p.hasData) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                DsButton(text = stringResource(R.string.project_checkpoints_screen_history), onClick = onHistory, kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.History)
-                DsButton(text = stringResource(R.string.project_checkpoints_screen_clean_old), onClick = onClean, kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.ClearList)
-                DsButton(text = stringResource(R.string.browser_screen_delete_all), onClick = onDeleteAll, kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.Delete, contentColor = AppColors.danger)
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DsJoinedActionPair(
+                    first = DsAction(
+                        label = stringResource(R.string.project_checkpoints_screen_history),
+                        leadingIcon = DsRoundedIcons.History,
+                        onClick = onHistory
+                    ),
+                    second = DsAction(
+                        label = stringResource(R.string.project_checkpoints_screen_clean_old),
+                        leadingIcon = DsRoundedIcons.ClearList,
+                        onClick = onClean
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                DsIconButton(
+                    icon = DsRoundedIcons.Delete,
+                    label = stringResource(R.string.browser_screen_delete_all),
+                    tint = AppColors.danger,
+                    onClick = onDeleteAll
+                )
             }
         } else Spacer(Modifier.height(6.dp))
     }

@@ -113,6 +113,8 @@ import org.json.JSONArray
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.IdeApiClient
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsJoinedActionPair
 
 
 /**
@@ -343,24 +345,25 @@ private fun AppearanceSubScreen(
                         valueRange = 0.75f..1.60f,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    if (chatFontScale != 1.0f) {
+                        DsJoinedActionPair(
+                            first = DsAction(
+                                label = stringResource(R.string.settings_dialog_live_preview),
+                                onClick = { toggle("fontPreview") }
+                            ),
+                            second = DsAction(
+                                label = stringResource(R.string.agclio_ui_reset),
+                                onClick = { onSetChatFontScale(1.0f) }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
                         DsButton(
                             text = stringResource(R.string.settings_dialog_live_preview),
                             onClick = { toggle("fontPreview") },
                             kind = DsButtonKind.SECONDARY,
                             minHeight = 36.dp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (chatFontScale != 1.0f) DsButton(
-                            text = stringResource(R.string.agclio_ui_reset),
-                            onClick = { onSetChatFontScale(1.0f) },
-                            kind = DsButtonKind.SECONDARY,
-                            minHeight = 36.dp,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                     DsExpandableContent(opened == "fontPreview") {

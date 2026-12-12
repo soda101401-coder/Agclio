@@ -92,12 +92,14 @@ internal fun ChatPaletteControls() {
             },
             placeholder = "#RRGGBB"
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-            DsButton(stringResource(R.string.chat_palette_apply), {
-                parsed?.let { manager.setColor(dark, role, it) }
-            }, enabled = parsed != null, kind = DsButtonKind.TEXT)
-            DsButton(stringResource(R.string.chat_palette_reset), manager::reset, kind = DsButtonKind.TEXT)
-        }
+        DsActionPair(
+            secondaryLabel = stringResource(R.string.chat_palette_reset),
+            primaryLabel = stringResource(R.string.chat_palette_apply),
+            onSecondary = manager::reset,
+            onPrimary = { parsed?.let { manager.setColor(dark, role, it) } },
+            primaryEnabled = parsed != null,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
     Text(stringResource(R.string.chat_palette_preview), style = AgclioDesign.typography.rowSubtitle)
     Surface(shape = RoundedCornerShape(AgclioDesign.radii.lg), color = previewBg, modifier = Modifier.fillMaxWidth()) {

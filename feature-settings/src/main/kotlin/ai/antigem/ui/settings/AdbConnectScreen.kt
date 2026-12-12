@@ -62,6 +62,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
+import ai.antigem.ui.designsystem.DsActionPair
 
 internal val Amber: Color get() = AppColors.warning
 
@@ -145,6 +146,8 @@ fun AdbConnectScreen(cardBg: Color) {
                     onClick = { AdbConnectManager.connect(null) }
                 )
             }
+        }
+        DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(
                 title = stringResource(if (remoteMode) R.string.settings_form_adb_server_port else R.string.settings_form_adb_connect_other),
                 icon = DsRoundedIcons.Network,
@@ -272,27 +275,24 @@ fun AdbConnectScreen(cardBg: Color) {
             }
             PairingStatus(state.pairing)
             val pairingActive = state.pairing !is Pairing.Idle && state.pairing !is Pairing.Paired
-            Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                if (pairingActive) {
-                    DsButton(
-                        text = stringResource(R.string.chat_input_bar_stop),
-                        onClick = { AdbConnectManager.stopPairing(context) },
-                        kind = DsButtonKind.SECONDARY
-                    )
-                    DsButton(
-                        text = stringResource(R.string.adb_connect_screen_open_wireless_debugging),
-                        onClick = { AdbConnectManager.openWirelessDebuggingSettings(context) }
-                    )
-                } else {
-                    DsButton(
-                        text = if (state.pairedOnce) stringResource(R.string.adb_connect_screen_pair_again) else stringResource(R.string.adb_connect_screen_start_pairing),
-                        enabled = installed && wirelessReady,
-                        onClick = {
-                            AdbConnectManager.startPairing(context)
-                            AdbConnectManager.openWirelessDebuggingSettings(context)
-                        }
-                    )
-                }
+            if (pairingActive) {
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.chat_input_bar_stop),
+                    primaryLabel = stringResource(R.string.adb_connect_screen_open_wireless_debugging),
+                    onSecondary = { AdbConnectManager.stopPairing(context) },
+                    onPrimary = { AdbConnectManager.openWirelessDebuggingSettings(context) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                DsButton(
+                    text = if (state.pairedOnce) stringResource(R.string.adb_connect_screen_pair_again) else stringResource(R.string.adb_connect_screen_start_pairing),
+                    enabled = installed && wirelessReady,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        AdbConnectManager.startPairing(context)
+                        AdbConnectManager.openWirelessDebuggingSettings(context)
+                    }
+                )
             }
             if (!installed || !wirelessReady) Hint(stringResource(R.string.adb_connect_screen_finish_the_steps_above_first))
             ManualPairing(enabled = installed && state.pairing !is Pairing.InProgress)

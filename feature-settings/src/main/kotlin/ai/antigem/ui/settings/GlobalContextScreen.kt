@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -437,13 +438,11 @@ internal fun EntryEditor(
             )
         }
         if (!isNew) {
-            DsButton(
-                text = stringResource(R.string.browser_screen_delete),
-                onClick = { confirmDelete = true },
-                kind = DsButtonKind.SECONDARY,
-                minHeight = 36.dp,
-                modifier = Modifier.fillMaxWidth(),
-                contentColor = MaterialTheme.colorScheme.error
+            DsDangerRow(
+                label = stringResource(R.string.browser_screen_delete),
+                detail = "需确认",
+                icon = DsRoundedIcons.Delete,
+                onClick = { confirmDelete = true }
             )
         }
     }

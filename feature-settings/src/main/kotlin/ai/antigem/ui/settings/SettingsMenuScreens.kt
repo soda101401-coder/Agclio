@@ -187,26 +187,49 @@ internal fun AgyCliSettingsRoute(
     LaunchedEffect(acpMode) {
         if (!acpMode) ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(context)
     }
+    var confirmSignOut by remember { mutableStateOf(false) }
     SettingsPageBody {
         if (!acpMode) ai.antigem.ui.agents.AgyCliCard()
         if (acpMode) {
             ai.antigem.ui.agents.AgyAcpAccountPage(embedded = true)
         } else {
-            ai.antigem.ui.agents.AgyAccountCard(
-                agyStatus,
-                agyAuth,
-                onSignOut = { agyBackend.logoutFromAgyHub() },
-                onCancelSignIn = { agyBackend.cancelAgyLogin() }
-            )
-            ai.antigem.ui.agents.AgyAccountsCard(agyStatus, agyAuth)
+            SettingsSection(title = stringResource(R.string.claude_settings_screen_account)) {
+                ai.antigem.ui.agents.AgyAccountCard(
+                    agyStatus,
+                    agyAuth,
+                    onSignOut = { confirmSignOut = true },
+                    onCancelSignIn = { agyBackend.cancelAgyLogin() }
+                )
+                ai.antigem.ui.agents.AgyAccountsCard(agyStatus, agyAuth)
+            }
             if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
                 SettingsSection(title = "AGY Hub") {
-                    SettingsContentCard {
-                        AgyHubOwnerControls()
-                    }
+                    AgyHubOwnerControls()
                 }
             }
+            if (agyStatus?.isReady == true) {
+                ai.antigem.ui.designsystem.DsDangerRow(
+                    label = stringResource(R.string.accounts_ui_sign_out),
+                    icon = ai.antigem.ui.designsystem.DsRoundedIcons.Logout,
+                    detail = "需确认",
+                    onClick = { confirmSignOut = true }
+                )
+            }
         }
+    }
+    if (confirmSignOut) {
+        ai.antigem.ui.designsystem.DsConfirmDialog(
+            title = stringResource(R.string.accounts_ui_sign_out),
+            message = "退出后需要重新授权登录 Google 账号才能继续使用 Antigravity。",
+            confirmLabel = stringResource(R.string.accounts_ui_sign_out),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = {
+                confirmSignOut = false
+                agyBackend.logoutFromAgyHub()
+            },
+            onDismiss = { confirmSignOut = false }
+        )
     }
 }
 

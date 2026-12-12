@@ -155,12 +155,11 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                 Text("用户配置" + if (field.userValue == null) " · 未显式设置" else "",
                     style = AgclioDesign.typography.rowTitle)
                 if (field.flag) {
-                    if (field.reported) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DsButton(text = "开启", kind = if (draft == "true") DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
-                            enabled = !busy, onClick = { draft = "true" })
-                        DsButton(text = "关闭", kind = if (draft == "false") DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
-                            enabled = !busy, onClick = { draft = "false" })
-                    } else Text("此版本未声明原生状态，暂不提供开关。", style = AgclioDesign.typography.rowSubtitle)
+                    if (field.reported) SettingsSegments(
+                        options = listOf("true" to "开启", "false" to "关闭"),
+                        selected = draft,
+                        onSelect = { if (!busy) draft = it }
+                    ) else Text("此版本未声明原生状态，暂不提供开关。", style = AgclioDesign.typography.rowSubtitle)
                 } else {
                     if (field.key.endsWith("_file")) DsHintBanner(text = "填写当前 CLI 环境中的原生文件路径。基础提示词覆盖可能改变模型行为；默认建议保留原生指令。")
                     DsTextField(value = draft, onValueChange = { draft = it }, enabled = !busy,
@@ -168,86 +167,85 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                         minLines = if (field.key.endsWith("_file")) 1 else 5,
                         maxLines = if (field.key.endsWith("_file")) 1 else 18, modifier = Modifier.fillMaxWidth())
                 }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DsButton(text = "撤销编辑", kind = DsButtonKind.TEXT, enabled = !busy && dirty,
-                        size = ai.antigem.ui.designsystem.DsButtonSize.STANDARD,
-                        onClick = { draft = field.userValue.orEmpty() })
-                    DsButton(text = "恢复原生默认", kind = DsButtonKind.SECONDARY,
-                        enabled = !busy && canEdit && field.userValue != null, onClick = { reset = true })
-                }
+                DsJoinedActionPair(
+                    first = DsAction(
+                        label = "撤销编辑",
+                        enabled = !busy && dirty,
+                        onClick = { draft = field.userValue.orEmpty() }
+                    ),
+                    second = DsAction(
+                        label = "恢复原生默认",
+                        enabled = !busy && canEdit && field.userValue != null,
+                        onClick = { reset = true }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
         ai.antigem.ui.settings.SettingsSection(title = "内置指令（只读）") {
-            SettingsContentCard {
-                Text(
-                    "Codex 的基础指令编译在 CLI 二进制里，配置层读不到；下面直接渲染模型实际收到的提示词。修改内置内容不在支持范围内，如需覆盖请用上方 developer_instructions。",
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                DsButton(
-                    text = if (builtIn == null) "读取内置指令" else "重新读取",
-                    kind = DsButtonKind.SECONDARY,
-                    enabled = !builtInLoading,
-                    onClick = { loadBuiltIn() }
-                )
-                instructionNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.SUCCESS) }
-                if (builtInLoading) DsLoadingRow("正在渲染 Codex 提示词…")
-                builtInError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-                if (builtIn != null) {
-                    DsHairlineDivider()
+            DsGroupedCard {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
-                        "编辑内置指令：保存后会写入 ~/.codex/agclio-model-instructions.md，并以 model_instructions_file 替换官方基础提示词；技能、多 Agent 等其余段落不受影响。",
+                        "Codex 的基础指令编译在 CLI 二进制里，配置层读不到；下面直接渲染模型实际收到的提示词。修改内置内容不在支持范围内，如需覆盖请用上方 developer_instructions。",
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    val current = instructionDraft
-                        ?: builtIn!!.firstOrNull()?.text.orEmpty()
-                    DsTextField(
-                        value = current,
-                        onValueChange = { instructionDraft = it },
-                        enabled = !instructionSaving,
-                        singleLine = false,
-                        minLines = 6,
-                        maxLines = 18,
-                        modifier = Modifier.fillMaxWidth()
+                    DsButton(
+                        text = if (builtIn == null) "读取内置指令" else "重新读取",
+                        kind = DsButtonKind.SECONDARY,
+                        enabled = !builtInLoading,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { loadBuiltIn() }
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DsButton(
-                            text = if (instructionSaving) "保存中…" else "保存为内置指令",
-                            kind = DsButtonKind.PRIMARY,
-                            enabled = !instructionSaving && current.isNotBlank(),
-                            onClick = { saveOverride(current) }
+                    instructionNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.SUCCESS) }
+                    if (builtInLoading) DsLoadingRow("正在渲染 Codex 提示词…")
+                    builtInError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                    if (builtIn != null) {
+                        DsHairlineDivider()
+                        Text(
+                            "编辑内置指令：保存后会写入 ~/.codex/agclio-model-instructions.md，并以 model_instructions_file 替换官方基础提示词；技能、多 Agent 等其余段落不受影响。",
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        DsButton(
-                            text = "恢复官方内置",
-                            kind = DsButtonKind.SECONDARY,
+                        val current = instructionDraft
+                            ?: builtIn!!.firstOrNull()?.text.orEmpty()
+                        DsTextField(
+                            value = current,
+                            onValueChange = { instructionDraft = it },
                             enabled = !instructionSaving,
-                            onClick = { saveOverride(null) }
+                            singleLine = false,
+                            minLines = 6,
+                            maxLines = 18,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DsActionPair(
+                            secondaryLabel = "恢复官方内置",
+                            primaryLabel = if (instructionSaving) "保存中…" else "保存为内置指令",
+                            onSecondary = { saveOverride(null) },
+                            onPrimary = { saveOverride(current) },
+                            secondaryEnabled = !instructionSaving,
+                            primaryEnabled = !instructionSaving && current.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
                 builtIn?.forEachIndexed { index, section ->
-                    DsHairlineDivider()
+                    if (index == 0) DsHairlineDivider() else DsInsetDivider()
                     val open = expandedSection == index
                     DsSettingsRow(
                         title = "${section.role} · 第 ${index + 1} 段",
                         subtitle = "${section.text.length} 字符",
-                        trailing = {
-                            Text(
-                                if (open) "收起" else "展开",
-                                style = AgclioDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        },
-                        showChevron = false,
+                        expanded = open,
                         onClick = { expandedSection = if (open) -1 else index }
                     )
                     if (open) {
-                        SelectionContainer {
-                            Text(section.text, style = AgclioDesign.typography.rowSubtitle)
+                        Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                            SelectionContainer {
+                                Text(section.text, style = AgclioDesign.typography.rowSubtitle)
+                            }
                         }
                     }
                 }

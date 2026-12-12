@@ -183,7 +183,6 @@ fun AppUpdateDialog(
                         .heightIn(max = 160.dp)
                         .clip(RoundedCornerShape(AgclioDesign.radii.md))
                         .background(changelogBg)
-                        .border(1.dp, onSurfaceColor.copy(alpha = 0.08f), RoundedCornerShape(AgclioDesign.radii.md))
                         .drawWithContent {
                             drawContent()
                             val max = changelogScroll.maxValue

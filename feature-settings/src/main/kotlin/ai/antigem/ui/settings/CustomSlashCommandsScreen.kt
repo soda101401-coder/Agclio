@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsIconButton
 
@@ -160,13 +161,11 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
         SettingsSectionFooter("Codex 使用原生插件 ID 和 Skill 名称或路径；AGY 使用已安装插件名称及当前会话返回的 Skill 名称。绑定 Skill 的提示词从消息开头使用。旧绑定不会自动跨 Agent 转换。")
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (initial != null) {
-            DsButton(
-                text = stringResource(R.string.browser_screen_delete),
-                onClick = { confirmDelete = true },
-                kind = DsButtonKind.SECONDARY,
-                minHeight = 36.dp,
-                modifier = Modifier.fillMaxWidth(),
-                contentColor = MaterialTheme.colorScheme.error
+            DsDangerRow(
+                label = stringResource(R.string.browser_screen_delete),
+                detail = "需确认",
+                icon = DsRoundedIcons.Delete,
+                onClick = { confirmDelete = true }
             )
         }
     }

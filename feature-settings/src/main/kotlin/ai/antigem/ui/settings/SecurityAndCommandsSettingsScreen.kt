@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.settings.SettingsInsetBlock
 import ai.antigem.ui.designsystem.DsHintBanner
 
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -180,14 +181,15 @@ internal fun DataProtectionSubScreen(
     }
     SettingsPageBody {
         DsGroupedCard(containerColor = cardBg) {
+            DsSettingsRow(
+                title = adminTitle,
+                icon = DsRoundedIcons.Security,
+                subtitle = stringResource(R.string.agclio_protection_admin_required),
+                trailing = { Text(adminStatus, style = AgclioDesign.typography.rowSubtitle,
+                    color = if (isAdminActive) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant) }
+            )
+            DsHairlineDivider()
             Column(Modifier.fillMaxWidth().padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
-                DsSettingsRow(
-                    title = adminTitle,
-                    icon = DsRoundedIcons.Security,
-                    subtitle = stringResource(R.string.agclio_protection_admin_required),
-                    trailing = { Text(adminStatus, style = AgclioDesign.typography.rowSubtitle,
-                        color = if (isAdminActive) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant) }
-                )
                 DsButton(
                     text = stringResource(if (isAdminActive) R.string.settings_dialog_deactivate_uninstall_protection else R.string.settings_dialog_activate_uninstall_protection),
                     kind = if (isAdminActive) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
@@ -232,9 +234,9 @@ internal fun DataProtectionSubScreen(
             DsDisclosureHeader(title = guideTitle, expanded = showGuide, onToggle = { showGuide = !showGuide })
             DsExpandableContent(expanded = showGuide) {
                 Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    DsSectionHeader(adminTitle)
+                    Text(adminTitle, style = AgclioDesign.typography.rowTitle)
                     Hint(stringResource(R.string.settings_dialog_why_enable_this_agclio_hosts_a_full))
-                    DsSectionHeader(stringResource(R.string.settings_dialog_app_info_clear_data_shield))
+                    Text(stringResource(R.string.settings_dialog_app_info_clear_data_shield), style = AgclioDesign.typography.rowTitle)
                     Hint(stringResource(R.string.settings_dialog_when_enabled_default_tapping_clear_data_in))
                     Hint(stringResource(R.string.agclio_protection_backup_note))
                 }
@@ -296,13 +298,12 @@ private fun CommandsSubScreen(
                     DsLoadingRow(label = stringResource(R.string.settings_dialog_connecting_to_agy_hub_loading_permissions))
                 }
             } else {
-                DsCard(
+                DsGroupedCard(
                     modifier = Modifier.fillMaxWidth(),
                     containerColor = cardBg,
-                    contentPadding = PaddingValues(24.dp)
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {

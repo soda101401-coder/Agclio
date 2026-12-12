@@ -30,6 +30,8 @@ import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import ai.antigem.ui.designsystem.DsObjectCard
+import ai.antigem.ui.designsystem.DsActionItem
 
 @Composable
 internal fun AgyNativePluginsScreen() {
@@ -346,53 +348,49 @@ internal fun AgyNativePluginsScreen() {
                 plugins.forEach { plugin ->
                     val meta = catalogByName[plugin.name]
                     val title = meta?.let { AgentCatalogText.name(it.displayName) } ?: AgentCatalogText.name(plugin.name)
-                    DsGroupedCard {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                AgyPluginLogo(
-                                    displayName = title,
-                                    logoUrl = meta?.logoUrl ?: CatalogLogoResolver.resolve(plugin.name, emptyMap()),
-                                    fallbackSeed = plugin.name
-                                )
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(title, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    val details = listOfNotNull(plugin.name.takeIf { it != title }, plugin.version, plugin.source).joinToString(" · ")
-                                    if (details.isNotBlank()) Text(
-                                        details,
-                                        style = AgclioDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                DsStatusPill(
-                                    label = when (plugin.enabled) {
-                                        true -> "已启用"
-                                        false -> "已停用"
-                                        null -> "状态未知"
-                                    },
-                                    tone = if (plugin.enabled == true) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
-                                )
-                            }
-                            plugin.components.filterValues { it.isNotEmpty() }.forEach { (kind, names) ->
-                                Text("$kind · ${names.size}", style = MaterialTheme.typography.labelLarge)
-                                Text(names.joinToString("、"), style = MaterialTheme.typography.bodySmall)
-                            }
-                            DsActionGroup(actions = buildList {
-                                add(DsAction("卸载", { pending = plugin.name to "uninstall" }, DsButtonKind.TEXT, enabled = !busy))
-                                plugin.enabled?.let { enabled ->
-                                    add(DsAction(
-                                        if (enabled) "停用" else "启用",
-                                        { pending = plugin.name to if (enabled) "disable" else "enable" },
-                                        enabled = !busy
-                                    ))
-                                }
-                            })
+                    val details = listOfNotNull(
+                        plugin.name.takeIf { it != title },
+                        plugin.version,
+                        plugin.source,
+                        when (plugin.enabled) {
+                            true -> "已启用"
+                            false -> "已停用"
+                            null -> "状态未知"
                         }
-                    }
+                    ).joinToString(" · ")
+                    val nonEmptyComponents = plugin.components.filterValues { it.isNotEmpty() }
+                    DsObjectCard(
+                        title = title,
+                        meta = details,
+                        leading = {
+                            AgyPluginLogo(
+                                displayName = title,
+                                logoUrl = meta?.logoUrl ?: CatalogLogoResolver.resolve(plugin.name, emptyMap()),
+                                fallbackSeed = plugin.name
+                            )
+                        },
+                        checked = plugin.enabled,
+                        onCheckedChange = if (!busy && plugin.enabled != null) {
+                            { enabled -> pending = plugin.name to if (enabled) "enable" else "disable" }
+                        } else null,
+                        menu = {
+                            DsActionItem(
+                                label = "卸载",
+                                icon = DsRoundedIcons.Delete,
+                                destructive = true,
+                                enabled = !busy,
+                                onClick = { pending = plugin.name to "uninstall" },
+                            )
+                        },
+                        footer = if (nonEmptyComponents.isNotEmpty()) {
+                            {
+                                nonEmptyComponents.forEach { (kind, names) ->
+                                    Text("$kind · ${names.size}", style = MaterialTheme.typography.labelLarge)
+                                    Text(names.joinToString("、"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        } else null,
+                    )
                 }
             }
             DsHintBanner(text = "本页管理 CLI 已安装插件。独立 Skills、Rules、Hooks 在扩展管理另一页编辑；实际加载和任务面板仍由 AGY CLI 确认。")

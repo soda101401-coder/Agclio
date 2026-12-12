@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsGroupedListRow
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.DsActivityIndicator
@@ -464,11 +465,10 @@ private fun InstalledPluginCard(
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(plugin.skills) { s ->
-                            AssistChip(
-                                onClick = { onSkillClick(s.name) },
-                                label = { Text("/${s.name}", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
-                                leadingIcon = { Icon(DsRoundedIcons.Skills, contentDescription = null, modifier = Modifier.size(12.dp)) },
-                                shape = RoundedCornerShape(AgclioDesign.radii.xs)
+                            DsPresetChip(
+                                label = "/${s.name}",
+                                selected = false,
+                                onClick = { onSkillClick(s.name) }
                             )
                         }
                     }

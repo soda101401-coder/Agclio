@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -49,6 +50,8 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsJoinedActionPair
 
 /** Longer than this, a saved chat is shown read-only (a text field that big is too slow to edit). */
 private const val HISTORY_EDIT_LIMIT = 300_000
@@ -157,12 +160,10 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
         )
 
         Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DsButton(
-                text = stringResource(R.string.agclio_history_archive_import),
-                kind = DsButtonKind.SECONDARY,
+        DsJoinedActionPair(
+            first = DsAction(
+                label = stringResource(R.string.agclio_history_archive_import),
                 enabled = !archiveLocked && historyReady,
-                modifier = Modifier.weight(1f),
                 onClick = {
                     archiveError = null
                     archiveNotice = null
@@ -173,12 +174,10 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
                         archiveError = e.message ?: archiveFailure
                     }
                 }
-            )
-            DsButton(
-                text = stringResource(R.string.agclio_history_archive_export),
-                kind = DsButtonKind.SECONDARY,
+            ),
+            second = DsAction(
+                label = stringResource(R.string.agclio_history_archive_export),
                 enabled = !archiveLocked && historyReady && chats.isNotEmpty(),
-                modifier = Modifier.weight(1f),
                 onClick = {
                     archiveError = null
                     archiveNotice = null
@@ -196,8 +195,9 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
                         } finally { archiveBusy = false }
                     }
                 }
-            )
-        }
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
         if (archiveBusy) DsLoadingRow(stringResource(R.string.bridge_ui_checking))
         archiveError?.let { HistoryErrorText(it) }
         archiveNotice?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = muted) }
@@ -248,13 +248,12 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
 
         if (chats.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
-            DsButton(
-                text = if (clearing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.agent_history_screen_remove_all_saved_chats),
-                onClick = { if (!archiveLocked && historyReady) { clearError = null; clearTarget = chats.toList() } },
-                kind = DsButtonKind.SECONDARY,
-                enabled = !archiveLocked && historyReady,
-                loading = clearing,
-                contentColor = MaterialTheme.colorScheme.error
+            DsDangerRow(
+                label = if (clearing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.agent_history_screen_remove_all_saved_chats),
+                detail = "需确认",
+                icon = DsRoundedIcons.Delete,
+                enabled = !archiveLocked && historyReady && !clearing,
+                onClick = { if (!archiveLocked && historyReady) { clearError = null; clearTarget = chats.toList() } }
             )
         }
         clearError?.let { HistoryErrorText(it) }
@@ -499,14 +498,13 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
             if (exportComplete) {
                 Text(stringResource(R.string.agclio_history_export_complete), style = AgclioDesign.typography.rowSubtitle, color = muted)
             }
-            Spacer(Modifier.height(8.dp))
-            DsButton(
-                text = if (removing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.browser_screen_remove),
-                onClick = { if (!busy && !loading && failed == null && info.file.isNotBlank()) confirmRemove = true },
-                kind = DsButtonKind.TEXT,
+            Spacer(Modifier.height(12.dp))
+            DsDangerRow(
+                label = if (removing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.browser_screen_remove),
+                detail = "需确认",
+                icon = DsRoundedIcons.Delete,
                 enabled = !busy && !loading && failed == null && info.file.isNotBlank(),
-                contentColor = MaterialTheme.colorScheme.error,
-                minHeight = 36.dp
+                onClick = { if (!busy && !loading && failed == null && info.file.isNotBlank()) confirmRemove = true }
             )
         }
     }

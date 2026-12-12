@@ -487,16 +487,6 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                                     }
                                     if (isSelected) {
                                         DsStatusPill(label = stringResource(R.string.agclio_paseo_current_host), tone = DsStatusTone.SUCCESS)
-                                    } else {
-                                        DsButton(
-                                            text = stringResource(R.string.agclio_paseo_switch_host),
-                                            kind = DsButtonKind.PRIMARY,
-                                            minHeight = 34.dp,
-                                            onClick = {
-                                                backend.selectHost(host.registrationId)
-                                                backend.refreshHosts()
-                                            }
-                                        )
                                     }
                                     Box {
                                         DsIconButton(
@@ -510,6 +500,18 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                                             onDismissRequest = { if (hostMenuId == host.registrationId) hostMenuId = null },
                                             fitContent = true
                                         ) {
+                                            if (!isSelected) {
+                                                DsActionItem(
+                                                    text = { Text(stringResource(R.string.agclio_paseo_switch_host)) },
+                                                    leadingIcon = { Icon(DsRoundedIcons.Check, null) },
+                                                    onClick = {
+                                                        hostMenuId = null
+                                                        backend.selectHost(host.registrationId)
+                                                        backend.refreshHosts()
+                                                    }
+                                                )
+                                                DsHairlineDivider()
+                                            }
                                             DsActionItem(
                                                 text = { Text(stringResource(R.string.agclio_paseo_edit)) },
                                                 leadingIcon = { Icon(DsRoundedIcons.Edit, null) },

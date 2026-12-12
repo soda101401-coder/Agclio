@@ -1,4 +1,5 @@
 package ai.antigem.ui.settings
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsSettingsRow
 
 import androidx.compose.ui.text.input.ImeAction
@@ -57,6 +58,7 @@ import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsActionPair
 
 /**
  * Settings → GitHub: installs the GitHub CLI, signs in with it, makes git use that login, and lists the account's
@@ -219,23 +221,13 @@ private fun InstallCard(state: GitHubManager.State, cardBg: Color) {
         if (GitHubManager.remote) {
             Hint(stringResource(R.string.git_hub_screen_the_github_cli_gh_isn_t_installed))
             Mono("sudo apt install gh        # Debian / Ubuntu\nsudo dnf install gh        # Fedora\nbrew install gh            # macOS / Homebrew")
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-            ) {
-                DsButton(
-                    text = stringResource(R.string.git_hub_screen_install_guide),
-                    modifier = Modifier.weight(1f),
-                    onClick = { openUrl(context, GitHubManager.INSTALL_DOCS_URL) },
-                    kind = DsButtonKind.SECONDARY
-                )
-                DsButton(
-                    text = stringResource(R.string.agent_sheet_ui_refresh),
-                    modifier = Modifier.weight(1f),
-                    onClick = { GitHubManager.refresh() },
-                    kind = DsButtonKind.PRIMARY
-                )
-            }
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.git_hub_screen_install_guide),
+                primaryLabel = stringResource(R.string.agent_sheet_ui_refresh),
+                onSecondary = { openUrl(context, GitHubManager.INSTALL_DOCS_URL) },
+                onPrimary = { GitHubManager.refresh() },
+                modifier = Modifier.fillMaxWidth()
+            )
             return@StepCard
         }
         if (!state.installing) {
@@ -281,11 +273,11 @@ private fun SignInCard(state: GitHubManager.State, cardBg: Color) {
             Login.Starting -> Busy("正在向 GitHub 申请登录码…") { GitHubManager.cancelLogin() }
             is Login.WaitingForBrowser -> {
                 Text(stringResource(R.string.git_hub_screen_your_one_time_code), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                DsGroupedCard(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                SettingsInsetBlock {
                     Text(
                         login.code, fontFamily = FontFamily.Monospace, fontSize = 28.sp, fontWeight = FontWeight.Bold,
                         letterSpacing = 4.sp, color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
                 }
                 var stepsExpanded by remember { mutableStateOf(false) }
@@ -418,17 +410,13 @@ private fun GitHubAdvanced(state: GitHubManager.State, cardBg: Color) {
 @Composable
 private fun GitHubSignOut(state: GitHubManager.State, cardBg: Color) {
     var confirmLogout by remember { mutableStateOf(false) }
-    GroupedSettingsSurface(1, cardBg) {
-        val danger = MaterialTheme.colorScheme.error
-        SettingsDetailRow(
-            stringResource(R.string.accounts_ui_sign_out),
-            icon = DsRoundedIcons.Logout,
-            onClick = if (state.busy == null) ({ confirmLogout = true }) else null,
-            foreground = if (state.busy == null) danger else MaterialTheme.colorScheme.onSurfaceVariant,
-            iconTint = danger,
-            showChevron = false
-        )
-    }
+    DsDangerRow(
+        label = stringResource(R.string.accounts_ui_sign_out),
+        detail = "需确认",
+        icon = DsRoundedIcons.Logout,
+        enabled = state.busy == null,
+        onClick = { confirmLogout = true },
+    )
     if (confirmLogout) {
         DsConfirmDialog(
             title = stringResource(R.string.git_hub_screen_sign_out_of_github),
@@ -465,6 +453,8 @@ private fun GitSetupCard(state: GitHubManager.State, cardBg: Color) {
                     enabled = state.busy == null
                 )
             }
+        }
+        if (state.gitInstalled) {
             DsHairlineDivider()
             DsSettingsRow(
                 title = stringResource(R.string.git_hub_screen_commit_identity),
