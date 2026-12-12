@@ -2,6 +2,8 @@ package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -68,13 +70,17 @@ internal fun CodexBackgroundTerminalsSheet(
                             terminal.osPid?.let { "PID: $it" }, terminal.cpuPercent?.let { "CPU: $it%" },
                             terminal.rssKb?.let { "RSS: $it KB" }).joinToString(" · "),
                             style = AgclioDesign.typography.rowSubtitle)
-                        DsButton(text = "终止此进程", kind = DsButtonKind.OUTLINE,
-                            enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { selected = terminal })
+                        DsDangerRow(
+                            label = "终止此进程", detail = stringResource(R.string.choice_questionnaire_card_request_title),
+                            enabled = !busy, onClick = { selected = terminal }
+                        )
                     }
                 }
-                DsButton(text = "清理全部后台终端", kind = DsButtonKind.OUTLINE,
+                DsDangerRow(
+                    label = "清理全部后台终端", detail = stringResource(R.string.choice_questionnaire_card_request_title),
                     enabled = !busy && terminals?.isNotEmpty() == true,
-                    modifier = Modifier.fillMaxWidth(), onClick = { confirmAll = true })
+                    onClick = { confirmAll = true }
+                )
             }
         }
         selected?.let { terminal ->

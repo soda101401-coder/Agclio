@@ -119,13 +119,16 @@ fun DsDangerRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     detail: String? = null,
+    enabled: Boolean = true,
 ) {
-    val error = MaterialTheme.colorScheme.error
+    val colors = MaterialTheme.colorScheme
+    val secondary = if (enabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = AgclioDesign.alpha.disabled)
+    val error = if (enabled) colors.error else secondary
     DsCard(modifier = modifier, containerColor = dsGroupedCardColor()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick),
+                .clickable(enabled = enabled, onClick = onClick),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
         ) {
@@ -145,13 +148,13 @@ fun DsDangerRow(
                 Text(
                     text = it,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = secondary,
                 )
             }
             Icon(
                 imageVector = DsRoundedIcons.Right,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = secondary,
                 modifier = Modifier.size(AgclioDesign.iconSizes.md),
             )
         }

@@ -5,6 +5,8 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.services.AgyHubTerminals
 import ai.antigem.ui.designsystem.*
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -76,8 +78,10 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
                             SelectionContainer { Text(terminal.cwd, style = AgclioDesign.typography.rowSubtitle) }
                             Text(terminal.pid?.let { "PID: $it" } ?: "PID 未提供", style = AgclioDesign.typography.rowSubtitle)
                             if (!validIdentity) DsHintBanner(text = "原生终端身份不完整，无法安全关闭。")
-                            DsButton(text = "关闭终端", kind = DsButtonKind.DANGER,
-                                enabled = !busy && validIdentity, modifier = Modifier.fillMaxWidth(), onClick = { selected = terminal })
+                            DsDangerRow(
+                                label = "关闭终端", detail = stringResource(R.string.choice_questionnaire_card_request_title),
+                                enabled = !busy && validIdentity, onClick = { selected = terminal }
+                            )
                         }
                     }
                 }
