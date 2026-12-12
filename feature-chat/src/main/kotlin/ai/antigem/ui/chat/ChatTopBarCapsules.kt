@@ -11,6 +11,7 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.pressScaleFeedback
+import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
@@ -107,10 +108,18 @@ internal fun ChatTopBarCollapsibleCapsule(
     onOpenChatTelemetry: () -> Unit,
     onDismissSessionStats: () -> Unit,
     onOpenModelPicker: () -> Unit,
+    onCapsuleExpandedChange: (Boolean) -> Unit = {},
+    onPullDownContextHud: () -> Unit = {},
 ) {
     // 方案二：顶部原地折叠胶囊导航 + 底部工作区
     val reducedMotion = AgclioDesign.reducedMotion
     var capsuleExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(capsuleExpanded) {
+        onCapsuleExpandedChange(capsuleExpanded)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onCapsuleExpandedChange(false) }
+    }
     val agentOptions = remember(orderedAgents) {
         orderedAgents.map { agent ->
             val label = ai.antigem.domain.model.AgentNames.chat(agent)
@@ -203,7 +212,11 @@ internal fun ChatTopBarCollapsibleCapsule(
                 color = topControlFill,
                 border = topControlBorder,
                 shadowElevation = topControlShadow,
-                backdropBase = topControlBase
+                backdropBase = topControlBase,
+                modifier = Modifier.topBarPullDownContextHud(
+                    enabled = !capsuleExpanded && !showAgentDropdown,
+                    onReveal = onPullDownContextHud,
+                ),
             ) {
                 AnimatedContent(
                     targetState = capsuleExpanded && canExpandCapsule,
@@ -303,9 +316,9 @@ internal fun ChatTopBarCollapsibleCapsule(
                                     tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
                                 )
                             }
-                            Text(
+                            DsRollingText(
                                 text = activeAgentLabel,
-                                fontSize = 15.5.sp,
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.5.sp),
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1
@@ -347,6 +360,7 @@ internal fun ChatTopBarGestureSwipeCapsule(
     onDismissSessionStats: () -> Unit,
     onOpenModelPicker: () -> Unit,
     onCapsuleDragOffsetChange: (Float) -> Unit,
+    onPullDownContextHud: () -> Unit = {},
 ) {
     // 方案三（C1）：纯净方向感知叠片胶囊 + 首次轻推引导 + 页面视差联动
     val context = LocalContext.current
@@ -443,7 +457,13 @@ internal fun ChatTopBarGestureSwipeCapsule(
     val latestDragCallback by rememberUpdatedState(onCapsuleDragOffsetChange)
     val interaction = remember { MutableInteractionSource() }
 
-    Box(contentAlignment = Alignment.Center) {
+    Box(
+        modifier = Modifier.topBarPullDownContextHud(
+            enabled = !showAgentDropdown,
+            onReveal = onPullDownContextHud,
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
         Box(contentAlignment = Alignment.Center) {
             if (showLeftPeek) {
                 DsTopBarCapsuleSurface(
@@ -617,12 +637,13 @@ internal fun ChatTopBarGestureSwipeCapsule(
                                     tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
                                 )
                             }
-                            Text(
+                            DsRollingText(
                                 text = label,
-                                fontSize = 15.sp,
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
+                                maxLines = 1,
+                                direction = lastSwipeDir,
                             )
                         }
                     }

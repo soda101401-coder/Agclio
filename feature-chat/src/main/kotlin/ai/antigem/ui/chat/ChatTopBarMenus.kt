@@ -12,14 +12,23 @@ import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.SessionUsageSummary
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.ChatTelemetryContent
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsNestedPopupContent
+import ai.antigem.ui.designsystem.DsPopupBackHeader
+import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import android.content.Context
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,10 +51,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -88,9 +103,15 @@ internal fun ChatTopBarFloatingTitle(
     onDismissSessionStats: () -> Unit,
     onOpenModelPicker: () -> Unit,
     onOpenLocalServerOutput: () -> Unit,
+    onPullDownContextHud: () -> Unit = {},
 ) {
     // 方案一：单行悬浮导航（居中 CLI 名称下拉 + 工作区下拉）
-    Box {
+    Box(
+        modifier = Modifier.topBarPullDownContextHud(
+            enabled = !showAgentDropdown && !showWorkspaceDropdown,
+            onReveal = onPullDownContextHud,
+        )
+    ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -145,9 +166,9 @@ internal fun ChatTopBarFloatingTitle(
                         )
                         Spacer(Modifier.width(6.dp))
                     }
-                    Text(
+                    DsRollingText(
                         text = activeAgentLabel,
-                        fontSize = 18.sp,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -196,9 +217,9 @@ internal fun ChatTopBarFloatingTitle(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text(
+                    DsRollingText(
                         text = displayedProjectName,
-                        fontSize = 14.sp,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -392,53 +413,18 @@ internal fun TopBarAgentDropdownPopover(
     onOpenAcpSettings: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
-    var acpExpanded by remember(expanded, customAcpProviders.size) {
-        mutableStateOf(customAcpProviders.size <= 4)
-    }
+    var acpSubmenuOpen by remember(expanded) { mutableStateOf(false) }
+    val useNestedAcpPage = customAcpProviders.size > 4
     TopBarDropdownPopup(expanded, onDismiss) { interactive, closeWithAction ->
-        agents.forEach { agent ->
-            val isSelected = selectedCustomAcpId == null && agent == selectedAgent
-            val label = ai.antigem.domain.model.AgentNames.chat(agent)
-            DsActionItem(
-                text = { Text(label) },
-                onClick = { closeWithAction { onSelect(agent) } },
-                enabled = interactive, selected = isSelected,
-                leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                leadingIcon = {
-                    ai.antigem.ui.components.AgentBrandLogo(agent = agent,
-                        size = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                        tone = ai.antigem.ui.components.BrandLogoTone.BrandColor)
-                }
-            )
-        }
-        if (customAcpProviders.isNotEmpty()) {
-            ai.antigem.ui.designsystem.DsHairlineDivider(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-            )
-            if (customAcpProviders.size > 4) {
-                DsActionItem(
-                    text = {
-                        Text(
-                            "ACP 智能体 (${customAcpProviders.size})",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    onClick = { acpExpanded = !acpExpanded },
-                    enabled = interactive,
-                    leadingIcon = {
-                        Icon(DsRoundedIcons.Hub, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
-                    },
-                    trailingIcon = {
-                        Icon(
-                            imageVector = if (acpExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
+        DsNestedPopupContent(
+            targetState = useNestedAcpPage && acpSubmenuOpen,
+            isForward = { from, to -> !from && to },
+        ) { showingAcpSubmenu ->
+            if (showingAcpSubmenu) {
+                DsPopupBackHeader(
+                    title = "ACP 智能体 (${customAcpProviders.size})",
+                    onBack = { acpSubmenuOpen = false },
                 )
-            }
-            if (acpExpanded) {
                 customAcpProviders.forEach { provider ->
                     val isSelected = provider.id == selectedCustomAcpId
                     DsActionItem(
@@ -458,39 +444,115 @@ internal fun TopBarAgentDropdownPopover(
                         }
                     )
                 }
-            } else {
-                val activeProvider = customAcpProviders.firstOrNull { it.id == selectedCustomAcpId }
-                if (activeProvider != null) {
+                if (onOpenAcpSettings != null) {
+                    ai.antigem.ui.designsystem.DsHairlineDivider(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
                     DsActionItem(
-                        text = { Text(activeProvider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        onClick = { closeWithAction { onSelectCustomAcp(activeProvider) } },
+                        text = { Text("管理 ACP") },
                         enabled = interactive,
-                        selected = true,
-                        leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                        onClick = { closeWithAction(onOpenAcpSettings) },
                         leadingIcon = {
-                            ai.antigem.ui.components.AcpAgentIcon(
-                                registryId = activeProvider.registryId,
-                                name = activeProvider.name,
-                                iconUrl = activeProvider.iconUrl,
-                                containerSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                                iconSize = 13.dp,
-                            )
+                            Icon(DsRoundedIcons.Settings, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
                         }
                     )
                 }
-            }
-            if (onOpenAcpSettings != null) {
-                ai.antigem.ui.designsystem.DsHairlineDivider(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-                DsActionItem(
-                    text = { Text("管理 ACP") },
-                    enabled = interactive,
-                    onClick = { closeWithAction(onOpenAcpSettings) },
-                    leadingIcon = {
-                        Icon(DsRoundedIcons.Settings, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
+            } else {
+                agents.forEach { agent ->
+                    val isSelected = selectedCustomAcpId == null && agent == selectedAgent
+                    val label = ai.antigem.domain.model.AgentNames.chat(agent)
+                    DsActionItem(
+                        text = { Text(label) },
+                        onClick = { closeWithAction { onSelect(agent) } },
+                        enabled = interactive, selected = isSelected,
+                        leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                        leadingIcon = {
+                            ai.antigem.ui.components.AgentBrandLogo(agent = agent,
+                                size = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                                tone = ai.antigem.ui.components.BrandLogoTone.BrandColor)
+                        }
+                    )
+                }
+                if (customAcpProviders.isNotEmpty()) {
+                    ai.antigem.ui.designsystem.DsHairlineDivider(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                    if (useNestedAcpPage) {
+                        DsActionItem(
+                            text = {
+                                Text(
+                                    "ACP 智能体 (${customAcpProviders.size})",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            onClick = { acpSubmenuOpen = true },
+                            enabled = interactive,
+                            leadingIcon = {
+                                Icon(DsRoundedIcons.Hub, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = DsRoundedIcons.Right,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                        )
+                        val activeProvider = customAcpProviders.firstOrNull { it.id == selectedCustomAcpId }
+                        if (activeProvider != null) {
+                            DsActionItem(
+                                text = { Text(activeProvider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                onClick = { closeWithAction { onSelectCustomAcp(activeProvider) } },
+                                enabled = interactive,
+                                selected = true,
+                                leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                                leadingIcon = {
+                                    ai.antigem.ui.components.AcpAgentIcon(
+                                        registryId = activeProvider.registryId,
+                                        name = activeProvider.name,
+                                        iconUrl = activeProvider.iconUrl,
+                                        containerSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                                        iconSize = 13.dp,
+                                    )
+                                }
+                            )
+                        }
+                    } else {
+                        customAcpProviders.forEach { provider ->
+                            val isSelected = provider.id == selectedCustomAcpId
+                            DsActionItem(
+                                text = { Text(provider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                onClick = { closeWithAction { onSelectCustomAcp(provider) } },
+                                enabled = interactive,
+                                selected = isSelected,
+                                leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                                leadingIcon = {
+                                    ai.antigem.ui.components.AcpAgentIcon(
+                                        registryId = provider.registryId,
+                                        name = provider.name,
+                                        iconUrl = provider.iconUrl,
+                                        containerSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                                        iconSize = 13.dp,
+                                    )
+                                }
+                            )
+                        }
                     }
-                )
+                    if (onOpenAcpSettings != null) {
+                        ai.antigem.ui.designsystem.DsHairlineDivider(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                        DsActionItem(
+                            text = { Text("管理 ACP") },
+                            enabled = interactive,
+                            onClick = { closeWithAction(onOpenAcpSettings) },
+                            leadingIcon = {
+                                Icon(DsRoundedIcons.Settings, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
+                            }
+                        )
+                    }
+                }
             }
         }
     }
@@ -524,4 +586,199 @@ private fun TopBarWorkspaceDropdownPopover(
             leadingIcon = { Icon(DsRoundedIcons.FolderOpen, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
         )
     }
+}
+
+/**
+ * Downward drag gesture on the center top-bar capsule/title to reveal the compact glass Context HUD.
+ * Uses vertical drag detection so it coexists cleanly with horizontal capsule swipe gestures.
+ */
+internal fun Modifier.topBarPullDownContextHud(
+    enabled: Boolean,
+    onReveal: () -> Unit,
+): Modifier = composed {
+    if (!enabled) return@composed this
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val thresholdPx = with(density) { 26.dp.toPx() }
+    val latestOnReveal by rememberUpdatedState(onReveal)
+    pointerInput(enabled, thresholdPx) {
+        var accumulatedY = 0f
+        var armed = false
+        detectVerticalDragGestures(
+            onDragStart = {
+                accumulatedY = 0f
+                armed = false
+            },
+            onDragCancel = {
+                accumulatedY = 0f
+                armed = false
+            },
+            onDragEnd = {
+                if (armed) {
+                    latestOnReveal()
+                }
+                accumulatedY = 0f
+                armed = false
+            },
+            onVerticalDrag = { change, dragAmount ->
+                if (dragAmount > 0f || accumulatedY > 0f) {
+                    change.consume()
+                    accumulatedY = (accumulatedY + dragAmount).coerceAtLeast(0f)
+                    val nowArmed = accumulatedY >= thresholdPx
+                    if (nowArmed && !armed) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    armed = nowArmed
+                }
+            },
+        )
+    }
+}
+
+/** Compact glass Context HUD anchored below the top-bar center capsule, showing only live session data. */
+@Composable
+internal fun TopBarContextHudPopover(
+    expanded: Boolean,
+    activeAgentLabel: String,
+    modelId: String?,
+    displayedProjectName: String,
+    contextState: ContextWindowState,
+    canCompactContext: Boolean,
+    onCompactContext: () -> Unit,
+    onOpenModelPicker: () -> Unit,
+    onOpenChatTelemetry: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val reducedMotion = AgclioDesign.reducedMotion
+    TopBarDropdownPopup(expanded, onDismiss) { interactive, closeWithAction ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                DsRollingText(
+                    text = activeAgentLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!modelId.isNullOrBlank()) {
+                    Text(
+                        text = modelId,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    imageVector = DsRoundedIcons.Folder,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp),
+                )
+                DsRollingText(
+                    text = displayedProjectName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (contextState.hasAnyData) {
+                val fraction = contextState.usageFraction
+                val used = contextState.currentTokens.value
+                val max = contextState.maxContextTokens.value
+                val barColor = when {
+                    contextState.isCompacting -> AppColors.warning
+                    fraction != null && fraction >= 0.90f -> AppColors.danger
+                    fraction != null && fraction >= 0.75f -> AppColors.warning
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                val summaryText = when {
+                    contextState.isCompacting -> "正在压缩上下文…"
+                    used != null && max != null && fraction != null ->
+                        "${formatHudTokens(used)} / ${formatHudTokens(max)} (${(fraction * 100f).toInt()}%)"
+                    used != null -> formatHudTokens(used)
+                    else -> null
+                }
+                if (summaryText != null) {
+                    DsRollingText(
+                        text = summaryText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (contextState.isCompacting) AppColors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (fraction != null) {
+                    val animatedFraction by animateFloatAsState(
+                        targetValue = fraction.coerceIn(0f, 1f),
+                        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+                        label = "context_hud_bar_fraction",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(animatedFraction)
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(barColor)
+                        )
+                    }
+                }
+            }
+        }
+        ai.antigem.ui.designsystem.DsHairlineDivider(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+        if (canCompactContext) {
+            DsActionItem(
+                text = { Text(if (contextState.isCompacting) "正在压缩上下文…" else "压缩上下文 (/compact)") },
+                enabled = interactive && !contextState.isCompacting,
+                onClick = { closeWithAction(onCompactContext) },
+                leadingIcon = {
+                    Icon(DsRoundedIcons.Context, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
+                },
+            )
+        }
+        DsActionItem(
+            text = { Text(stringResource(R.string.agclio_capsule_action_model)) },
+            enabled = interactive,
+            onClick = { closeWithAction(onOpenModelPicker) },
+            leadingIcon = {
+                Icon(DsRoundedIcons.Model, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
+            },
+        )
+        DsActionItem(
+            text = { Text(stringResource(R.string.agclio_context_long_press)) },
+            enabled = interactive,
+            onClick = { closeWithAction(onOpenChatTelemetry) },
+            leadingIcon = {
+                Icon(DsRoundedIcons.Receipt, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
+            },
+        )
+    }
+}
+
+private fun formatHudTokens(tokens: Int): String = when {
+    tokens >= 1_000_000 -> String.format("%.1fM", tokens / 1_000_000f)
+    tokens >= 1_000 -> String.format("%.1fk", tokens / 1_000f)
+    else -> tokens.toString()
 }

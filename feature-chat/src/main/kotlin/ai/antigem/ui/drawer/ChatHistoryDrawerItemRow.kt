@@ -17,6 +17,7 @@ import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
@@ -259,8 +260,11 @@ internal fun ChatHistoryItemRow(
         }
         if (subagents.isNotEmpty()) {
             Spacer(Modifier.width(6.dp))
-            Text(subagents.size.toString(), style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DsRollingText(
+                text = subagents.size.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         if (conv.updatedAt > 0L) {
             Spacer(Modifier.width(6.dp))

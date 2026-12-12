@@ -17,6 +17,7 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsPillSearchField
+import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -26,9 +27,11 @@ import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -41,6 +44,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -72,6 +76,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -363,13 +368,21 @@ internal fun ChatHistoryDrawerStickyHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val detail = workspaceHistory
-                Text(
-                    text = if (detail == null) stringResource(R.string.chat_history_drawer_workspaces)
-                    else stringResource(R.string.chat_history_drawer_conversation_count, grouped[detail.first]?.size ?: 0),
-                    style = AgclioDesign.typography.sectionTitle,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
+                if (detail == null) {
+                    Text(
+                        text = stringResource(R.string.chat_history_drawer_workspaces),
+                        style = AgclioDesign.typography.sectionTitle,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    DsRollingText(
+                        text = stringResource(R.string.chat_history_drawer_conversation_count, grouped[detail.first]?.size ?: 0),
+                        style = AgclioDesign.typography.sectionTitle,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 if (detail == null && !searching) {
                     val anyOpen = grouped.keys.any { it in openGroups }
                     DsIconButton(
@@ -667,15 +680,45 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         label = "ws_swipe_offset"
     )
     val showSwipeActions by remember { derivedStateOf { animatedOffsetPxState.value < -2f } }
-    Box(
+    val rimCount = when {
+        chatCount >= 3 -> 2
+        chatCount == 2 -> 1
+        else -> 0
+    }
+    val bottomCorner by animateDpAsState(
+        targetValue = if (isOpenGroup) 0.dp else AgclioDesign.radii.cardGroup,
+        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        label = "ws_card_bottom_corner",
+    )
+    val firstRimHeight by animateDpAsState(
+        targetValue = if (!isOpenGroup && rimCount >= 1) 6.dp else 0.dp,
+        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        label = "ws_depth_rim_1_height",
+    )
+    val secondRimHeight by animateDpAsState(
+        targetValue = if (!isOpenGroup && rimCount >= 2) 6.dp else 0.dp,
+        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        label = "ws_depth_rim_2_height",
+    )
+    val rimAlpha by animateFloatAsState(
+        targetValue = if (!isOpenGroup && rimCount > 0) 1f else 0f,
+        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        label = "ws_depth_rim_alpha",
+    )
+    Column(
         modifier = dsObjectItemMotion()
             .fillMaxWidth()
-            .padding(top = AgclioDesign.spacing.listItemGap)
+            .padding(top = AgclioDesign.spacing.listItemGap),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
             .clip(RoundedCornerShape(
                 topStart = AgclioDesign.radii.cardGroup,
                 topEnd = AgclioDesign.radii.cardGroup,
-                bottomStart = if (isOpenGroup) 0.dp else AgclioDesign.radii.cardGroup,
-                bottomEnd = if (isOpenGroup) 0.dp else AgclioDesign.radii.cardGroup
+                bottomStart = bottomCorner,
+                bottomEnd = bottomCorner
             ))
             .background(card)
     ) {
@@ -799,8 +842,8 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    stringResource(R.string.chat_history_drawer_conversation_count, chatCount),
+                DsRollingText(
+                    text = stringResource(R.string.chat_history_drawer_conversation_count, chatCount),
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant
                 )
@@ -827,5 +870,46 @@ private fun LazyItemScope.WorkspaceGroupHeader(
             DsHairlineDivider(Modifier.align(Alignment.BottomCenter)
                 .padding(horizontal = AgclioDesign.spacing.md))
         }
+    }
+    if (firstRimHeight > 0.5.dp && rimAlpha > 0.02f) {
+        val rim1Shape = RoundedCornerShape(
+            bottomStart = (AgclioDesign.radii.cardGroup - 2.dp).coerceAtLeast(4.dp),
+            bottomEnd = (AgclioDesign.radii.cardGroup - 2.dp).coerceAtLeast(4.dp),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp)
+                .height(firstRimHeight)
+                .graphicsLayer { alpha = rimAlpha }
+                .clip(rim1Shape)
+                .background(colors.surfaceContainerHigh.copy(alpha = 0.78f))
+                .border(
+                    width = AgclioDesign.borders.hairline,
+                    color = colors.outlineVariant.copy(alpha = 0.42f),
+                    shape = rim1Shape,
+                )
+        )
+    }
+    if (secondRimHeight > 0.5.dp && rimAlpha > 0.02f) {
+        val rim2Shape = RoundedCornerShape(
+            bottomStart = (AgclioDesign.radii.cardGroup - 4.dp).coerceAtLeast(3.dp),
+            bottomEnd = (AgclioDesign.radii.cardGroup - 4.dp).coerceAtLeast(3.dp),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .height(secondRimHeight)
+                .graphicsLayer { alpha = rimAlpha * 0.85f }
+                .clip(rim2Shape)
+                .background(colors.surfaceContainerHighest.copy(alpha = 0.56f))
+                .border(
+                    width = AgclioDesign.borders.hairline,
+                    color = colors.outlineVariant.copy(alpha = 0.28f),
+                    shape = rim2Shape,
+                )
+        )
+    }
     }
 }

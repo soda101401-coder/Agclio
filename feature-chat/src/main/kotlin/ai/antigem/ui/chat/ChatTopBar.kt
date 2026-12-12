@@ -12,7 +12,9 @@ import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
+import androidx.compose.animation.core.animateFloatAsState
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsWorkspaceTopBar
@@ -40,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -107,6 +110,22 @@ internal fun ChatTopBar(
     val topControlFill = if (topControlGlass) Color.Transparent else dsMaterialCardColor(topControlBase)
     val topControlBorder = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f))
     val topControlShadow = if (isDark) 6.dp else 8.dp
+    val reducedMotion = AgclioDesign.reducedMotion
+    var showAgentDropdown by remember { mutableStateOf(false) }
+    var showWorkspaceDropdown by remember { mutableStateOf(false) }
+    var showContextHud by remember { mutableStateOf(false) }
+    var centerCapsuleExpanded by remember { mutableStateOf(false) }
+    val isCenterMenuOrHudExpanded = showAgentDropdown || showWorkspaceDropdown || showContextHud || centerCapsuleExpanded
+    val sideChromeAlpha by animateFloatAsState(
+        targetValue = if (isCenterMenuOrHudExpanded) 0.54f else 1f,
+        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        label = "topbar_side_chrome_alpha",
+    )
+    val sideChromeScale by animateFloatAsState(
+        targetValue = if (isCenterMenuOrHudExpanded) 0.94f else 1f,
+        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        label = "topbar_side_chrome_scale",
+    )
     DsWorkspaceTopBar(
         expandedHeight = 60.dp,
         title = {
@@ -199,8 +218,7 @@ internal fun ChatTopBar(
                 isPaseoChat && ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) == null -> "Paseo"
                 else -> ai.antigem.domain.model.AgentNames.chat(activeAgent)
             }
-            var showAgentDropdown by remember { mutableStateOf(false) }
-            var showWorkspaceDropdown by remember { mutableStateOf(false) }
+
 
             val recentWorkspaces = remember(conversations, currentConv?.workspaceUri) {
                 val paths = linkedSetOf<String>()
@@ -269,6 +287,12 @@ internal fun ChatTopBar(
                         onOpenChatTelemetry = onOpenChatTelemetry,
                         onDismissSessionStats = onDismissSessionStats,
                         onOpenModelPicker = onOpenModelPicker,
+                        onCapsuleExpandedChange = { centerCapsuleExpanded = it },
+                        onPullDownContextHud = {
+                            showAgentDropdown = false
+                            showWorkspaceDropdown = false
+                            showContextHud = true
+                        },
                     )
                 } else if (navStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE) {
                     ChatTopBarGestureSwipeCapsule(
@@ -298,6 +322,11 @@ internal fun ChatTopBar(
                         onDismissSessionStats = onDismissSessionStats,
                         onOpenModelPicker = onOpenModelPicker,
                         onCapsuleDragOffsetChange = onCapsuleDragOffsetChange,
+                        onPullDownContextHud = {
+                            showAgentDropdown = false
+                            showWorkspaceDropdown = false
+                            showContextHud = true
+                        },
                     )
                 } else {
                     ChatTopBarFloatingTitle(
@@ -332,8 +361,35 @@ internal fun ChatTopBar(
                         onDismissSessionStats = onDismissSessionStats,
                         onOpenModelPicker = onOpenModelPicker,
                         onOpenLocalServerOutput = onOpenLocalServerOutput,
+                        onPullDownContextHud = {
+                            showAgentDropdown = false
+                            showWorkspaceDropdown = false
+                            showContextHud = true
+                        },
                     )
                 }
+                val canCompactContext = currentConv != null && messages.isNotEmpty() &&
+                    !currentConv.readOnly && !isPaseoChat &&
+                    (currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX ||
+                        currentConv.agent == ai.antigem.domain.model.AgentKind.CLAUDE ||
+                        currentConv.agent == ai.antigem.domain.model.AgentKind.DSH)
+                val activeModelId = contextState.modelId?.takeIf { it.isNotBlank() }
+                    ?: currentConv?.modelId?.takeIf { it.isNotBlank() }
+                TopBarContextHudPopover(
+                    expanded = showContextHud,
+                    activeAgentLabel = activeAgentLabel,
+                    modelId = activeModelId,
+                    displayedProjectName = displayedProjectName,
+                    contextState = contextState,
+                    canCompactContext = canCompactContext,
+                    onCompactContext = { viewModel.sendMessage("/compact") },
+                    onOpenModelPicker = {
+                        onDismissSessionStats()
+                        onOpenModelPicker()
+                    },
+                    onOpenChatTelemetry = onOpenChatTelemetry,
+                    onDismiss = { showContextHud = false },
+                )
                 if (sessionStatsOpen) {
                     ChatTopBarSessionStatsSheet(
                         viewModel = viewModel,
@@ -376,7 +432,13 @@ internal fun ChatTopBar(
                         if (conversationBackStack.isNotEmpty()) onNavigateBackConversation()
                         else scope.launch { drawerState.open() }
                     },
-                    modifier = Modifier.padding(start = 12.dp, end = 6.dp),
+                    modifier = Modifier
+                        .padding(start = 12.dp, end = 6.dp)
+                        .graphicsLayer {
+                            alpha = sideChromeAlpha
+                            scaleX = sideChromeScale
+                            scaleY = sideChromeScale
+                        },
                     containerColor = topControlBase,
                     border = topControlBorder,
                     shadowElevation = topControlShadow,
@@ -388,7 +450,13 @@ internal fun ChatTopBar(
         },
         actions = {
             Row(
-                modifier = Modifier.padding(end = 12.dp),
+                modifier = Modifier
+                    .padding(end = 12.dp)
+                    .graphicsLayer {
+                        alpha = sideChromeAlpha
+                        scaleX = sideChromeScale
+                        scaleY = sideChromeScale
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
