@@ -24,7 +24,7 @@ android {
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
-    minSdk { version = release(37) }
+    minSdk { version = release(35) }
 }
 
 dependencyResolutionManagement {

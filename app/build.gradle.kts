@@ -131,7 +131,7 @@ android {
     compileSdkMinor = 1
     defaultConfig {
         applicationId = "ai.antigcn"
-        minSdk = 37
+        minSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 28
         versionCode = appVersionCode

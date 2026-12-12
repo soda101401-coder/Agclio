@@ -9,6 +9,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import androidx.annotation.RequiresApi
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.format.DateUtils
@@ -169,7 +171,9 @@ internal object AgentLiveUpdateNotification {
             }
             // Check OEM capability on existing state events, not on an added polling timer.
             val focus = if (fixedCard) layout.focusPresentation() else null
-            val promotedAllowed = runCatching { manager.canPostPromotedNotifications() }.getOrDefault(false)
+            val promotedAllowed = if (Build.VERSION.SDK_INT >= 36) {
+                runCatching { manager.canPostPromotedNotifications() }.getOrDefault(false)
+            } else false
             val summaryKey = "$contentKey|$startedAt|$focus|$promotedAllowed"
             if (previousCount == count && summaryKey == lastSummaryKey) return
             val token = generation ?: return
@@ -195,9 +199,13 @@ internal object AgentLiveUpdateNotification {
                 .apply { if (subText.isNotBlank()) setSubText(subText) }
                 .setContentTitle(styledTitle)
                 .setContentText(contentText)
-                .setShortCriticalText(chipText)
+                .apply {
+                    if (Build.VERSION.SDK_INT >= 36) {
+                        setShortCriticalText(chipText)
+                        setRequestPromotedOngoing(true)
+                    }
+                }
                 .setOngoing(true)
-                .setRequestPromotedOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setWhen(startedAt)
@@ -273,7 +281,7 @@ internal object AgentLiveUpdateNotification {
                 .setSubText(listOfNotNull(displayName.ifBlank { agentShortLabel(agent) }, elapsed).joinToString(" · "))
                 .setContentTitle(buildSemanticContent(phase, phaseLabel))
                 .setContentText(finishedText)
-                .setShortCriticalText(phaseLabel)
+                .apply { if (Build.VERSION.SDK_INT >= 36) setShortCriticalText(phaseLabel) }
                 .setOngoing(false)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
@@ -341,25 +349,41 @@ internal object AgentLiveUpdateNotification {
             return
         }
         val total = snap.totalSteps?.takeIf { it > 0 }
-        val semantic = semanticStyleOf(snap.phase)
         if (total != null && !snap.phase.needsAttention) {
             val done = snap.completedSteps.coerceIn(0, total)
-            val style = Notification.ProgressStyle()
-                .setProgress(done)
-                .setStyledByProgress(true)
-            if (done > 0) {
-                style.addProgressSegment(
-                    Notification.ProgressStyle.Segment(done).setSemanticStyle(semantic)
-                )
+            if (Build.VERSION.SDK_INT >= 36) {
+                applyPromotedProgressStyle(builder, snap.phase, done, total)
+            } else {
+                builder.setProgress(total, done, false)
             }
-            val remaining = (total - done).coerceAtLeast(0)
-            if (remaining > 0) {
-                style.addProgressSegment(Notification.ProgressStyle.Segment(remaining))
-            }
-            builder.setStyle(style)
             return
         }
         // Planless single-task phases stay on the native single-line template without BigTextStyle wrapping.
+    }
+
+    @RequiresApi(36)
+    private fun applyPromotedProgressStyle(
+        builder: Notification.Builder,
+        phase: AgentRunPhase,
+        done: Int,
+        total: Int
+    ) {
+        val style = Notification.ProgressStyle()
+            .setProgress(done)
+            .setStyledByProgress(true)
+        if (done > 0) {
+            val doneSegment = Notification.ProgressStyle.Segment(done).apply {
+                if (Build.VERSION.SDK_INT >= 37) {
+                    setSemanticStyle(semanticStyleOf(phase))
+                }
+            }
+            style.addProgressSegment(doneSegment)
+        }
+        val remaining = (total - done).coerceAtLeast(0)
+        if (remaining > 0) {
+            style.addProgressSegment(Notification.ProgressStyle.Segment(remaining))
+        }
+        builder.setStyle(style)
     }
 
     private fun buildSubText(active: List<AgentRunSnapshot>): String {
@@ -421,7 +445,7 @@ internal object AgentLiveUpdateNotification {
         }
 
     private fun buildSemanticContent(phase: AgentRunPhase, content: String): CharSequence {
-        if (content.isBlank()) return content
+        if (content.isBlank() || Build.VERSION.SDK_INT < 37) return content
         val style = semanticStyleOf(phase)
         if (style == Notification.SEMANTIC_STYLE_UNSPECIFIED || style == Notification.SEMANTIC_STYLE_INFO) {
             return content
@@ -479,6 +503,7 @@ internal object AgentLiveUpdateNotification {
         }
     }
 
+    @RequiresApi(37)
     private fun semanticStyleOf(phase: AgentRunPhase): Int = when (phase) {
         AgentRunPhase.WAITING_APPROVAL,
         AgentRunPhase.WAITING_INPUT,
