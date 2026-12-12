@@ -381,7 +381,7 @@ fun DsHairlineDivider(
     )
 }
 
-/** A quiet timeline separator for dates, model changes and other conversation boundaries. */
+/** Telegram-style centered capsule pill for chat dates, model changes, and conversation boundaries. */
 @Composable
 fun DsLabeledDivider(
     label: String,
@@ -390,32 +390,46 @@ fun DsLabeledDivider(
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onClick: (() -> Unit)? = null
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth()
+    val dark = isAppInDarkTheme()
+    val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
             .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+        contentAlignment = Alignment.Center
     ) {
-        DsHairlineDivider(Modifier.weight(1f))
-        Row(
-            modifier = Modifier.widthIn(max = 260.dp)
-                .clip(RoundedCornerShape(AgclioDesign.radii.pill))
-                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-                .padding(horizontal = AgclioDesign.spacing.xs, vertical = AgclioDesign.spacing.xxs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-        ) {
-            if (icon != null) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
-            }
-            Text(
-                label,
-                style = MaterialTheme.typography.labelMedium,
-                color = tint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        Surface(
+            modifier = Modifier
+                .widthIn(max = 260.dp)
+                .clip(pillShape)
+                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
+            shape = pillShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (dark) 0.88f else 0.92f),
+            border = BorderStroke(
+                AgclioDesign.borders.hairline,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (dark) 0.28f else 0.36f)
             )
+        ) {
+            Row(
+                modifier = Modifier.padding(
+                    horizontal = AgclioDesign.spacing.md,
+                    vertical = AgclioDesign.spacing.xs
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+            ) {
+                if (icon != null) {
+                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+                }
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                    color = tint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
-        DsHairlineDivider(Modifier.weight(1f))
     }
 }
