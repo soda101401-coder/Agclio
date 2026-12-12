@@ -10,7 +10,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.DsMaterialHost
-import ai.antigem.ui.designsystem.dsFloatingChromeEdgeScrim
+import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsMaterialSource
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -109,9 +109,11 @@ internal fun ChatScreenScaffold(
                                 Box(
                                     Modifier
                                         .matchParentSize()
-                                        .dsFloatingChromeEdgeScrim(
+                                        .dsEdgeMaterial(
                                             base = MaterialTheme.colorScheme.background,
-                                            edge = DsEdge.Top
+                                            edge = DsEdge.Top,
+                                            backdrop = isVisible,
+                                            solidFraction = 0.16f
                                         )
                                 )
                             }
@@ -225,9 +227,11 @@ internal fun ChatScreenScaffold(
                                 Box(
                                     modifier = Modifier
                                         .matchParentSize()
-                                        .dsFloatingChromeEdgeScrim(
+                                        .dsEdgeMaterial(
                                             base = MaterialTheme.colorScheme.background,
-                                            edge = DsEdge.Bottom
+                                            edge = DsEdge.Bottom,
+                                            backdrop = isVisible,
+                                            solidFraction = 0.24f
                                         )
                                 )
                             }

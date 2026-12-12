@@ -33,9 +33,11 @@ private val LocalMaterialBackdrop = compositionLocalOf<HazeState?> { null }
 /** Internal flag set by [DsPageFrame] when it already provides the full-bleed top edge scrim. */
 internal val LocalDsTopBarEdgeMaterialProvided = compositionLocalOf { false }
 
-/** Minimum tint opacity so underlying chat text is always cleanly frosted/obscured. */
-private const val MIN_FROSTED_TINT_ALPHA = 0.78f
-private const val MIN_LIQUID_GLASS_TINT_ALPHA = 0.74f
+/** Telegram-calibrated translucent glass tint floors (creamy blur without milky washout). */
+private const val MIN_FROSTED_TINT_ALPHA_DARK = 0.56f
+private const val MIN_FROSTED_TINT_ALPHA_LIGHT = 0.72f
+private const val MIN_LIQUID_GLASS_TINT_ALPHA_DARK = 0.50f
+private const val MIN_LIQUID_GLASS_TINT_ALPHA_LIGHT = 0.66f
 private const val MIN_FALLBACK_SURFACE_ALPHA = 0.88f
 
 /** One capture coordinator per host. Required for Telegram-style progressive edge scrims and glass controls. */
@@ -69,14 +71,16 @@ fun dsMaterialCardColor(base: Color): Color =
 @Composable
 fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color): Modifier {
     val state = LocalMaterialBackdrop.current
+    val isDark = isAppInDarkTheme()
     val rawTintAlpha = dsMaterialCardColor(base).alpha
     val fallbackAlpha = rawTintAlpha.coerceIn(MIN_FALLBACK_SURFACE_ALPHA, 0.96f)
     if (!ThemeManager.frostedGlassEnabled || state == null) {
         return clip(shape).background(base.copy(alpha = fallbackAlpha))
     }
-    val radius = ThemeManager.glassBlurRadius.dp
+    val radius = ThemeManager.glassBlurRadius.dp.coerceIn(18.dp, 30.dp)
     if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS) {
-        val tintAlpha = rawTintAlpha.coerceIn(MIN_LIQUID_GLASS_TINT_ALPHA, 0.94f)
+        val minAlpha = if (isDark) MIN_LIQUID_GLASS_TINT_ALPHA_DARK else MIN_LIQUID_GLASS_TINT_ALPHA_LIGHT
+        val tintAlpha = rawTintAlpha.coerceIn(minAlpha, if (isDark) 0.72f else 0.84f)
         val glassShape = (shape as? RoundedCornerShape) ?: RoundedCornerShape(16.dp)
         val glassStyle = remember(base, radius, tintAlpha, glassShape) {
             GlassStyle.regular.then {
@@ -91,13 +95,13 @@ fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color): Modifier {
             }
         }
         return clip(shape)
-            .background(base.copy(alpha = fallbackAlpha))
             .hazeGlass(
                 input = HazeInput.Sources(state = state),
                 style = glassStyle
             )
     }
-    val tintAlpha = rawTintAlpha.coerceIn(MIN_FROSTED_TINT_ALPHA, 0.96f)
+    val minAlpha = if (isDark) MIN_FROSTED_TINT_ALPHA_DARK else MIN_FROSTED_TINT_ALPHA_LIGHT
+    val tintAlpha = rawTintAlpha.coerceIn(minAlpha, if (isDark) 0.74f else 0.86f)
     val style = remember(base, radius, tintAlpha, fallbackAlpha) {
         HazeBlurStyle {
             backgroundColor(base.copy(alpha = 1f))
@@ -108,7 +112,6 @@ fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color): Modifier {
         }
     }
     return clip(shape)
-        .background(base.copy(alpha = fallbackAlpha))
         .hazeBlur(
             input = HazeInput.Sources(state = state),
             style = style
@@ -180,11 +183,11 @@ fun Modifier.dsEdgeMaterial(
     }
 
     val radius = if (ThemeManager.frostedGlassEnabled) {
-        ThemeManager.glassBlurRadius.dp.coerceIn(14.dp, 26.dp)
+        ThemeManager.glassBlurRadius.dp.coerceIn(20.dp, 30.dp)
     } else {
-        18.dp
+        22.dp
     }
-    val tintAlpha = if (isDark) 0.58f else 0.68f
+    val tintAlpha = if (isDark) 0.72f else 0.76f
     val maskBrush = remember(edge, clampedSolid) {
         when (edge) {
             DsEdge.Top -> if (clampedSolid > 0f) {
@@ -238,10 +241,26 @@ fun Modifier.dsEdgeMaterial(
             fallbackColorEffect(HazeColorEffect.tint(base.copy(alpha = 0.90f)))
         }
     }
+    val edgeVeil = remember(base, edge, isDark, clampedSolid) {
+        val peak = if (isDark) 0.82f else 0.78f
+        val mid = if (isDark) 0.36f else 0.32f
+        when (edge) {
+            DsEdge.Top -> Brush.verticalGradient(
+                0f to base.copy(alpha = peak),
+                (clampedSolid + 0.42f).coerceAtMost(0.75f) to base.copy(alpha = mid),
+                1f to Color.Transparent
+            )
+            DsEdge.Bottom -> Brush.verticalGradient(
+                0f to Color.Transparent,
+                (1f - clampedSolid - 0.42f).coerceAtLeast(0.25f) to base.copy(alpha = mid),
+                1f to base.copy(alpha = peak)
+            )
+        }
+    }
     return hazeBlur(
         input = HazeInput.Sources(state = state),
         style = style
-    )
+    ).background(edgeVeil)
 }
 
 /** A single progressive frosted-glass backdrop for a top header. Delegates to [dsEdgeMaterial]. */

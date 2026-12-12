@@ -239,7 +239,6 @@ fun ChatInputBar(
                         if (hasGlassBackdrop) {
                             Modifier
                                 .clip(composerShape)
-                                .background(composerBase.copy(alpha = 1f))
                                 .dsMaterialBackdrop(composerShape, composerBase)
                         } else {
                             Modifier
