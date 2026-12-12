@@ -45,15 +45,18 @@ import kotlinx.coroutines.flow.collectLatest
 
 class DsNoticeVisuals(
     override val message: String,
+    val subtitle: String? = null,
     val type: ChatToastType,
     override val duration: SnackbarDuration,
     override val actionLabel: String? = null,
-    override val withDismissAction: Boolean = false
+    override val withDismissAction: Boolean = false,
+    val showAppLogo: Boolean = false
 ) : SnackbarVisuals
 
 suspend fun SnackbarHostState.showAppToast(toast: ChatToast) {
     val visuals = DsNoticeVisuals(
         message = toast.message,
+        subtitle = toast.subtitle,
         type = toast.type,
         duration = if (toast.longDuration || toast.type == ChatToastType.ERROR) {
             SnackbarDuration.Long
@@ -61,7 +64,8 @@ suspend fun SnackbarHostState.showAppToast(toast: ChatToast) {
             SnackbarDuration.Short
         },
         actionLabel = toast.actionLabel,
-        withDismissAction = toast.showDismiss
+        withDismissAction = toast.showDismiss,
+        showAppLogo = toast.showAppLogo
     )
     val result = showSnackbar(visuals)
     if (result == SnackbarResult.ActionPerformed) {
@@ -160,14 +164,17 @@ fun DsNotificationSnackbarRenderer(
             val data = active ?: retained
             if (data != null) {
                 val visuals = data.visuals
-                val type = (visuals as? DsNoticeVisuals)?.type ?: ChatToastType.INFO
+                val noticeVisuals = visuals as? DsNoticeVisuals
+                val type = noticeVisuals?.type ?: ChatToastType.INFO
                 DsNotificationCard(
                     message = visuals.message,
+                    subtitle = noticeVisuals?.subtitle,
                     type = type,
                     actionLabel = visuals.actionLabel,
                     onAction = { if (state.currentSnackbarData === data) data.performAction() },
                     onDismiss = { if (state.currentSnackbarData === data) data.dismiss() },
                     showDismiss = visuals.withDismissAction,
+                    showAppLogo = noticeVisuals?.showAppLogo == true,
                     backdrop = backdrop,
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 4.dp)

@@ -53,10 +53,12 @@ fun DsNotificationCard(
     message: String,
     type: ChatToastType,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
     showDismiss: Boolean = false,
+    showAppLogo: Boolean = false,
     backdrop: Boolean = false
 ) {
     val tone = when (type) {
@@ -88,24 +90,79 @@ fun DsNotificationCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
-            Icon(icon, contentDescription = null, tint = dsStatusContentColor(tone),
-                modifier = Modifier.size(22.dp))
-            if (useRolling) {
-                DsRollingText(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
+            if (showAppLogo) {
+                Box(modifier = Modifier.size(36.dp)) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = androidx.compose.ui.res.painterResource(
+                                    ai.antigem.core.resources.R.drawable.ic_agclio_notification
+                                ),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .size(15.dp)
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 2.dp, y = 2.dp),
+                        shape = CircleShape,
+                        color = dsStatusContentColor(tone),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.5.dp,
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        )
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.size(9.dp)
+                            )
+                        }
+                    }
+                }
             } else {
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f, fill = false)
-                        .heightIn(max = 180.dp).verticalScroll(rememberScrollState())
-                )
+                Icon(icon, contentDescription = null, tint = dsStatusContentColor(tone),
+                    modifier = Modifier.size(22.dp))
+            }
+            Column(
+                modifier = Modifier.weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                if (useRolling) {
+                    DsRollingText(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (!subtitle.isNullOrBlank()) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = if (!subtitle.isNullOrBlank()) 1 else 2
+                    )
+                } else {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())
+                    )
+                }
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             if (actionLabel != null && onAction != null) {
                 DsButton(text = actionLabel, onClick = onAction, kind = DsButtonKind.TEXT)

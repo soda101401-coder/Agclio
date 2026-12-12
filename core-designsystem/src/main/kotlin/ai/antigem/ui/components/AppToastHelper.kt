@@ -17,11 +17,13 @@ enum class ChatToastType {
 data class ChatToast(
     val id: Long = nextToastId(),
     val message: String,
+    val subtitle: String? = null,
     val type: ChatToastType = ChatToastType.INFO,
     val longDuration: Boolean = false,
     val actionLabel: String? = null,
     val onAction: (() -> Unit)? = null,
     val showDismiss: Boolean = false,
+    val showAppLogo: Boolean = false,
     val dedupeKey: String? = null
 )
 
@@ -68,7 +70,9 @@ object AppToastHelper {
         actionLabel: String? = null,
         onAction: (() -> Unit)? = null,
         showDismiss: Boolean = false,
-        dedupeKey: String? = null
+        dedupeKey: String? = null,
+        subtitle: String? = null,
+        showAppLogo: Boolean = false
     ) {
         val trimmed = message.trim()
         if (trimmed.isBlank()) return
@@ -76,11 +80,13 @@ object AppToastHelper {
         _toastFlow.tryEmit(
             ChatToast(
                 message = trimmed,
+                subtitle = subtitle?.trim()?.takeIf { it.isNotEmpty() },
                 type = resolvedType,
                 longDuration = longDuration || (actionLabel != null && onAction != null),
                 actionLabel = actionLabel?.takeIf { it.isNotBlank() },
                 onAction = onAction,
                 showDismiss = showDismiss,
+                showAppLogo = showAppLogo,
                 dedupeKey = dedupeKey
             )
         )

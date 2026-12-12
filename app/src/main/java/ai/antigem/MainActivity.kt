@@ -230,6 +230,74 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // In-app background Agent completion / approval notices when viewing another screen or chat.
+            LaunchedEffect(chatViewModel) {
+                ai.antigem.data.agent.ChatCompletionMonitor.events.collect { conv ->
+                    val viewingSameChat = activeMode == AppViewMode.CHAT &&
+                        chatViewModel.currentConversation.value?.id == conv.id
+                    if (!viewingSameChat) {
+                        val agentLabel = conv.acpProviderName?.takeIf { it.isNotBlank() }
+                            ?: conv.paseoProvider?.takeIf { it.isNotBlank() }
+                            ?: when (conv.agent) {
+                                ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude Code"
+                                ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
+                                ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
+                                ai.antigem.domain.model.AgentKind.DSH -> "DSH"
+                                ai.antigem.domain.model.AgentKind.AGY -> "AGY"
+                            }
+                        val failed = conv.runStatus.contains("FAIL", ignoreCase = true) ||
+                            conv.runStatus.contains("ERROR", ignoreCase = true)
+                        val title = if (failed) "$agentLabel 执行中断" else "$agentLabel 已完成"
+                        val convSubtitle = conv.title.trim().ifEmpty { conv.modelId.substringAfterLast(':') }
+                        ai.antigem.ui.components.AppToastHelper.showNotice(
+                            message = title,
+                            subtitle = convSubtitle.takeIf { it.isNotBlank() },
+                            type = if (failed) ai.antigem.ui.components.ChatToastType.ERROR else ai.antigem.ui.components.ChatToastType.SUCCESS,
+                            longDuration = true,
+                            actionLabel = if (failed) "排查" else "查看",
+                            showAppLogo = true,
+                            dedupeKey = "bg_agent_done:${conv.id}",
+                            onAction = {
+                                activeMode = AppViewMode.CHAT
+                                chatViewModel.selectConversation(conv.id)
+                            }
+                        )
+                    }
+                }
+            }
+
+            LaunchedEffect(chatViewModel) {
+                val notifiedAttention = mutableSetOf<String>()
+                ai.antigem.data.agent.ChatCompletionMonitor.liveRunStates.collect { states ->
+                    val currentKeys = HashSet<String>()
+                    states.values.forEach { snap ->
+                        if (snap.phase.needsAttention) {
+                            val key = "${snap.conversationId}:${snap.phase}"
+                            currentKeys += key
+                            val viewingSameChat = activeMode == AppViewMode.CHAT &&
+                                chatViewModel.currentConversation.value?.id == snap.conversationId
+                            if (!viewingSameChat && notifiedAttention.add(key)) {
+                                val agentLabel = snap.displayName.takeIf { it.isNotBlank() } ?: snap.agent.name
+                                ai.antigem.ui.components.AppToastHelper.showNotice(
+                                    message = "$agentLabel 等待确认",
+                                    subtitle = snap.label.takeIf { it.isNotBlank() },
+                                    type = ai.antigem.ui.components.ChatToastType.INFO,
+                                    longDuration = true,
+                                    actionLabel = "去处理",
+                                    showAppLogo = true,
+                                    dedupeKey = "bg_agent_attn:$key",
+                                    onAction = {
+                                        activeMode = AppViewMode.CHAT
+                                        chatViewModel.selectConversation(snap.conversationId)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    notifiedAttention.retainAll(currentKeys)
+                }
+            }
+
             var pendingUpdateInfo by remember { mutableStateOf<ai.antigem.data.updater.AppUpdateInfo?>(null) }
             val updateManager = remember { ai.antigem.data.updater.AppUpdateManager(this@MainActivity) }
 
