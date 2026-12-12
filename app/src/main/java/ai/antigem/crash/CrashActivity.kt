@@ -106,7 +106,17 @@ class CrashActivity : ComponentActivity() {
         // The error line (like "java.lang.OutOfMemoryError: …") is the first line after the header block.
         val errorLine = report.substringAfter("\n\n", report).lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
         setContent {
-            val dark = isSystemInDarkTheme()
+            val themeMode = remember {
+                runCatching {
+                    ai.antigem.data.preferences.AuthPreferences.getInstance(applicationContext).getThemeModeSync()
+                }.getOrDefault("SYSTEM")
+            }
+            val systemDark = isSystemInDarkTheme()
+            val dark = when (themeMode) {
+                "DARK" -> true
+                "LIGHT" -> false
+                else -> systemDark
+            }
             GeminiTheme(darkTheme = dark, groupedSystemBars = true) {
                 DsPageFrame {
                     CrashScreen(

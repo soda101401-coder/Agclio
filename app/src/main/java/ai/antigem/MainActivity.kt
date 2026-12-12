@@ -3,12 +3,16 @@ package ai.antigem
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.RuntimeEnvironments
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
@@ -17,9 +21,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusProperties
-import androidx.lifecycle.lifecycleScope
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.core.view.doOnPreDraw
+import androidx.core.view.drawToBitmap
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.theme.applyAgclioWindowEdgeToEdge
@@ -36,10 +45,9 @@ import ai.antigem.navigation.rememberAppPredictiveBackProgress
 import ai.antigem.navigation.toAppRoute
 import ai.antigem.navigation.toViewModeOrNull
 import ai.antigem.theme.AppMotion
-import ai.antigem.theme.LocalReducedMotion
-import androidx.compose.animation.AnimatedVisibility
+import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.rememberReducedMotion
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import ai.antigem.ui.ide.IdeScreen
 
 class MainActivity : ComponentActivity() {
@@ -130,24 +138,60 @@ class MainActivity : ComponentActivity() {
         if (!openChatRunIntent(intent)) handleIncomingFileIntent(intent)
         android.util.Log.i("MainActivity", "[AppStartupTiming] onCreateBeforeSetContentMs=${android.os.SystemClock.elapsedRealtime() - createStartMs}")
 
-        // Register the task-level fallback before Compose registers its screen handlers.
-        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                moveTaskToBack(true)
-            }
-        })
-
         setContent {
             val initialThemeMode = remember { appAuthPrefs.getThemeModeSync() }
-            val themeMode by appAuthPrefs.themeMode.collectAsState(initial = initialThemeMode)
+            val persistedThemeMode by appAuthPrefs.themeMode.collectAsState(initial = initialThemeMode)
+            val optimisticThemeMode = ThemeManager.optimisticThemeMode
+            LaunchedEffect(persistedThemeMode) {
+                if (ThemeManager.optimisticThemeMode == persistedThemeMode) {
+                    ThemeManager.setOptimisticThemeMode(null)
+                }
+            }
+            val themeMode = optimisticThemeMode ?: persistedThemeMode
             val isSystemDark = ai.antigem.theme.isSystemInDarkThemeRobust()
             val useDarkTheme = when (themeMode) {
                 "DARK" -> true
                 "LIGHT" -> false
                 else -> isSystemDark
             }
-            // the startup splash follows the app's own light / dark mode
-            LaunchedEffect(themeMode) { ai.antigem.theme.ThemeManager.syncSystemNightMode(themeMode) }
+            // The startup splash follows the app's own light / dark mode.
+            LaunchedEffect(themeMode) { ThemeManager.syncSystemNightMode(themeMode) }
+
+            val rootView = LocalView.current
+            val reducedMotion = rememberReducedMotion()
+            var displayedDarkTheme by remember { mutableStateOf(useDarkTheme) }
+            var themeSnapshot by remember { mutableStateOf<ImageBitmap?>(null) }
+            val themeSnapshotAlpha = remember { Animatable(0f) }
+
+            // Coordinated window-level snapshot crossfade when Light <-> Dark flips.
+            LaunchedEffect(useDarkTheme) {
+                if (useDarkTheme == displayedDarkTheme) return@LaunchedEffect
+                if (reducedMotion || !rootView.isLaidOut || rootView.width <= 0 || rootView.height <= 0) {
+                    themeSnapshot = null
+                    themeSnapshotAlpha.snapTo(0f)
+                    displayedDarkTheme = useDarkTheme
+                    return@LaunchedEffect
+                }
+                val captured = runCatching {
+                    rootView.drawToBitmap(Bitmap.Config.ARGB_8888).asImageBitmap()
+                }.getOrNull()
+                if (captured == null) {
+                    displayedDarkTheme = useDarkTheme
+                    return@LaunchedEffect
+                }
+                themeSnapshot = captured
+                themeSnapshotAlpha.snapTo(1f)
+                displayedDarkTheme = useDarkTheme
+                withFrameNanos { }
+                themeSnapshotAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = AppMotion.Durations.NORMAL,
+                        easing = AppMotion.Easings.Standard
+                    )
+                )
+                themeSnapshot = null
+            }
 
             val requestedMode by chatViewModel.requestedViewMode.collectAsState()
             val initialViewMode = remember {
@@ -208,9 +252,9 @@ class MainActivity : ComponentActivity() {
 
             val isInstalledState by remember(context) { RuntimeEnvironments.observeInstalled(context) }
                 .collectAsState(initial = RuntimeEnvironments.current(context).isInstalled)
-            var hasSkippedInstaller by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            var hasSkippedInstaller by rememberSaveable { mutableStateOf(false) }
 
-            var installerPresented by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            var installerPresented by rememberSaveable { mutableStateOf(false) }
             // Let an installer already on screen finish its success flow after readiness becomes true.
             val showFullScreenInstaller = (!isInstalledState || installerPresented) && !hasSkippedInstaller &&
                 !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
@@ -222,287 +266,301 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            GeminiTheme(
-                darkTheme = useDarkTheme,
-                terminalSystemBars = currentViewMode == AppViewMode.TERMINAL && !showFullScreenInstaller,
-                groupedSystemBars = showFullScreenInstaller || currentViewMode == AppViewMode.RUN
-            ) {
-                DsMaterialHost {
-                ai.antigem.ui.components.AppNotificationHost {
-                CompositionLocalProvider(ai.antigem.navigation.LocalAppNavigator provides appNavigator) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
+            Box(modifier = Modifier.fillMaxSize()) {
+                GeminiTheme(
+                    darkTheme = displayedDarkTheme,
+                    terminalSystemBars = currentViewMode == AppViewMode.TERMINAL && !showFullScreenInstaller,
+                    groupedSystemBars = showFullScreenInstaller || currentViewMode == AppViewMode.RUN
                 ) {
-                    if (showPermissionsDialog) {
-                        ai.antigem.ui.components.AppPermissionsDialog(
-                            onDismissOrCompleted = {
-                                permissionOnboarding.edit().putBoolean("permission_onboarding_completed", true).apply()
-                                showPermissionsDialog = false
-                            }
-                        )
-                    } else if (showFullScreenInstaller) {
-                        androidx.compose.runtime.SideEffect { installerPresented = true }
-                        BackHandler {
-                            installerPresented = false
-                            hasSkippedInstaller = true
-                        }
-                        ai.antigem.ui.settings.FullScreenLocalToolsInstaller(
-                            authPreferences = appAuthPrefs,
-                            onSkip = {
+                    DsMaterialHost {
+                    ai.antigem.ui.components.AppNotificationHost {
+                    CompositionLocalProvider(ai.antigem.navigation.LocalAppNavigator provides appNavigator) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        if (showPermissionsDialog) {
+                            ai.antigem.ui.components.AppPermissionsDialog(
+                                onDismissOrCompleted = {
+                                    permissionOnboarding.edit().putBoolean("permission_onboarding_completed", true).apply()
+                                    showPermissionsDialog = false
+                                }
+                            )
+                        } else if (showFullScreenInstaller) {
+                            SideEffect { installerPresented = true }
+                            BackHandler {
                                 installerPresented = false
                                 hasSkippedInstaller = true
-                            },
-                            onComplete = {
-                                installerPresented = false
-                                hasSkippedInstaller = true
-                                chatViewModel.paseoBackend.startOnAppLaunch()
-                                ai.antigem.data.local.LocalServerManager.onLocalEnvironmentReady(context)
                             }
-                        )
-                    } else {
-                        val backProgress = rememberAppPredictiveBackProgress(
-                            enabled = currentViewMode != AppViewMode.CHAT
-                        ) { goBack() }
-                        val isBackPreview = backProgress.isPreviewActive
-                        val backDestination = previousViewMode.takeIf { it != currentViewMode } ?: AppViewMode.CHAT
-                        val previewMode = backDestination.takeIf { isBackPreview }
+                            ai.antigem.ui.settings.FullScreenLocalToolsInstaller(
+                                authPreferences = appAuthPrefs,
+                                onSkip = {
+                                    installerPresented = false
+                                    hasSkippedInstaller = true
+                                },
+                                onComplete = {
+                                    installerPresented = false
+                                    hasSkippedInstaller = true
+                                    chatViewModel.paseoBackend.startOnAppLaunch()
+                                    ai.antigem.data.local.LocalServerManager.onLocalEnvironmentReady(context)
+                                }
+                            )
+                        } else {
+                            val backProgress = rememberAppPredictiveBackProgress(
+                                enabled = currentViewMode != AppViewMode.CHAT,
+                                holdOffscreenAfterCommit = true
+                            ) { goBack() }
+                            val isBackPreview = backProgress.isPreviewActive
+                            val backDestination = previousViewMode.takeIf { it != currentViewMode } ?: AppViewMode.CHAT
+                            val previewMode = backDestination.takeIf { isBackPreview }
 
-                        val terminalSessions by ai.antigem.data.local.LocalTerminalManager.sessions.collectAsState()
-                        var hasEverOpenedTerminal by remember { mutableStateOf(false) }
-                        if (currentViewMode == AppViewMode.TERMINAL) {
-                            hasEverOpenedTerminal = true
-                        }
-
-                        val focusCoordinator = remember { ai.antigem.ui.components.AppFocusCoordinator() }
-                        val density = androidx.compose.ui.platform.LocalDensity.current
-                        val imeInsets = androidx.compose.foundation.layout.WindowInsets.ime
-
-                        var previousModeForFocus by remember { mutableStateOf(currentViewMode) }
-
-                        LaunchedEffect(currentViewMode) {
-                            chatViewModel.setNativeTerminalOpen(currentViewMode == AppViewMode.TERMINAL)
-                            if (previousModeForFocus != currentViewMode) {
-                                val isKeyboardOpen = imeInsets.getBottom(density) > 0
-                                focusCoordinator.transition(previousModeForFocus, currentViewMode, isKeyboardOpen)
-                                previousModeForFocus = currentViewMode
+                            val terminalSessions by ai.antigem.data.local.LocalTerminalManager.sessions.collectAsState()
+                            var hasEverOpenedTerminal by remember { mutableStateOf(false) }
+                            if (currentViewMode == AppViewMode.TERMINAL) {
+                                hasEverOpenedTerminal = true
                             }
-                        }
 
-                        CompositionLocalProvider(
-                            ai.antigem.ui.components.LocalAppFocusCoordinator provides focusCoordinator
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                // Persistent Chat Screen (Never destroyed on toggle)
-                                val isChatVisible = currentViewMode == AppViewMode.CHAT
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .placeRouteContent(
-                                            visible = currentViewMode == AppViewMode.CHAT,
-                                            preview = previewMode == AppViewMode.CHAT,
-                                            keepMeasured = backDestination == AppViewMode.CHAT,
-                                            backProgress = backProgress
+                            val focusCoordinator = remember { ai.antigem.ui.components.AppFocusCoordinator() }
+                            val density = androidx.compose.ui.platform.LocalDensity.current
+                            val imeInsets = WindowInsets.ime
+
+                            var previousModeForFocus by remember { mutableStateOf(currentViewMode) }
+
+                            LaunchedEffect(currentViewMode) {
+                                chatViewModel.setNativeTerminalOpen(currentViewMode == AppViewMode.TERMINAL)
+                                if (previousModeForFocus != currentViewMode) {
+                                    val isKeyboardOpen = imeInsets.getBottom(density) > 0
+                                    focusCoordinator.transition(previousModeForFocus, currentViewMode, isKeyboardOpen)
+                                    previousModeForFocus = currentViewMode
+                                }
+                            }
+
+                            CompositionLocalProvider(
+                                ai.antigem.ui.components.LocalAppFocusCoordinator provides focusCoordinator
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    // Persistent Chat Screen (Never destroyed on toggle)
+                                    val isChatVisible = currentViewMode == AppViewMode.CHAT
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .placeRouteContent(
+                                                visible = currentViewMode == AppViewMode.CHAT,
+                                                preview = previewMode == AppViewMode.CHAT,
+                                                keepMeasured = backDestination == AppViewMode.CHAT,
+                                                backProgress = backProgress
+                                            )
+                                            .dsMaterialSource(currentViewMode == AppViewMode.CHAT)
+                                    ) {
+                                        ChatScreen(
+                                            viewModel = chatViewModel,
+                                            isVisible = isChatVisible,
+                                            isTopBarVisible = isChatVisible || previewMode == AppViewMode.CHAT,
+                                            onNavigateToIde = {
+                                                navigateToRoute(AppRoute.Ide)
+                                            },
+                                            onNavigateToTerminal = {
+                                                navigateToRoute(AppRoute.Terminal)
+                                            },
+                                            onNavigateToFiles = {
+                                                navigateToRoute(AppRoute.Files)
+                                            }
                                         )
-                                        .dsMaterialSource(currentViewMode == AppViewMode.CHAT)
-                                ) {
-                                    ChatScreen(
-                                        viewModel = chatViewModel,
-                                        isVisible = isChatVisible,
-                                        isTopBarVisible = isChatVisible || previewMode == AppViewMode.CHAT,
-                                        onNavigateToIde = {
-                                            navigateToRoute(AppRoute.Ide)
-                                        },
-                                        onNavigateToTerminal = {
-                                            navigateToRoute(AppRoute.Terminal)
-                                        },
-                                        onNavigateToFiles = {
-                                            navigateToRoute(AppRoute.Files)
+                                    }
+
+                                    // Persistent IDE Screen (Mounted on first visit; retains open tabs, daemon connection & state)
+                                    var hasEverOpenedIde by remember { mutableStateOf(false) }
+                                    val isIdeVisible = currentViewMode == AppViewMode.IDE
+                                    if (isIdeVisible) hasEverOpenedIde = true
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .placeRouteContent(
+                                                visible = currentViewMode == AppViewMode.IDE,
+                                                preview = previewMode == AppViewMode.IDE,
+                                                keepMeasured = backDestination == AppViewMode.IDE,
+                                                backProgress = backProgress
+                                            )
+                                            .dsMaterialSource(currentViewMode == AppViewMode.IDE)
+                                    ) {
+                                        if (hasEverOpenedIde) {
+                                            IdeScreen(
+                                                conversations = chatViewModel.conversations,
+                                                onProjectChanged = chatViewModel::onProjectChanged,
+                                                isVisible = currentViewMode == AppViewMode.IDE,
+                                                onNavigateToChat = {
+                                                    navigateToRoute(AppRoute.Chat)
+                                                },
+                                            )
                                         }
-                                    )
-                                }
-
-                                // Persistent IDE Screen (Mounted on first visit; retains open tabs, daemon connection & state)
-                                var hasEverOpenedIde by remember { mutableStateOf(false) }
-                                val isIdeVisible = currentViewMode == AppViewMode.IDE
-                                if (isIdeVisible) hasEverOpenedIde = true
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .placeRouteContent(
-                                            visible = currentViewMode == AppViewMode.IDE,
-                                            preview = previewMode == AppViewMode.IDE,
-                                            keepMeasured = backDestination == AppViewMode.IDE,
-                                            backProgress = backProgress
-                                        )
-                                        .dsMaterialSource(currentViewMode == AppViewMode.IDE)
-                                ) {
-                                    if (hasEverOpenedIde) {
-                                        IdeScreen(
-                                            conversations = chatViewModel.conversations,
-                                            onProjectChanged = chatViewModel::onProjectChanged,
-                                            isVisible = currentViewMode == AppViewMode.IDE,
-                                            onNavigateToChat = {
-                                                navigateToRoute(AppRoute.Chat)
-                                            },
-                                        )
                                     }
-                                }
 
-                                // Persistent Terminal Screen (Retains terminal tmux sessions & state)
-                                val isTerminalVisible = currentViewMode == AppViewMode.TERMINAL
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .placeRouteContent(
-                                            visible = currentViewMode == AppViewMode.TERMINAL,
-                                            preview = previewMode == AppViewMode.TERMINAL,
-                                            keepMeasured = backDestination == AppViewMode.TERMINAL,
-                                            backProgress = backProgress
-                                        )
-                                        .dsMaterialSource(currentViewMode == AppViewMode.TERMINAL)
-                                ) {
-                                    if (isTerminalVisible || previewMode == AppViewMode.TERMINAL || (hasEverOpenedTerminal && (terminalSessions.isNotEmpty() || backDestination == AppViewMode.TERMINAL))) {
-                                        ai.antigem.ui.components.LocalTerminalContent(
-                                            isVisible = isTerminalVisible,
-                                            onClose = {
-                                                if (activeMode == AppViewMode.TERMINAL) goBack()
-                                            }
-                                        )
+                                    // Persistent Terminal Screen (Retains terminal tmux sessions & state)
+                                    val isTerminalVisible = currentViewMode == AppViewMode.TERMINAL
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .placeRouteContent(
+                                                visible = currentViewMode == AppViewMode.TERMINAL,
+                                                preview = previewMode == AppViewMode.TERMINAL,
+                                                keepMeasured = backDestination == AppViewMode.TERMINAL,
+                                                backProgress = backProgress
+                                            )
+                                            .dsMaterialSource(currentViewMode == AppViewMode.TERMINAL)
+                                    ) {
+                                        if (isTerminalVisible || previewMode == AppViewMode.TERMINAL || (hasEverOpenedTerminal && (terminalSessions.isNotEmpty() || backDestination == AppViewMode.TERMINAL))) {
+                                            ai.antigem.ui.components.LocalTerminalContent(
+                                                isVisible = isTerminalVisible,
+                                                onClose = {
+                                                    if (activeMode == AppViewMode.TERMINAL) goBack()
+                                                }
+                                            )
+                                        }
                                     }
-                                }
 
-                                // Persistent Files Screen (file explorer: folder, history and clipboard survive switching away)
-                                var hasEverOpenedFiles by remember { mutableStateOf(false) }
-                                val isFilesVisible = currentViewMode == AppViewMode.FILES
-                                if (isFilesVisible) hasEverOpenedFiles = true
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .placeRouteContent(
-                                            visible = currentViewMode == AppViewMode.FILES,
-                                            preview = previewMode == AppViewMode.FILES,
-                                            keepMeasured = backDestination == AppViewMode.FILES,
-                                            backProgress = backProgress
-                                        )
-                                        .dsMaterialSource(currentViewMode == AppViewMode.FILES)
-                                ) {
-                                    if (hasEverOpenedFiles) {
-                                        ai.antigem.ui.files.FileExplorer(
-                                            stateKey = "screen",
-                                            // server / PC: a "This phone" tab too, to copy and move files between them
-                                            allowPhoneTab = true,
-                                            isVisible = currentViewMode == AppViewMode.FILES,
-                                            onClose = {
-                                                goBack()
-                                            },
-                                            onOpenedInIde = {
-                                                navigateToRoute(AppRoute.Ide)
-                                            },
-                                            onOpenFolderInIde = { folder ->
-                                                ai.antigem.data.files.IdeFileLauncher.openFolderAsProject(folder)
-                                                chatViewModel.onProjectChanged(folder)
-                                                navigateToRoute(AppRoute.Ide)
-                                            },
-                                            onProjectCreated = { proj ->
-                                                ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(proj)
-                                                chatViewModel.onProjectChanged(proj.path)
-                                                navigateToRoute(AppRoute.Ide)
-                                            }
-                                        )
+                                    // Persistent Files Screen (file explorer: folder, history and clipboard survive switching away)
+                                    var hasEverOpenedFiles by remember { mutableStateOf(false) }
+                                    val isFilesVisible = currentViewMode == AppViewMode.FILES
+                                    if (isFilesVisible) hasEverOpenedFiles = true
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .placeRouteContent(
+                                                visible = currentViewMode == AppViewMode.FILES,
+                                                preview = previewMode == AppViewMode.FILES,
+                                                keepMeasured = backDestination == AppViewMode.FILES,
+                                                backProgress = backProgress
+                                            )
+                                            .dsMaterialSource(currentViewMode == AppViewMode.FILES)
+                                    ) {
+                                        if (hasEverOpenedFiles) {
+                                            ai.antigem.ui.files.FileExplorer(
+                                                stateKey = "screen",
+                                                // server / PC: a "This phone" tab too, to copy and move files between them
+                                                allowPhoneTab = true,
+                                                isVisible = currentViewMode == AppViewMode.FILES,
+                                                onClose = {
+                                                    goBack()
+                                                },
+                                                onOpenedInIde = {
+                                                    navigateToRoute(AppRoute.Ide)
+                                                },
+                                                onOpenFolderInIde = { folder ->
+                                                    ai.antigem.data.files.IdeFileLauncher.openFolderAsProject(folder)
+                                                    chatViewModel.onProjectChanged(folder)
+                                                    navigateToRoute(AppRoute.Ide)
+                                                },
+                                                onProjectCreated = { proj ->
+                                                    ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(proj)
+                                                    chatViewModel.onProjectChanged(proj.path)
+                                                    navigateToRoute(AppRoute.Ide)
+                                                }
+                                            )
+                                        }
                                     }
-                                }
 
-                                // Persistent Run Screen (a folder's commands and their live output; runs keep going on other screens)
-                                var hasEverOpenedRun by remember { mutableStateOf(false) }
-                                if (currentViewMode == AppViewMode.RUN) hasEverOpenedRun = true
-                                LaunchedEffect(currentViewMode) {
-                                    ai.antigem.data.run.RunPanel.setVisible(currentViewMode == AppViewMode.RUN)
-                                }
-                                // the chat header's Run icon, the IDE's "Open Run panel" and the bubble ask for it
-                                LaunchedEffect(Unit) {
-                                    ai.antigem.data.run.RunPanel.openRequests.collect {
-                                        navigateToRoute(AppRoute.Run)
+                                    // Persistent Run Screen (a folder's commands and their live output; runs keep going on other screens)
+                                    var hasEverOpenedRun by remember { mutableStateOf(false) }
+                                    if (currentViewMode == AppViewMode.RUN) hasEverOpenedRun = true
+                                    LaunchedEffect(currentViewMode) {
+                                        ai.antigem.data.run.RunPanel.setVisible(currentViewMode == AppViewMode.RUN)
                                     }
-                                }
-                                val isRunVisible = currentViewMode == AppViewMode.RUN
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .placeRouteContent(
-                                            visible = currentViewMode == AppViewMode.RUN,
-                                            preview = previewMode == AppViewMode.RUN,
-                                            keepMeasured = backDestination == AppViewMode.RUN,
-                                            backProgress = backProgress
-                                        )
-                                        .dsMaterialSource(currentViewMode == AppViewMode.RUN)
-                                ) {
-                                    if (hasEverOpenedRun) {
-                                        ai.antigem.ui.run.RunScreen(
-                                            isVisible = currentViewMode == AppViewMode.RUN,
-                                            onClose = {
-                                                goBack()
-                                            },
-                                            onSendToChat = {
-                                                navigateToRoute(AppRoute.Chat)
-                                            }
-                                        )
+                                    // the chat header's Run icon, the IDE's "Open Run panel" and the bubble ask for it
+                                    LaunchedEffect(Unit) {
+                                        ai.antigem.data.run.RunPanel.openRequests.collect {
+                                            navigateToRoute(AppRoute.Run)
+                                        }
                                     }
-                                }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .placeRouteContent(
+                                                visible = currentViewMode == AppViewMode.RUN,
+                                                preview = previewMode == AppViewMode.RUN,
+                                                keepMeasured = backDestination == AppViewMode.RUN,
+                                                backProgress = backProgress
+                                            )
+                                            .dsMaterialSource(currentViewMode == AppViewMode.RUN)
+                                    ) {
+                                        if (hasEverOpenedRun) {
+                                            ai.antigem.ui.run.RunScreen(
+                                                isVisible = currentViewMode == AppViewMode.RUN,
+                                                onClose = {
+                                                    goBack()
+                                                },
+                                                onSendToChat = {
+                                                    navigateToRoute(AppRoute.Chat)
+                                                }
+                                            )
+                                        }
+                                    }
 
-                                // Commands running: the screen stays on, and on other screens a bubble shows them (tap → Run)
-                                ai.antigem.ui.run.RunBubbleHost(isRunScreen = currentViewMode == AppViewMode.RUN)
+                                    // Commands running: the screen stays on, and on other screens a bubble shows them (tap → Run)
+                                    ai.antigem.ui.run.RunBubbleHost(isRunScreen = currentViewMode == AppViewMode.RUN)
 
-                                // the built-in video player, full screen (from chat videos, tapped paths and Files)
-                                ai.antigem.ui.components.FullscreenVideoHost()
+                                    // the built-in video player, full screen (from chat videos, tapped paths and Files)
+                                    ai.antigem.ui.components.FullscreenVideoHost()
 
-                                // Files shared or opened from other apps: ask what to do (open in the editor, save to a folder)
-                                val incomingFiles by ai.antigem.data.files.IncomingShare.pending.collectAsState()
-                                val shareScope = rememberCoroutineScope()
-                                incomingFiles?.let { items ->
-                                    ai.antigem.ui.files.IncomingShareDialog(
-                                        items = items,
-                                        onOpenInEditor = { item -> openIncomingInEditor(item) },
-                                        onPreviewMarkdown = { item -> item.uri?.let { chatViewModel.loadMarkdownFromUri(context, it) } },
-                                        onOpenSavedInIde = { path, name, size ->
-                                            shareScope.launch {
-                                                when (val r = ai.antigem.data.files.IdeFileLauncher.open(path, name, size)) {
-                                                    is ai.antigem.data.files.IdeFileLauncher.Outcome.Opened -> {
-                                                        navigateToRoute(AppRoute.Ide)
-                                                    }
-                                                    is ai.antigem.data.files.IdeFileLauncher.Outcome.Failed ->
-                                                        ai.antigem.ui.components.AppToastHelper.showToast(r.message, ai.antigem.ui.components.ChatToastType.ERROR)
-                                                    is ai.antigem.data.files.IdeFileLauncher.Outcome.NeedsConfirm -> {
-                                                        ai.antigem.data.files.ExplorerNav.open("screen", path.substringBeforeLast('/'))
-                                                        navigateToRoute(AppRoute.Files)
+                                    // Files shared or opened from other apps: ask what to do (open in the editor, save to a folder)
+                                    val incomingFiles by ai.antigem.data.files.IncomingShare.pending.collectAsState()
+                                    val shareScope = rememberCoroutineScope()
+                                    incomingFiles?.let { items ->
+                                        ai.antigem.ui.files.IncomingShareDialog(
+                                            items = items,
+                                            onOpenInEditor = { item -> openIncomingInEditor(item) },
+                                            onPreviewMarkdown = { item -> item.uri?.let { chatViewModel.loadMarkdownFromUri(context, it) } },
+                                            onOpenSavedInIde = { path, name, size ->
+                                                shareScope.launch {
+                                                    when (val r = ai.antigem.data.files.IdeFileLauncher.open(path, name, size)) {
+                                                        is ai.antigem.data.files.IdeFileLauncher.Outcome.Opened -> {
+                                                            navigateToRoute(AppRoute.Ide)
+                                                        }
+                                                        is ai.antigem.data.files.IdeFileLauncher.Outcome.Failed ->
+                                                            ai.antigem.ui.components.AppToastHelper.showToast(r.message, ai.antigem.ui.components.ChatToastType.ERROR)
+                                                        is ai.antigem.data.files.IdeFileLauncher.Outcome.NeedsConfirm -> {
+                                                            ai.antigem.data.files.ExplorerNav.open("screen", path.substringBeforeLast('/'))
+                                                            navigateToRoute(AppRoute.Files)
+                                                        }
                                                     }
                                                 }
-                                            }
-                                        },
-                                        onShowInFiles = { folder ->
-                                            ai.antigem.data.files.ExplorerNav.open("screen", folder)
-                                            navigateToRoute(AppRoute.Files)
-                                        },
-                                        onDismiss = { ai.antigem.data.files.IncomingShare.clear() }
-                                    )
-                                }
+                                            },
+                                            onShowInFiles = { folder ->
+                                                ai.antigem.data.files.ExplorerNav.open("screen", folder)
+                                                navigateToRoute(AppRoute.Files)
+                                            },
+                                            onDismiss = { ai.antigem.data.files.IncomingShare.clear() }
+                                        )
+                                    }
 
-                                // Floating Video Player Overlay for active background/in-app playback controls
-                                ai.antigem.ui.components.FloatingVideoPlayerOverlay()
+                                    // Floating Video Player Overlay for active background/in-app playback controls
+                                    ai.antigem.ui.components.FloatingVideoPlayerOverlay()
 
-                                // Centralized In-App Update Dialog
-                                pendingUpdateInfo?.let { updateInfo ->
-                                    ai.antigem.ui.updater.AppUpdateDialog(
-                                        updateInfo = updateInfo,
-                                        onDismiss = { pendingUpdateInfo = null }
-                                    )
+                                    // Centralized In-App Update Dialog
+                                    pendingUpdateInfo?.let { updateInfo ->
+                                        ai.antigem.ui.updater.AppUpdateDialog(
+                                            updateInfo = updateInfo,
+                                            onDismiss = { pendingUpdateInfo = null }
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+                    }
+                    }
+                    }
                 }
-                }
-                }
+
+                val overlay = themeSnapshot
+                if (overlay != null) {
+                    Image(
+                        bitmap = overlay,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = themeSnapshotAlpha.value }
+                    )
                 }
             }
         }

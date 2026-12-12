@@ -1,7 +1,8 @@
 package ai.antigem
 
-import ai.antigem.navigation.appPredictiveBackForeground
 import ai.antigem.navigation.AppPredictiveBackState
+import ai.antigem.navigation.appPredictiveBackBackground
+import ai.antigem.navigation.appPredictiveBackForeground
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.zIndex
@@ -16,7 +17,13 @@ internal fun Modifier.placeRouteContent(
     backProgress: AppPredictiveBackState
 ): Modifier = this
     .zIndex(if (preview && !visible) -1f else 0f)
-    .then(if (visible) Modifier.appPredictiveBackForeground(backProgress) else Modifier)
+    .then(
+        when {
+            visible -> Modifier.appPredictiveBackForeground(backProgress)
+            preview -> Modifier.appPredictiveBackBackground(backProgress)
+            else -> Modifier
+        }
+    )
     .layout { measurable, constraints ->
         // The route host is full-screen. Keep hidden content composed but do not
         // measure its subtree when the outer size is already known.

@@ -20,7 +20,7 @@ import androidx.compose.ui.platform.LocalView
 
 /**
  * Physical window corners, not component radii. Keep absolute left/right positions in RTL.
- * The platform returns null for a corner that does not intersect the current window.
+ * Falls back to [AgclioDesign.radii.sheet] (28.dp) when hardware rounded corners are 0 or null.
  */
 private data class WindowPageShape(val view: View, val shape: Shape)
 private val LocalDevicePageShape = compositionLocalOf<WindowPageShape?> { null }
@@ -47,14 +47,20 @@ private fun observeDevicePageShape(): Shape {
     val fallback = remember(fallbackRadius) { AbsoluteRoundedCornerShape(fallbackRadius) }
 
     fun readShape(insets: WindowInsets): Shape {
-        fun radius(position: Int) = CornerSize(
-            (insets.getRoundedCorner(position)?.radius ?: 0).toFloat()
-        )
+        val topLeftPx = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
+        val topRightPx = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius ?: 0
+        val bottomRightPx = insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0
+        val bottomLeftPx = insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0
+        if (topLeftPx <= 0 && topRightPx <= 0 && bottomRightPx <= 0 && bottomLeftPx <= 0) {
+            return fallback
+        }
+        fun cornerSize(px: Int): CornerSize =
+            if (px > 0) CornerSize(px.toFloat()) else CornerSize(fallbackRadius)
         return AbsoluteRoundedCornerShape(
-            topLeft = radius(RoundedCorner.POSITION_TOP_LEFT),
-            topRight = radius(RoundedCorner.POSITION_TOP_RIGHT),
-            bottomRight = radius(RoundedCorner.POSITION_BOTTOM_RIGHT),
-            bottomLeft = radius(RoundedCorner.POSITION_BOTTOM_LEFT)
+            topLeft = cornerSize(topLeftPx),
+            topRight = cornerSize(topRightPx),
+            bottomRight = cornerSize(bottomRightPx),
+            bottomLeft = cornerSize(bottomLeftPx)
         )
     }
 

@@ -1,17 +1,20 @@
 package ai.antigem.navigation
 
 import ai.antigem.theme.AppMotion
-import androidx.activity.BackEventCompat
+import ai.antigem.theme.BackTransitionStylePrefs
 import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.rememberDevicePageShape
+import androidx.activity.BackEventCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
 
@@ -27,9 +30,9 @@ fun <T : Any> AppPageNavDisplay(
     modifier: Modifier = Modifier,
     content: @Composable (T) -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    androidx.compose.runtime.LaunchedEffect(context) { ai.antigem.theme.BackTransitionStylePrefs.ensureInit(context) }
-    val backStyle by ai.antigem.theme.BackTransitionStylePrefs.style.collectAsState()
+    val context = LocalContext.current
+    LaunchedEffect(context) { BackTransitionStylePrefs.ensureInit(context) }
+    val backStyle by BackTransitionStylePrefs.style.collectAsState()
     val reducedMotion = LocalReducedMotion.current
     val latestContent by rememberUpdatedState(content)
     val pageShape = rememberDevicePageShape()
@@ -48,7 +51,7 @@ fun <T : Any> AppPageNavDisplay(
         },
         entryProvider = { route ->
             NavEntry(route) {
-                // Clip each destination before NavDisplay applies its scale transition.
+                // Clip each destination to device/sheet corners before NavDisplay applies its scale transition.
                 Box(Modifier.fillMaxSize().clip(pageShape), propagateMinConstraints = true) { latestContent(route) }
             }
         }

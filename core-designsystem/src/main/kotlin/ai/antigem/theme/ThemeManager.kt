@@ -3,6 +3,8 @@ package ai.antigem.theme
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.material3.ColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -38,6 +40,12 @@ enum class CapsuleSelectorStyle {
     SOFT_MIST
 }
 
+/**
+ * Scoped theme colors provided by [GeminiTheme] and [DarkWorkspaceTheme], defaulting to [ThemeManager.colors].
+ * Ensures fixed-dark subtrees ([DarkWorkspaceTheme]) never leak light-mode colors.
+ */
+val LocalThemeColors = compositionLocalOf<ThemeColors> { ThemeManager.colors }
+
 object ThemeManager {
     private var prefs: SharedPreferences? = null
     private var appContext: Context? = null
@@ -53,8 +61,11 @@ object ThemeManager {
         private set
     var darkId by mutableStateOf(BuiltInThemes.DARK_DEFAULT)
         private set
-    /** Whether the screen shows the dark side right now (set by GeminiTheme). */
+    /** Whether the screen shows the dark side right now (synced by GeminiTheme in LaunchedEffect). */
     var isDark by mutableStateOf(false)
+        private set
+    /** Optimistic in-memory theme mode override so selector pill and root theme start on the same frame. */
+    var optimisticThemeMode by mutableStateOf<String?>(null)
         private set
 
     var frostedGlassEnabled by mutableStateOf(false)
@@ -67,6 +78,10 @@ object ThemeManager {
         private set
     var capsuleSelectorStyle by mutableStateOf(CapsuleSelectorStyle.MONOCHROME)
         private set
+
+    fun setOptimisticThemeMode(mode: String?) {
+        optimisticThemeMode = mode
+    }
 
     fun updateCapsuleSelectorStyle(style: CapsuleSelectorStyle) {
         if (capsuleSelectorStyle != style) {
@@ -185,6 +200,8 @@ object ThemeManager {
 
     fun schemeOf(theme: AppTheme): ColorScheme = resolve(theme).scheme
 
+    fun colorsOf(theme: AppTheme): ThemeColors = resolve(theme).colors
+
     /** Every token of [theme] as ARGB (Material slots it leaves to Material's defaults included). */
     fun resolvedColors(theme: AppTheme): Map<String, Long> {
         val r = resolve(theme)
@@ -238,11 +255,14 @@ object ThemeManager {
 
     // ---------------------------------------------------------------- changing
 
-    /** Called by GeminiTheme with the side the app shows. */
+    /** Called by GeminiTheme inside LaunchedEffect(darkTheme) with the side the app shows. */
     fun setEffectiveDark(dark: Boolean) {
         if (isDark != dark) {
             isDark = dark
-            prefs?.edit()?.putString("last_dark", if (dark) "1" else "0")?.apply()
+        }
+        val persisted = if (dark) "1" else "0"
+        if (prefs?.getString("last_dark", null) != persisted) {
+            prefs?.edit()?.putString("last_dark", persisted)?.apply()
         }
     }
 
@@ -263,6 +283,12 @@ object ThemeManager {
 
     /** The app's theme mode: "SYSTEM", "LIGHT" or "DARK" (the same setting as Settings → Themes). */
     fun setMode(mode: String) {
+        optimisticThemeMode = mode
+        if (mode == "DARK") {
+            isDark = true
+        } else if (mode == "LIGHT") {
+            isDark = false
+        }
         val ctx = appContext ?: return
         io.launch { runCatching { ai.antigem.data.preferences.AuthPreferences.getInstance(ctx).saveThemeMode(mode) } }
     }
@@ -285,7 +311,9 @@ object ThemeManager {
         }
     }
 
-    fun mode(): String = appContext?.let { runCatching { ai.antigem.data.preferences.AuthPreferences.getInstance(it).getThemeModeSync() }.getOrNull() } ?: "DARK"
+    fun mode(): String = optimisticThemeMode
+        ?: appContext?.let { runCatching { ai.antigem.data.preferences.AuthPreferences.getInstance(it).getThemeModeSync() }.getOrNull() }
+        ?: "DARK"
 
     /** Adds or replaces a custom theme. */
     fun saveCustom(theme: AppTheme): AppTheme {
@@ -410,10 +438,14 @@ class ThemeColors(scheme: ColorScheme, map: Map<String, Long>) {
 }
 
 /**
- * The colors of the theme on screen, by role. Use these instead of fixed colors: they follow every theme change.
- * (Reading them during composition or drawing subscribes to changes, like any Compose state.)
+ * The colors of the theme on screen, by role. Use [LocalThemeColors] (or [AppColors.current]) inside
+ * composables so scoped themes like [DarkWorkspaceTheme] never leak light colors; the non-composable
+ * properties remain backed by [ThemeManager.colors] for shared non-composable helpers and tests.
  */
 object AppColors {
+    val current: ThemeColors
+        @Composable get() = LocalThemeColors.current
+
     val primary: Color get() = ThemeManager.colors.primary
     val secondary: Color get() = ThemeManager.colors.secondary
     val tertiary: Color get() = ThemeManager.colors.tertiary

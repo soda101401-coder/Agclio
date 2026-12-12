@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeProgressive
-import dev.chrisbanes.haze.HazeSourceRetention
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
@@ -29,6 +28,11 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
 private val LocalMaterialBackdrop = compositionLocalOf<HazeState?> { null }
+
+/** Minimum tint opacity so underlying chat text is always cleanly frosted/obscured. */
+private const val MIN_FROSTED_TINT_ALPHA = 0.78f
+private const val MIN_LIQUID_GLASS_TINT_ALPHA = 0.74f
+private const val MIN_FALLBACK_SURFACE_ALPHA = 0.88f
 
 /** One capture coordinator per app host. Standard mode installs no capture or effect modifiers. */
 @Composable
@@ -53,14 +57,22 @@ fun dsMaterialHasBackdrop(): Boolean =
 fun dsMaterialCardColor(base: Color): Color =
     base.copy(alpha = base.alpha * (1f - ThemeManager.cardTransparency / 100f))
 
-/** Call on an overlay outside the captured layout, not on the text or its background source. */
+/**
+ * Call on an overlay outside the captured layout, not on the text or its background source.
+ * Always guarantees a readable translucent/frosted surface tint even if the Haze capture source
+ * is unavailable or skipped (e.g. inside a source subtree), so underlying text never bleeds through.
+ */
 @Composable
 fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color): Modifier {
     val state = LocalMaterialBackdrop.current
-    if (!ThemeManager.frostedGlassEnabled || state == null) return this
+    val rawTintAlpha = dsMaterialCardColor(base).alpha
+    val fallbackAlpha = rawTintAlpha.coerceIn(MIN_FALLBACK_SURFACE_ALPHA, 0.96f)
+    if (!ThemeManager.frostedGlassEnabled || state == null) {
+        return clip(shape).background(base.copy(alpha = fallbackAlpha))
+    }
     val radius = ThemeManager.glassBlurRadius.dp
-    val tintAlpha = dsMaterialCardColor(base).alpha
     if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS) {
+        val tintAlpha = rawTintAlpha.coerceIn(MIN_LIQUID_GLASS_TINT_ALPHA, 0.94f)
         val glassShape = (shape as? RoundedCornerShape) ?: RoundedCornerShape(16.dp)
         val glassStyle = remember(base, radius, tintAlpha, glassShape) {
             GlassStyle.regular.then {
@@ -74,30 +86,29 @@ fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color): Modifier {
                 shape(glassShape)
             }
         }
-        return clip(shape).hazeGlass(
-            input = HazeInput.Sources(
-                state = state,
-                retention = HazeSourceRetention.ClearWhenUnavailable
-            ),
-            style = glassStyle
-        )
+        return clip(shape)
+            .background(base.copy(alpha = fallbackAlpha))
+            .hazeGlass(
+                input = HazeInput.Sources(state = state),
+                style = glassStyle
+            )
     }
-    val style = remember(base, radius, tintAlpha) {
+    val tintAlpha = rawTintAlpha.coerceIn(MIN_FROSTED_TINT_ALPHA, 0.96f)
+    val style = remember(base, radius, tintAlpha, fallbackAlpha) {
         HazeBlurStyle {
             backgroundColor(base.copy(alpha = 1f))
             colorEffects(listOf(HazeColorEffect.tint(base.copy(alpha = tintAlpha))))
             blurRadius(radius)
             noiseFactor(0f)
-            fallbackColorEffect(HazeColorEffect.tint(base.copy(alpha = 1f)))
+            fallbackColorEffect(HazeColorEffect.tint(base.copy(alpha = fallbackAlpha)))
         }
     }
-    return clip(shape).hazeBlur(
-        input = HazeInput.Sources(
-            state = state,
-            retention = HazeSourceRetention.ClearWhenUnavailable
-        ),
-        style = style
-    )
+    return clip(shape)
+        .background(base.copy(alpha = fallbackAlpha))
+        .hazeBlur(
+            input = HazeInput.Sources(state = state),
+            style = style
+        )
 }
 
 enum class DsEdge { Top, Bottom }
@@ -150,7 +161,7 @@ fun Modifier.dsEdgeMaterial(
     }
     if (!glass || state == null) return background(fade)
     val radius = ThemeManager.glassBlurRadius.dp
-    val tintAlpha = dsMaterialCardColor(base).alpha
+    val tintAlpha = dsMaterialCardColor(base).alpha.coerceIn(MIN_FROSTED_TINT_ALPHA, 0.96f)
     val useProgressive = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
     val maskBrush = remember(edge, clampedSolid) {
         when (edge) {
@@ -202,8 +213,8 @@ fun Modifier.dsEdgeMaterial(
             fallbackColorEffect(HazeColorEffect.tint(base.copy(alpha = 1f)))
         }
     }
-    return hazeBlur(
-        input = HazeInput.Sources(state = state, retention = HazeSourceRetention.ClearWhenUnavailable),
+    return background(fade).hazeBlur(
+        input = HazeInput.Sources(state = state),
         style = style
     )
 }

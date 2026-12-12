@@ -1,0 +1,273 @@
+package ai.antigem.ui.designsystem
+
+import ai.antigem.theme.AppMotion
+import ai.antigem.theme.LocalReducedMotion
+import android.view.View
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
+import android.window.OnBackInvokedDispatcher
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/**
+ * Predictive Back visual presets for full-screen overlays, sheets, and dialogs.
+ */
+enum class DsPredictiveBackPreset {
+    BOTTOM_TUCK,
+    M3_DETACH_CARD,
+    IOS_PARALLAX
+}
+
+/**
+ * Single Source of Truth (SSOT) for Predictive Back overlay motion across Agclio.
+ *
+ * Animates directly in visual-progress space (`AppMotion.predictiveBackProgress(raw)`) so
+ * gesture cancellation springs smoothly without curve-slope slam, re-grabbing mid-cancel never
+ * teleports, and committed dismissals hold offscreen until the host tears down the overlay.
+ */
+@Composable
+fun DsPredictiveBackOverlay(
+    enabled: Boolean = true,
+    preset: DsPredictiveBackPreset = DsPredictiveBackPreset.BOTTOM_TUCK,
+    scrimMaxAlpha: Float = 0.28f,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val reducedMotion by rememberUpdatedState(LocalReducedMotion.current)
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    val latestEnabled by rememberUpdatedState(enabled)
+
+    val visualProgress = remember { Animatable(0f) }
+    val commitProgress = remember { Animatable(0f) }
+    var swipeDirection by remember { mutableFloatStateOf(1f) }
+    var heldOffscreen by remember { mutableStateOf(false) }
+
+    val animJob = remember { arrayOfNulls<Job>(1) }
+    val gestureToken = remember { longArrayOf(0L) }
+
+    LaunchedEffect(enabled, reducedMotion) {
+        if (enabled) {
+            if (heldOffscreen) {
+                heldOffscreen = false
+                visualProgress.snapTo(0f)
+                commitProgress.snapTo(0f)
+            }
+        } else if (!heldOffscreen) {
+            gestureToken[0]++
+            animJob[0]?.cancel()
+            animJob[0] = null
+            visualProgress.snapTo(0f)
+            commitProgress.snapTo(0f)
+        }
+    }
+
+    DisposableEffect(view, enabled) {
+        if (!enabled) {
+            onDispose { }
+        } else {
+            val callback = object : OnBackAnimationCallback {
+                override fun onBackStarted(backEvent: BackEvent) {
+                    if (!latestEnabled || heldOffscreen) return
+                    gestureToken[0]++
+                    animJob[0]?.cancel()
+                    animJob[0] = null
+                    swipeDirection = if (backEvent.swipeEdge == BackEvent.EDGE_RIGHT) -1f else 1f
+                    if (!reducedMotion) {
+                        val eased = AppMotion.predictiveBackProgress(backEvent.progress.coerceIn(0f, 1f))
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            commitProgress.snapTo(0f)
+                            if (visualProgress.value <= 0.001f || eased > visualProgress.value) {
+                                visualProgress.snapTo(eased)
+                            }
+                        }
+                    }
+                }
+
+                override fun onBackProgressed(backEvent: BackEvent) {
+                    if (!latestEnabled || heldOffscreen || reducedMotion) return
+                    swipeDirection = if (backEvent.swipeEdge == BackEvent.EDGE_RIGHT) -1f else 1f
+                    val eased = AppMotion.predictiveBackProgress(backEvent.progress.coerceIn(0f, 1f))
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        visualProgress.snapTo(eased)
+                    }
+                }
+
+                override fun onBackCancelled() {
+                    if (!latestEnabled || heldOffscreen) return
+                    val token = ++gestureToken[0]
+                    animJob[0]?.cancel()
+                    animJob[0] = scope.launch {
+                        if (reducedMotion) {
+                            visualProgress.snapTo(0f)
+                            commitProgress.snapTo(0f)
+                        } else {
+                            // Spring directly in visual-progress space: zero curve-slope slam.
+                            visualProgress.animateTo(
+                                targetValue = 0f,
+                                animationSpec = spring(dampingRatio = 0.92f, stiffness = 620f)
+                            )
+                            if (gestureToken[0] == token) {
+                                commitProgress.snapTo(0f)
+                            }
+                        }
+                    }
+                }
+
+                override fun onBackInvoked() {
+                    if (!latestEnabled || heldOffscreen) return
+                    val token = ++gestureToken[0]
+                    animJob[0]?.cancel()
+                    animJob[0] = scope.launch {
+                        if (reducedMotion) {
+                            heldOffscreen = true
+                            latestOnDismiss()
+                        } else {
+                            commitProgress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(
+                                    durationMillis = AppMotion.Durations.FAST,
+                                    easing = AppMotion.Easings.EmphasizedAccelerate
+                                )
+                            )
+                            if (gestureToken[0] == token) {
+                                heldOffscreen = true
+                                latestOnDismiss()
+                            }
+                        }
+                    }
+                }
+            }
+
+            var registeredDispatcher: OnBackInvokedDispatcher? = null
+            fun registerIfPossible() {
+                if (registeredDispatcher != null) return
+                val dispatcher = view.findOnBackInvokedDispatcher() ?: return
+                dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+                registeredDispatcher = dispatcher
+            }
+            fun unregister() {
+                registeredDispatcher?.unregisterOnBackInvokedCallback(callback)
+                registeredDispatcher = null
+            }
+
+            val attachListener = object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    registerIfPossible()
+                }
+
+                override fun onViewDetachedFromWindow(v: View) {
+                    unregister()
+                }
+            }
+
+            if (view.isAttachedToWindow) {
+                registerIfPossible()
+            }
+            view.addOnAttachStateChangeListener(attachListener)
+
+            onDispose {
+                view.removeOnAttachStateChangeListener(attachListener)
+                unregister()
+            }
+        }
+    }
+
+    val baseRadius = 0.dp
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind {
+                if (scrimMaxAlpha > 0f && !heldOffscreen) {
+                    val p = visualProgress.value.coerceIn(0f, 1f)
+                    val c = commitProgress.value.coerceIn(0f, 1f)
+                    val scrimAlpha = (scrimMaxAlpha * (1f - p) * (1f - c)).coerceIn(0f, 1f)
+                    if (scrimAlpha > 0.001f) {
+                        drawRect(Color.Black.copy(alpha = scrimAlpha))
+                    }
+                }
+            }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = visualProgress.value.coerceIn(0f, 1f)
+                    val c = commitProgress.value.coerceIn(0f, 1f)
+                    val active = p > 0.001f || c > 0.001f
+                    val dir = swipeDirection
+
+                    when (preset) {
+                        DsPredictiveBackPreset.BOTTOM_TUCK -> {
+                            transformOrigin = TransformOrigin(0.5f, 0.85f)
+                            val scale = 1f - 0.11f * p - 0.04f * c
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = dir * 16.dp.toPx() * p
+                            translationY = (28.dp.toPx() * p) + (48.dp.toPx() * c)
+                            alpha = if (heldOffscreen) 0f else (1f - c).coerceIn(0f, 1f)
+                        }
+                        DsPredictiveBackPreset.M3_DETACH_CARD -> {
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                            val scale = 1f - 0.10f * p - 0.05f * c
+                            scaleX = scale
+                            scaleY = scale
+                            val previewX = AppMotion.predictiveBackPreviewOffset(
+                                size.width,
+                                AppMotion.PredictiveBackEdgeMarginDp.dp.toPx()
+                            ) * p
+                            translationX = dir * (previewX + size.width * 0.28f * c)
+                            translationY = 0f
+                            alpha = if (heldOffscreen) 0f else (1f - c).coerceIn(0f, 1f)
+                        }
+                        DsPredictiveBackPreset.IOS_PARALLAX -> {
+                            transformOrigin = TransformOrigin.Center
+                            scaleX = 1f
+                            scaleY = 1f
+                            val previewTravel = p * 0.42f
+                            val travel = if (heldOffscreen) 1f else (previewTravel + (1f - previewTravel) * c).coerceIn(0f, 1f)
+                            translationX = dir * size.width * travel
+                            translationY = 0f
+                            alpha = if (heldOffscreen) 0f else 1f
+                        }
+                    }
+
+                    if (active) {
+                        val cornerRadius = lerp(baseRadius, 28.dp, ((p + c) * 2.5f).coerceIn(0f, 1f))
+                        shape = RoundedCornerShape(cornerRadius)
+                        clip = true
+                    } else {
+                        clip = false
+                    }
+                }
+        ) {
+            content()
+        }
+    }
+}

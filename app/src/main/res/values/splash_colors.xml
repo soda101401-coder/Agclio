@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Match the default dark launcher during cold start. -->
-    <color name="splash_bg">#FF141414</color>
-    <bool name="splash_light_bars">false</bool>
+    <!-- Match the light surface during cold start in light mode. -->
+    <color name="splash_bg">#FFF8F8F8</color>
+    <bool name="splash_light_bars">true</bool>
 </resources>

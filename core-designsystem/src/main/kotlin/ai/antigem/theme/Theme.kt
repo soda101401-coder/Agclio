@@ -1,33 +1,34 @@
 package ai.antigem.theme
 
 import android.app.Activity
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
 import android.app.UiModeManager
 import android.content.Context
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.WindowManager
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.LocalIndication
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+
 val LocalIsDarkTheme = compositionLocalOf { false }
 
 /** Fixed dark workspace chrome, without changing global theme state or system bars. */
@@ -35,13 +36,16 @@ val LocalDarkWorkspaceUi = compositionLocalOf { false }
 
 @Composable
 fun DarkWorkspaceTheme(content: @Composable () -> Unit) {
-    val scheme = ThemeManager.schemeOf(ThemeManager.themeFor(true))
+    val darkAppTheme = ThemeManager.themeFor(true)
+    val scheme = ThemeManager.schemeOf(darkAppTheme)
+    val darkColors = ThemeManager.colorsOf(darkAppTheme)
     val pressIndication = remember(scheme.onSurface) {
         DsPressIndication(color = scheme.onSurface)
     }
     CompositionLocalProvider(
         LocalIsDarkTheme provides true,
-        LocalDarkWorkspaceUi provides true
+        LocalDarkWorkspaceUi provides true,
+        LocalThemeColors provides darkColors
     ) {
         MaterialTheme(colorScheme = scheme) {
             CompositionLocalProvider(LocalIndication provides pressIndication, content = content)
@@ -112,27 +116,36 @@ fun GeminiTheme(
     groupedSystemBars: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    // the light or dark theme the user picked (Settings → Themes, or theme_mcp); see ThemeManager
-    ThemeManager.setEffectiveDark(darkTheme)
-    val colorScheme = ThemeManager.schemeOf(ThemeManager.themeFor(darkTheme))
-    // the terminal emulator takes its colors from the theme too (wired by AgclioApplication)
-    val themeColors = ThemeManager.colors
-    SideEffect { ThemeManager.onThemeColorsApplied?.invoke(themeColors) }
+    val activeTheme = ThemeManager.themeFor(darkTheme)
+    val colorScheme = ThemeManager.schemeOf(activeTheme)
+    val themeColors = ThemeManager.colorsOf(activeTheme)
+
+    // Persist last_dark and sync global fallback state outside composition body.
+    LaunchedEffect(darkTheme) {
+        ThemeManager.setEffectiveDark(darkTheme)
+    }
+    // The terminal emulator takes its colors from the theme too (wired by AgclioApplication).
+    LaunchedEffect(themeColors) {
+        ThemeManager.onThemeColorsApplied?.invoke(themeColors)
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
         val activity = view.context as? Activity
         if (activity != null) {
+            val barSurface = when {
+                terminalSystemBars -> themeColors.terminalBg
+                groupedSystemBars -> colorScheme.surfaceContainerLow
+                else -> colorScheme.background
+            }
             SideEffect {
-                val window = activity.window
-                val barSurface = when {
-                    terminalSystemBars -> themeColors.terminalBg
-                    groupedSystemBars -> colorScheme.surfaceContainerLow
-                    else -> colorScheme.background
-                }
                 // A single owner for system bars. Android draws the gesture handle, the screen draws behind it.
-                applyEdgeToEdgeBars(window, view, barSurface)
-                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(barSurface.toArgb()))
+                applyEdgeToEdgeBars(activity.window, view, barSurface)
+            }
+            LaunchedEffect(activity, barSurface) {
+                activity.window.setBackgroundDrawable(
+                    android.graphics.drawable.ColorDrawable(barSurface.toArgb())
+                )
             }
         }
     }
@@ -141,6 +154,7 @@ fun GeminiTheme(
     val radii = AppRadii()
     CompositionLocalProvider(
         LocalIsDarkTheme provides darkTheme,
+        LocalThemeColors provides themeColors,
         LocalReducedMotion provides reducedMotion,
         LocalAppSpacing provides AppSpacing(),
         LocalAppRadii provides radii,
@@ -170,7 +184,6 @@ fun GeminiTheme(
     }
 }
 
-
 /** Disable forced OEM contrast scrims so the gesture pill floats cleanly over transparent bars. */
 fun applyAgclioWindowEdgeToEdge(window: android.view.Window) {
     window.statusBarColor = android.graphics.Color.TRANSPARENT
@@ -195,6 +208,11 @@ fun ApplyDialogSystemBars(surface: Color) {
     if (view.isInEditMode) return
     SideEffect {
         val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        window.setDimAmount(0f)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         applyEdgeToEdgeBars(window, view, surface)
     }
@@ -207,6 +225,8 @@ fun ApplyDialogSystemBarContrast(surface: Color) {
     if (view.isInEditMode) return
     SideEffect {
         val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.isStatusBarContrastEnforced = false
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
         window.isNavigationBarContrastEnforced = false
         val controller = WindowCompat.getInsetsController(window, view)
