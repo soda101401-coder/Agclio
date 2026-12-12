@@ -160,8 +160,11 @@ internal fun decodeJobOutputFrameInternal(element: JsonElement?): DshJobOutputFr
 }
 
 internal fun decodeConnectorAccountsInternal(element: JsonElement?): List<DshConnectorAccount> {
-    val obj = element as? JsonObject ?: return emptyList()
-    val arr = (obj["accounts"] as? JsonArray) ?: (element as? JsonArray) ?: return emptyList()
+    val arr = when (element) {
+        is JsonArray -> element
+        is JsonObject -> element["accounts"] as? JsonArray ?: return emptyList()
+        else -> return emptyList()
+    }
     return arr.mapNotNull { item ->
         val acc = item as? JsonObject ?: return@mapNotNull null
         val key = acc.str("key")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null

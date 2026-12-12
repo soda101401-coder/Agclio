@@ -10,6 +10,15 @@ import org.junit.Test
 
 class DshProtocolTest {
     @Test
+    fun decodeConnectorAccountsAcceptsWrappedAndBareLists() {
+        val wrapped = DshProtocol.json.parseToJsonElement("""{"accounts":[{"key":"demo"}]}""")
+        val bare = DshProtocol.json.parseToJsonElement("""[{"key":"demo"}]""")
+        val accounts = DshExtensionsProtocol.decodeConnectorAccounts(wrapped)
+        assertEquals(listOf("demo"), accounts.map { it.key })
+        assertEquals(accounts, DshExtensionsProtocol.decodeConnectorAccounts(bare))
+    }
+
+    @Test
     fun scheduleCleanupCountUsesNativeReceiptAndKeepsOlderFields() {
         fun receipt(field: String, count: Int) = buildJsonObject { put(field, JsonPrimitive(count)) }
         assertEquals(3, DshExtensionsProtocol.decodeScheduleCleanupCount(receipt("deleted", 3)))

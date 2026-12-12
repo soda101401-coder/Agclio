@@ -1,6 +1,7 @@
 package ai.antigem.data.local
 
 import android.content.Context
+import ai.antigem.data.local.LinuxEnvironmentManager.EnvironmentReport
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
