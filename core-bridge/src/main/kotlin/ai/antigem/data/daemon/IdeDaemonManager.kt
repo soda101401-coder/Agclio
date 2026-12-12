@@ -111,7 +111,7 @@ object IdeDaemonManager {
         var daemonList = IdeApiClient.getProjects()
         if (daemonList.isEmpty() && AuthPreferences.isRemoteEndpoint()) {
             val httpUrl = AuthPreferences.currentBridgeHttpUrl
-            val res = ai.antigem.data.remote.AgyBridgeService().fetchProjects(httpUrl)
+            val res = ai.antigem.data.remote.AgyBridgeService.instance.fetchProjects(httpUrl)
             if (res.isSuccess) {
                 daemonList = res.getOrThrow().map { ProjectItem(it.name, it.path) }
             }

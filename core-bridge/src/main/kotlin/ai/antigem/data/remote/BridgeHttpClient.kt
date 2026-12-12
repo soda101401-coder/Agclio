@@ -11,17 +11,24 @@ import java.util.concurrent.TimeUnit
 internal object BridgeHttpClient {
     private val transport by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(if (AuthPreferences.isRemoteEndpoint()) 12 else 5, TimeUnit.SECONDS)
-            .readTimeout(if (AuthPreferences.isRemoteEndpoint()) 60 else 30, TimeUnit.SECONDS)
-            .writeTimeout(if (AuthPreferences.isRemoteEndpoint()) 60 else 30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
     }
 
-    val client: OkHttpClient by lazy { buildClient(publicOnly = true) }
-    val agentClient: OkHttpClient by lazy { buildClient(publicOnly = false) }
+    private val localClient: OkHttpClient by lazy { buildClient(publicOnly = true, remote = false) }
+    private val remoteClient: OkHttpClient by lazy { buildClient(publicOnly = true, remote = true) }
+    private val localAgentClient: OkHttpClient by lazy { buildClient(publicOnly = false, remote = false) }
+    private val remoteAgentClient: OkHttpClient by lazy { buildClient(publicOnly = false, remote = true) }
 
-    private fun buildClient(publicOnly: Boolean): OkHttpClient = transport.newBuilder().apply {
+    val client: OkHttpClient
+        get() = if (AuthPreferences.isRemoteEndpoint()) remoteClient else localClient
+    val agentClient: OkHttpClient
+        get() = if (AuthPreferences.isRemoteEndpoint()) remoteAgentClient else localAgentClient
+
+    private fun buildClient(publicOnly: Boolean, remote: Boolean): OkHttpClient = transport.newBuilder().apply {
+        connectTimeout(if (remote) 12 else 5, TimeUnit.SECONDS)
+        readTimeout(if (remote) 60 else 30, TimeUnit.SECONDS)
+        writeTimeout(if (remote) 60 else 30, TimeUnit.SECONDS)
         if (publicOnly) {
             followRedirects(false)
             followSslRedirects(false)

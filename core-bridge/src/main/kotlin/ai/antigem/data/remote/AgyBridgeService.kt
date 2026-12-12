@@ -91,11 +91,12 @@ class AgyBridgeService(
     }
 
     // Fast-failing client for health/status checks: 500ms on this phone, a network-grade budget for a remote server
-    // (a TLS handshake over mobile data cannot finish in 500ms and would make a healthy server look offline)
-    val fastClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(if (AuthPreferences.isRemoteEndpoint()) 8000 else 500, TimeUnit.MILLISECONDS)
-        .readTimeout(if (AuthPreferences.isRemoteEndpoint()) 10000 else 1000, TimeUnit.MILLISECONDS)
-        .writeTimeout(if (AuthPreferences.isRemoteEndpoint()) 10000 else 1000, TimeUnit.MILLISECONDS)
+    // (a TLS handshake over mobile data cannot finish in 500ms and would make a healthy server look offline).
+    // Local and remote variants share one connection pool and switch dynamically with the active endpoint.
+    private val localFastClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(500, TimeUnit.MILLISECONDS)
+        .readTimeout(1000, TimeUnit.MILLISECONDS)
+        .writeTimeout(1000, TimeUnit.MILLISECONDS)
         .retryOnConnectionFailure(false)
         .addInterceptor { chain ->
             val b = chain.request().newBuilder()
@@ -105,12 +106,23 @@ class AgyBridgeService(
         }
         .build()
 
+    private val remoteFastClient: OkHttpClient by lazy {
+        localFastClient.newBuilder()
+            .connectTimeout(8000, TimeUnit.MILLISECONDS)
+            .readTimeout(10000, TimeUnit.MILLISECONDS)
+            .writeTimeout(10000, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
+    val fastClient: OkHttpClient
+        get() = if (AuthPreferences.isRemoteEndpoint()) remoteFastClient else localFastClient
+
     // Dedicated WebSocket client for live bridge monitoring with 1s local / 10s remote connect timeout
     // and a 15s heartbeat ping (loopback process exits deliver immediate TCP FIN/RST without 1s wakeups).
-    val wsClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(if (AuthPreferences.isRemoteEndpoint()) 10000 else 1000, TimeUnit.MILLISECONDS)
+    private val localWsClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(1000, TimeUnit.MILLISECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
-        .writeTimeout(if (AuthPreferences.isRemoteEndpoint()) 10 else 3, TimeUnit.SECONDS)
+        .writeTimeout(3, TimeUnit.SECONDS)
         .pingInterval(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
         .addInterceptor { chain ->
@@ -121,9 +133,26 @@ class AgyBridgeService(
         }
         .build()
 
-    private val boundWsClient by lazy {
-        wsClient.newBuilder().apply { interceptors().clear() }.build()
+    private val remoteWsClient: OkHttpClient by lazy {
+        localWsClient.newBuilder()
+            .connectTimeout(10000, TimeUnit.MILLISECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .build()
     }
+
+    val wsClient: OkHttpClient
+        get() = if (AuthPreferences.isRemoteEndpoint()) remoteWsClient else localWsClient
+
+    private val localBoundWsClient by lazy {
+        localWsClient.newBuilder().apply { interceptors().clear() }.build()
+    }
+
+    private val remoteBoundWsClient by lazy {
+        remoteWsClient.newBuilder().apply { interceptors().clear() }.build()
+    }
+
+    private val boundWsClient: OkHttpClient
+        get() = if (AuthPreferences.isRemoteEndpoint()) remoteBoundWsClient else localBoundWsClient
 
     private val _systemConnectionState = MutableStateFlow<SystemConnectionState>(SystemConnectionState.Offline)
     val systemConnectionState: StateFlow<SystemConnectionState> = _systemConnectionState.asStateFlow()

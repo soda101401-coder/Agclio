@@ -3,6 +3,7 @@ package ai.antigem.data.history
 import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.PromptExpansion
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -115,7 +116,7 @@ object UnifiedConversationStore {
                 }
                 obj
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")

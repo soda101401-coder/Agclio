@@ -125,7 +125,7 @@ object MemoryBridgeClient {
                 }
                 obj
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     fun storageScope(): String = RustPublicServices.sharedMemoryScope()
