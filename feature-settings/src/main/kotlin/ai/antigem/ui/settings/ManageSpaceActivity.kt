@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import ai.antigem.core.resources.R
 import ai.antigem.data.files.AppStorageCleaner
 import ai.antigem.data.files.AttachedFiles

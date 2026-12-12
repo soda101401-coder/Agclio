@@ -495,7 +495,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
             title = "卸载插件「$name」？",
             message = "卸载后将停用该插件提供的全部能力。",
             confirmLabel = stringResource(R.string.claude_settings_screen_uninstall),
-            dismissLabel = stringResource(R.string.common_cancel),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onDismiss = { pendingUninstall = null },
             onConfirm = {
@@ -509,7 +509,7 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
             title = "移除插件市场「$name」？",
             message = "移除后将不再从该市场拉取插件目录。",
             confirmLabel = stringResource(R.string.browser_screen_remove),
-            dismissLabel = stringResource(R.string.common_cancel),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onDismiss = { pendingRemoveMarket = null },
             onConfirm = {

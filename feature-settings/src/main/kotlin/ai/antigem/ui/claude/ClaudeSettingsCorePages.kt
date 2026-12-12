@@ -222,7 +222,7 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
             title = stringResource(R.string.accounts_ui_sign_out),
             message = "退出后需要重新登录 Claude 账号才能继续使用官方服务。",
             confirmLabel = stringResource(R.string.accounts_ui_sign_out),
-            dismissLabel = stringResource(R.string.common_cancel),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onDismiss = { confirmLogout = false },
             onConfirm = {

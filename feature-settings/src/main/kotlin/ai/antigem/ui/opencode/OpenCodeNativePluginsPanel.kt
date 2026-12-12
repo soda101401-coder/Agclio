@@ -1,5 +1,6 @@
 package ai.antigem.ui.opencode
 
+import androidx.compose.material3.MaterialTheme
 import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient

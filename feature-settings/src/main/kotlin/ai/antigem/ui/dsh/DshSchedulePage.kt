@@ -1,4 +1,6 @@
 package ai.antigem.ui.dsh
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.Box
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup

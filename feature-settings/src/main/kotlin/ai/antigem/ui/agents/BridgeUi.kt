@@ -1,5 +1,6 @@
 package ai.antigem.ui.agents
 
+import androidx.compose.foundation.layout.Box
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsStatusTone

@@ -1,5 +1,5 @@
 package ai.antigem.ui.dsh
-import ai.antigem.ui.agents.AgentSettingsDetails
+import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.settings.SettingsPageBody
 import androidx.compose.ui.text.input.KeyboardType

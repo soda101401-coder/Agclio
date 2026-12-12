@@ -375,8 +375,8 @@ internal fun AgyNativePluginsScreen() {
                         } else null,
                         menu = {
                             DsActionItem(
-                                label = "卸载",
-                                icon = DsRoundedIcons.Delete,
+                                text = { Text("卸载") },
+                                leadingIcon = { Icon(DsRoundedIcons.Delete, contentDescription = null) },
                                 destructive = true,
                                 enabled = !busy,
                                 onClick = { pending = plugin.name to "uninstall" },

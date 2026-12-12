@@ -1,5 +1,6 @@
 package ai.antigem.ui.opencode
 
+import androidx.compose.material3.MaterialTheme
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
 import ai.antigem.data.agent.opencode.OpenCodePtyInfo

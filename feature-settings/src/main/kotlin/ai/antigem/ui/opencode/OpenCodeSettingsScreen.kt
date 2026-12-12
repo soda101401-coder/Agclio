@@ -356,7 +356,7 @@ fun OpenCodeSettingsScreen(
                 title = "移除自定义提供商「$name」？",
                 message = "移除后该提供商的模型将不再可用。",
                 confirmLabel = stringResource(R.string.browser_screen_remove),
-                dismissLabel = stringResource(R.string.common_cancel),
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
                 destructive = true,
                 onDismiss = { pendingDeleteCustom = null },
                 onConfirm = {

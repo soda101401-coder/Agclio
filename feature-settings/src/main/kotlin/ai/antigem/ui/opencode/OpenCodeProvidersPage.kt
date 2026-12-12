@@ -1,5 +1,6 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.settings.SettingsContentCard
@@ -318,7 +319,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
             title = "断开 $name？",
             message = "将移除该提供方的已保存凭据，如需使用需重新连接。",
             confirmLabel = stringResource(R.string.agy_cloud_ui_disconnect),
-            dismissLabel = stringResource(R.string.common_cancel),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onDismiss = { pendingDisconnect = null },
             onConfirm = {

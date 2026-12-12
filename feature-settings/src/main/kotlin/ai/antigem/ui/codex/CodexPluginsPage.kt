@@ -473,7 +473,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                 ) {
                                     DsActionItem(
                                         text = { Text("查看能力") },
-                                        leadingIcon = { Icon(DsRoundedIcons.Info, contentDescription = null) },
+                                        leadingIcon = { Icon(DsRoundedIcons.About, contentDescription = null) },
                                         onClick = {
                                             pluginMenuOpen = false
                                             showDetail(p)
