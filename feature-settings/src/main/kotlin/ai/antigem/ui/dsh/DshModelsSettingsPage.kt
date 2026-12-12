@@ -10,8 +10,13 @@ import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsDangerRow
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -400,17 +405,19 @@ fun DshModelsSettingsPage(
                     style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.primary
                 )
-                DsButton(
-                    text = "从内置目录接入",
-                    kind = DsButtonKind.SECONDARY,
-                    leadingIcon = DsRoundedIcons.Add,
-                    enabled = !busy,
-                    onClick = {
-                        editingProvider = null
-                        addMode = AddProviderMode.CATALOG
-                        showAddCard = true
-                    }
-                )
+                DsSettingsGroup(1) {
+                    DsSettingsRow(
+                        title = "从内置目录接入",
+                        icon = DsRoundedIcons.Add,
+                        showChevron = true,
+                        enabled = !busy,
+                        onClick = {
+                            editingProvider = null
+                            addMode = AddProviderMode.CATALOG
+                            showAddCard = true
+                        },
+                    )
+                }
             }
         }
     }
@@ -648,58 +655,53 @@ private fun AddProviderCard(
                 }
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DsButton(
-                    text = if (busy) "保存中…" else "启用该厂商",
-                    leadingIcon = DsRoundedIcons.Save,
-                    enabled = !busy && ns != null,
-                    onClick = {
-                        val trimmedKey = catalogKey.trim()
-                        val trimmedUrl = catalogBaseUrl.trim()
-                        if (trimmedKey.isNotEmpty() && !LEGAL_API_KEY_REGEX.matches(trimmedKey)) {
-                            onError("API Key 包含非法字符或引号，请重新粘贴纯密钥")
-                            return@DsButton
-                        }
-                        if (trimmedUrl.isNotEmpty() && !isValidHttpUrl(trimmedUrl)) {
-                            onError("Base URL 必须以 http:// 或 https:// 开头")
-                            return@DsButton
-                        }
-                        val validModels = catalogModels.filter { it.id.isNotBlank() }
-                        scope.launch {
-                            onBusyChange(true)
-                            val keyRef = deriveKeyRef(selected.entry.provider)
-                            val profile = buildJsonObject {
-                                if (trimmedKey.isNotEmpty()) put("apiKeyEnv", JsonPrimitive(keyRef))
-                                if (trimmedUrl.isNotEmpty()) put("baseURL", JsonPrimitive(trimmedUrl))
-                                if (validModels.isNotEmpty()) put("models", encodeModelRows(validModels))
-                            }
-                            val ops = if (selected.entry.settingsPath.isEmpty()) {
-                                profile.entries.map { (k, v) -> DshSettingsOp.Set(listOf(k), v) }
-                            } else {
-                                listOf(DshSettingsOp.Set(selected.entry.settingsPath, profile))
-                            }
-                            var errMsg: String? = null
-                            if (ops.isNotEmpty()) {
-                                backend.mutateSettings(selected.entry.settingsNs, ops, ns?.revision)
-                                    .onFailure { errMsg = it.message ?: "写入厂商配置失败" }
-                            }
-                            if (errMsg == null && trimmedKey.isNotEmpty()) {
-                                backend.setCredential(keyRef, trimmedKey)
-                                    .onFailure { errMsg = it.message ?: "保存 API Key 失败" }
-                            }
-                            onBusyChange(false)
-                            if (errMsg != null) onError(errMsg!!)
-                            else onSuccess("已启用模型提供方「${selected.entry.displayName}」")
-                        }
+            DsActionPair(
+                secondaryLabel = "取消",
+                primaryLabel = if (busy) "保存中…" else "启用该厂商",
+                onSecondary = onCancel,
+                secondaryEnabled = !busy,
+                primaryEnabled = !busy && ns != null,
+                primaryLoading = busy,
+                onPrimary = {
+                    val trimmedKey = catalogKey.trim()
+                    val trimmedUrl = catalogBaseUrl.trim()
+                    if (trimmedKey.isNotEmpty() && !LEGAL_API_KEY_REGEX.matches(trimmedKey)) {
+                        onError("API Key 包含非法字符或引号，请重新粘贴纯密钥")
+                        return@DsActionPair
                     }
-                )
-                DsButton(
-                    text = "取消",
-                    kind = DsButtonKind.SECONDARY,
-                    enabled = !busy,
-                    onClick = onCancel
-                )
-            }
+                    if (trimmedUrl.isNotEmpty() && !isValidHttpUrl(trimmedUrl)) {
+                        onError("Base URL 必须以 http:// 或 https:// 开头")
+                        return@DsActionPair
+                    }
+                    val validModels = catalogModels.filter { it.id.isNotBlank() }
+                    scope.launch {
+                        onBusyChange(true)
+                        val keyRef = deriveKeyRef(selected.entry.provider)
+                        val profile = buildJsonObject {
+                            if (trimmedKey.isNotEmpty()) put("apiKeyEnv", JsonPrimitive(keyRef))
+                            if (trimmedUrl.isNotEmpty()) put("baseURL", JsonPrimitive(trimmedUrl))
+                            if (validModels.isNotEmpty()) put("models", encodeModelRows(validModels))
+                        }
+                        val ops = if (selected.entry.settingsPath.isEmpty()) {
+                            profile.entries.map { (k, v) -> DshSettingsOp.Set(listOf(k), v) }
+                        } else {
+                            listOf(DshSettingsOp.Set(selected.entry.settingsPath, profile))
+                        }
+                        var errMsg: String? = null
+                        if (ops.isNotEmpty()) {
+                            backend.mutateSettings(selected.entry.settingsNs, ops, ns?.revision)
+                                .onFailure { errMsg = it.message ?: "写入厂商配置失败" }
+                        }
+                        if (errMsg == null && trimmedKey.isNotEmpty()) {
+                            backend.setCredential(keyRef, trimmedKey)
+                                .onFailure { errMsg = it.message ?: "保存 API Key 失败" }
+                        }
+                        onBusyChange(false)
+                        if (errMsg != null) onError(errMsg!!)
+                        else onSuccess("已启用模型提供方「${selected.entry.displayName}」")
+                    }
+                },
+            )
 
             if (showCatalogPicker) {
                 SettingsPickerSubPage(
@@ -808,77 +810,72 @@ private fun AddProviderCard(
                 }
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DsButton(
-                    text = if (busy) "创建中…" else "创建自定义提供方",
-                    leadingIcon = DsRoundedIcons.Save,
-                    enabled = !busy,
-                    onClick = {
-                        val trimmedRoute = routeId.trim()
-                        val trimmedUrl = customBaseUrl.trim()
-                        val trimmedKey = customKey.trim()
-                        val validModels = customModels.filter { it.id.isNotBlank() }
-                        when {
-                            !ROUTE_ID_REGEX.matches(trimmedRoute) -> {
-                                onError("路由 ID 必须以小写字母开头，仅含小写字母、数字和连字符")
-                                return@DsButton
-                            }
-                            trimmedRoute in takenRoutes -> {
-                                onError("路由 ID「$trimmedRoute」已存在，请换一个名称")
-                                return@DsButton
-                            }
-                            !isValidHttpUrl(trimmedUrl) -> {
-                                onError("请填写以 http:// 或 https:// 开头的 Base URL")
-                                return@DsButton
-                            }
-                            protocol == PROTOCOL_GEMINI && trimmedKey.isEmpty() -> {
-                                onError("Google Gemini 协议必须填写 API Key")
-                                return@DsButton
-                            }
-                            trimmedKey.isNotEmpty() && !LEGAL_API_KEY_REGEX.matches(trimmedKey) -> {
-                                onError("API Key 包含非法字符或引号，请重新粘贴纯密钥")
-                                return@DsButton
-                            }
-                            validModels.isEmpty() -> {
-                                onError("请至少拉取或手动添加一个模型 ID")
-                                return@DsButton
-                            }
+            DsActionPair(
+                secondaryLabel = "取消",
+                primaryLabel = if (busy) "创建中…" else "创建自定义提供方",
+                onSecondary = onCancel,
+                secondaryEnabled = !busy,
+                primaryEnabled = !busy,
+                primaryLoading = busy,
+                onPrimary = {
+                    val trimmedRoute = routeId.trim()
+                    val trimmedUrl = customBaseUrl.trim()
+                    val trimmedKey = customKey.trim()
+                    val validModels = customModels.filter { it.id.isNotBlank() }
+                    when {
+                        !ROUTE_ID_REGEX.matches(trimmedRoute) -> {
+                            onError("路由 ID 必须以小写字母开头，仅含小写字母、数字和连字符")
+                            return@DsActionPair
                         }
-                        scope.launch {
-                            onBusyChange(true)
-                            val keyRef = deriveKeyRef(trimmedRoute)
-                            val profile = buildJsonObject {
-                                displayName.trim().takeIf { it.isNotEmpty() }?.let { put("displayName", JsonPrimitive(it)) }
-                                if (trimmedKey.isNotEmpty()) put("apiKeyEnv", JsonPrimitive(keyRef))
-                                put("api", JsonPrimitive(protocol))
-                                put("baseURL", JsonPrimitive(trimmedUrl))
-                                put("models", encodeModelRows(validModels))
-                            }
-                            val piAiNs = namespaces[NS_PI_AI]
-                            var errMsg: String? = null
-                            backend.mutateSettings(
-                                ns = NS_PI_AI,
-                                ops = listOf(DshSettingsOp.Set(listOf("providers", trimmedRoute), profile)),
-                                expectedRevision = piAiNs?.revision
-                            ).onFailure { errMsg = it.message ?: "创建自定义提供方失败" }
-
-                            if (errMsg == null && trimmedKey.isNotEmpty()) {
-                                backend.setCredential(keyRef, trimmedKey)
-                                    .onFailure { errMsg = it.message ?: "提供方已创建，但保存 API Key 失败" }
-                            }
-                            onBusyChange(false)
-                            if (errMsg != null) onError(errMsg!!)
-                            else onSuccess("已创建自定义提供方「${displayName.trim().ifBlank { trimmedRoute }}」")
+                        trimmedRoute in takenRoutes -> {
+                            onError("路由 ID「$trimmedRoute」已存在，请换一个名称")
+                            return@DsActionPair
+                        }
+                        !isValidHttpUrl(trimmedUrl) -> {
+                            onError("请填写以 http:// 或 https:// 开头的 Base URL")
+                            return@DsActionPair
+                        }
+                        protocol == PROTOCOL_GEMINI && trimmedKey.isEmpty() -> {
+                            onError("Google Gemini 协议必须填写 API Key")
+                            return@DsActionPair
+                        }
+                        trimmedKey.isNotEmpty() && !LEGAL_API_KEY_REGEX.matches(trimmedKey) -> {
+                            onError("API Key 包含非法字符或引号，请重新粘贴纯密钥")
+                            return@DsActionPair
+                        }
+                        validModels.isEmpty() -> {
+                            onError("请至少拉取或手动添加一个模型 ID")
+                            return@DsActionPair
                         }
                     }
-                )
-                DsButton(
-                    text = "取消",
-                    kind = DsButtonKind.SECONDARY,
-                    enabled = !busy,
-                    onClick = onCancel
-                )
-            }
+                    scope.launch {
+                        onBusyChange(true)
+                        val keyRef = deriveKeyRef(trimmedRoute)
+                        val profile = buildJsonObject {
+                            displayName.trim().takeIf { it.isNotEmpty() }?.let { put("displayName", JsonPrimitive(it)) }
+                            if (trimmedKey.isNotEmpty()) put("apiKeyEnv", JsonPrimitive(keyRef))
+                            put("api", JsonPrimitive(protocol))
+                            put("baseURL", JsonPrimitive(trimmedUrl))
+                            put("models", encodeModelRows(validModels))
+                        }
+                        val piAiNs = namespaces[NS_PI_AI]
+                        var errMsg: String? = null
+                        backend.mutateSettings(
+                            ns = NS_PI_AI,
+                            ops = listOf(DshSettingsOp.Set(listOf("providers", trimmedRoute), profile)),
+                            expectedRevision = piAiNs?.revision
+                        ).onFailure { errMsg = it.message ?: "创建自定义提供方失败" }
+
+                        if (errMsg == null && trimmedKey.isNotEmpty()) {
+                            backend.setCredential(keyRef, trimmedKey)
+                                .onFailure { errMsg = it.message ?: "提供方已创建，但保存 API Key 失败" }
+                        }
+                        onBusyChange(false)
+                        if (errMsg != null) onError(errMsg!!)
+                        else onSuccess("已创建自定义提供方「${displayName.trim().ifBlank { trimmedRoute }}」")
+                    }
+                },
+            )
         }
     }
 }
@@ -974,87 +971,81 @@ private fun EditProviderCard(
             }
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DsButton(
-                text = if (busy) "保存中…" else "保存修改",
-                leadingIcon = DsRoundedIcons.Save,
-                enabled = !busy,
-                onClick = {
-                    val trimmedKey = apiKeyDraft.trim()
-                    val trimmedUrl = baseUrlDraft.trim()
-                    if (trimmedKey.isNotEmpty() && !LEGAL_API_KEY_REGEX.matches(trimmedKey)) {
-                        onError("API Key 包含非法字符或引号，请重新粘贴纯密钥")
-                        return@DsButton
+        DsActionPair(
+            secondaryLabel = "取消",
+            primaryLabel = if (busy) "保存中…" else "保存修改",
+            onSecondary = onCancel,
+            secondaryEnabled = !busy,
+            primaryEnabled = !busy,
+            primaryLoading = busy,
+            onPrimary = {
+                val trimmedKey = apiKeyDraft.trim()
+                val trimmedUrl = baseUrlDraft.trim()
+                if (trimmedKey.isNotEmpty() && !LEGAL_API_KEY_REGEX.matches(trimmedKey)) {
+                    onError("API Key 包含非法字符或引号，请重新粘贴纯密钥")
+                    return@DsActionPair
+                }
+                if (trimmedUrl.isNotEmpty() && !isValidHttpUrl(trimmedUrl)) {
+                    onError("Base URL 必须以 http:// 或 https:// 开头")
+                    return@DsActionPair
+                }
+                val keyRef = row.apiKeyEnv ?: deriveKeyRef(row.entry.provider)
+                val basePath = row.entry.settingsPath
+                val ops = buildList {
+                    if (trimmedKey.isNotEmpty() && row.apiKeyEnv == null) {
+                        add(DshSettingsOp.Set(basePath + "apiKeyEnv", JsonPrimitive(keyRef)))
                     }
-                    if (trimmedUrl.isNotEmpty() && !isValidHttpUrl(trimmedUrl)) {
-                        onError("Base URL 必须以 http:// 或 https:// 开头")
-                        return@DsButton
+                    if (trimmedUrl != row.currentBaseUrl.orEmpty()) {
+                        if (trimmedUrl.isEmpty()) add(DshSettingsOp.Unset(basePath + "baseURL"))
+                        else add(DshSettingsOp.Set(basePath + "baseURL", JsonPrimitive(trimmedUrl)))
                     }
-                    val keyRef = row.apiKeyEnv ?: deriveKeyRef(row.entry.provider)
-                    val basePath = row.entry.settingsPath
-                    val ops = buildList {
-                        if (trimmedKey.isNotEmpty() && row.apiKeyEnv == null) {
-                            add(DshSettingsOp.Set(basePath + "apiKeyEnv", JsonPrimitive(keyRef)))
+                    if (row.entry.declared) {
+                        val dn = displayNameDraft.trim()
+                        if (dn != row.entry.displayName) {
+                            if (dn.isEmpty()) add(DshSettingsOp.Unset(basePath + "displayName"))
+                            else add(DshSettingsOp.Set(basePath + "displayName", JsonPrimitive(dn)))
                         }
-                        if (trimmedUrl != row.currentBaseUrl.orEmpty()) {
-                            if (trimmedUrl.isEmpty()) add(DshSettingsOp.Unset(basePath + "baseURL"))
-                            else add(DshSettingsOp.Set(basePath + "baseURL", JsonPrimitive(trimmedUrl)))
-                        }
-                        if (row.entry.declared) {
-                            val dn = displayNameDraft.trim()
-                            if (dn != row.entry.displayName) {
-                                if (dn.isEmpty()) add(DshSettingsOp.Unset(basePath + "displayName"))
-                                else add(DshSettingsOp.Set(basePath + "displayName", JsonPrimitive(dn)))
-                            }
-                            if (protocolDraft != row.currentProtocol) {
-                                add(DshSettingsOp.Set(basePath + "api", JsonPrimitive(protocolDraft)))
-                            }
-                        }
-                        val validModels = modelsDraft.filter { it.id.isNotBlank() }
-                        if (validModels != row.currentModels) {
-                            if (validModels.isEmpty()) add(DshSettingsOp.Unset(basePath + "models"))
-                            else add(DshSettingsOp.Set(basePath + "models", encodeModelRows(validModels)))
+                        if (protocolDraft != row.currentProtocol) {
+                            add(DshSettingsOp.Set(basePath + "api", JsonPrimitive(protocolDraft)))
                         }
                     }
-                    scope.launch {
-                        onBusyChange(true)
-                        var errMsg: String? = null
-                        if (ops.isNotEmpty()) {
-                            backend.mutateSettings(row.entry.settingsNs, ops, namespace.revision)
-                                .onFailure { errMsg = it.message ?: "保存提供方配置失败" }
-                        }
-                        if (errMsg == null && trimmedKey.isNotEmpty()) {
-                            backend.setCredential(keyRef, trimmedKey)
-                                .onFailure { errMsg = it.message ?: "更新 API Key 失败" }
-                        }
-                        onBusyChange(false)
-                        if (errMsg != null) onError(errMsg!!)
-                        else onSuccess("已更新「${row.entry.displayName}」")
+                    val validModels = modelsDraft.filter { it.id.isNotBlank() }
+                    if (validModels != row.currentModels) {
+                        if (validModels.isEmpty()) add(DshSettingsOp.Unset(basePath + "models"))
+                        else add(DshSettingsOp.Set(basePath + "models", encodeModelRows(validModels)))
                     }
                 }
-            )
-            if (row.credential?.configured == true && row.credential.writable) {
-                DsButton(
-                    text = "清除 Key",
-                    kind = DsButtonKind.DANGER,
-                    enabled = !busy,
-                    onClick = {
-                        scope.launch {
-                            onBusyChange(true)
-                            val keyRef = row.apiKeyEnv ?: deriveKeyRef(row.entry.provider)
-                            val res = backend.unsetCredential(keyRef)
-                            onBusyChange(false)
-                            res.onSuccess { onSuccess("已清除「${row.entry.displayName}」的 API Key") }
-                                .onFailure { err -> onError(err.message ?: "清除 API Key 失败") }
-                        }
+                scope.launch {
+                    onBusyChange(true)
+                    var errMsg: String? = null
+                    if (ops.isNotEmpty()) {
+                        backend.mutateSettings(row.entry.settingsNs, ops, namespace.revision)
+                            .onFailure { errMsg = it.message ?: "保存提供方配置失败" }
                     }
-                )
-            }
-            DsButton(
-                text = "取消",
-                kind = DsButtonKind.SECONDARY,
+                    if (errMsg == null && trimmedKey.isNotEmpty()) {
+                        backend.setCredential(keyRef, trimmedKey)
+                            .onFailure { errMsg = it.message ?: "更新 API Key 失败" }
+                    }
+                    onBusyChange(false)
+                    if (errMsg != null) onError(errMsg!!)
+                    else onSuccess("已更新「${row.entry.displayName}」")
+                }
+            },
+        )
+        if (row.credential?.configured == true && row.credential.writable) {
+            DsDangerRow(
+                label = "清除 API Key",
                 enabled = !busy,
-                onClick = onCancel
+                onClick = {
+                    scope.launch {
+                        onBusyChange(true)
+                        val keyRef = row.apiKeyEnv ?: deriveKeyRef(row.entry.provider)
+                        val res = backend.unsetCredential(keyRef)
+                        onBusyChange(false)
+                        res.onSuccess { onSuccess("已清除「${row.entry.displayName}」的 API Key") }
+                            .onFailure { err -> onError(err.message ?: "清除 API Key 失败") }
+                    }
+                },
             )
         }
     }
@@ -1068,29 +1059,25 @@ private fun ModelListSection(
     onDiscover: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                "模型列表（${models.size}）",
-                style = MaterialTheme.typography.labelLarge
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DsButton(
-                    text = "拉取模型",
-                    kind = DsButtonKind.SECONDARY,
-                    leadingIcon = DsRoundedIcons.Search,
+        Text(
+            "模型列表（${models.size}）",
+            style = MaterialTheme.typography.labelLarge
+        )
+        DsSettingsGroup(2) { idx ->
+            when (idx) {
+                0 -> DsSettingsRow(
+                    title = "拉取模型列表",
+                    icon = DsRoundedIcons.Search,
+                    showChevron = true,
                     enabled = !busy,
-                    onClick = onDiscover
+                    onClick = onDiscover,
                 )
-                DsButton(
-                    text = "手动添加",
-                    kind = DsButtonKind.SECONDARY,
-                    leadingIcon = DsRoundedIcons.Add,
+                else -> DsSettingsRow(
+                    title = "手动添加模型",
+                    icon = DsRoundedIcons.Add,
+                    showChevron = true,
                     enabled = !busy,
-                    onClick = { onModelsChange(models + ModelRowDraft()) }
+                    onClick = { onModelsChange(models + ModelRowDraft()) },
                 )
             }
         }
@@ -1114,11 +1101,12 @@ private fun ModelListSection(
                         enabled = !busy,
                         modifier = Modifier.weight(1f)
                     )
-                    DsButton(
-                        text = "删",
-                        kind = DsButtonKind.DANGER,
+                    DsIconButton(
+                        icon = DsRoundedIcons.Delete,
+                        label = "删除模型",
+                        tint = MaterialTheme.colorScheme.error,
                         enabled = !busy,
-                        onClick = { onModelsChange(models.filterIndexed { i, _ -> i != idx }) }
+                        onClick = { onModelsChange(models.filterIndexed { i, _ -> i != idx }) },
                     )
                 }
                 Row(

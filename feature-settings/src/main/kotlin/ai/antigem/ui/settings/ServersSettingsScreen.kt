@@ -3,8 +3,6 @@ package ai.antigem.ui.settings
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.navigationBarsPadding
-import ai.antigem.ui.designsystem.DsActionGroup
-import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsTextLogPanel
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.data.local.AppStoragePermissionManager
@@ -42,6 +40,7 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
@@ -1081,26 +1080,26 @@ internal fun ServersSubScreen(
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                        DsButton(
-                            text = stringResource(R.string.servers_settings_screen_choose_key_file),
-                            kind = DsButtonKind.SECONDARY,
-                            modifier = Modifier.weight(1f),
-                            minHeight = AgclioDesign.sizes.touchTarget,
-                            onClick = { keyPicker.launch(arrayOf("*/*")) }
-                        )
-                        DsButton(
-                            text = stringResource(R.string.servers_settings_screen_paste_key),
-                            kind = DsButtonKind.SECONDARY,
-                            modifier = Modifier.weight(1f),
-                            minHeight = AgclioDesign.sizes.touchTarget,
-                            onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                val text = cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
-                                if (SshSessionFactory.looksLikePrivateKey(text)) { sshKey = text.trim(); saveFeedback = null }
-                                else AppToastHelper.showToast(context.getString(R.string.settings_no_private_key), ChatToastType.ERROR)
-                            }
-                        )
+                    DsSettingsGroup(2) { idx ->
+                        when (idx) {
+                            0 -> DsSettingsRow(
+                                title = stringResource(R.string.servers_settings_screen_choose_key_file),
+                                icon = DsRoundedIcons.Folder,
+                                showChevron = true,
+                                onClick = { keyPicker.launch(arrayOf("*/*")) },
+                            )
+                            else -> DsSettingsRow(
+                                title = stringResource(R.string.servers_settings_screen_paste_key),
+                                icon = DsRoundedIcons.Paste,
+                                showChevron = true,
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    val text = cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                                    if (SshSessionFactory.looksLikePrivateKey(text)) { sshKey = text.trim(); saveFeedback = null }
+                                    else AppToastHelper.showToast(context.getString(R.string.settings_no_private_key), ChatToastType.ERROR)
+                                },
+                            )
+                        }
                     }
                     if (sshKey.isNotBlank()) {
                         DsPasswordField(
@@ -1127,45 +1126,49 @@ internal fun ServersSubScreen(
                         if (it.first == null) DsLoadingRow(label = it.second)
                         else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                        DsButton(
-                            text = stringResource(R.string.servers_settings_screen_test_ssh),
-                            kind = DsButtonKind.SECONDARY,
-                            enabled = !isTestingSsh,
-                            loading = isTestingSsh,
-                            modifier = Modifier.weight(1f),
-                            minHeight = AgclioDesign.sizes.touchTarget,
-                            onClick = {
-                                val host = sshHost.trim()
-                                if (host.isBlank() || sshUser.isBlank()) { sshTestStatus = false to "请先填写主机和用户名"; return@DsButton }
-                                isTestingSsh = true
-                                sshTestStatus = null to "正在连接 $host…"
-                                val prevKey = AuthPreferences.currentSshPrivateKey
-                                val prevPass = AuthPreferences.currentSshKeyPassphrase
-                                AuthPreferences.currentSshPrivateKey = sshKey.trim()
-                                AuthPreferences.currentSshKeyPassphrase = sshPassphrase
-                                coroutineScope.launch {
-                                    val res = RemoteServerManager.testSsh(host, sshPort.toIntOrNull() ?: 22, sshUser.trim(), sshPass)
-                                    AuthPreferences.currentSshPrivateKey = prevKey
-                                    AuthPreferences.currentSshKeyPassphrase = prevPass
-                                    isTestingSsh = false
-                                    sshTestStatus = res.fold(
-                                        { true to ("SSH 可用：" + it.replace('\n', ' ')) },
-                                        { false to (it.message ?: "SSH 连接失败") }
-                                    )
-                                }
-                            }
-                        )
-                        DsButton(
-                            text = stringResource(R.string.servers_settings_screen_forget_host_key),
-                            kind = DsButtonKind.SECONDARY,
-                            modifier = Modifier.weight(1f),
-                            minHeight = AgclioDesign.sizes.touchTarget,
-                            onClick = {
-                                SshSessionFactory.forgetHostKey(sshHost.trim(), sshPort.toIntOrNull() ?: 22)
-                                AppToastHelper.showToast(context.getString(R.string.settings_host_key_forgotten), ChatToastType.SUCCESS, longDuration = true)
-                            }
-                        )
+                    DsSettingsGroup(2) { idx ->
+                        when (idx) {
+                            0 -> DsSettingsRow(
+                                title = stringResource(R.string.servers_settings_screen_test_ssh),
+                                subtitle = if (isTestingSsh) "正在测试连接…" else null,
+                                icon = DsRoundedIcons.Gauge,
+                                showChevron = true,
+                                enabled = !isTestingSsh,
+                                onClick = {
+                                    val host = sshHost.trim()
+                                    if (host.isBlank() || sshUser.isBlank()) {
+                                        sshTestStatus = false to "请先填写主机和用户名"
+                                        return@DsSettingsRow
+                                    }
+                                    isTestingSsh = true
+                                    sshTestStatus = null to "正在连接 $host…"
+                                    val prevKey = AuthPreferences.currentSshPrivateKey
+                                    val prevPass = AuthPreferences.currentSshKeyPassphrase
+                                    AuthPreferences.currentSshPrivateKey = sshKey.trim()
+                                    AuthPreferences.currentSshKeyPassphrase = sshPassphrase
+                                    coroutineScope.launch {
+                                        val res = RemoteServerManager.testSsh(host, sshPort.toIntOrNull() ?: 22, sshUser.trim(), sshPass)
+                                        AuthPreferences.currentSshPrivateKey = prevKey
+                                        AuthPreferences.currentSshKeyPassphrase = prevPass
+                                        isTestingSsh = false
+                                        sshTestStatus = res.fold(
+                                            { true to ("SSH 可用：" + it.replace('\n', ' ')) },
+                                            { false to (it.message ?: "SSH 连接失败") }
+                                        )
+                                    }
+                                },
+                            )
+                            else -> DsSettingsRow(
+                                title = stringResource(R.string.servers_settings_screen_forget_host_key),
+                                icon = DsRoundedIcons.Delete,
+                                destructive = true,
+                                showChevron = true,
+                                onClick = {
+                                    SshSessionFactory.forgetHostKey(sshHost.trim(), sshPort.toIntOrNull() ?: 22)
+                                    AppToastHelper.showToast(context.getString(R.string.settings_host_key_forgotten), ChatToastType.SUCCESS, longDuration = true)
+                                },
+                            )
+                        }
                     }
 
                 }
@@ -1199,31 +1202,29 @@ internal fun ServersSubScreen(
                         supportingText = stringResource(R.string.servers_settings_screen_empty_off),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                        DsButton(
-                            text = stringResource(R.string.servers_settings_screen_generate),
-                            kind = DsButtonKind.SECONDARY,
-                            leadingIcon = DsRoundedIcons.RouteSwitch,
-                            modifier = Modifier.weight(1f),
-                            minHeight = AgclioDesign.sizes.touchTarget,
-                            onClick = { edgeValue = AuthPreferences.generateEdgeHeaderValue(); saveFeedback = null }
-                        )
-                        DsButton(
-                            text = stringResource(R.string.servers_settings_screen_copy_nginx_rule),
-                            kind = DsButtonKind.SECONDARY,
-                            enabled = edgeValue.isNotBlank(),
-                            leadingIcon = DsRoundedIcons.Copy,
-                            modifier = Modifier.weight(1f),
-                            minHeight = AgclioDesign.sizes.touchTarget,
-                            onClick = {
-                                val nginxVar = "http_" + edgeName.trim().lowercase().replace('-', '_')
-                                val snippet = "map \$$nginxVar \$antigem_key_ok { default 0; \"${edgeValue.trim()}\" 1; }\n\n" +
-                                    "# put this in every server { } block of the bridge and of the hub:\nif (\$antigem_key_ok = 0) { return 444; }"
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("nginx rule", snippet))
-                                AppToastHelper.showToast(context.getString(R.string.settings_nginx_rule_copied), ChatToastType.SUCCESS)
-                            }
-                        )
+                    DsSettingsGroup(2) { idx ->
+                        when (idx) {
+                            0 -> DsSettingsRow(
+                                title = stringResource(R.string.servers_settings_screen_generate),
+                                icon = DsRoundedIcons.RouteSwitch,
+                                showChevron = true,
+                                onClick = { edgeValue = AuthPreferences.generateEdgeHeaderValue(); saveFeedback = null },
+                            )
+                            else -> DsSettingsRow(
+                                title = stringResource(R.string.servers_settings_screen_copy_nginx_rule),
+                                icon = DsRoundedIcons.Copy,
+                                showChevron = true,
+                                enabled = edgeValue.isNotBlank(),
+                                onClick = {
+                                    val nginxVar = "http_" + edgeName.trim().lowercase().replace('-', '_')
+                                    val snippet = "map \$$nginxVar \$antigem_key_ok { default 0; \"${edgeValue.trim()}\" 1; }\n\n" +
+                                        "# put this in every server { } block of the bridge and of the hub:\nif (\$antigem_key_ok = 0) { return 444; }"
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("nginx rule", snippet))
+                                    AppToastHelper.showToast(context.getString(R.string.settings_nginx_rule_copied), ChatToastType.SUCCESS)
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -1466,16 +1467,23 @@ internal fun AgyHubOwnerControls() {
         DsHintBanner(text = it, tone = DsStatusTone.WARNING)
     }
     if (available || state.selected) {
-        DsActionGroup(actions = buildList {
-            val startLabel = when {
-                state.selected -> "重启 Rust Hub"
-                else -> "启动 Rust Hub"
-            }
-            add(DsAction(startLabel, { action = "restart" },
-                DsButtonKind.SECONDARY,
-                enabled = !busy && state.phase != LocalServerManager.AgyHubPreviewPhase.STARTING))
-            if (state.selected) add(DsAction("停止 Rust Hub", { action = "stop" }, DsButtonKind.DANGER, enabled = !busy))
-        })
+        val startLabel = if (state.selected) "重启 Rust Hub" else "启动 Rust Hub"
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = startLabel,
+                icon = if (state.selected) DsRoundedIcons.Refresh else DsRoundedIcons.Play,
+                showChevron = true,
+                enabled = !busy && state.phase != LocalServerManager.AgyHubPreviewPhase.STARTING,
+                onClick = { action = "restart" },
+            )
+        }
+        if (state.selected) {
+            DsDangerRow(
+                label = "停止 Rust Hub",
+                enabled = !busy,
+                onClick = { action = "stop" },
+            )
+        }
     }
     if (busy) DsLoadingRow(label = "等待原生服务确认…")
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
@@ -1547,23 +1555,40 @@ private fun RustHostControls() {
                 tone = if (it) DsStatusTone.SUCCESS else DsStatusTone.DANGER
             )
         }
-        DsButton(text = stringResource(R.string.servers_settings_screen_test_bridge),
-            kind = DsButtonKind.SECONDARY, enabled = running && !testing, loading = testing,
-            onClick = {
-                testing = true
-                scope.launch {
-                    val observed = LocalServerManager.rustHostVersion(connection.generation)
-                    version = observed
-                    tested = observed != null
-                    testing = false
-                }
-            })
-        DsActionGroup(actions = listOf(
-            DsAction(stringResource(if (running) R.string.codex_settings_screen_restart else R.string.servers_settings_screen_start),
-                onClick = { LocalServerManager.startRustHost(context, restart = running) }, enabled = !busy),
-            DsAction(stringResource(R.string.chat_input_bar_stop),
-                onClick = LocalServerManager::stopRustHost, enabled = !busy && (running || status is LocalServerStatus.Error))
-        ))
+        DsSettingsGroup(2) { idx ->
+            when (idx) {
+                0 -> DsSettingsRow(
+                    title = stringResource(R.string.servers_settings_screen_test_bridge),
+                    subtitle = if (testing) "正在测试…" else null,
+                    icon = DsRoundedIcons.Gauge,
+                    showChevron = true,
+                    enabled = running && !testing,
+                    onClick = {
+                        testing = true
+                        scope.launch {
+                            val observed = LocalServerManager.rustHostVersion(connection.generation)
+                            version = observed
+                            tested = observed != null
+                            testing = false
+                        }
+                    },
+                )
+                else -> DsSettingsRow(
+                    title = stringResource(if (running) R.string.codex_settings_screen_restart else R.string.servers_settings_screen_start),
+                    icon = if (running) DsRoundedIcons.Refresh else DsRoundedIcons.Play,
+                    showChevron = true,
+                    enabled = !busy,
+                    onClick = { LocalServerManager.startRustHost(context, restart = running) },
+                )
+            }
+        }
+        if (running || status is LocalServerStatus.Error) {
+            DsDangerRow(
+                label = stringResource(R.string.chat_input_bar_stop),
+                enabled = !busy,
+                onClick = LocalServerManager::stopRustHost,
+            )
+        }
     }
 }
 
@@ -1617,17 +1642,55 @@ private fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit
             }
             val running = status is LocalServerStatus.Running
             val busy = status is LocalServerStatus.Starting || status is LocalServerStatus.Stopping
-            DsActionGroup(actions = listOf(
-                DsAction(stringResource(R.string.servers_settings_screen_start),
-                    onClick = { LocalServerManager.startServer(context, forceRestart = false) },
-                    kind = if (running) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY, enabled = !busy),
-                DsAction(stringResource(R.string.codex_settings_screen_restart),
-                    onClick = { LocalServerManager.restartServer(context) },
-                    kind = if (running) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY, enabled = !busy),
-                DsAction(stringResource(R.string.chat_input_bar_stop),
-                    onClick = { LocalServerManager.stopServer() }, enabled = status !is LocalServerStatus.Stopping)
-            ))
-            DsButton(text = stringResource(R.string.servers_settings_screen_server_log), kind = DsButtonKind.TEXT, modifier = Modifier.fillMaxWidth(), minHeight = AgclioDesign.sizes.touchTarget, onClick = onShowLog)
+            DsSettingsGroup(if (running) 2 else 3) { idx ->
+                if (running) {
+                    when (idx) {
+                        0 -> DsSettingsRow(
+                            title = stringResource(R.string.codex_settings_screen_restart),
+                            icon = DsRoundedIcons.Refresh,
+                            showChevron = true,
+                            enabled = !busy,
+                            onClick = { LocalServerManager.restartServer(context) },
+                        )
+                        else -> DsSettingsRow(
+                            title = stringResource(R.string.servers_settings_screen_server_log),
+                            icon = DsRoundedIcons.Terminal,
+                            showChevron = true,
+                            onClick = onShowLog,
+                        )
+                    }
+                } else {
+                    when (idx) {
+                        0 -> DsSettingsRow(
+                            title = stringResource(R.string.servers_settings_screen_start),
+                            icon = DsRoundedIcons.Play,
+                            showChevron = true,
+                            enabled = !busy,
+                            onClick = { LocalServerManager.startServer(context, forceRestart = false) },
+                        )
+                        1 -> DsSettingsRow(
+                            title = stringResource(R.string.codex_settings_screen_restart),
+                            icon = DsRoundedIcons.Refresh,
+                            showChevron = true,
+                            enabled = !busy,
+                            onClick = { LocalServerManager.restartServer(context) },
+                        )
+                        else -> DsSettingsRow(
+                            title = stringResource(R.string.servers_settings_screen_server_log),
+                            icon = DsRoundedIcons.Terminal,
+                            showChevron = true,
+                            onClick = onShowLog,
+                        )
+                    }
+                }
+            }
+            if (running || status is LocalServerStatus.Error || status is LocalServerStatus.Starting) {
+                DsDangerRow(
+                    label = stringResource(R.string.chat_input_bar_stop),
+                    enabled = status !is LocalServerStatus.Stopping,
+                    onClick = { LocalServerManager.stopServer() },
+                )
+            }
         }
     }
 }
@@ -1636,19 +1699,19 @@ private fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit
 private fun ServerLogDialog(context: Context, onDismiss: () -> Unit) {
     val log by RemoteServerManager.log.collectAsState()
     val ssh by RemoteServerManager.sshState.collectAsState()
-    DsConfirmDialog(
+    SettingsSheet(
         title = stringResource(R.string.servers_settings_screen_server_log),
-        confirmLabel = stringResource(R.string.agent_sheet_ui_refresh),
-        dismissLabel = stringResource(R.string.accounts_ui_close),
-        confirmEnabled = ssh.connected,
-        onConfirm = { RemoteServerManager.refreshLog(context) },
-        onDismiss = onDismiss
+        subtitle = if (!ssh.connected) stringResource(R.string.servers_settings_screen_server_log_cached) else null,
+        headerActions = {
+            DsIconButton(
+                icon = DsRoundedIcons.Refresh,
+                label = stringResource(R.string.agent_sheet_ui_refresh),
+                enabled = ssh.connected,
+                onClick = { RemoteServerManager.refreshLog(context) },
+            )
+        },
+        onDismiss = onDismiss,
     ) {
-        if (!ssh.connected) Text(
-            text = stringResource(R.string.servers_settings_screen_server_log_cached),
-            style = AgclioDesign.typography.rowSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         if (log.isBlank()) {
             Text(stringResource(R.string.servers_settings_screen_server_log_empty),
                 style = AgclioDesign.typography.rowSubtitle)

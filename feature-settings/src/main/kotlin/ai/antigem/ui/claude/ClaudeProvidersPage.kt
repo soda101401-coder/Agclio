@@ -56,6 +56,9 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
 import ai.antigem.ui.designsystem.DsChoiceMenuOption
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
@@ -186,11 +189,11 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                     stringResource(R.string.claude_providers_page_then_even_chats_on_claude_s_models),
                     style = AgclioDesign.typography.rowSubtitle, color = muted
                 )
-                DsButton(
-                    text = if (importing) stringResource(R.string.claude_providers_page_moving) else stringResource(R.string.claude_providers_page_move_into_a_provider),
-                    kind = DsButtonKind.TEXT,
+                AgentSettingAction(
+                    title = if (importing) stringResource(R.string.claude_providers_page_moving) else stringResource(R.string.claude_providers_page_move_into_a_provider),
+                    icon = DsRoundedIcons.Download,
                     enabled = !importing,
-                    loading = importing,
+                    busy = importing,
                     onClick = {
                         importing = true
                         backend.importSettingsProvider { err ->
@@ -362,19 +365,18 @@ private fun ProviderCard(
             }
         }
         if (p.models.size > 5) {
-            DsButton(
-                text = if (expanded) stringResource(R.string.claude_providers_page_show_fewer) else stringResource(R.string.claude_providers_page_show_all, p.models.size.toString()),
+            DsSettingsRow(
+                title = if (expanded) stringResource(R.string.claude_providers_page_show_fewer) else stringResource(R.string.claude_providers_page_show_all, p.models.size.toString()),
+                expanded = expanded,
                 onClick = { expanded = !expanded },
-                kind = DsButtonKind.TEXT
             )
         }
-        DsButton(
-            text = stringResource(R.string.claude_providers_page_test_connection),
-            onClick = onTest,
-            kind = DsButtonKind.TEXT,
+        AgentSettingAction(
+            title = stringResource(R.string.claude_providers_page_test_connection),
+            icon = DsRoundedIcons.Gauge,
             enabled = !testing,
-            loading = testing,
-            leadingIcon = DsRoundedIcons.Gauge
+            busy = testing,
+            onClick = onTest,
         )
         result?.let { TestResultView(it) }
     }
@@ -619,13 +621,12 @@ private fun ProviderEditor(
                             else stringResource(R.string.claude_providers_page_x_api_key_key_anthropic_api_key),
                             style = AgclioDesign.typography.rowSubtitle, color = muted
                         )
-                        DsButton(
-                            text = stringResource(R.string.claude_providers_page_test_connection),
-                            onClick = { runTest(models.firstOrNull()?.id ?: newModel.trim()) },
-                            kind = DsButtonKind.SECONDARY,
+                        AgentSettingAction(
+                            title = stringResource(R.string.claude_providers_page_test_connection),
+                            icon = DsRoundedIcons.Gauge,
                             enabled = !testing && baseUrl.isNotBlank(),
-                            loading = testing,
-                            leadingIcon = DsRoundedIcons.Gauge
+                            busy = testing,
+                            onClick = { runTest(models.firstOrNull()?.id ?: newModel.trim()) },
                         )
                         Text(
                             stringResource(R.string.claude_providers_page_sends_one_short_message_to_with_these, (models.firstOrNull()?.id ?: "下面输入的模型 ID").toString()),
@@ -652,31 +653,31 @@ private fun ProviderEditor(
                             }
                         }
                         val canFetch = openRouter || modelsUrl.isNotBlank()
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            DsButton(
-                                text = stringResource(R.string.claude_providers_page_fetch_the_provider_s_list),
-                                onClick = { runFetch() },
-                                kind = DsButtonKind.SECONDARY,
-                                enabled = canFetch && !fetching && baseUrl.isNotBlank(),
-                                loading = fetching,
-                                leadingIcon = DsRoundedIcons.Download
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            fetchRaw?.let { raw ->
-                                DsIconButton(
+                        DsSettingsGroup(if (fetchRaw != null) 3 else 2) { idx ->
+                            when (idx) {
+                                0 -> DsSettingsRow(
+                                    title = stringResource(R.string.claude_providers_page_fetch_the_provider_s_list),
+                                    subtitle = if (fetching) "正在拉取…" else null,
+                                    icon = DsRoundedIcons.Download,
+                                    showChevron = true,
+                                    enabled = canFetch && !fetching && baseUrl.isNotBlank(),
+                                    onClick = { runFetch() },
+                                )
+                                1 -> DsSettingsRow(
+                                    title = if (mapping == null) stringResource(R.string.claude_providers_page_field_mapping_pagination) else stringResource(R.string.claude_providers_page_field_mapping_pagination_customised),
+                                    icon = DsRoundedIcons.Settings,
+                                    showChevron = true,
+                                    enabled = canFetch,
+                                    onClick = { showMapping = true },
+                                )
+                                else -> DsSettingsRow(
+                                    title = stringResource(R.string.claude_providers_page_show_the_raw_response),
                                     icon = DsRoundedIcons.Code,
-                                    label = stringResource(R.string.claude_providers_page_show_the_raw_response),
-                                    tint = if (raw.status in 200..299) AppColors.primary else QuotaAmber,
-                                    onClick = { showRaw = true }
+                                    showChevron = true,
+                                    onClick = { showRaw = true },
                                 )
                             }
                         }
-                        DsButton(
-                            text = if (mapping == null) stringResource(R.string.claude_providers_page_field_mapping_pagination) else stringResource(R.string.claude_providers_page_field_mapping_pagination_customised),
-                            onClick = { showMapping = true },
-                            kind = DsButtonKind.TEXT,
-                            enabled = canFetch
-                        )
                         fetchError?.let { msg ->
                             DsHintBanner(text = stringResource(R.string.claude_providers_page_could_not_fetch_the_models) + "\n" + msg, tone = DsStatusTone.DANGER)
                         }
@@ -701,11 +702,12 @@ private fun ProviderEditor(
                                         color = if (m.contextLabel(draft) != null) muted else QuotaAmber, maxLines = 1, overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                DsButton(
-                                    text = stringResource(R.string.claude_providers_page_test),
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Gauge,
+                                    label = stringResource(R.string.claude_providers_page_test),
+                                    iconSize = 16.dp,
+                                    enabled = !testing,
                                     onClick = { runTest(m.id) },
-                                    kind = DsButtonKind.TEXT,
-                                    enabled = !testing
                                 )
                                 DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.claude_providers_page_edit_model), iconSize = 16.dp, onClick = { editingModel = m })
                                 DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.claude_providers_page_remove_model), iconSize = 16.dp, onClick = { models = models - m })
