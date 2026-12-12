@@ -61,6 +61,13 @@ import ai.antigem.ui.components.MarkdownBlock
 import ai.antigem.ui.components.MarkdownBlockView
 import ai.antigem.ui.components.UserMessageBubble
 import ai.antigem.ui.components.AssistantMessageFooter
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.InteractiveUiMenuAction
+import ai.antigem.ui.components.responseTextForActions
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import ai.antigem.ui.components.ThinkingAccordion
 import ai.antigem.ui.components.LocalFileLinkHandler
 import java.io.File
@@ -502,31 +509,97 @@ internal fun ChatTimeline(
                                                     resolveAutoLivePreview(feedItem.message, autoPreviewWorkspace)
                                                 }
                                             }
-                                            Column(modifier = Modifier.fillMaxWidth()) {
-                                                autoPreview?.let { match ->
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 2.dp)
-                                                    ) {
-                                                        CompositionLocalProvider(
-                                                            ai.antigem.ui.components.LocalWebViewSlot provides "${feedItem.key}:auto_preview"
-                                                        ) {
-                                                            ai.antigem.ui.components.InteractiveUiView(
-                                                                htmlCode = "",
-                                                                title = match.title,
-                                                                complete = true,
-                                                                filePath = match.htmlFilePath
+                                            val canRetry = !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null && !it.paseo } != false)
+                                            val diagnosticText = feedItem.diagnosticText.takeIf { feedItem.message.id in diagnosticFooterIds }
+                                            val previewMatch = autoPreview
+                                            if (previewMatch != null) {
+                                                val ctx = LocalContext.current
+                                                var confirmRetry by remember(feedItem.message.id) { mutableStateOf(false) }
+                                                val copyLabel = stringResource(
+                                                    if (diagnosticText == null) R.string.message_bubble_copy_message
+                                                    else R.string.markdown_content_copy_error_details
+                                                )
+                                                val copiedToast = stringResource(
+                                                    if (diagnosticText == null) R.string.message_bubble_copied_response
+                                                    else R.string.markdown_content_error_details_copied
+                                                )
+                                                val retryLabel = stringResource(R.string.message_bubble_regenerate_response)
+                                                val rawLabel = stringResource(R.string.message_bubble_view_raw_request_payload)
+                                                val responseText = remember(feedItem.message.content, feedItem.message.structuredBlocks, diagnosticText) {
+                                                    diagnosticText ?: responseTextForActions(feedItem.message)
+                                                }
+                                                val rawPayload = (feedItem.message.rawContent ?: feedItem.message.rawPayload)?.takeIf(String::isNotBlank)
+                                                val foldedActions = buildList {
+                                                    if (responseText.isNotBlank()) {
+                                                        add(
+                                                            InteractiveUiMenuAction(
+                                                                label = copyLabel,
+                                                                icon = DsRoundedIcons.Copy,
+                                                                onClick = {
+                                                                    val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                                    clipboard.setPrimaryClip(ClipData.newPlainText("Response", responseText))
+                                                                    AppToastHelper.showToast(copiedToast)
+                                                                }
                                                             )
-                                                        }
+                                                        )
+                                                    }
+                                                    if (canRetry) {
+                                                        add(
+                                                            InteractiveUiMenuAction(
+                                                                label = retryLabel,
+                                                                icon = DsRoundedIcons.Refresh,
+                                                                onClick = { confirmRetry = true }
+                                                            )
+                                                        )
+                                                    }
+                                                    if (rawPayload != null) {
+                                                        add(
+                                                            InteractiveUiMenuAction(
+                                                                label = rawLabel,
+                                                                icon = DsRoundedIcons.Code,
+                                                                onClick = { callbacks.onShowRawPayload.invoke(rawPayload) }
+                                                            )
+                                                        )
                                                     }
                                                 }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp)
+                                                ) {
+                                                    CompositionLocalProvider(
+                                                        ai.antigem.ui.components.LocalWebViewSlot provides "${feedItem.key}:auto_preview"
+                                                    ) {
+                                                        ai.antigem.ui.components.InteractiveUiView(
+                                                            htmlCode = "",
+                                                            title = previewMatch.title,
+                                                            complete = true,
+                                                            filePath = previewMatch.htmlFilePath,
+                                                            extraMenuActions = foldedActions
+                                                        )
+                                                    }
+                                                }
+                                                if (confirmRetry) {
+                                                    DsConfirmDialog(
+                                                        title = stringResource(R.string.message_bubble_regenerate_response_2),
+                                                        message = stringResource(R.string.message_bubble_the_same_message_is_sent_again_and),
+                                                        confirmLabel = stringResource(R.string.chat_screen_regenerate),
+                                                        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                                                        onConfirm = {
+                                                            confirmRetry = false
+                                                            viewModel.retryMessage(feedItem.message)
+                                                            callbacks.onUserSentMessage()
+                                                        },
+                                                        onDismiss = { confirmRetry = false }
+                                                    )
+                                                }
+                                            } else {
                                                 AssistantMessageFooter(
                                                     message = feedItem.message,
                                                     // fades in where the working row fades out (no pop-in at the end of a turn)
                                                     modifier = dsObjectItemMotion(appearanceOnly = true),
-                                                    canRetry = !isReadOnlyChat && (state.currentConv?.let { it.acpProvider == null && !it.paseo } != false),
-                                                    diagnosticText = feedItem.diagnosticText.takeIf { feedItem.message.id in diagnosticFooterIds },
+                                                    canRetry = canRetry,
+                                                    diagnosticText = diagnosticText,
                                                     onRetry = { targetMsg ->
                                                         viewModel.retryMessage(targetMsg)
                                                         callbacks.onUserSentMessage()

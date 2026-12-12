@@ -2885,7 +2885,7 @@ private val WEB_SEARCH_REGEX = Regex("<web_search>([\\s\\S]*?)</web_search>")
 private val READ_URL_REGEX = Regex("<read_url>([\\s\\S]*?)</read_url>")
 /** Response actions use the answer projection, never the complete execution transcript.
  * Unknown prose remains visible for providers without reliable phase metadata. */
-internal fun responseTextForActions(message: ai.antigem.domain.model.ChatMessage): String {
+fun responseTextForActions(message: ai.antigem.domain.model.ChatMessage): String {
     if (message.structuredBlocks.isNotEmpty()) {
         return MemoryBlocks.strip(message.structuredBlocks.sortedBy { it.sequence }
             .filterIsInstance<ai.antigem.domain.model.StructuredBlock.Text>()

@@ -2,6 +2,7 @@ package ai.antigem.ui.components
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -79,5 +80,29 @@ class InteractiveUiSpecTest {
         assertTrue(fragLight.contains("data-theme=\"light\""))
         assertTrue(fragLight.contains("--agclio-bg: #FFFFFF"))
         assertTrue(fragLight.contains("--agclio-accent: #2563EB"))
+    }
+
+    @Test
+    fun injectsViewportAndInlineFitOnlyWhenNeeded() {
+        val noViewport = "<!DOCTYPE html><html><head><title>T</title></head><body><div>hi</div></body></html>"
+        val inlineDoc = buildInteractiveDocument(noViewport, isDark = false, inline = true)
+        assertTrue(inlineDoc.contains("name=\"viewport\""))
+        assertTrue(inlineDoc.contains("id=\"agclio-inline-fit\""))
+        assertTrue(inlineDoc.contains("min-height: 0 !important"))
+
+        val fullscreenDoc = buildInteractiveDocument(noViewport, isDark = false, inline = false)
+        assertTrue(fullscreenDoc.contains("name=\"viewport\""))
+        assertFalse(fullscreenDoc.contains("id=\"agclio-inline-fit\""))
+
+        val withViewport = "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body></body></html>"
+        val preserved = buildInteractiveDocument(withViewport, isDark = false, inline = true)
+        assertEquals(1, Regex("name=\"viewport\"").findAll(preserved).count())
+    }
+
+    @Test
+    fun buildsCleanHtmlDownloadFileNames() {
+        assertEquals("index.html", buildHtmlDownloadFileName("Demo", "/tmp/demo/index.html"))
+        assertEquals("模型对比器.html", buildHtmlDownloadFileName("模型对比器", null))
+        assertEquals("my_app.html", buildHtmlDownloadFileName("my / app: *", null))
     }
 }

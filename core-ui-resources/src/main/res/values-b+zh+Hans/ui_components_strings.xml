@@ -126,6 +126,15 @@
     <string name="interactive_ui_view_restart_app">"重新启动应用程序"</string>
     <string name="interactive_ui_view_open_fullscreen">"打开全屏"</string>
     <string name="interactive_ui_view_exit_fullscreen">"退出全屏"</string>
+    <string name="interactive_ui_view_download">"下载"</string>
+    <string name="interactive_ui_view_downloaded">"已保存到下载/Agclio/%1$s"</string>
+    <string name="interactive_ui_view_download_failed">"保存 HTML 失败"</string>
+    <string name="interactive_ui_view_more_actions">"更多操作"</string>
+    <string name="interactive_ui_view_view_source">"查看源码"</string>
+    <string name="interactive_ui_view_back_to_preview">"返回预览"</string>
+    <string name="interactive_ui_view_copy_code">"复制代码"</string>
+    <string name="interactive_ui_view_copied_code">"已复制代码"</string>
+    <string name="interactive_ui_view_expand_full">"展开完整内容"</string>
     <string name="local_server_output_dialog_server_logs_ssh">"服务器日志（SSH）"</string>
     <string name="local_server_output_dialog_copy_log">"复制日志"</string>
     <string name="local_server_output_dialog_start_server">"启动服务器"</string>

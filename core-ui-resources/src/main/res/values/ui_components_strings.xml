@@ -126,6 +126,15 @@
     <string name="interactive_ui_view_restart_app">"Restart App"</string>
     <string name="interactive_ui_view_open_fullscreen">"Open Fullscreen"</string>
     <string name="interactive_ui_view_exit_fullscreen">"Exit Fullscreen"</string>
+    <string name="interactive_ui_view_download">"Download"</string>
+    <string name="interactive_ui_view_downloaded">"Saved to Downloads/Agclio/%1$s"</string>
+    <string name="interactive_ui_view_download_failed">"Failed to save HTML"</string>
+    <string name="interactive_ui_view_more_actions">"More actions"</string>
+    <string name="interactive_ui_view_view_source">"View source"</string>
+    <string name="interactive_ui_view_back_to_preview">"Back to preview"</string>
+    <string name="interactive_ui_view_copy_code">"Copy HTML"</string>
+    <string name="interactive_ui_view_copied_code">"HTML copied"</string>
+    <string name="interactive_ui_view_expand_full">"Expand full preview"</string>
     <string name="local_server_output_dialog_server_logs_ssh">"Server Logs (SSH)"</string>
     <string name="local_server_output_dialog_copy_log">"Copy log"</string>
     <string name="local_server_output_dialog_start_server">"Start Server"</string>
