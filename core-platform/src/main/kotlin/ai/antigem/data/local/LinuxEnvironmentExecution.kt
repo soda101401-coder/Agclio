@@ -13,6 +13,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
+internal const val CREST_MAX_BINDS = 64
+internal const val CREST_MAX_ENV = 128
+
+internal fun validateCrestLimits(bindCount: Int, envCount: Int) {
+    require(bindCount <= CREST_MAX_BINDS) {
+        "Crest launch exceeds CNG_MAX_BINDS ($CREST_MAX_BINDS): $bindCount bind mounts"
+    }
+    require(envCount <= CREST_MAX_ENV) {
+        "Crest launch exceeds CNG_MAX_ENV ($CREST_MAX_ENV): $envCount environment variables"
+    }
+}
+
 private fun LinuxEnvironmentManager.executorPreferenceFile(context: Context, distro: LinuxTerminalRuntime) =
     File(context.filesDir, "linux-executors/" + distro.container)
 
@@ -440,15 +452,19 @@ internal fun LinuxEnvironmentManager.selectExecutorImpl(context: Context, distro
             val hostArgs = when (executor) {
                 LinuxExecutor.CREST -> arrayOf(binary.absolutePath, "--probe")
                 LinuxExecutor.PROOT -> arrayOf(binary.absolutePath, "-V")
-                // Burrow has no --probe/-V interface. This is the smallest
-                // real guest command that exercises its launcher and exit path.
-                LinuxExecutor.BURROW -> arrayOf(binary.absolutePath, "-r", root.absolutePath,
-                    "-w", "/", "--", "/bin/sh", "-c", "exit 0")
+                LinuxExecutor.BURROW -> arrayOf(binary.absolutePath, "--probe")
             }
+            val hostEnvArray = hostEnv.map { it.key + "=" + it.value }.toTypedArray()
             val hostPlan = LocalPtyLaunch(binary.absolutePath, context.filesDir.absolutePath,
-                hostArgs,
-                hostEnv.map { it.key + "=" + it.value }.toTypedArray())
-            LinuxCompatibility.hostCheck(context, executor, binaries, hostPlan)
+                hostArgs, hostEnvArray)
+            // Fall back to a minimal guest shell check for older Burrow binaries without --probe.
+            val fallbackHostPlan = if (executor == LinuxExecutor.BURROW) {
+                LocalPtyLaunch(binary.absolutePath, context.filesDir.absolutePath,
+                    arrayOf(binary.absolutePath, "-r", root.absolutePath,
+                        "-w", "/", "--", "/bin/sh", "-c", "exit 0"),
+                    hostEnvArray)
+            } else null
+            LinuxCompatibility.hostCheck(context, executor, binaries, hostPlan, fallbackHostPlan)
             hostReady = true
             LinuxRootfsIdentity.incompatibility(root, distro.libc)?.let {
                 return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.ROOTFS_INCOMPATIBLE,
@@ -458,12 +474,13 @@ internal fun LinuxEnvironmentManager.selectExecutorImpl(context: Context, distro
             val mode = if (executor == LinuxExecutor.CREST) {
                 val crestOwned = LinuxSystemBindings.executorOwner(root) == LinuxExecutor.CREST
                 if (crestOwned) LinuxSystemBindings.ensureCrestStore(root)
-                val observed = LinuxCompatibility.crestMode(context, root, binary, distro = distro) { fileBacked ->
+                val observed = LinuxCompatibility.crestMode(context, root, binary, distro = distro) { fileBacked, rewrite ->
                     val args = buildList {
                         add(binary.absolutePath)
                         add("--fake-id=0:0")
                         if (crestOwned) add("--link2symlink")
                         if (fileBacked) add("--file-backed")
+                        if (!fileBacked && rewrite) add("-R")
                         addAll(listOf("--env", "PATH=$GUEST_PATH", "--env", "HOME=/root"))
                         add(root.absolutePath)
                         addAll(listOf("/bin/sh", "-ec", LinuxCompatibility.filesystemProbe))
@@ -593,13 +610,12 @@ private fun LinuxEnvironmentManager.burrowPlan(
     context: Context, root: File, argv: List<String>, workspace: String, projects: String,
     guestCwd: String, guestEnv: Map<String, String>, isolatedProbe: Boolean = false,
     browserDirectory: File? = null,
-    agentDataMounts: List<Pair<String, String>> = emptyList()
+    agentDataMounts: List<Pair<String, String>> = emptyList(),
+    readOnlyMounts: List<SharedTools.Mount> = emptyList()
 ): LocalPtyLaunch {
     val executable = executorFiles(context, LinuxExecutor.BURROW).first()
     require(executable.isFile && executable.canExecute()) { "This command requires the packaged Burrow backend" }
     val scratch = LinuxSystemBindings.executorScratch(context.cacheDir, requireNotNull(root.parentFile).name)
-    val procBinds = LinuxSystemBindings.prepareProcFallbacks(
-        root, File("/proc"), LinuxSystemBindings.bootTimeSeconds)
     // Burrow discovers the same rootfs-local .l2s store as PRoot. Skip
     // creating it during isolated preflight probes on unowned rootfses.
     if (!isolatedProbe) {
@@ -608,13 +624,15 @@ private fun LinuxEnvironmentManager.burrowPlan(
     val args = buildList {
         addAll(listOf("burrow", "-r", root.absolutePath))
         LinuxSystemBindings.deviceBinds(File("/dev")).forEach { addAll(listOf("-b", it)) }
+        // Omit static /proc fallback overlays so Burrow's own dynamic
+        // /proc/stat and /proc/loadavg synthesis takes effect.
         addAll(listOf("-b", "/proc"))
-        procBinds.forEach { addAll(listOf("-b", it)) }
         if (!isolatedProbe) {
             addAll(listOf("-b", "$projects:$GUEST_PROJECTS"))
             agentDataMounts.forEach { (hostPath, guestPath) -> addAll(listOf("-b", "$hostPath:$guestPath")) }
             if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
             browserDirectory?.let { addAll(listOf("-b", "${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}")) }
+            readOnlyMounts.forEach { addAll(listOf("-b", "${it.source}:${it.guest}:ro")) }
         }
         addAll(listOf("-w", guestCwd, "--", "/usr/bin/env", "-i"))
         addAll(guestEnv.map { (key, value) -> "$key=$value" })
@@ -765,23 +783,38 @@ internal fun LinuxEnvironmentManager.launchPlan(
     }
     if (mode == LinuxExecutorMode.BURROW_NORMAL) {
         return burrowPlan(context, root, request.argv, workspace, projects, guestCwd,
-            finalIdentity, browserDirectory = browserDirectory, agentDataMounts = agentMounts)
+            finalIdentity, browserDirectory = browserDirectory, agentDataMounts = agentMounts,
+            readOnlyMounts = tools.mounts + tools.sdk?.mounts.orEmpty())
     }
     val crest = distro.crestExecutable(context)
+    val useRewrite = mode == LinuxExecutorMode.CREST_NORMAL &&
+        LinuxCompatibility.crestRewriteAvailable(context, distro, root)
     fun crestPlan(argv: List<String>, environment: Map<String, String>, cwd: String, mappedWorkspace: String): LocalPtyLaunch {
+        val binds = buildList {
+            add("$projects:$GUEST_PROJECTS")
+            agentMounts.forEach { (hostPath, guestPath) -> add("$hostPath:$guestPath") }
+            if (mappedWorkspace.isNotEmpty()) add("$mappedWorkspace:/workspace")
+            browserDirectory?.let { add("${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}") }
+            (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { add("${it.source}:${it.guest}:ro") }
+        }
+        if (binds.size > CREST_MAX_BINDS || environment.size > CREST_MAX_ENV) {
+            android.util.Log.e(
+                "LinuxEnvironmentManager",
+                "Crest static limit exceeded: binds=${binds.size}/$CREST_MAX_BINDS, env=${environment.size}/$CREST_MAX_ENV"
+            )
+        }
+        validateCrestLimits(binds.size, environment.size)
         val args = buildList {
             add(crest.absolutePath)
             // Match PRoot -0: virtual guest root, not Android root privileges.
             add("--fake-id=0:0")
             add("--link2symlink")
+            add("--shared-proc")
             if (mode == LinuxExecutorMode.CREST_FILE_BACKED) add("--file-backed")
+            if (useRewrite) add("-R")
             addAll(listOf("--work-dir", cwd))
             environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
-            addAll(listOf("--bind", "$projects:$GUEST_PROJECTS"))
-            agentMounts.forEach { (hostPath, guestPath) -> addAll(listOf("--bind", "$hostPath:$guestPath")) }
-            if (mappedWorkspace.isNotEmpty()) addAll(listOf("--bind", "$mappedWorkspace:/workspace"))
-            browserDirectory?.let { addAll(listOf("--bind", "${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}")) }
-            (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
+            binds.forEach { addAll(listOf("--bind", it)) }
             add(root.absolutePath)
             addAll(argv)
         }

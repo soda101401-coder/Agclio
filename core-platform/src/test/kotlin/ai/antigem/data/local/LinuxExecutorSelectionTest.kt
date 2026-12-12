@@ -15,7 +15,7 @@ class LinuxExecutorSelectionTest {
 
     private fun success(executor: LinuxExecutor) = LinuxExecutorAttempt(executor,
         when (executor) {
-            LinuxExecutor.CREST -> LinuxExecutorMode.CREST_FILE_BACKED
+            LinuxExecutor.CREST -> LinuxExecutorMode.CREST_NORMAL
             LinuxExecutor.PROOT -> LinuxExecutorMode.PROOT_NORMAL
             LinuxExecutor.BURROW -> LinuxExecutorMode.BURROW_NORMAL
         })
@@ -199,10 +199,32 @@ class LinuxExecutorSelectionTest {
         assertNull(musl.executor)
     }
 
-    @Test fun burrowRejectsReadOnlyMappingsWithoutFakingMountSemantics() {
-        val result = LinuxExecutorSelector.select(availability(), LinuxExecutorPreference.BURROW,
-            LinuxExecutorRequirements(readOnlyMappings = true)) { error("Burrow must not emulate read-only mounts") }
-        assertEquals(LinuxExecutorFailure.READ_ONLY_MAPPING, result.attempts.single().failure)
+    @Test fun burrowAcceptsReadOnlyMappingsWhileRemainingExcludedFromAuto() {
+        val explicit = LinuxExecutorSelector.select(availability(), LinuxExecutorPreference.BURROW,
+            LinuxExecutorRequirements(readOnlyMappings = true), ::success)
+        assertEquals(LinuxExecutor.BURROW, explicit.executor)
+        assertEquals(LinuxExecutorMode.BURROW_NORMAL, explicit.selected?.mode)
+
+        val auto = LinuxExecutorSelector.select(availability(crest = false, proot = true, burrow = true),
+            LinuxExecutorPreference.AUTO, LinuxExecutorRequirements(readOnlyMappings = true)) {
+            error("AUTO must not probe experimental Burrow or PRoot for read-only mappings")
+        }
+        assertNull(auto.executor)
+        assertTrue(auto.attempts.none { it.executor == LinuxExecutor.BURROW })
+        assertEquals(LinuxExecutorFailure.READ_ONLY_MAPPING,
+            auto.attempts.single { it.executor == LinuxExecutor.PROOT }.failure)
+    }
+
+    @Test fun crestLimitGuardRejectsExcessBindsOrEnv() {
+        validateCrestLimits(CREST_MAX_BINDS, CREST_MAX_ENV)
+        try {
+            validateCrestLimits(CREST_MAX_BINDS + 1, 1)
+            fail("Bind count over CNG_MAX_BINDS must be rejected")
+        } catch (_: IllegalArgumentException) { }
+        try {
+            validateCrestLimits(1, CREST_MAX_ENV + 1)
+            fail("Env count over CNG_MAX_ENV must be rejected")
+        } catch (_: IllegalArgumentException) { }
     }
 
     @Test fun componentSnapshotRejectsWrongExecutorAndMissingRequiredTool() {

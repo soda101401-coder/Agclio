@@ -50,17 +50,52 @@ internal object LinuxCompatibility {
         )
     }
 
+    internal val CREST_DEFAULT_MODE = LinuxExecutorMode.CREST_NORMAL
+    // Prefer CREST_NORMAL (map_anon with EACCES fallback) over --file-backed,
+    // which hard-fails 4 KB-aligned guest ELFs on 16 KB Android 15+ devices.
+    // Within CREST_NORMAL, probe AoT svc #0 rewrite (-R) first.
+    internal val CREST_PROBE_CANDIDATES: List<Pair<Boolean, Boolean>> = listOf(
+        false to true,
+        false to false,
+        true to false
+    )
+
     internal fun decodeCrestResult(value: String): CrestObservation? {
         val parts = value.split('\n', limit = 2)
         if (parts.size != 2) return null
-        val backed = parts[0].toBooleanStrictOrNull() ?: return null
+        val header = parts[0].split(',')
+        if (header.size !in 1..2) return null
+        val backed = header[0].toBooleanStrictOrNull() ?: return null
+        val rewrite = if (header.size == 2) {
+            header[1].toBooleanStrictOrNull() ?: return null
+        } else {
+            !backed && result(parts[1], "rewrite") == Capability.AVAILABLE
+        }
+        if (backed && rewrite) return null
         val capabilities = decodeFilesystemCapabilities(parts[1]) ?: return null
-        return CrestObservation(if (backed) LinuxExecutorMode.CREST_FILE_BACKED else LinuxExecutorMode.CREST_NORMAL, capabilities)
+        val rewriteState = when {
+            rewrite -> Capability.AVAILABLE.name
+            header.size == 2 || backed -> Capability.UNAVAILABLE.name
+            else -> result(parts[1], "rewrite").name
+        }
+        return CrestObservation(
+            if (backed) LinuxExecutorMode.CREST_FILE_BACKED else LinuxExecutorMode.CREST_NORMAL,
+            capabilities + ("rewrite" to rewriteState)
+        )
     }
 
     internal fun decodeBurrowResult(output: String): BurrowObservation? {
         val capabilities = decodeFilesystemCapabilities(output) ?: return null
-        return BurrowObservation(LinuxExecutorMode.BURROW_NORMAL, capabilities + ("readOnlyMappings" to "UNSUPPORTED"))
+        val roState = when {
+            output.lineSequence().any { it == "read-only-mappings=unsupported" || it == "readOnlyMappings=unsupported" } ->
+                "UNSUPPORTED"
+            result(output, "read-only-mappings") != Capability.UNKNOWN ->
+                result(output, "read-only-mappings").name
+            result(output, "readOnlyMappings") != Capability.UNKNOWN ->
+                result(output, "readOnlyMappings").name
+            else -> Capability.AVAILABLE.name
+        }
+        return BurrowObservation(LinuxExecutorMode.BURROW_NORMAL, capabilities + ("readOnlyMappings" to roState))
     }
     internal class ProbeCleanupUncertain(message: String) : java.io.IOException(message)
     internal class HostProbeFailed(message: String) : java.io.IOException(message)
@@ -126,14 +161,19 @@ internal object LinuxCompatibility {
         }
     }
 
-    fun hostCheck(context: Context, executor: LinuxExecutor, files: List<File>, plan: LocalPtyLaunch) {
+    fun hostCheck(context: Context, executor: LinuxExecutor, files: List<File>, plan: LocalPtyLaunch,
+        fallbackPlan: LocalPtyLaunch? = null) {
         val key = key(context, *(files + File(files.first().parentFile, "libagclio_runtime_core.so")).toTypedArray())
         hostChecks.computeIfAbsent(key) {
             val kind = "host-" + executor.id
             readResult(context, null, kind, key)?.let { return@computeIfAbsent it }
-            val result = probe(context, plan)
-            val ok = if (executor == LinuxExecutor.CREST)
+            var result = probe(context, plan)
+            var ok = if (executor == LinuxExecutor.CREST)
                 result.marker("  filter RET_ERRNO    WORKS") else result.passed
+            if (!ok && fallbackPlan != null) {
+                result = probe(context, fallbackPlan)
+                ok = result.passed
+            }
             if (!ok) throw HostProbeFailed("Host " + executor.id + " preflight: " + result.detail())
             result.output.take(4096).also { saveResult(context, null, kind, key, it) }
         }
@@ -297,13 +337,23 @@ internal object LinuxCompatibility {
             val key = crestKey(context, root, binary)
             (crestModes[key] ?: readResult(context, distro, "crest", key)
                 ?.let(::decodeCrestResult)
-                ?.also { crestModes.putIfAbsent(key, it) })?.mode ?: LinuxExecutorMode.CREST_FILE_BACKED
+                ?.also { crestModes.putIfAbsent(key, it) })?.mode ?: CREST_DEFAULT_MODE
         }
+    }
+
+    fun crestRewriteAvailable(context: Context, distro: LinuxTerminalRuntime, root: File): Boolean {
+        val binary = LinuxEnvironmentManager.executorFiles(context, LinuxExecutor.CREST).first()
+        val key = crestKey(context, root, binary)
+        val observed = crestModes[key] ?: readResult(context, distro, "crest", key)
+            ?.let(::decodeCrestResult)
+            ?.also { crestModes.putIfAbsent(key, it) }
+        return observed?.mode == LinuxExecutorMode.CREST_NORMAL &&
+            observed.capabilities["rewrite"] == Capability.AVAILABLE.name
     }
 
     fun crestMode(context: Context, root: File, executor: File,
         distro: LinuxTerminalRuntime? = null,
-        plan: (Boolean) -> LocalPtyLaunch): CrestObservation {
+        plan: (Boolean, Boolean) -> LocalPtyLaunch): CrestObservation {
         val key = crestKey(context, root, executor)
         return crestModes.computeIfAbsent(key) {
             readResult(context, distro, "crest", key)?.let(::decodeCrestResult)?.let {
@@ -312,11 +362,16 @@ internal object LinuxCompatibility {
             val attempts = mutableListOf<String>()
             // Each candidate is freshly supervised. An uncertain cleanup
             // throws before another candidate can be attempted.
-            for (backed in listOf(true, false)) {
-                val observation = probe(context, plan(backed), distro, LinuxExecutor.CREST)
-                attempts += (if (backed) "file-backed " else "normal ") + observation.detail()
+            for ((backed, rewrite) in CREST_PROBE_CANDIDATES) {
+                val observation = probe(context, plan(backed, rewrite), distro, LinuxExecutor.CREST)
+                val label = when {
+                    backed -> "file-backed "
+                    rewrite -> "normal+rewrite "
+                    else -> "normal "
+                }
+                attempts += label + observation.detail()
                 if (!observation.marker("agclio-filesystem=ready")) continue
-                val encoded = backed.toString() + "\n" + observation.output
+                val encoded = "$backed,$rewrite\n" + observation.output
                 val decoded = decodeCrestResult(encoded) ?: continue
                 saveResult(context, distro, "crest", key, encoded)
                 return@computeIfAbsent decoded

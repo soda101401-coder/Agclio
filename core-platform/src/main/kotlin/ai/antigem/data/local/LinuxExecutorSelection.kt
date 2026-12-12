@@ -97,7 +97,7 @@ internal object LinuxExecutorSelector {
                 !availability.rustPackaged -> LinuxExecutorFailure.SUPERVISOR_MISSING
                 !acceptsLaunch(availability.hardlinkMetadata, availability.executorOwner, executor) -> LinuxExecutorFailure.HARDLINK_METADATA
                 !availability.packaged(executor) -> LinuxExecutorFailure.EXECUTOR_MISSING
-                requirements.readOnlyMappings && executor in setOf(LinuxExecutor.PROOT, LinuxExecutor.BURROW) -> LinuxExecutorFailure.READ_ONLY_MAPPING
+                requirements.readOnlyMappings && executor == LinuxExecutor.PROOT -> LinuxExecutorFailure.READ_ONLY_MAPPING
                 (requirements.sharedSdk || requirements.sharedTools.isNotEmpty()) && availability.libc != RuntimeLibc.GLIBC -> LinuxExecutorFailure.COMPONENT_MAPPING
                 requirements.nativeHardlinks && executor in setOf(LinuxExecutor.CREST, LinuxExecutor.BURROW) -> LinuxExecutorFailure.NATIVE_HARDLINKS
                 else -> null
