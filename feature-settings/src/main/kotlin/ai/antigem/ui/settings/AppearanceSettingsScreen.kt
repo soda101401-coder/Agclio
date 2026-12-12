@@ -103,7 +103,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import android.util.Log
-import ai.antigem.data.admin.AgclioDeviceAdminReceiver
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -428,46 +427,6 @@ internal fun ChatMessageDisplaySettings(cardBg: Color) {
             2 -> DsSettingsRow(stringResource(R.string.agclio_display_tool_calls), trailing = { DsSwitch(displayPolicy.showToolCalls, ChatDisplayPrefs::setShowToolCalls) })
             3 -> DsSettingsRow(stringResource(R.string.agclio_display_tool_results), trailing = { DsSwitch(displayPolicy.showToolResults, ChatDisplayPrefs::setShowToolResults) })
             else -> DsSettingsRow(stringResource(R.string.agclio_display_intermediate), trailing = { DsSwitch(displayPolicy.showIntermediateText, ChatDisplayPrefs::setShowIntermediateText) })
-        }
-    }
-}
-
-/** Terminal launcher preferences belong to terminal settings. */
-@Composable
-internal fun TerminalLauncherSettings(authPrefs: AuthPreferences, cardBg: Color) {
-    val context = LocalContext.current
-    var isTerminalLauncherEnabled by remember(context) {
-        mutableStateOf(ai.antigem.data.device.TerminalLauncherManager.isLauncherEnabled(context))
-    }
-    var terminalLauncherStyle by remember(context) {
-        mutableStateOf(ai.antigem.data.device.TerminalLauncherManager.getLauncherStyle(context))
-    }
-    val coroutineScope = rememberCoroutineScope()
-    fun setTerminalStyle(style: String) {
-        terminalLauncherStyle = style
-        ai.antigem.data.device.TerminalLauncherManager.applyLauncherSetting(context = context, enabled = true, style = style)
-        coroutineScope.launch { authPrefs.setTerminalLauncherStyle(style) }
-    }
-    DsSectionHeader("桌面图标")
-    DsSettingsGroup(if (isTerminalLauncherEnabled) 2 else 1, containerColor = cardBg) { index ->
-        when (index) {
-            0 -> DsSettingsRow(stringResource(R.string.settings_dialog_separate_terminal_app_icon),
-                trailing = { DsSwitch(isTerminalLauncherEnabled, { enable ->
-                    isTerminalLauncherEnabled = enable
-                    ai.antigem.data.device.TerminalLauncherManager.applyLauncherSetting(
-                        context = context, enabled = enable, style = terminalLauncherStyle)
-                    coroutineScope.launch { authPrefs.setTerminalLauncherEnabled(enable) }
-                }) })
-            1 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_icon_style)) {
-                SettingsSegments(
-                    listOf(
-                        ai.antigem.data.device.TerminalLauncherManager.STYLE_AGCLIO_TERMINAL to stringResource(R.string.agclio_terminal_name),
-                        ai.antigem.data.device.TerminalLauncherManager.STYLE_CLASSIC_TERMINAL to stringResource(R.string.classic_terminal_name)
-                    ),
-                    terminalLauncherStyle,
-                    ::setTerminalStyle
-                )
-            }
         }
     }
 }

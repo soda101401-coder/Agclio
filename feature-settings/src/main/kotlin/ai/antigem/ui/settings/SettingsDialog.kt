@@ -95,7 +95,6 @@ enum class SettingsSection(
     COMMANDS("Commands & Permissions", "Auto-run policy, sandbox mode, and tool approvals", R.string.settings_section_commands_title, R.string.settings_section_commands_subtitle),
     ANTIGRAVITY("Antigravity", "Account & CLI, MCP servers, skills & plugins, commands & permissions", R.string.settings_section_antigravity_title, R.string.settings_section_antigravity_subtitle),
     AGY_CLI("Account & CLI", "Google sign-in, agy version and install, on this device or the server", R.string.settings_section_agy_cli_title, R.string.settings_section_agy_cli_subtitle),
-    AGY_CLOUD("Cloud agents", "Antigravity chats on a Google cloud machine (Remote Agents)", R.string.settings_section_agy_cloud_title, R.string.settings_section_agy_cloud_subtitle),
     CLAUDE("Claude Code", "Account, models, permissions, MCP, plugins & memory", R.string.settings_section_claude_title, R.string.settings_section_claude_subtitle),
     /** One Claude Code page (which one: the dialog's claudePage). */
     CLAUDE_PAGE("Claude Code", "Account, models, permissions, MCP, plugins & memory", R.string.settings_section_claude_title, R.string.settings_section_claude_subtitle),
@@ -122,7 +121,7 @@ enum class SettingsSection(
     /** Where Back goes from this section. */
     val parent: SettingsSection get() = when (this) {
         STEM_RENDERING -> CHAT
-        AGY_CLI, AGY_CLOUD, COMMANDS -> ANTIGRAVITY
+        AGY_CLI, COMMANDS -> ANTIGRAVITY
         MCP, SKILLS_PLUGINS -> ANTIGRAVITY
         CLAUDE_PAGE -> CLAUDE
         OPENCODE_PAGE -> OPENCODE
@@ -175,7 +174,6 @@ fun SettingsDialog(
     initialCodexPage: ai.antigem.ui.codex.CodexSettingsPage? = null,
     /** Opens on this DeepSeek DSH page (e.g. Account & login or Engine). */
     initialDshPage: ai.antigem.ui.dsh.DshSettingsPage? = null,
-    onInstallLocalTools: () -> Unit = {},
     onOpenLocalTerminal: () -> Unit = {},
     /** Opens a project cloned from Settings → GitHub (the dialog closes itself). */
     onOpenProject: (ProjectItem) -> Unit = {},
@@ -307,7 +305,7 @@ fun SettingsDialog(
                         section == SettingsSection.GITHUB
                     if (!hasOwnHeader) {
                         val brandAgent = when (section) {
-                            SettingsSection.ANTIGRAVITY, SettingsSection.AGY_CLI, SettingsSection.AGY_CLOUD,
+                            SettingsSection.ANTIGRAVITY, SettingsSection.AGY_CLI,
                             SettingsSection.COMMANDS, SettingsSection.MCP, SettingsSection.SKILLS_PLUGINS ->
                                 ai.antigem.domain.model.AgentKind.AGY
                             SettingsSection.CODEX, SettingsSection.CODEX_PAGE -> ai.antigem.domain.model.AgentKind.CODEX
@@ -467,7 +465,6 @@ fun SettingsDialog(
 
                         SettingsSection.GLOBAL_CONTEXT -> GlobalContextScreen(codex)
                         SettingsSection.AGENT_MEMORY -> AgentMemoryScreen(
-                            onOpenHistory = null,
                             onOpenClaudeMemory = if (claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) ({
                                 claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
                                 currentSection = SettingsSection.CLAUDE_PAGE
@@ -510,10 +507,6 @@ fun SettingsDialog(
                             agyBackend = agyBackend,
                             agyStatus = agyStatus
                         )
-
-                        SettingsSection.AGY_CLOUD -> SettingsPageBody(verticalSpacing = 0.dp) {
-                            ai.antigem.ui.cloud.AgyCloudSettingsCard()
-                        }
 
                         SettingsSection.CLAUDE -> if (ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents && claude != null) {
                             ai.antigem.ui.claude.ClaudeSettingsGroup(

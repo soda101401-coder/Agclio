@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonPrimitive
 
 private const val PROVIDER_API_SEARCH = "deepseek-search-api"
-private const val PROVIDER_LEGACY_SEARCH = "deepseek-official"
 private const val PROVIDER_LOCAL_FETCH = "http"
 private const val PROVIDER_API_FETCH = "deepseek-fetch-api"
 
@@ -39,13 +38,12 @@ private const val PROVIDER_API_FETCH = "deepseek-fetch-api"
 internal fun WebSearchSettingsCard(
     webNs: DshSettingsNamespace?,
     apiNs: DshSettingsNamespace?,
-    legacyNs: DshSettingsNamespace?,
     saving: Boolean,
     anySaving: Boolean,
-    onSave: (apiOps: List<DshSettingsOp>, legacyOps: List<DshSettingsOp>, webOps: List<DshSettingsOp>) -> Unit
+    onSave: (apiOps: List<DshSettingsOp>, webOps: List<DshSettingsOp>) -> Unit
 ) {
     val available = webNs != null
-    val writable = listOfNotNull(webNs, apiNs, legacyNs).all { it.writable }
+    val writable = listOfNotNull(webNs, apiNs).all { it.writable }
     val disabled = !available || !writable || anySaving
 
     val savedSearchProvider = webNs?.value.stringField("searchProvider").orEmpty()
@@ -66,35 +64,23 @@ internal fun WebSearchSettingsCard(
         listOf("fetchBaseURL", "fetchApiKeyEnv").filter { !apiNs?.value.stringField(it).isNullOrEmpty() }
     }
 
-    val savedLegacyBaseUrl = legacyNs?.value.stringField("baseURL").orEmpty()
-    val savedLegacyMaxUses = legacyNs?.value.intField("maxUses")?.toString().orEmpty()
-    val legacyApiKeyRef = legacyNs?.value.stringField("apiKeyEnv")?.takeIf { it.isNotBlank() } ?: "DEEPSEEK_API_KEY"
-
     var searchProvider by remember(webNs?.revision, savedSearchProvider) { mutableStateOf(savedSearchProvider) }
     var fetchProvider by remember(webNs?.revision, savedFetchProvider) { mutableStateOf(savedFetchProvider) }
     var countText by remember(apiNs?.revision, savedCount) { mutableStateOf(savedCount) }
     var searchBilling by remember(apiNs?.revision, savedSearchBilling) { mutableStateOf(savedSearchBilling) }
     var fetchBilling by remember(apiNs?.revision, savedFetchBilling) { mutableStateOf(savedFetchBilling) }
-    var legacyBaseUrl by remember(legacyNs?.revision, savedLegacyBaseUrl) { mutableStateOf(savedLegacyBaseUrl) }
-    var legacyMaxUsesText by remember(legacyNs?.revision, savedLegacyMaxUses) { mutableStateOf(savedLegacyMaxUses) }
 
     val countTrimmed = countText.trim()
     val parsedCount = countTrimmed.toIntOrNull()
     val countInvalid = countTrimmed.isNotEmpty() && (parsedCount == null || parsedCount !in 1..50)
 
-    val maxUsesTrimmed = legacyMaxUsesText.trim()
-    val parsedMaxUses = maxUsesTrimmed.toIntOrNull()
-    val maxUsesInvalid = maxUsesTrimmed.isNotEmpty() && (parsedMaxUses == null || parsedMaxUses < 1)
-
     val isDirty = searchProvider != savedSearchProvider ||
         fetchProvider != savedFetchProvider ||
         countTrimmed != savedCount ||
         searchBilling != savedSearchBilling ||
-        fetchBilling != savedFetchBilling ||
-        legacyBaseUrl.trim() != savedLegacyBaseUrl ||
-        maxUsesTrimmed != savedLegacyMaxUses
+        fetchBilling != savedFetchBilling
 
-    val isInvalid = countInvalid || maxUsesInvalid
+    val isInvalid = countInvalid
 
     SettingsContentCard {
         SectionHeader(
@@ -126,10 +112,8 @@ internal fun WebSearchSettingsCard(
             buildList {
                 add(DsSegmentOption("", "自动选择"))
                 add(DsSegmentOption(PROVIDER_API_SEARCH, "Search API"))
-                add(DsSegmentOption(PROVIDER_LEGACY_SEARCH, "服务端搜索"))
                 if (searchProvider.isNotEmpty() &&
-                    searchProvider != PROVIDER_API_SEARCH &&
-                    searchProvider != PROVIDER_LEGACY_SEARCH
+                    searchProvider != PROVIDER_API_SEARCH
                 ) {
                     add(DsSegmentOption(searchProvider, searchProvider))
                 }
@@ -146,7 +130,6 @@ internal fun WebSearchSettingsCard(
             text = when (searchProvider) {
                 "" -> "跟随当前会话的模型：DeepSeek 模型使用 DeepSeek 服务端搜索（不按次收费）；其他模型使用 DeepSeek Search API。"
                 PROVIDER_API_SEARCH -> "使用 DeepSeek Search API 执行独立网页搜索。"
-                PROVIDER_LEGACY_SEARCH -> "使用 DeepSeek Messages 服务端内置搜索。"
                 else -> "当前使用第三方插件提供方：$searchProvider。"
             },
             style = AgclioDesign.typography.rowSubtitle,
@@ -172,28 +155,6 @@ internal fun WebSearchSettingsCard(
                 advancedOverrides = searchAdvancedOverrides,
                 enabled = !disabled && searchAdvancedOverrides.isEmpty(),
                 onSelect = { searchBilling = it }
-            )
-        }
-
-        // Legacy Messages Search sub-panel
-        if (searchProvider == PROVIDER_LEGACY_SEARCH && legacyNs != null) {
-            DsTextField(
-                value = legacyBaseUrl,
-                onValueChange = { legacyBaseUrl = it },
-                label = "Base URL（baseURL）",
-                placeholder = "留空使用官方地址",
-                supportingText = "填写含 API 前缀的地址；留空时使用官方地址；程序自动追加 /messages。密钥引用：$legacyApiKeyRef（可在「账号与登录」中配置）。",
-                enabled = !disabled
-            )
-            DsTextField(
-                value = legacyMaxUsesText,
-                onValueChange = { legacyMaxUsesText = it },
-                label = "单次请求最多搜索次数（maxUses）",
-                placeholder = "留空使用默认（5）",
-                supportingText = if (maxUsesInvalid) "请填正整数；留空表示使用默认值。" else "每次 Messages 请求允许的服务端搜索次数上限，须为正整数，默认 5。",
-                isError = maxUsesInvalid,
-                enabled = !disabled,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
         }
 
@@ -252,8 +213,6 @@ internal fun WebSearchSettingsCard(
                 countText = savedCount
                 searchBilling = savedSearchBilling
                 fetchBilling = savedFetchBilling
-                legacyBaseUrl = savedLegacyBaseUrl
-                legacyMaxUsesText = savedLegacyMaxUses
             },
             onSave = {
                 val webOps = buildList {
@@ -288,20 +247,7 @@ internal fun WebSearchSettingsCard(
                         }
                     }
                 }
-                val legacyOps = buildList {
-                    if (legacyNs != null) {
-                        val trimmedUrl = legacyBaseUrl.trim()
-                        if (trimmedUrl != savedLegacyBaseUrl) {
-                            if (trimmedUrl.isEmpty()) add(DshSettingsOp.Unset(listOf("baseURL")))
-                            else add(DshSettingsOp.Set(listOf("baseURL"), JsonPrimitive(trimmedUrl)))
-                        }
-                        if (maxUsesTrimmed != savedLegacyMaxUses) {
-                            if (maxUsesTrimmed.isEmpty()) add(DshSettingsOp.Unset(listOf("maxUses")))
-                            else parsedMaxUses?.let { add(DshSettingsOp.Set(listOf("maxUses"), JsonPrimitive(it))) }
-                        }
-                    }
-                }
-                onSave(apiOps, legacyOps, webOps)
+                onSave(apiOps, webOps)
             }
         )
     }

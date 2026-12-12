@@ -31,30 +31,29 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Settings → Chat → Agent memory & history: read/manage preserved historical memories and saved chats
  * Native Agents own learning; explicitly distributed shared notes are read on demand.
  */
 @Composable
-fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null, onOpenClaudeMemory: (() -> Unit)? = null, onOpenCodexMemory: (() -> Unit)? = null) {
+fun AgentMemoryScreen(onOpenClaudeMemory: (() -> Unit)? = null, onOpenCodexMemory: (() -> Unit)? = null) {
     val storageScope = ai.antigem.ui.components.observedPersistenceStorageScope()
     key(storageScope) {
-        AgentMemoryScopedScreen(storageScope, onOpenHistory, onOpenClaudeMemory, onOpenCodexMemory)
+        AgentMemoryScopedScreen(storageScope, onOpenClaudeMemory, onOpenCodexMemory)
     }
 }
 
 @Composable
-private fun AgentMemoryScopedScreen(storageScope: String,
-    onOpenHistory: (() -> Unit)?, onOpenClaudeMemory: (() -> Unit)?, onOpenCodexMemory: (() -> Unit)?) {
+private fun AgentMemoryScopedScreen(
+    storageScope: String,
+    onOpenClaudeMemory: (() -> Unit)?,
+    onOpenCodexMemory: (() -> Unit)?
+) {
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -303,7 +302,6 @@ private fun AgentMemoryScopedScreen(storageScope: String,
             loading = loading,
             loadError = loadError,
             knownProjects = knownProjects,
-            onOpenHistory = onOpenHistory,
             onOpenClaudeMemory = onOpenClaudeMemory,
             onOpenCodexMemory = onOpenCodexMemory,
             onPublishProject = { publishProject = it }
@@ -392,31 +390,3 @@ private fun MemoryCard(m: MemoryBridgeClient.Memory, onClick: () -> Unit) {
         onClick = onClick
     )
 }
-
-@Composable
-private fun HistoryCard(h: MemoryBridgeClient.HistoryHit) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Text(h.title.ifBlank { "无标题聊天" }, style = AgclioDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val meta = listOfNotNull(
-                h.agent.takeIf { it.isNotBlank() }?.let { agentLabel(it) },
-                h.project.trimEnd('/').substringAfterLast('/').takeIf { it.isNotBlank() },
-                formatDay(h.updated)
-            ).joinToString("  ·  ")
-            if (meta.isNotEmpty()) Text(meta, style = AgclioDesign.typography.rowSubtitle, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (h.snippet.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(h.snippet.trim(), style = AgclioDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-/** "Claude Code" for "claude", "Antigravity" for "agy", …; the raw name for anything else. */
-private fun agentLabel(agent: String): String =
-    AgentKind.entries.firstOrNull { it.name.equals(agent, ignoreCase = true) }?.label() ?: agent
-
-/** "18 Nov 2026", or null when the bridge sent no time. */
-private fun formatDay(ms: Long): String? =
-    if (ms <= 0) null else SimpleDateFormat("yyyy年M月d日", Locale.getDefault()).format(Date(ms))

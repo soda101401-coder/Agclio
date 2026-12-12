@@ -37,7 +37,6 @@ import kotlinx.serialization.json.JsonPrimitive
 
 private const val NS_WEB = "web"
 private const val NS_WEB_DEEPSEEK_API = "web-deepseek-api"
-private const val NS_WEB_SEARCH_DEEPSEEK = "web-search-deepseek"
 private const val NS_SUBAGENT = "subagent"
 private const val NS_SUBAGENT_MODEL_SELECTION = "subagent-model-selection-settings"
 private const val NS_BASH_SANDBOX = "bash-sandbox"
@@ -49,7 +48,7 @@ private const val NS_SESSION_LOG_DEEPSEEK = "session-log-deepseek"
  * Settings → DeepSeek DSH → 引擎与运行参数.
  *
  * Covers the official DSH engine settings groups:
- * 1. Web search & fetch (`web`, `web-deepseek-api`, `web-search-deepseek`)
+ * 1. Web search & fetch (`web`, `web-deepseek-api`)
  * 2. Subagent limits & model selection (`subagent`, `subagent-model-selection-settings`)
  * 3. Shell executor timeout & output cap (`bash-sandbox` / `pwsh-sandbox`)
  * 4. Agent loop parallel tool call limit (`agent-loop`)
@@ -299,10 +298,9 @@ fun DshEngineSettingsPage(
                     "web" -> WebSearchSettingsCard(
                         webNs = namespaces[NS_WEB],
                         apiNs = namespaces[NS_WEB_DEEPSEEK_API],
-                        legacyNs = namespaces[NS_WEB_SEARCH_DEEPSEEK],
                         saving = savingSection == "web",
                         anySaving = savingSection != null,
-                        onSave = { apiOps, legacyOps, webOps ->
+                        onSave = { apiOps, webOps ->
                             scope.launch {
                                 savingSection = "web"
                                 feedback = null
@@ -312,11 +310,6 @@ fun DshEngineSettingsPage(
                                     val ns = namespaces[NS_WEB_DEEPSEEK_API]
                                     applyMutation(NS_WEB_DEEPSEEK_API, apiOps, ns?.revision)
                                         .onFailure { failedMsg = it.message ?: "保存 DeepSeek Search/Fetch API 设置失败" }
-                                }
-                                if (failedMsg == null && legacyOps.isNotEmpty()) {
-                                    val ns = namespaces[NS_WEB_SEARCH_DEEPSEEK]
-                                    applyMutation(NS_WEB_SEARCH_DEEPSEEK, legacyOps, ns?.revision)
-                                        .onFailure { failedMsg = it.message ?: "保存 DeepSeek 服务端搜索设置失败" }
                                 }
                                 if (failedMsg == null && webOps.isNotEmpty()) {
                                     val ns = namespaces[NS_WEB]

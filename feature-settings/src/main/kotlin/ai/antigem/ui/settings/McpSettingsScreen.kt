@@ -5,25 +5,15 @@
 
 package ai.antigem.ui.settings
 
-import ai.antigem.core.resources.R
-import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
@@ -191,52 +181,5 @@ internal fun SkillsAndPluginsSettingsScreen(
         cardBorder = cardBorder,
         localImportsAvailable = !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     )
-    }
-}
-
-/** One preset in the MCP screens' grid (also used by the Claude CLI MCP settings). */
-@Composable
-internal fun McpPresetTile(
-    name: String,
-    subtitle: String,
-    icon: ImageVector,
-    accent: Color,
-    added: Boolean,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    addedLabel: String = "已添加 · 点按编辑",
-    onClick: () -> Unit
-) {
-    SettingsGroupCard {
-        Row(
-            modifier = modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(icon, contentDescription = null, tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.settingsSize))
-            Spacer(Modifier.width(9.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        name,
-                        style = AgclioDesign.typography.rowTitle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (added) {
-                        Spacer(Modifier.width(4.dp))
-                        Icon(DsRoundedIcons.Success, contentDescription = stringResource(R.string.settings_dialog_added), tint = QuotaGreen, modifier = Modifier.size(13.dp))
-                    }
-                }
-                Text(
-                    if (added) addedLabel else subtitle,
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
     }
 }

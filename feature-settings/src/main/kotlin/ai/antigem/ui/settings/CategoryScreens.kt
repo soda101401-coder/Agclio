@@ -273,16 +273,23 @@ internal fun DataAndSecurityMenuScreen(
 ) {
     val checkpointSettings by ai.antigem.data.checkpoint.ProjectCheckpoints.settings.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { ai.antigem.data.checkpoint.ProjectCheckpoints.refreshSettings() }
+    val storageScope = ai.antigem.ui.components.observedPersistenceStorageScope()
+    val historyChanges by ai.antigem.data.memory.AgentMemory.changes.collectAsStateWithLifecycle()
+    var hasLegacyHistory by remember(storageScope) { mutableStateOf(false) }
+    LaunchedEffect(storageScope, historyChanges) {
+        hasLegacyHistory = ai.antigem.data.memory.MemoryBridgeClient.historyList(storageScope)
+            .getOrNull()
+            ?.isNotEmpty() == true
+    }
     val c = AppColors
 
-    SettingsRowList(
-        cardBg = cardBg,
-        groupLabels = listOf(
-            stringResource(R.string.settings_group_backup),
-            stringResource(R.string.settings_group_legacy_archive),
-            stringResource(R.string.settings_group_protection)
-        ),
-        groups = listOf(
+    val groupLabels = buildList {
+        add(stringResource(R.string.settings_group_backup))
+        if (hasLegacyHistory) add(stringResource(R.string.settings_group_legacy_archive))
+        add(stringResource(R.string.settings_group_protection))
+    }
+    val groups = buildList {
+        add(
             listOfNotNull(
                 if (isLocalToolsInstalled && !AuthPreferences.currentRemoteMode) {
                     SettingsRowItem(
@@ -303,14 +310,20 @@ internal fun DataAndSecurityMenuScreen(
                     },
                     valueColor = if (checkpointSettings?.isOn == true) QuotaGreen else null
                 ) { onNavigate(SettingsSection.PROJECT_CHECKPOINTS) }
-            ),
-            listOf(
-                SettingsRowItem(
-                    DsRoundedIcons.History,
-                    c.accentAlt,
-                    stringResource(SettingsSection.AGENT_HISTORY.titleRes)
-                ) { onNavigate(SettingsSection.AGENT_HISTORY) }
-            ),
+            )
+        )
+        if (hasLegacyHistory) {
+            add(
+                listOf(
+                    SettingsRowItem(
+                        DsRoundedIcons.History,
+                        c.accentAlt,
+                        stringResource(SettingsSection.AGENT_HISTORY.titleRes)
+                    ) { onNavigate(SettingsSection.AGENT_HISTORY) }
+                )
+            )
+        }
+        add(
             listOf(
                 SettingsRowItem(
                     DsRoundedIcons.Storage,
@@ -324,5 +337,10 @@ internal fun DataAndSecurityMenuScreen(
                 ) { onNavigate(SettingsSection.DATA_PROTECTION) }
             )
         )
+    }
+    SettingsRowList(
+        cardBg = cardBg,
+        groupLabels = groupLabels,
+        groups = groups
     )
 }

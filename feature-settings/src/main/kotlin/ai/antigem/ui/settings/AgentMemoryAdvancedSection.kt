@@ -38,7 +38,6 @@ internal fun AgentMemoryAdvancedSection(
     loading: Boolean,
     loadError: String?,
     knownProjects: List<String>,
-    onOpenHistory: (() -> Unit)?,
     onOpenClaudeMemory: (() -> Unit)?,
     onOpenCodexMemory: (() -> Unit)?,
     onPublishProject: (String) -> Unit
@@ -384,14 +383,6 @@ internal fun AgentMemoryAdvancedSection(
                                 mcpCopied = true
                             }
                         }
-                    )
-                }
-                if (onOpenHistory != null) {
-                    DsSettingsRow(
-                        title = stringResource(R.string.agent_memory_screen_saved_chats),
-                        icon = DsRoundedIcons.History,
-                        showChevron = true,
-                        onClick = onOpenHistory
                     )
                 }
                 if (onOpenClaudeMemory != null) {
