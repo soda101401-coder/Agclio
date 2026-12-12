@@ -78,7 +78,7 @@ class LinuxExecutorSuiteTest {
                     val metric = body.substring(0, eq)
                     val value = body.substring(eq + 1, colon).toDoubleOrNull()
                     val unit = body.substring(colon + 1)
-                    if (value == null || unit.isEmpty() || benchmarks.containsKey(metric)) {
+                    if (value == null || !value.isFinite() || unit.isEmpty() || benchmarks.containsKey(metric)) {
                         valid = false
                     } else {
                         benchmarks[metric] = BenchMetric(value, unit)
@@ -217,7 +217,9 @@ class LinuxExecutorSuiteTest {
         assertFalse(parseSuiteOutput("proot", valid.replace("agclio-suite:complete", ""), 0).complete)
         assertFalse(parseSuiteOutput("proot", "$valid\nagclio-suite:filesystem.core=fail", 0).complete)
         assertFalse(parseSuiteOutput("proot", valid.replace("=pass", "=unknown"), 0).complete)
-        assertFalse(parseSuiteOutput("proot", valid.replace("100.0:ms", "NaN:ms"), 0).complete)
+        for (invalid in listOf("NaN", "Infinity", "-Infinity")) {
+            assertFalse(parseSuiteOutput("proot", valid.replace("100.0:ms", "$invalid:ms"), 0).complete)
+        }
     }
 
     @Test
