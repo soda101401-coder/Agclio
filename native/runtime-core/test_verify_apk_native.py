@@ -5,7 +5,7 @@ import unittest
 import zipfile
 
 from test_verify_elf import fake
-from verify_apk_native import audit, describe, ROOT
+from verify_apk_native import audit, describe, ROOT, ROLES, REQUIRED
 
 
 class NativeInventoryTests(unittest.TestCase):
@@ -65,6 +65,39 @@ class NativeInventoryTests(unittest.TestCase):
         with zipfile.ZipFile(buf) as apk:
             result = audit(apk)
         self.assertTrue(any("extracted-library packaging" in e for e in result["static_failures"]))
+
+    def test_burrow_is_required_loader_elf(self):
+        self.assertEqual(ROLES.get("libburrow.so"), "loader")
+        self.assertIn(ROOT + "libburrow.so", REQUIRED)
+
+        # Missing libburrow.so is reported as a missing required member.
+        empty_buf = io.BytesIO()
+        with zipfile.ZipFile(empty_buf, "w", compression=zipfile.ZIP_DEFLATED):
+            pass
+        with zipfile.ZipFile(empty_buf) as apk:
+            empty_result = audit(apk)
+        self.assertIn("Missing or duplicate required member: " + ROOT + "libburrow.so",
+                      empty_result["static_failures"])
+
+        # Valid static loader ELF passes libburrow.so role and geometry checks.
+        valid_buf = io.BytesIO()
+        with zipfile.ZipFile(valid_buf, "w", compression=zipfile.ZIP_DEFLATED) as out:
+            out.writestr(ROOT + "libburrow.so", fake(kind=2, interp=None))
+        with zipfile.ZipFile(valid_buf) as apk:
+            valid_result = audit(apk)
+        burrow_rows = [r for r in valid_result["members"] if r["path"] == ROOT + "libburrow.so"]
+        self.assertEqual(len(burrow_rows), 1)
+        self.assertEqual(burrow_rows[0]["role"], "loader")
+        self.assertEqual(burrow_rows[0]["geometry_16k"], "pass")
+        self.assertFalse(any("libburrow.so" in e for e in valid_result["static_failures"]))
+
+        # Dynamic-interpreter ELF is rejected for loader role libburrow.so.
+        bad_buf = io.BytesIO()
+        with zipfile.ZipFile(bad_buf, "w", compression=zipfile.ZIP_DEFLATED) as out:
+            out.writestr(ROOT + "libburrow.so", fake())
+        with zipfile.ZipFile(bad_buf) as apk:
+            bad_result = audit(apk)
+        self.assertTrue(any(e.startswith(ROOT + "libburrow.so:") for e in bad_result["static_failures"]))
 
 
 class NativeSymbolEvidenceTests(unittest.TestCase):

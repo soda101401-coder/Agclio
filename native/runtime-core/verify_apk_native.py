@@ -24,6 +24,7 @@ ROLES = {
     "libagclio_local_bridge.so": "pie",
     "libagclio_codex_cloud.so": "pie",
     "libcrest_chroot.so": "loader",
+    "libburrow.so": "loader",
     "libagclio_proot.so": "proot",
     "libagclio_proot_loader.so": "loader",
     "libagclio_proot_talloc.so": "shared",

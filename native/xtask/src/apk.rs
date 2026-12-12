@@ -9,7 +9,7 @@ use base64::Engine as _;
 use zip::ZipArchive;
 
 use crate::elf::{ElfRole, verify_elf_file};
-use crate::executors::{read_lock, verify_crest_dir, verify_proot_dir, verify_termux_jni_dir};
+use crate::executors::{read_lock, verify_burrow_dir, verify_crest_dir, verify_proot_dir, verify_termux_jni_dir};
 use crate::util::{
     Result, StageTimer, android_sdk_dir, capture_cmd, is_f2fs, run_cmd, set_unix_mode,
     sha256_bytes, sha256_file, tar_gz_dirs,
@@ -292,8 +292,10 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     let crest_so = crest_dir.join("jniLibs/arm64-v8a/libcrest_chroot.so");
     let termux_dir = root.join("app/build/termux-jni");
     let termux_so = termux_dir.join("jniLibs/arm64-v8a/libtermux.so");
+    let burrow_dir = root.join("app/build/burrow");
+    let burrow_so = burrow_dir.join("jniLibs/arm64-v8a/libburrow.so");
 
-    for lib in [&runtime_core, &local_bridge, &crest_so, &termux_so] {
+    for lib in [&runtime_core, &local_bridge, &crest_so, &termux_so, &burrow_so] {
         if !lib.is_file() {
             return Err(format!("Missing ARM64 runtime input: {}", lib.display()));
         }
@@ -308,6 +310,7 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     verify_elf_file(&local_bridge, ElfRole::Pie, None, None)?;
     verify_crest_dir(&lock, &crest_dir)?;
     verify_termux_jni_dir(&lock, &termux_dir)?;
+    verify_burrow_dir(&lock, &burrow_dir)?;
     verify_proot_dir(root, &lock, &proot_dir, &proot_digest, None)?;
     native_timer.finish();
 
@@ -414,6 +417,19 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
             .map_err(|e| format!("Failed to read assets/crest/{name}: {e}"))?;
         if in_apk != on_disk {
             return Err(format!("APK assets/crest/{name} differs from verified input"));
+        }
+    }
+    if read_zip_entry(&built_apk, "lib/arm64-v8a/libburrow.so")?
+        != fs::read(&burrow_so).map_err(|e| e.to_string())?
+    {
+        return Err("APK libburrow.so differs from verified input".to_string());
+    }
+    for name in ["LICENSE", "source.txt"] {
+        let in_apk = read_zip_entry(&built_apk, &format!("assets/burrow/{name}"))?;
+        let on_disk = fs::read(burrow_dir.join("assets/burrow").join(name))
+            .map_err(|e| format!("Failed to read assets/burrow/{name}: {e}"))?;
+        if in_apk != on_disk {
+            return Err(format!("APK assets/burrow/{name} differs from verified input"));
         }
     }
 

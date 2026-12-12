@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,10 +26,20 @@ pub struct ExecutorsLock {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct PatchEntry {
+    pub file: String,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct CrestLock {
     pub repository: String,
     pub revision: String,
     pub binary_name: String,
+    #[serde(default)]
+    pub patches_dir: Option<String>,
+    #[serde(default)]
+    pub patches: Vec<PatchEntry>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -50,6 +61,10 @@ pub struct BurrowLock {
     pub repository: String,
     pub revision: String,
     pub binary_name: String,
+    #[serde(default)]
+    pub patches_dir: Option<String>,
+    #[serde(default)]
+    pub patches: Vec<PatchEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -98,6 +113,19 @@ pub fn compute_inputs_fingerprint(root: &Path, lock: &ExecutorsLock) -> Result<S
     patch_files.sort();
     files.extend(patch_files);
 
+    for extra_rel in ["native/crest/patches", "native/burrow/patches"] {
+        let extra_dir = root.join(extra_rel);
+        if extra_dir.is_dir() {
+            let mut extra_patches: Vec<PathBuf> = fs::read_dir(&extra_dir)
+                .map_err(|e| format!("Failed to read {}: {e}", extra_dir.display()))?
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("patch"))
+                .collect();
+            extra_patches.sort();
+            files.extend(extra_patches);
+        }
+    }
+
     let mut hasher = Sha256::new();
     hasher.update(b"agclio-native-executors-v1\n");
     for path in &files {
@@ -131,8 +159,121 @@ pub fn release_tag_for(lock: &ExecutorsLock, fingerprint: &str) -> String {
     format!("{}{}", lock.release_tag_prefix, &fingerprint[..12])
 }
 
+pub fn format_source_txt(repository: &str, revision: &str, patches: &[PatchEntry]) -> String {
+    let mut out = format!("{repository}\n{revision}\n");
+    for patch in patches {
+        out.push_str(&format!("patch:{}:{}\n", patch.file, patch.sha256));
+    }
+    out
+}
+
+pub fn apply_locked_patches(
+    root: &Path,
+    src_dir: &Path,
+    patches_dir: Option<&str>,
+    patches: &[PatchEntry],
+    stage_patches_dir: &Path,
+) -> Result<()> {
+    let mut listed = HashSet::new();
+    for entry in patches {
+        if entry.file.is_empty()
+            || entry.file.contains('/')
+            || entry.file.contains('\\')
+            || entry.file == "."
+            || entry.file == ".."
+        {
+            return Err(format!("Invalid locked patch filename: {:?}", entry.file));
+        }
+        if !listed.insert(entry.file.as_str()) {
+            return Err(format!("Duplicate locked patch entry: {}", entry.file));
+        }
+    }
+
+    let Some(dir_rel) = patches_dir else {
+        if !patches.is_empty() {
+            return Err("Locked patches specified but patches_dir is not set".to_string());
+        }
+        return Ok(());
+    };
+
+    let dir_path = root.join(dir_rel);
+    if dir_path.is_dir() {
+        let mut on_disk: Vec<String> = fs::read_dir(&dir_path)
+            .map_err(|e| format!("Failed to read {}: {e}", dir_path.display()))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("patch"))
+            .filter_map(|p| p.file_name().and_then(|s| s.to_str()).map(str::to_string))
+            .collect();
+        on_disk.sort();
+        for name in on_disk {
+            if !listed.contains(name.as_str()) {
+                return Err(format!(
+                    "Untracked patch file in {}: {name}",
+                    dir_path.display()
+                ));
+            }
+        }
+    } else if !patches.is_empty() {
+        return Err(format!(
+            "Patches directory does not exist: {}",
+            dir_path.display()
+        ));
+    }
+
+    if patches.is_empty() {
+        return Ok(());
+    }
+
+    fs::create_dir_all(stage_patches_dir)
+        .map_err(|e| format!("Failed to create {}: {e}", stage_patches_dir.display()))?;
+
+    for entry in patches {
+        let patch_path = dir_path.join(&entry.file);
+        if !patch_path.is_file() {
+            return Err(format!("Missing locked patch file: {}", patch_path.display()));
+        }
+        let actual_sha = sha256_file(&patch_path)?;
+        if actual_sha != entry.sha256 {
+            return Err(format!(
+                "Patch SHA-256 mismatch for {}: expected {}, got {actual_sha}",
+                entry.file, entry.sha256
+            ));
+        }
+        let staged_patch = stage_patches_dir.join(&entry.file);
+        fs::copy(&patch_path, &staged_patch).map_err(|e| {
+            format!(
+                "Failed to stage patch {} to {}: {e}",
+                patch_path.display(),
+                staged_patch.display()
+            )
+        })?;
+        run_cmd(
+            Command::new("git")
+                .arg("-C")
+                .arg(src_dir)
+                .args(["apply", "--check"])
+                .arg(&patch_path),
+            &format!("git apply --check {}", entry.file),
+        )?;
+        run_cmd(
+            Command::new("git")
+                .arg("-C")
+                .arg(src_dir)
+                .arg("apply")
+                .arg(&patch_path),
+            &format!("git apply {}", entry.file),
+        )?;
+    }
+
+    Ok(())
+}
+
 pub fn verify_crest_dir(lock: &ExecutorsLock, crest_dir: &Path) -> Result<()> {
-    let expected_source = format!("{}\n{}\n", lock.crest.repository, lock.crest.revision);
+    let expected_source = format_source_txt(
+        &lock.crest.repository,
+        &lock.crest.revision,
+        &lock.crest.patches,
+    );
     let actual_source = fs::read_to_string(crest_dir.join("source.txt"))
         .map_err(|e| format!("Missing crest source.txt: {e}"))?;
     if actual_source != expected_source {
@@ -194,7 +335,11 @@ pub fn verify_proot_dir(
 }
 
 pub fn verify_burrow_dir(lock: &ExecutorsLock, burrow_dir: &Path) -> Result<()> {
-    let expected_source = format!("{}\n{}\n", lock.burrow.repository, lock.burrow.revision);
+    let expected_source = format_source_txt(
+        &lock.burrow.repository,
+        &lock.burrow.revision,
+        &lock.burrow.patches,
+    );
     let actual_source = fs::read_to_string(burrow_dir.join("source.txt"))
         .map_err(|e| format!("Missing burrow source.txt: {e}"))?;
     if actual_source != expected_source {
@@ -216,17 +361,19 @@ pub fn verify_burrow_dir(lock: &ExecutorsLock, burrow_dir: &Path) -> Result<()> 
         return Err("Burrow SHA256SUMS mismatch".to_string());
     }
 
-    let top_license = fs::read(burrow_dir.join("LICENSE"))
-        .map_err(|e| format!("Missing burrow LICENSE: {e}"))?;
-    let asset_license = fs::read(burrow_dir.join("assets/burrow/LICENSE"))
-        .map_err(|e| format!("Missing burrow assets/burrow/LICENSE: {e}"))?;
-    if top_license != asset_license {
-        return Err("Burrow asset assets/burrow/LICENSE differs from LICENSE".to_string());
+    for name in ["LICENSE", "source.txt"] {
+        let top = fs::read(burrow_dir.join(name))
+            .map_err(|e| format!("Missing burrow {name}: {e}"))?;
+        let asset = fs::read(burrow_dir.join("assets/burrow").join(name))
+            .map_err(|e| format!("Missing burrow assets/burrow/{name}: {e}"))?;
+        if top != asset {
+            return Err(format!("Burrow asset assets/burrow/{name} differs from {name}"));
+        }
     }
     Ok(())
 }
 
-fn build_crest(lock: &ExecutorsLock, output_dir: &Path) -> Result<()> {
+fn build_crest(root: &Path, lock: &ExecutorsLock, output_dir: &Path) -> Result<()> {
     let timer = StageTimer::start("build-crest");
     let compiler = env::var("CC")
         .ok()
@@ -270,6 +417,14 @@ fn build_crest(lock: &ExecutorsLock, output_dir: &Path) -> Result<()> {
             return Err(format!("Crest revision mismatch: {}", head.trim()));
         }
 
+        apply_locked_patches(
+            root,
+            &temp_src,
+            lock.crest.patches_dir.as_deref(),
+            &lock.crest.patches,
+            &output_dir.join("patches"),
+        )?;
+
         fs::create_dir_all(output_dir)
             .map_err(|e| format!("Failed to create {}: {e}", output_dir.display()))?;
         let obj_dir = output_dir.join("obj");
@@ -302,7 +457,11 @@ fn build_crest(lock: &ExecutorsLock, output_dir: &Path) -> Result<()> {
             install_if_changed(&temp_src.join(name), &output_dir.join(name), 0o644)?;
             install_if_changed(&temp_src.join(name), &assets_crest.join(name), 0o644)?;
         }
-        let source_txt = format!("{}\n{}\n", lock.crest.repository, lock.crest.revision);
+        let source_txt = format_source_txt(
+            &lock.crest.repository,
+            &lock.crest.revision,
+            &lock.crest.patches,
+        );
         fs::write(output_dir.join("source.txt"), &source_txt)
             .map_err(|e| format!("Failed to write crest source.txt: {e}"))?;
         fs::write(assets_crest.join("source.txt"), &source_txt)
@@ -458,6 +617,14 @@ fn build_burrow(root: &Path, lock: &ExecutorsLock, ndk_dir: &Path, burrow_dir: &
             return Err(format!("Burrow revision mismatch: {}", head.trim()));
         }
 
+        apply_locked_patches(
+            root,
+            &temp_src,
+            lock.burrow.patches_dir.as_deref(),
+            &lock.burrow.patches,
+            &burrow_dir.join("patches"),
+        )?;
+
         fs::create_dir_all(burrow_dir)
             .map_err(|e| format!("Failed to create {}: {e}", burrow_dir.display()))?;
         let obj_dir = burrow_dir.join("obj");
@@ -491,9 +658,15 @@ fn build_burrow(root: &Path, lock: &ExecutorsLock, ndk_dir: &Path, burrow_dir: &
             .map_err(|e| format!("Failed to create {}: {e}", assets_burrow.display()))?;
         install_if_changed(&temp_src.join("LICENSE"), &burrow_dir.join("LICENSE"), 0o644)?;
         install_if_changed(&temp_src.join("LICENSE"), &assets_burrow.join("LICENSE"), 0o644)?;
-        let source_txt = format!("{}\n{}\n", lock.burrow.repository, lock.burrow.revision);
+        let source_txt = format_source_txt(
+            &lock.burrow.repository,
+            &lock.burrow.revision,
+            &lock.burrow.patches,
+        );
         fs::write(burrow_dir.join("source.txt"), &source_txt)
             .map_err(|e| format!("Failed to write burrow source.txt: {e}"))?;
+        fs::write(assets_burrow.join("source.txt"), &source_txt)
+            .map_err(|e| format!("Failed to write assets/burrow/source.txt: {e}"))?;
 
         let binary_rel = format!("jniLibs/{}/{}", lock.abi, lock.burrow.binary_name);
         let mut sums = String::new();
@@ -612,7 +785,7 @@ fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
 
     let lock = read_lock(root)?;
     match component.as_str() {
-        "crest" => build_crest(&lock, &crest_dir)?,
+        "crest" => build_crest(root, &lock, &crest_dir)?,
         "termux-jni" => {
             let ndk = ndk_dir.ok_or("Set ANDROID_NDK_HOME or pass --ndk")?;
             build_termux_jni(root, &lock, &ndk, &termux_dir)?;
@@ -633,7 +806,7 @@ fn cmd_build(root: &Path, args: &[String]) -> Result<()> {
         "all" => {
             let ndk = ndk_dir.ok_or("Set ANDROID_NDK_HOME or pass --ndk")?;
             let proot = proot_dir.ok_or("--proot-dir is required for full build")?;
-            build_crest(&lock, &crest_dir)?;
+            build_crest(root, &lock, &crest_dir)?;
             build_termux_jni(root, &lock, &ndk, &termux_dir)?;
             build_burrow(root, &lock, &ndk, &burrow_dir)?;
             let digest = build_proot(root, &lock, &ndk, &proot)?;
@@ -991,5 +1164,157 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let error = result.expect_err("unlocked Burrow source must be rejected");
         assert!(error.contains("source.txt"));
+    }
+
+    #[test]
+    fn formats_source_txt_with_and_without_patches() {
+        let plain = format_source_txt("https://example.invalid/repo.git", "abc123", &[]);
+        assert_eq!(plain, "https://example.invalid/repo.git\nabc123\n");
+
+        let patched = format_source_txt(
+            "https://example.invalid/repo.git",
+            "abc123",
+            &[
+                PatchEntry {
+                    file: "0001-first.patch".to_string(),
+                    sha256: "11".repeat(32),
+                },
+                PatchEntry {
+                    file: "0002-second.patch".to_string(),
+                    sha256: "22".repeat(32),
+                },
+            ],
+        );
+        assert_eq!(
+            patched,
+            format!(
+                "https://example.invalid/repo.git\nabc123\npatch:0001-first.patch:{}\npatch:0002-second.patch:{}\n",
+                "11".repeat(32),
+                "22".repeat(32),
+            )
+        );
+    }
+
+    #[test]
+    fn apply_locked_patches_validates_and_applies_in_order() {
+        let base = std::env::temp_dir().join(format!(
+            "agclio-patch-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let src_dir = base.join("src");
+        let patches_dir = base.join("native/burrow/patches");
+        let stage_dir = base.join("stage/patches");
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::create_dir_all(&patches_dir).unwrap();
+
+        run_cmd(Command::new("git").args(["init", "-q"]).arg(&src_dir), "git init").unwrap();
+        fs::write(src_dir.join("hello.txt"), "hello\n").unwrap();
+
+        let patch_body = "diff --git a/hello.txt b/hello.txt\n--- a/hello.txt\n+++ b/hello.txt\n@@ -1 +1 @@\n-hello\n+patched\n";
+        let patch_path = patches_dir.join("0001-hello.patch");
+        fs::write(&patch_path, patch_body).unwrap();
+        let patch_sha = sha256_file(&patch_path).unwrap();
+
+        // Untracked patch on disk must be rejected when patches list is empty.
+        let err = apply_locked_patches(
+            &base,
+            &src_dir,
+            Some("native/burrow/patches"),
+            &[],
+            &stage_dir,
+        )
+        .expect_err("untracked patch must fail");
+        assert!(err.contains("Untracked patch file"));
+
+        // Wrong sha256 must be rejected.
+        let err = apply_locked_patches(
+            &base,
+            &src_dir,
+            Some("native/burrow/patches"),
+            &[PatchEntry {
+                file: "0001-hello.patch".to_string(),
+                sha256: "0".repeat(64),
+            }],
+            &stage_dir,
+        )
+        .expect_err("wrong patch sha256 must fail");
+        assert!(err.contains("SHA-256 mismatch"));
+
+        // Matching entry applies cleanly and stages the patch file.
+        apply_locked_patches(
+            &base,
+            &src_dir,
+            Some("native/burrow/patches"),
+            &[PatchEntry {
+                file: "0001-hello.patch".to_string(),
+                sha256: patch_sha,
+            }],
+            &stage_dir,
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(src_dir.join("hello.txt")).unwrap(), "patched\n");
+        assert_eq!(
+            fs::read_to_string(stage_dir.join("0001-hello.patch")).unwrap(),
+            patch_body
+        );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn fingerprint_hashes_crest_and_burrow_patches_deterministically() {
+        let real_root = repo_root().unwrap();
+        let lock = read_lock(&real_root).unwrap();
+
+        let fake_root = std::env::temp_dir().join(format!(
+            "agclio-fp-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+
+        let files_to_copy = [
+            "native/native-executors-lock.json",
+            lock.termux_jni.source.as_str(),
+            lock.proot.source_lock.as_str(),
+            "native/proot/talloc-cross-answers.txt",
+            "scripts/build-proot-source.py",
+            "scripts/verify-proot-bundle.py",
+            "scripts/proot_source_identity.py",
+            "native/runtime-core/verify_elf.py",
+            "native/xtask/src/executors.rs",
+            "native/xtask/src/elf.rs",
+            "app/build.gradle.kts",
+        ];
+        for rel in files_to_copy {
+            let dst = fake_root.join(rel);
+            fs::create_dir_all(dst.parent().unwrap()).unwrap();
+            fs::copy(real_root.join(rel), dst).unwrap();
+        }
+        let proot_patches = fake_root.join("native/proot/patches");
+        fs::create_dir_all(&proot_patches).unwrap();
+
+        let fp_base = compute_inputs_fingerprint(&fake_root, &lock).unwrap();
+        assert_eq!(fp_base, compute_inputs_fingerprint(&fake_root, &lock).unwrap());
+
+        fs::create_dir_all(fake_root.join("native/crest/patches")).unwrap();
+        fs::write(fake_root.join("native/crest/patches/0001-a.patch"), "diff a\n").unwrap();
+        let fp_crest = compute_inputs_fingerprint(&fake_root, &lock).unwrap();
+        assert_ne!(fp_base, fp_crest);
+        assert_eq!(fp_crest, compute_inputs_fingerprint(&fake_root, &lock).unwrap());
+
+        fs::create_dir_all(fake_root.join("native/burrow/patches")).unwrap();
+        fs::write(fake_root.join("native/burrow/patches/0001-b.patch"), "diff b\n").unwrap();
+        let fp_both = compute_inputs_fingerprint(&fake_root, &lock).unwrap();
+        assert_ne!(fp_crest, fp_both);
+        assert_eq!(fp_both, compute_inputs_fingerprint(&fake_root, &lock).unwrap());
+
+        let _ = fs::remove_dir_all(&fake_root);
     }
 }
