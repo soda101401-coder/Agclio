@@ -774,11 +774,21 @@ class DshBackendService(
         return updated
     }
 
+    private fun resolveRuntimeCwd(rawPath: String?): String? {
+        val cleaned = rawPath?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return null
+        if (DshLocalRuntime.usesRemoteEndpoint(context)) return cleaned
+        val runtime = nativeRuntimeId()?.let { ai.antigem.data.local.RuntimeEnvironments.byId(context, it) }
+            ?: ai.antigem.data.local.RuntimeEnvironments.current(context)
+        return ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(context, runtime, cleaned)
+    }
+
     suspend fun createAndSelectSession(cwd: String? = null): Result<String> = withRpc { client ->
-        val effectiveCwd = cwd?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }
-            ?: pendingWorkspaceCwd
-            ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path
-                ?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.startsWith("/") }
+        val effectiveCwd = resolveRuntimeCwd(
+            cwd?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }
+                ?: pendingWorkspaceCwd
+                ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path
+                    ?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.startsWith("/") }
+        )
         val created = client.createSession(cwd = effectiveCwd)
         val desiredModel = _selectedModelId.value
         if (desiredModel.contains(':')) {

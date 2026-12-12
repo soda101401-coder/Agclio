@@ -526,8 +526,8 @@ class ClaudeChatBackend(
     /** Sets the folder of the fresh chat that was just started (nothing sent yet), without changing the active project. */
     fun setWorkspaceOfNewChat(path: String) {
         val conv = store.currentConversation.value ?: return
-        if (conv.agent != AgentKind.CLAUDE || _messages.value.isNotEmpty() || path.isBlank()) return
-        val uri = ai.antigem.data.agent.workspaceUri(path)
+        if (conv.agent != AgentKind.CLAUDE || _messages.value.isNotEmpty()) return
+        val uri = if (path.isBlank()) "" else ai.antigem.data.agent.workspaceUri(path)
         val updated = conv.copy(workspaceUri = uri)
         store.currentConversation.value = updated
         upsertLocal(updated)
