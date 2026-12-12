@@ -131,8 +131,8 @@ internal object AgentLiveUpdateNotification {
         val rawTitle = buildContentTitle(app, active)
         val rawContent = buildContentText(app, active, conversation)
         val fixedCard = count == 1 && primary?.totalSteps?.let { it > 0 } != true
-        val titleText = if (fixedCard) layout.fitTitle(rawTitle) else rawTitle
-        val contentText = if (fixedCard) layout.fitText(rawContent) else rawContent
+        val titleText = rawTitle
+        val contentText = rawContent
         val chipText = buildShortChipText(app, active)
         val subText = buildSubText(active)
         val contentKey = when (count) {
@@ -219,7 +219,11 @@ internal object AgentLiveUpdateNotification {
                 .setDeleteIntent(deleteIntent)
                 .apply {
                     applyLiveUpdateStyle(this, active, contentText)
-                    openPendingIntent?.let { setContentIntent(it) }
+                    openPendingIntent?.let { pi ->
+                        setContentIntent(pi)
+                        val actionLabel = if (singlePhase?.needsAttention == true) "去处理" else "查看"
+                        addAction(Notification.Action.Builder(null, actionLabel, pi).build())
+                    }
                 }
 
             val notification = builder.build()
@@ -295,9 +299,13 @@ internal object AgentLiveUpdateNotification {
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setShowWhen(false)
-                .setTimeoutAfter(if (phase == AgentRunPhase.FAILED) 25_000L else 10_000L)
+                .setTimeoutAfter(if (phase == AgentRunPhase.FAILED) 20_000L else 8_000L)
                 .apply {
-                    buildOpenConversationIntent(app, conversationId)?.let { setContentIntent(it) }
+                    buildOpenConversationIntent(app, conversationId)?.let { pi ->
+                        setContentIntent(pi)
+                        val actionLabel = if (phase == AgentRunPhase.FAILED) "排查" else "查看结果"
+                        addAction(Notification.Action.Builder(null, actionLabel, pi).build())
+                    }
                 }
             manager.notify(NOTIFICATION_ID, builder.build())
         }.onFailure { Log.w(TAG, "Could not show finished agent notification", it) }
@@ -356,17 +364,21 @@ internal object AgentLiveUpdateNotification {
             if (contentText.isNotBlank()) builder.setStyle(Notification.BigTextStyle().bigText(contentText))
             return
         }
+        val isXiaomi = Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) ||
+            Build.BRAND.equals("Redmi", ignoreCase = true)
         val total = snap.totalSteps?.takeIf { it > 0 }
         if (total != null && !snap.phase.needsAttention) {
             val done = snap.completedSteps.coerceIn(0, total)
-            if (Build.VERSION.SDK_INT >= 36) {
+            if (!isXiaomi && Build.VERSION.SDK_INT >= 36) {
                 applyPromotedProgressStyle(builder, snap.phase, done, total)
             } else {
                 builder.setProgress(total, done, false)
             }
             return
         }
-        // Planless single-task phases stay on the native single-line template without BigTextStyle wrapping.
+        if (!snap.phase.needsAttention) {
+            builder.setProgress(0, 0, true)
+        }
     }
 
     @RequiresApi(36)
@@ -405,7 +417,13 @@ internal object AgentLiveUpdateNotification {
     ): String {
         val snap = active.singleOrNull()
         if (snap != null) {
-            return snap.phase.defaultLabel()
+            val base = snap.effectiveLabel
+            val target = snap.targetObject?.trim()?.takeIf { it.isNotEmpty() }
+            return if (target != null && !base.contains(target, ignoreCase = true)) {
+                "$base · $target"
+            } else {
+                base
+            }
         }
         return app.resources.getQuantityString(R.plurals.agent_live_update_count, active.size, active.size)
     }
@@ -414,12 +432,18 @@ internal object AgentLiveUpdateNotification {
         val snap = active.singleOrNull()
         if (snap != null) {
             val agent = if (conversation?.paseo == true) "Paseo" else agentShortLabel(snap.agent)
-            // The fixed second line is Agent + actual returned model/display label.
+            val ops = buildCompactOperationsText(app, snap, maxItems = 2)
+            val steps = snap.totalSteps?.takeIf { it > 0 }?.let { "${snap.completedSteps.coerceIn(0, it)}/$it" }
+            if (ops.isNotBlank() || steps != null) {
+                return listOfNotNull(agent, ops.takeIf { it.isNotBlank() }, steps).joinToString(" · ")
+            }
+            if (snap.phase.needsAttention && !snap.notice.isNullOrBlank()) {
+                return "$agent · ${snap.notice.trim()}"
+            }
             val model = snap.displayName.trim().takeIf { it.isNotEmpty() && !it.equals(agent, ignoreCase = true) }
                 ?: conversation?.modelId?.trim()?.takeIf { it.isNotEmpty() && !it.equals(agent, ignoreCase = true) }
             if (model != null) return if (model.startsWith("$agent · ", ignoreCase = true)) model else "$agent · $model"
-            val ops = buildCompactOperationsText(app, snap, maxItems = 1)
-            return if (ops.isNotBlank()) "$agent · $ops" else agent
+            return agent
         }
         return active.take(2).joinToString(" · ") {
             "${it.displayName.ifBlank { agentShortLabel(it.agent) }}: ${it.phase.compactLabel()}"
@@ -472,11 +496,17 @@ internal object AgentLiveUpdateNotification {
         if (active.isEmpty()) return ""
         if (active.size > 1) return app.getString(R.string.agent_live_update_chip_count, active.size)
         val snap = active[0]
+        val compact = snap.phase.compactLabel()
         val total = snap.totalSteps?.takeIf { it > 0 }
         if (total != null && !snap.phase.needsAttention) {
-            return "${snap.completedSteps.coerceIn(0, total)}/$total"
+            val step = "${snap.completedSteps.coerceIn(0, total)}/$total"
+            return if (compact.length + 1 + step.length <= 9) "$compact $step" else step
         }
-        return snap.phase.compactLabel()
+        val totalOps = snap.operationCounts.sumOf { it.count }
+        if (totalOps > 0 && !snap.phase.needsAttention) {
+            return "$compact · $totalOps"
+        }
+        return compact
     }
 
     private fun actionIconOf(phase: AgentRunPhase?): Int = when (phase) {
@@ -486,10 +516,11 @@ internal object AgentLiveUpdateNotification {
         AgentRunPhase.SEARCHING -> R.drawable.ic_live_update_search
         AgentRunPhase.READING -> R.drawable.ic_live_update_reading
         AgentRunPhase.EDITING -> R.drawable.ic_live_update_editing
+        AgentRunPhase.RUNNING_COMMAND, AgentRunPhase.TESTING_BUILDING -> R.drawable.ic_live_update_working
         AgentRunPhase.CALLING_MCP -> R.drawable.ic_live_update_mcp
         AgentRunPhase.DELEGATING -> R.drawable.ic_live_update_branch
         AgentRunPhase.WAITING_INPUT -> R.drawable.ic_live_update_question
-        AgentRunPhase.WAITING_APPROVAL, AgentRunPhase.RATE_LIMITED,
+        AgentRunPhase.QUEUED, AgentRunPhase.WAITING_APPROVAL, AgentRunPhase.RATE_LIMITED,
         AgentRunPhase.RETRYING, AgentRunPhase.RECONNECTING -> R.drawable.ic_live_update_waiting
         AgentRunPhase.COMPLETED -> R.drawable.ic_live_update_done
         AgentRunPhase.FAILED, AgentRunPhase.CANCELED, AgentRunPhase.INTERRUPTED -> R.drawable.ic_live_update_stopped
