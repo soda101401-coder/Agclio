@@ -24,13 +24,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
-import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -494,39 +491,19 @@ internal fun AgyNativePluginsScreen() {
     }
 }
 
-private val AGY_FALLBACK_PALETTE = listOf(
-    Color(0xFF4285F4),
-    Color(0xFF34A853),
-    Color(0xFFEA4335),
-    Color(0xFFFBBC04),
-    Color(0xFF7C4DFF),
-    Color(0xFF00ACC1),
-    Color(0xFFFF7043),
-    Color(0xFF5C6BC0),
-)
-
-internal fun catalogAccentColor(seed: String): Color =
-    AGY_FALLBACK_PALETTE[(seed.lowercase().hashCode() and Int.MAX_VALUE) % AGY_FALLBACK_PALETTE.size]
-
 @Composable
 internal fun AgyPluginLogo(displayName: String, logoUrl: String?, fallbackSeed: String = displayName) {
     val context = LocalContext.current
     val cleanUrl = logoUrl?.trim()?.takeIf { it.isNotEmpty() }
-    val accent = remember(fallbackSeed) { catalogAccentColor(fallbackSeed) }
     var loadFailed by remember(cleanUrl) { mutableStateOf(false) }
-    val bg = if (cleanUrl != null && !loadFailed) {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-    } else {
-        accent.copy(alpha = 0.14f)
-    }
-    Box(
-        modifier = Modifier
-            .size(38.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg),
-        contentAlignment = Alignment.Center
-    ) {
-        if (cleanUrl != null && !loadFailed) {
+    if (cleanUrl != null && !loadFailed) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
+            contentAlignment = Alignment.Center
+        ) {
             val request = remember(context, cleanUrl) {
                 ImageRequest.Builder(context)
                     .data(cleanUrl)
@@ -541,13 +518,12 @@ internal fun AgyPluginLogo(displayName: String, logoUrl: String?, fallbackSeed: 
                 onError = { loadFailed = true },
                 modifier = Modifier.size(26.dp).clip(RoundedCornerShape(6.dp))
             )
-        } else {
-            val initial = displayName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "A"
-            Text(
-                text = initial,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = accent
-            )
         }
+    } else {
+        PluginMonogramBadge(
+            name = displayName,
+            seed = fallbackSeed,
+            size = 38.dp
+        )
     }
 }

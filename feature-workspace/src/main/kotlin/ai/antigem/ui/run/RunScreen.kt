@@ -465,7 +465,7 @@ private fun CommandsView(
                                 onEdit = { onEdit(cfg, false) }, onDuplicate = { onDuplicate(cfg, false) }, onDelete = { onDelete(cfg, false) })
                         }
                         if (hiddenIdeOnly > 0) {
-                            item { Text(stringResource(R.string.run_screen_ide_only_command_s_hidden_they_use, hiddenIdeOnly.toString()), fontSize = 11.5.sp, color = AppColors.editorMuted, modifier = Modifier.padding(4.dp)) }
+                            item { Text(stringResource(R.string.run_screen_ide_only_command_s_hidden_they_use, hiddenIdeOnly.toString()), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(4.dp)) }
                         }
                     }
                 }
@@ -951,7 +951,7 @@ private fun StatusDot(status: RunStatus, modifier: Modifier = Modifier) {
         }
         RunStatus.SUCCEEDED -> Icon(DsRoundedIcons.Success, stringResource(R.string.browser_screen_done), tint = AppColors.success, modifier = modifier)
         RunStatus.FAILED -> Icon(DsRoundedIcons.Error, stringResource(R.string.agent_tool_call_card_failed), tint = AppColors.danger, modifier = modifier)
-        RunStatus.STOPPED -> Icon(DsRoundedIcons.Stop, stringResource(R.string.run_screen_stopped), tint = AppColors.editorMuted, modifier = modifier)
+        RunStatus.STOPPED -> Icon(DsRoundedIcons.Stop, stringResource(R.string.run_screen_stopped), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
     }
 }
 
@@ -976,7 +976,7 @@ private fun statusColor(status: RunStatus): Color = when (status) {
     RunStatus.RUNNING -> DsRoundedIcons.foreground()
     RunStatus.SUCCEEDED -> AppColors.success
     RunStatus.FAILED -> AppColors.danger
-    RunStatus.STOPPED -> AppColors.editorMuted
+    RunStatus.STOPPED -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 // ---------------------------------------------------------------- bubble

@@ -16,10 +16,6 @@ import ai.antigem.ui.components.rememberStoragePermission
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import androidx.core.view.WindowCompat
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.compose.ui.platform.LocalView
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsActionItem
 
@@ -1825,17 +1821,7 @@ fun FileExplorerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        val view = LocalView.current
-        val window = (view.parent as? DialogWindowProvider)?.window
-        val darkIcons = MaterialTheme.colorScheme.background.luminance() > 0.179f
-        SideEffect {
-            window?.let {
-                WindowCompat.getInsetsController(it, view).apply {
-                    isAppearanceLightStatusBars = darkIcons
-                    isAppearanceLightNavigationBars = darkIcons
-                }
-            }
-        }
+        ai.antigem.theme.ApplyDialogSystemBars(MaterialTheme.colorScheme.background)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             FileExplorer(
                 stateKey = stateKey,

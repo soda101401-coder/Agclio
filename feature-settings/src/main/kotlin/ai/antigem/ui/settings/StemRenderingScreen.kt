@@ -10,7 +10,6 @@ import ai.antigem.theme.AgclioDesign
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,11 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.ui.designsystem.DsModalDialog
-import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.context.GlobalContext
 import ai.antigem.data.render.RenderBundle
 import ai.antigem.data.render.RenderComponent
@@ -42,9 +38,7 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -196,26 +190,13 @@ private fun mb(bytes: Long): String = if (bytes <= 0) "0 MB" else "%.1f MB".form
 private fun StemGuideDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val blocks = remember { parseMarkdownBlocks(RenderBundle.guideText(context), emptyList()) }
-    DsModalDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            Column(Modifier.fillMaxSize().systemBarsPadding()) {
-                Row(
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Close,
-                        label = stringResource(R.string.accounts_ui_close),
-                        onClick = onDismiss
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.stem_rendering_screen_stem_diagrams_guide), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-                DsHairlineDivider()
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
-                    items(blocks) { block -> MarkdownBlockView(block = block) }
-                }
-            }
+    SettingsSubPage(
+        title = stringResource(R.string.stem_rendering_screen_stem_diagrams_guide),
+        onBack = onDismiss,
+        scrollContent = false
+    ) {
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(blocks) { block -> MarkdownBlockView(block = block) }
         }
     }
 }

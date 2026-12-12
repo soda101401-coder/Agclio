@@ -83,14 +83,11 @@ import androidx.compose.ui.platform.LocalContext
 import ai.antigem.data.local.LocalCliJobs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
@@ -98,8 +95,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
 
 object SettingsDesign {
     val PageGutter: Dp @Composable get() = AgclioDesign.spacing.lg
@@ -182,20 +177,8 @@ internal fun SettingsSubPage(
         onDismissRequest = onBack,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        val view = LocalView.current
-        val window = (view.parent as? DialogWindowProvider)?.window
         val background = dsGroupedCanvasColor()
-        if (window != null) {
-            SideEffect {
-                window.statusBarColor = android.graphics.Color.TRANSPARENT
-                window.navigationBarColor = android.graphics.Color.TRANSPARENT
-                WindowCompat.getInsetsController(window, view).apply {
-                    val useDarkIcons = background.luminance() > 0.179f
-                    isAppearanceLightStatusBars = useDarkIcons
-                    isAppearanceLightNavigationBars = useDarkIcons
-                }
-            }
-        }
+        ai.antigem.theme.ApplyDialogSystemBars(background)
         val scrollState = rememberScrollState()
         DsPageFrame(
             containerColor = background,
