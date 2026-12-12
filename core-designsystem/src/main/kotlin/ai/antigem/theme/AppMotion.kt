@@ -171,7 +171,7 @@ object AppMotion {
     object Springs {
         fun <T> snappy(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
             if (reducedMotion) snap()
-            else spring(dampingRatio = 0.74f, stiffness = 950f)
+            else spring(dampingRatio = 0.78f, stiffness = 560f)
 
         fun <T> gentle(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
             if (reducedMotion) snap()
@@ -529,7 +529,11 @@ object AppMotion {
             reducedMotion: Boolean = false
         ): ContentTransform {
             if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
-            val enterSpec = standardTween<androidx.compose.ui.unit.IntOffset>(Durations.NORMAL)
+            val enterSpec = spring<androidx.compose.ui.unit.IntOffset>(
+                dampingRatio = 0.82f,
+                stiffness = 520f,
+                visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold,
+            )
             val exitSpec = standardTween<androidx.compose.ui.unit.IntOffset>(Durations.FAST)
             val enterFade = fadeIn(standardTween(Durations.NORMAL))
             val exitFade = fadeOut(standardTween(Durations.FAST))

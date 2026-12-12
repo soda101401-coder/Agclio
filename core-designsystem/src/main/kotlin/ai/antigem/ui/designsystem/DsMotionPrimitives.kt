@@ -6,7 +6,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -88,15 +89,15 @@ fun DsRollingText(
         return
     }
 
-    var previousText by remember { mutableStateOf(text) }
-    val (prefixLen, suffixLen) = remember(previousText, text) {
-        computeCommonAffixLengths(previousText, text)
+    val affixMemo = remember { RollingAffixMemo(text) }
+    if (affixMemo.current != text) {
+        val (pLen, sLen) = computeCommonAffixLengths(affixMemo.current, text)
+        affixMemo.current = text
+        affixMemo.prefixLen = pLen
+        affixMemo.suffixLen = sLen
     }
-    SideEffect {
-        if (previousText != text) {
-            previousText = text
-        }
-    }
+    val prefixLen = affixMemo.prefixLen.coerceAtMost(text.length)
+    val suffixLen = affixMemo.suffixLen.coerceAtMost((text.length - prefixLen).coerceAtLeast(0))
 
     val prefix = text.substring(0, prefixLen)
     val suffix = if (suffixLen > 0) text.substring(text.length - suffixLen) else ""
@@ -117,12 +118,13 @@ fun DsRollingText(
         }
         AnimatedContent(
             targetState = text,
+            modifier = Modifier.clipToBounds(),
             transitionSpec = {
                 AppMotion.Transitions.tickerSlide(
                     horizontal = false,
                     direction = direction,
                     reducedMotion = false,
-                ) using SizeTransform(clip = false)
+                ) using SizeTransform(clip = true)
             },
             label = "ds_rolling_text",
         ) { target ->
@@ -153,6 +155,12 @@ fun DsRollingText(
         }
     }
 }
+
+private class RollingAffixMemo(
+    var current: String,
+    var prefixLen: Int = 0,
+    var suffixLen: Int = 0,
+)
 
 private fun computeCommonAffixLengths(oldText: String, newText: String): Pair<Int, Int> {
     if (oldText == newText) return newText.length to 0
@@ -225,13 +233,16 @@ fun DsOverscrollActionContainer(
                 DsOverscrollActionEdge.Bottom -> -deltaY
             }
 
+            private fun dampedPull(raw: Float): Float =
+                (maxPullPx * (1.0 - kotlin.math.exp((-raw / (maxPullPx * 1.45f)).toDouble()))).toFloat()
+
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (!currentEnabled || source != NestedScrollSource.UserInput) return Offset.Zero
                 val delta = signedPullDelta(available.y)
                 if (delta < 0f && rawPullPx > 0f) {
                     val consumed = (-delta).coerceAtMost(rawPullPx)
                     rawPullPx = (rawPullPx - consumed).coerceAtLeast(0f)
-                    val damped = (rawPullPx * 0.48f).coerceAtMost(maxPullPx)
+                    val damped = dampedPull(rawPullPx)
                     val nowArmed = damped >= thresholdPx
                     if (nowArmed != armed) armed = nowArmed
                     scope.launch { pullOffset.snapTo(damped) }
@@ -252,8 +263,8 @@ fun DsOverscrollActionContainer(
                 if (!currentEnabled || source != NestedScrollSource.UserInput) return Offset.Zero
                 val delta = signedPullDelta(available.y)
                 if (delta > 0f) {
-                    rawPullPx = (rawPullPx + delta).coerceAtMost(maxPullPx / 0.48f)
-                    val damped = (rawPullPx * 0.48f).coerceAtMost(maxPullPx)
+                    rawPullPx = (rawPullPx + delta).coerceAtMost(maxPullPx * 3.2f)
+                    val damped = dampedPull(rawPullPx)
                     val nowArmed = damped >= thresholdPx
                     if (nowArmed && !armed) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -309,6 +320,11 @@ fun DsOverscrollActionContainer(
             } else {
                 Alignment.BottomCenter
             }
+            val badgeScale by animateFloatAsState(
+                targetValue = if (armed) 1.06f else 0.92f + 0.08f * progress,
+                animationSpec = AppMotion.Springs.snappy(reducedMotion),
+                label = "overscroll_badge_scale",
+            )
             DsOverscrollActionBadge(
                 progress = progress,
                 armed = armed,
@@ -319,9 +335,8 @@ fun DsOverscrollActionContainer(
                     .padding(vertical = AgclioDesign.spacing.md)
                     .graphicsLayer {
                         alpha = (progress * 1.4f).coerceIn(0f, 1f)
-                        val scale = if (armed) 1.04f else 0.92f + 0.08f * progress
-                        scaleX = scale
-                        scaleY = scale
+                        scaleX = badgeScale
+                        scaleY = badgeScale
                     },
             )
         }
@@ -417,9 +432,11 @@ fun <T> DsNestedPopupContent(
 ) {
     val reducedMotion = AgclioDesign.reducedMotion
     Box(
-        modifier = modifier.animateContentSize(
-            animationSpec = if (reducedMotion) snap() else AppMotion.Springs.snappy(),
-        ),
+        modifier = modifier
+            .clipToBounds()
+            .animateContentSize(
+                animationSpec = AppMotion.Springs.disclosureSize(reducedMotion),
+            ),
     ) {
         AnimatedContent(
             targetState = targetState,
@@ -428,7 +445,7 @@ fun <T> DsNestedPopupContent(
                     horizontal = true,
                     direction = if (isForward(initialState, targetState)) 1 else -1,
                     reducedMotion = reducedMotion,
-                ) using SizeTransform(clip = false)
+                ) using SizeTransform(clip = true)
             },
             label = "ds_nested_popup_content",
         ) { state ->
