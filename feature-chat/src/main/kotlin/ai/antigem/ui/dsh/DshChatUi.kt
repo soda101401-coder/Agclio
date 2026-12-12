@@ -22,7 +22,6 @@ import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.draw.clip
 import ai.antigem.ui.designsystem.DsButton
@@ -407,7 +406,6 @@ private fun DshJobsDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = AgclioDesign.spacing.lg)
                 .padding(bottom = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
@@ -558,7 +556,6 @@ private fun DshTeamBoardDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = AgclioDesign.spacing.lg)
                 .padding(bottom = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)

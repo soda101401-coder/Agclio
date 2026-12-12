@@ -23,7 +23,6 @@ import ai.antigem.ui.models.ModelSelectorBottomSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -59,9 +58,8 @@ internal fun ChatPaseoDialogsHost(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
+                    .padding(bottom = AgclioDesign.spacing.md),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
             ) {
                 Text(

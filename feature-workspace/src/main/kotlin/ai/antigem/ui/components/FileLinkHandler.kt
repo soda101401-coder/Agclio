@@ -129,9 +129,8 @@ fun FileDetailsDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = AgclioDesign.spacing.md),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             Row(

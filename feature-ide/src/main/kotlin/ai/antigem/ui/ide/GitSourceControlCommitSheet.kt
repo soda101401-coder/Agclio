@@ -153,7 +153,6 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(sheetFraction)
-                .navigationBarsPadding()
         ) {
             // Pinned Header
             Row(
