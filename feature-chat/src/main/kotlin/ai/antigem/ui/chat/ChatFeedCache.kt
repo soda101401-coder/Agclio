@@ -378,8 +378,7 @@ internal fun mergeTurnFileDiffsInFeed(items: List<ChatFeedItem>): List<ChatFeedI
                     changeType = changeType,
                     addedLines = if (anyAdded) list.sumOf { it.addedLines ?: 0 } else null,
                     removedLines = if (anyRemoved) list.sumOf { it.removedLines ?: 0 } else null,
-                    diffPreview = previews.joinToString("
-")
+                    diffPreview = previews.joinToString("\n")
                 )
             }
             val firstItem = diffPairs.first().first

@@ -150,7 +150,7 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                         DsButton(
                             text = if (isPaused) "恢复目标" else "暂停目标",
                             kind = DsButtonKind.SECONDARY,
-                            icon = if (isPaused) DsRoundedIcons.Play else DsRoundedIcons.Pause,
+                            leadingIcon = if (isPaused) DsRoundedIcons.Play else DsRoundedIcons.Pause,
                             enabled = !busy,
                             modifier = Modifier.weight(1f),
                             onClick = {
@@ -166,7 +166,7 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                         DsButton(
                             text = "编辑目标",
                             kind = DsButtonKind.SECONDARY,
-                            icon = DsRoundedIcons.Edit,
+                            leadingIcon = DsRoundedIcons.Edit,
                             enabled = !busy,
                             modifier = Modifier.weight(1f),
                             onClick = {

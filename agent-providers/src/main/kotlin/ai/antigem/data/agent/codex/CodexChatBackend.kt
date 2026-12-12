@@ -1402,6 +1402,9 @@ class CodexChatBackend(
     fun canChangeWorkingDirectory(): Boolean =
         !AuthPreferences.currentRemoteMode
 
+    fun canChangeWorkspace(conversationId: String): Boolean =
+        canChangeWorkingDirectory() || conversationId !in created
+
     fun updateWorkspace(path: String): String? {
         val conversation = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return application.getString(R.string.agent_working_directory_unavailable)
         val updated = conversation.withDraftWorkspace(path)

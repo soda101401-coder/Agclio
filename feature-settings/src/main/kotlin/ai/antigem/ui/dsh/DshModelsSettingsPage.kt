@@ -271,7 +271,7 @@ fun DshModelsSettingsPage(
                 backend = backend,
                 subtitle = "接入和管理第三方模型提供方需要先连接本地或远程 DSH 引擎。"
             )
-            return@Column
+            return@SettingsPageBody
         }
 
         // Top toolbar
@@ -313,7 +313,7 @@ fun DshModelsSettingsPage(
 
         if (loading && rows.isEmpty()) {
             DsLoadingRow("正在读取模型提供方与凭证状态…")
-            return@Column
+            return@SettingsPageBody
         }
 
         // Add provider card (Catalog or Custom API)

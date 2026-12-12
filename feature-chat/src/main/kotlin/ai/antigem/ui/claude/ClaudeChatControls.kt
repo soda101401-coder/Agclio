@@ -3,6 +3,7 @@ package ai.antigem.ui.claude
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
 import ai.antigem.ui.agents.AgentMark
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -226,6 +227,7 @@ fun ClaudeModelSheet(
 }
 
 /** Plan limits and this chat's cost (the `/usage` command). */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend, onDismiss: () -> Unit) {
     val conversation by backend.currentConversation.collectAsState()

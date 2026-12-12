@@ -985,6 +985,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         return matches()
     }
 
+    fun canChangeChatWorkspace(conversation: Conversation?): Boolean {
+        if (conversation == null) return true
+        return when (backendRegistry.ownerOf(conversation)) {
+            AgentBackendRegistry.Owner.ACP -> acpBackend.canUpdateWorkspace(conversation.id)
+            AgentBackendRegistry.Owner.PASEO -> conversation.id.startsWith("paseo-draft:")
+            AgentBackendRegistry.Owner.NATIVE -> when (conversation.agent) {
+                AgentKind.AGY -> agyBackend.canChangeWorkspace(conversation.id)
+                AgentKind.CODEX -> codexBackend.canChangeWorkspace(conversation.id)
+                AgentKind.CLAUDE -> claudeBackend.canChangeWorkspace()
+                AgentKind.OPENCODE -> openCodeBackend.canChangeWorkspace(conversation.id)
+                AgentKind.DSH -> dshBackend.canChangeWorkspace(conversation.id)
+            }
+        }
+    }
+
     /** Publish the active project only after the selected chat accepts it. */
     fun selectChatWorkspace(project: ai.antigem.data.daemon.ProjectItem?): Boolean {
         if (store.currentConversation.value == null) startNewChat()

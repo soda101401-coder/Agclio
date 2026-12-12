@@ -1311,13 +1311,9 @@ private fun rememberChatLinkHandlers(
         val activeClean = activeProjectPath?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return null
         val hostDirect = ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(context, rawAbsPath)
         if (File(hostDirect).exists()) return null
-        val guestRoot = ai.antigem.data.local.LinuxEnvironmentManager.GUEST_PROJECTS.trimEnd('/') + "/"
         val hostRoot = ai.antigem.data.local.LocalEnvironmentManager.getProjectsDir(context).absolutePath.trimEnd('/') + "/"
-        val relAfterRoot = when {
-            rawAbsPath.startsWith(guestRoot) -> rawAbsPath.removePrefix(guestRoot)
-            rawAbsPath.startsWith(hostRoot) -> rawAbsPath.removePrefix(hostRoot)
-            else -> return null
-        }
+        if (!hostDirect.startsWith(hostRoot)) return null
+        val relAfterRoot = hostDirect.removePrefix(hostRoot)
         val slash = relAfterRoot.indexOf('/')
         if (slash <= 0 || slash >= relAfterRoot.length - 1) return null
         val relInsideProject = relAfterRoot.substring(slash + 1)

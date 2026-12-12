@@ -6,7 +6,6 @@ import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigSnapshot
 import ai.antigem.data.context.GlobalContext
 import ai.antigem.data.local.AgentPersistentStorage
-import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.CancellationException
@@ -137,7 +136,7 @@ class NativeGlobalContextPublisher(context: Context) {
         val runtime = RuntimeEnvironments.current(app)
         verify(runtime.id)
         val shell = runtime.resolveExecutable("sh", runtime.homePath)
-        val managedDir = if (runtime is RuntimeEnvironment.IndependentLinux) when (destination) {
+        val managedDir = if (RuntimeEnvironments.independentDistro(runtime) != null) when (destination) {
             NativeGlobalContextTarget.CODEX -> AgentPersistentStorage.guestAgentDir(app, runtime, AgentPersistentStorage.AgentScope.CODEX).trimEnd('/')
             NativeGlobalContextTarget.CLAUDE -> AgentPersistentStorage.guestAgentDir(app, runtime, AgentPersistentStorage.AgentScope.CLAUDE).trimEnd('/')
             NativeGlobalContextTarget.OPENCODE -> AgentPersistentStorage.guestXdgConfigDir(app, runtime).trimEnd('/')

@@ -134,7 +134,7 @@ class AgyNativeConfigManager(context: Context) {
         runtime: RuntimeEnvironment,
         kind: AgyNativeConfigKind,
     ): Pair<String, List<String>>? {
-        if (runtime !is RuntimeEnvironment.IndependentLinux) return null
+        if (RuntimeEnvironments.independentDistro(runtime) == null) return null
         return when (kind) {
             AgyNativeConfigKind.DSH_HOME_AGENTS -> {
                 val dir = AgentPersistentStorage.guestAgentDir(app, runtime, AgentPersistentStorage.AgentScope.DSH).trimEnd('/')

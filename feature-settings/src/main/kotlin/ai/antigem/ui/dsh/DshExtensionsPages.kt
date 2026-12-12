@@ -41,6 +41,7 @@ import ai.antigem.ui.settings.AgentSkillsPanel
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsDesign
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -115,7 +116,7 @@ internal fun DshMcpPage(backend: DshChatBackend) {
     SettingsPageBody {
         if (!connected) {
             DshNotConnectedCard(backend)
-            return@Column
+            return@SettingsPageBody
         }
 
         Row(
@@ -761,7 +762,7 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
     SettingsPageBody {
         if (!connected) {
             DshNotConnectedCard(backend)
-            return@Column
+            return@SettingsPageBody
         }
 
         DsSlidingSelector(
@@ -1319,7 +1320,7 @@ private fun DshBundleCard(
                     text = "连接器账号 · " + (acc.badge?.takeIf { it.isNotBlank() } ?: connectorPhaseLabel(acc.phase)),
                     style = MaterialTheme.typography.labelLarge,
                 )
-                listOf(acc.statusText, acc.detail, acc.noticeText, acc.failureText)
+                listOfNotNull(acc.statusText, acc.detail, acc.noticeText, acc.failureText)
                     .filter { it.isNotBlank() }
                     .forEach { line ->
                         Text(

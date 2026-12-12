@@ -170,41 +170,6 @@ internal fun SettingsPageBody(
     )
 }
 
-/**
- * Unified Telegram/iOS-style grouped section block: optional section header + rounded white
- * DsGroupedCard + optional muted footer caption below the card. Use this instead of ad-hoc
- * Columns and loose buttons so every settings page shares identical spacing and hierarchy.
- */
-@Composable
-internal fun SettingsSection(
-    title: String? = null,
-    subtitle: String? = null,
-    footer: String? = null,
-    modifier: Modifier = Modifier,
-    containerColor: Color = dsGroupedCardColor(),
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-    ) {
-        if (!title.isNullOrBlank()) {
-            DsSectionHeader(title = title, subtitle = subtitle)
-        }
-        DsGroupedCard(containerColor = containerColor) {
-            Column(modifier = Modifier.fillMaxWidth(), content = content)
-        }
-        if (!footer.isNullOrBlank()) {
-            Text(
-                text = footer,
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.xs)
-            )
-        }
-    }
-}
-
 @Composable
 internal fun GroupedSettingsSurface(
     count: Int,

@@ -204,7 +204,7 @@ fun DshEngineSettingsPage(
                 backend = backend,
                 subtitle = stringResource(R.string.dsh_preset_other_settings_offline)
             )
-            return@Column
+            return@SettingsPageBody
         }
 
         // Top refresh & status strip
@@ -240,7 +240,7 @@ fun DshEngineSettingsPage(
 
         if (loading && namespaces.isEmpty()) {
             DsLoadingRow("正在读取 DSH 引擎运行参数…")
-            return@Column
+            return@SettingsPageBody
         }
 
         // 1. Web search & fetch

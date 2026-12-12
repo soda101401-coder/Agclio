@@ -351,8 +351,7 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
             )
         }
         if (!item.preview.isNullOrBlank()) {
-            val isLongPreview = item.preview.length > 90 || item.preview.count { it == '
-' } >= 2
+            val isLongPreview = item.preview.length > 90 || item.preview.count { it == '\n' } >= 2
             Surface(
                 shape = RoundedCornerShape(AgclioDesign.radii.sm),
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),

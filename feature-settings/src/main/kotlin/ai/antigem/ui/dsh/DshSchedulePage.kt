@@ -102,7 +102,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
                 subtitle = "定时任务需要连接到本地或远程 DSH 引擎后才能查看与管理。",
                 fullWidthButton = true
             )
-            return@Column
+            return@SettingsPageBody
         }
 
         Row(
