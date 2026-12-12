@@ -29,6 +29,7 @@ import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.TokenUsage
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.MetricSource
+import ai.antigem.domain.model.ContextCompactionRecord
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.MetricValue
 import ai.antigem.domain.model.ToolCall
@@ -121,6 +122,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val nativeActivityAtMs: Long = 0L,
         val openCodeRetry: JsonObject? = null,
         val openCodeCompactionId: String? = null,
+        val openCodeCompactionCount: Int = 0,
+        val lastOpenCodeCompaction: ContextCompactionRecord? = null,
     ) {
         val approval: Approval? get() = approvals.firstOrNull()
 
@@ -134,7 +137,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             } else null
             val compacting = transcript.provider.id == "opencode" && connected && generating &&
                 !turnPhase.isTerminal && openCodeCompactionId != null
-            if (ctx == null && native == null && !compacting) return ContextWindowState.EMPTY
+            if (ctx == null && native == null && !compacting && openCodeCompactionCount == 0) return ContextWindowState.EMPTY
             fun nativeCount(key: String): Long? = (native?.get(key) as? JsonPrimitive)
                 ?.takeUnless { it.isString }?.longOrNull
             val used = (if (native != null) nativeCount("used") else ctx?.used)?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
@@ -144,6 +147,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 currentTokens = MetricValue(used, if (used == null) MetricSource.UNKNOWN else source, transcript.contextUsageAtMs),
                 maxContextTokens = MetricValue(limit, if (limit == null) MetricSource.UNKNOWN else source, transcript.contextUsageAtMs),
                 isCompacting = compacting,
+                compactionCount = openCodeCompactionCount,
+                lastCompaction = lastOpenCodeCompaction,
                 modelId = controls.modelId.takeIf { it.isNotBlank() },
                 updatedAtMs = transcript.contextUsageAtMs
             )
@@ -3654,8 +3659,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 !executor.restoring && !state.turnPhase.isTerminal && acpHasForegroundAssistant(transcript.messages))
                 projectOpenCodeAcpActivity(state.openCodeRetry, state.openCodeCompactionId, update)
             else state.openCodeRetry to state.openCodeCompactionId
+            val compactionCompleted = state.openCodeCompactionId != null && compaction == null &&
+                update.obj("_meta")?.obj("opencode/compaction")?.text("status") == "completed"
             state.copy(transcript = next, turnPhase = phase, nativeRootTools = nativeTools,
                 openCodeRetry = retry, openCodeCompactionId = compaction,
+                openCodeCompactionCount = if (compactionCompleted) state.openCodeCompactionCount + 1 else state.openCodeCompactionCount,
+                lastOpenCodeCompaction = if (compactionCompleted) ContextCompactionRecord(timestampMs = System.currentTimeMillis()) else state.lastOpenCodeCompaction,
                 nativeActivityAtMs = if (liveRootUpdate && updateKind in setOf(
                     "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan", "plan_update", "plan_removed"))
                     System.currentTimeMillis() else state.nativeActivityAtMs)

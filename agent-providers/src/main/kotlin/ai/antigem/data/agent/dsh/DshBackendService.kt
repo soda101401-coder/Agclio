@@ -160,6 +160,7 @@ class DshBackendService(
 
     private val _contextState = MutableStateFlow(ContextWindowState.EMPTY)
     val contextState: StateFlow<ContextWindowState> = _contextState.asStateFlow()
+    @Volatile private var localCompactingSessionId: String? = null
 
     private val _sessionUsage = MutableStateFlow(SessionUsageSummary.EMPTY)
     val sessionUsage: StateFlow<SessionUsageSummary> = _sessionUsage.asStateFlow()
@@ -873,6 +874,7 @@ class DshBackendService(
         _actionCards.value = emptyList()
         _goalState.value = null
         _agentTeamState.value = null
+        localCompactingSessionId = null
         _runState.value = AgentRunSnapshot.IDLE
         _contextState.value = ContextWindowState.EMPTY
         _sessionUsage.value = SessionUsageSummary.EMPTY
@@ -1270,6 +1272,7 @@ class DshBackendService(
         rpc = null
         activeTranscript = null
         pendingTurnBalance.set(null)
+        localCompactingSessionId = null
         _connected.value = false
         _isStreaming.value = false
         _runState.value = AgentRunSnapshot.IDLE
@@ -1630,6 +1633,14 @@ class DshBackendService(
                 argumentHint = cmd.inputHint.orEmpty()
             )
         }
+        if (seen.add("compact")) {
+            items += SlashCommandItem(
+                name = "compact",
+                command = "/compact",
+                description = context.getString(ai.antigem.core.resources.R.string.slash_compact_description),
+                type = "command"
+            )
+        }
         for (skill in skills) {
             val key = skill.name.lowercase()
             if (!seen.add(key)) continue
@@ -1656,7 +1667,23 @@ class DshBackendService(
         slashCommandUnavailableReason(commandLine)?.let { throw IllegalStateException(it) }
         val sid = _currentConversation.value?.sessionId?.takeIf { it.isNotBlank() }
             ?: createAndSelectSession().getOrThrow()
-        client.executeCommand(sid, commandLine)
+        val isCompact = commandLine.trim().substringBefore(' ').substringBefore('\n')
+            .equals("/compact", ignoreCase = true)
+        if (!isCompact) {
+            return@withRpc client.executeCommand(sid, commandLine)
+        }
+        localCompactingSessionId = sid
+        refreshRunState(sid)
+        updateTelemetry(sid, _messages.value)
+        try {
+            client.executeCommand(sid, commandLine)
+        } finally {
+            if (localCompactingSessionId == sid) {
+                localCompactingSessionId = null
+                refreshRunState(sid)
+                updateTelemetry(sid, _messages.value)
+            }
+        }
     }
 
     // ── Schedules, Account Alerts/Notifications & Session Read Status ───────
@@ -1992,17 +2019,20 @@ class DshBackendService(
         val approvalsForSession = _pendingApprovals.value.count { it.sessionId.isBlank() || it.sessionId == sid }
         val questionsForSession = _pendingQuestions.value.count { it.sessionId.isBlank() || it.sessionId == sid }
         val transcript = activeTranscript
+        val compactingCommand = localCompactingSessionId == sid
         _runState.value = if (transcript != null) {
             transcript.runSnapshot(
                 hasPendingApproval = approvalsForSession > 0,
                 hasPendingQuestion = questionsForSession > 0,
                 pendingApprovalCount = approvalsForSession,
-                pendingInputCount = questionsForSession
+                pendingInputCount = questionsForSession,
+                isCompactingOverride = compactingCommand
             )
         } else {
             val phase = when {
                 approvalsForSession > 0 -> AgentRunPhase.WAITING_APPROVAL
                 questionsForSession > 0 -> AgentRunPhase.WAITING_INPUT
+                compactingCommand -> AgentRunPhase.COMPACTING
                 _isStreaming.value -> AgentRunPhase.WAITING_MODEL
                 else -> AgentRunPhase.IDLE
             }
@@ -2044,6 +2074,7 @@ class DshBackendService(
         }
         _queuedMessages.value = emptyList()
         _planModeActive.value = false
+        localCompactingSessionId = null
         _actionCards.value = emptyList()
         _contextState.value = ContextWindowState.EMPTY
         _sessionUsage.value = SessionUsageSummary.EMPTY
@@ -2227,7 +2258,11 @@ class DshBackendService(
         val transcript = activeTranscript
         val hostWindow = transcript?.contextWindow
         val hostOccupancy = transcript?.contextOccupancyTokens
-        if (usages.isEmpty() && hostWindow == null && hostOccupancy == null) return
+        val hostThreshold = transcript?.autoCompactionThresholdTokens
+        val isCompacting = (transcript?.isCompacting == true) || (localCompactingSessionId == sessionId)
+        val compactionCount = transcript?.contextCompactionCount ?: 0
+        val lastCompaction = transcript?.lastContextCompaction
+        if (usages.isEmpty() && hostWindow == null && hostOccupancy == null && !isCompacting && compactionCount == 0) return
         val now = System.currentTimeMillis()
         var totalIn = 0L
         var totalOut = 0L
@@ -2283,6 +2318,10 @@ class DshBackendService(
         _contextState.value = ContextWindowState(
             currentTokens = if (currentUsed > 0) MetricValue.exact(currentUsed, now) else MetricValue.unknown(),
             maxContextTokens = if (maxCtx != null) MetricValue.exact(maxCtx, now) else MetricValue.unknown(),
+            autoCompactionThresholdTokens = if (hostThreshold != null) MetricValue.exact(hostThreshold, now) else MetricValue.unknown(),
+            isCompacting = isCompacting,
+            compactionCount = compactionCount,
+            lastCompaction = lastCompaction,
             modelId = activeModelId,
             updatedAtMs = now
         )

@@ -5,6 +5,7 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.ContextCompactionRecord
 import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.PlanStepItem
@@ -77,6 +78,10 @@ class DshTranscript(
     private var contextWindowTokens: Int? = null
     private var contextPressureTokens: Int? = null
     private var contextProjectedTokens: Int? = null
+    private var autoCompactionThreshold: Int? = null
+    private var compacting: Boolean = false
+    private var compactionCount: Int = 0
+    private var lastCompactionRecord: ContextCompactionRecord? = null
 
     private data class MutableToolDraft(
         val callId: String,
@@ -94,6 +99,10 @@ class DshTranscript(
 
     /** 下一次请求的上下文占用；`projectedTokens` 已包含上次采样后的增减。 */
     val contextOccupancyTokens: Int? get() = contextProjectedTokens ?: contextPressureTokens
+    val autoCompactionThresholdTokens: Int? get() = autoCompactionThreshold
+    val isCompacting: Boolean get() = compacting
+    val contextCompactionCount: Int get() = compactionCount
+    val lastContextCompaction: ContextCompactionRecord? get() = lastCompactionRecord
     val sessionTitle: String? get() = title
     val currentPermissionPreset: String? get() = permissionPreset
 
@@ -120,6 +129,10 @@ class DshTranscript(
     private fun applySnapshot(snapshot: JsonObject) {
         durableEvents.clear()
         clearDraft()
+        autoCompactionThreshold = null
+        compacting = false
+        compactionCount = 0
+        lastCompactionRecord = null
         cursorSeq = snapshot.int("cursor") ?: -1
         val rawProjections = snapshot["projections"] as? JsonObject
         val values = (rawProjections?.get("values") as? JsonObject) ?: rawProjections
@@ -168,6 +181,12 @@ class DshTranscript(
         obj.int("contextWindow")?.takeIf { it > 0 }?.let { contextWindowTokens = it }
         obj.int("pressureTokens")?.takeIf { it >= 0 }?.let { contextPressureTokens = it }
         obj.int("projectedTokens")?.takeIf { it >= 0 }?.let { contextProjectedTokens = it }
+        val threshold = obj.int("compactionThresholdTokens")
+            ?: obj.int("autoCompactionThresholdTokens")
+            ?: obj.int("thresholdTokens")
+            ?: obj.int("threshold")
+        threshold?.takeIf { it > 0 }?.let { autoCompactionThreshold = it }
+        (obj.bool("compacting") ?: obj.bool("isCompacting"))?.let { compacting = it }
     }
 
     private fun applyInboxProjection(inboxObj: JsonObject?) {
@@ -185,6 +204,7 @@ class DshTranscript(
 
     private fun recordDurableEvent(event: JsonObject, fromSnapshot: Boolean = false) {
         val seq = event.int("seq") ?: ((if (durableEvents.isEmpty()) 0 else durableEvents.lastKey()) + 1)
+        val isNewEvent = fromSnapshot || seq !in durableEvents
         val fresh = !fromSnapshot && seq > cursorSeq
         durableEvents[seq] = event
         if (fresh) cursorSeq = seq
@@ -199,8 +219,37 @@ class DshTranscript(
                 terminalPhase = AgentRunPhase.IDLE
                 turnStartedAtMs = event.long("timestamp") ?: System.currentTimeMillis()
             }
+            "context/compacting", "compaction/start", "compaction/started", "session/compacting" -> {
+                compacting = true
+            }
+            "context/compacted", "compaction/applied", "session/compacted" -> {
+                compacting = false
+                if (isNewEvent) compactionCount += 1
+                val beforeTokens = data.int("beforeTokens")
+                    ?: data.int("tokensBefore")
+                    ?: data.int("previousTokens")
+                    ?: contextOccupancyTokens
+                val afterTokens = data.int("afterTokens")
+                    ?: data.int("tokensAfter")
+                    ?: data.int("newTokens")
+                    ?: data.int("remainingTokens")
+                if (afterTokens != null && afterTokens >= 0) {
+                    contextProjectedTokens = afterTokens
+                }
+                val ts = event.long("timestamp") ?: event.long("time") ?: System.currentTimeMillis()
+                lastCompactionRecord = ContextCompactionRecord(
+                    timestampMs = ts,
+                    beforeTokens = beforeTokens,
+                    afterTokens = afterTokens,
+                    summary = data.str("summary")?.trim().orEmpty()
+                )
+            }
+            "compaction/failed", "compaction/error", "compaction/cancelled", "compaction/canceled", "context/compaction-failed" -> {
+                compacting = false
+            }
             "turn/end" -> {
                 running = false
+                compacting = false
                 val status = event.str("status")?.lowercase()
                 terminalPhase = when {
                     event["error"] != null || event["failure"] != null || status == "error" || status == "failed" -> AgentRunPhase.FAILED
@@ -353,6 +402,7 @@ class DshTranscript(
 
     fun markInterrupted() {
         running = false
+        compacting = false
         terminalPhase = AgentRunPhase.INTERRUPTED
         clearDraft()
     }
@@ -366,12 +416,14 @@ class DshTranscript(
         hasPendingApproval: Boolean,
         hasPendingQuestion: Boolean,
         pendingApprovalCount: Int = if (hasPendingApproval) 1 else 0,
-        pendingInputCount: Int = if (hasPendingQuestion) 1 else 0
+        pendingInputCount: Int = if (hasPendingQuestion) 1 else 0,
+        isCompactingOverride: Boolean = false
     ): AgentRunSnapshot {
         val activeTool = activeToolName()
         val phase = when {
             hasPendingApproval -> AgentRunPhase.WAITING_APPROVAL
             hasPendingQuestion -> AgentRunPhase.WAITING_INPUT
+            compacting || isCompactingOverride -> AgentRunPhase.COMPACTING
             !running -> terminalPhase
             activeTool != null -> when (classifyToolType(activeTool)) {
                 ToolType.MCP -> AgentRunPhase.CALLING_MCP

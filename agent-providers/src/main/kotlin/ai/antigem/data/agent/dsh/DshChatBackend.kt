@@ -641,8 +641,10 @@ class DshChatBackend(
             store.attachments.value = emptyList()
         }
         val firstToken = text.substringBefore(' ').substringBefore('\n')
-        fun isKnownHostSlash() = firstToken.startsWith("/") &&
-            service.slashCommands.value.any { it.type == "command" && it.command.equals(firstToken, ignoreCase = true) }
+        fun isKnownHostSlash() = firstToken.startsWith("/") && (
+            firstToken.equals("/compact", ignoreCase = true) ||
+                service.slashCommands.value.any { it.type == "command" && it.command.equals(firstToken, ignoreCase = true) }
+            )
         val isLikelyHostSlash = atts.isEmpty() && isKnownHostSlash()
         val optimisticId = if (!isLikelyHostSlash && !service.isStreaming.value) {
             service.stageOptimisticUserMessage(

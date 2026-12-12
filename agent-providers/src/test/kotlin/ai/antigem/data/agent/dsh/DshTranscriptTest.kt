@@ -300,4 +300,58 @@ class DshTranscriptTest {
         assertTrue(messages.first().structuredBlocks.single() is StructuredBlock.Text)
         assertTrue(messages.last().structuredBlocks.single() is StructuredBlock.ArtifactDelivery)
     }
+
+    @Test
+    fun tracksCompactionLifecycleAndThresholdFromProjectionAndEvents() {
+        val thread = DshTranscript("dsh-compact")
+        thread.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+          "type":"snapshot",
+          "projections":{
+            "values":{
+              "contextPressure":{
+                "contextWindow":128000,
+                "projectedTokens":96000,
+                "thresholdTokens":102400
+              }
+            }
+          },
+          "events":[]
+        }"""))
+        assertEquals(128000, thread.contextWindow)
+        assertEquals(96000, thread.contextOccupancyTokens)
+        assertEquals(102400, thread.autoCompactionThresholdTokens)
+        assertFalse(thread.isCompacting)
+        assertEquals(0, thread.contextCompactionCount)
+
+        thread.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+          "type":"event",
+          "event":{"seq":1,"type":"context/compacting","time":1000}
+        }"""))
+        assertTrue(thread.isCompacting)
+        assertEquals(AgentRunPhase.COMPACTING, thread.currentPhase())
+
+        thread.applyFollowFrame(DshProtocol.json.parseToJsonElement("""{
+          "type":"event",
+          "event":{
+            "seq":2,
+            "type":"context/compacted",
+            "time":2000,
+            "data":{"beforeTokens":96000,"afterTokens":24000,"summary":"保留核心变更"}
+          }
+        }"""))
+        assertFalse(thread.isCompacting)
+        assertEquals(1, thread.contextCompactionCount)
+        assertEquals(24000, thread.contextOccupancyTokens)
+        assertEquals(96000, thread.lastContextCompaction?.beforeTokens)
+        assertEquals(24000, thread.lastContextCompaction?.afterTokens)
+        assertEquals("保留核心变更", thread.lastContextCompaction?.summary)
+        assertEquals(
+            AgentRunPhase.COMPACTING,
+            thread.runSnapshot(
+                hasPendingApproval = false,
+                hasPendingQuestion = false,
+                isCompactingOverride = true
+            ).phase
+        )
+    }
 }
