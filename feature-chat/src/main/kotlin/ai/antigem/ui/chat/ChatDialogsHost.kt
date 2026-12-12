@@ -483,16 +483,14 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             initialSide = initialWorkspaceSide,
             onConfirmFolder = { folder ->
                 val selectedProj = ProjectItem(File(folder).name.ifBlank { folder }, folder)
-                viewModel.selectChatWorkspace(selectedProj)
-                onDismissWorkspaceFolderBrowser()
+                if (viewModel.selectChatWorkspace(selectedProj)) onDismissWorkspaceFolderBrowser()
             },
             onOpenedInIde = {
                 onDismissWorkspaceFolderBrowser()
                 onNavigateToIde()
             },
             onProjectCreated = { created ->
-                viewModel.selectChatWorkspace(created)
-                onDismissWorkspaceFolderBrowser()
+                if (viewModel.selectChatWorkspace(created)) onDismissWorkspaceFolderBrowser()
             },
             onDismiss = { onDismissWorkspaceFolderBrowser() }
         )

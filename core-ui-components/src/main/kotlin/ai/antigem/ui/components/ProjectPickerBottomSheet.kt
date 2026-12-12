@@ -214,8 +214,7 @@ fun ProjectPickerContent(
                     },
                     moreContentDescription = projectInstructionsLabel
                 ) {
-                    onSelectProject(project)
-                    onDismiss()
+                    if (onSelectProject(project)) onDismiss()
                 }
             }
             if (cloudSection != null) {
@@ -229,8 +228,7 @@ fun ProjectPickerContent(
                     selected = !cloudSelected && activeProject?.path.isNullOrBlank(), index = 0, count = 1,
                     enabled = true
                 ) {
-                    onSelectProject(null)
-                    onDismiss()
+                    if (onSelectProject(null)) onDismiss()
                 }
             }
         }
