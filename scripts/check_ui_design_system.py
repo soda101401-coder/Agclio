@@ -27,19 +27,15 @@ RETAINED_MODULES = sorted(
 # - ChoiceQuestionnaireCard.kt: OutlinedTextField(TextFieldState) preserves Chinese IME composing state.
 # - ExplorerDialogs.kt: OutlinedTextField(TextFieldValue) pre-selects filename stem without extension.
 # - ModelChoiceSheet.kt: ModalBottomSheet uses composerWidth sheetMaxWidth & zero contentWindowInsets.
-# - ChatTopBar.kt / CodeBlock.kt / IdeScreen.kt: specialized custom top bars with bespoke layouts.
 DOCUMENTED_EXCEPTIONS = {
     "core-terminal-view/src/main/kotlin/ai/antigem/ui/components/LocalTerminalDialog.kt": {"DropdownMenu"},
     "core-ui-components/src/main/kotlin/ai/antigem/ui/components/ChoiceQuestionnaireCard.kt": {"OutlinedTextField"},
-    "core-ui-components/src/main/kotlin/ai/antigem/ui/components/CodeBlock.kt": {"TopAppBar"},
-    "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatTopBar.kt": {"TopAppBar"},
     "feature-workspace/src/main/kotlin/ai/antigem/ui/files/ExplorerDialogs.kt": {"OutlinedTextField"},
-    "feature-ide/src/main/kotlin/ai/antigem/ui/ide/IdeScreen.kt": {"TopAppBar"},
     "core-ui-components/src/main/kotlin/ai/antigem/ui/models/ModelChoiceSheet.kt": {"ModalBottomSheet"},
 }
 
 LEGACY_PATTERN = re.compile(
-    r"(?<!Ds)(?<!fun\s)\b(AlertDialog|ModalBottomSheet|DropdownMenu|OutlinedTextField|FilledTonalButton|OutlinedButton|TextButton|Button|Switch|Checkbox|RadioButton|Slider|TopAppBar|CenterAlignedTopAppBar|HorizontalDivider)\s*\("
+    r"(?<!Ds)(?<!fun\s)\b(AlertDialog|ModalBottomSheet|DropdownMenu|OutlinedTextField|FilledTonalButton|OutlinedButton|TextButton|Button|Switch|Checkbox|RadioButton|Slider|TopAppBar|CenterAlignedTopAppBar|SmallTopAppBar|MediumTopAppBar|LargeTopAppBar|HorizontalDivider)\s*\("
 )
 
 
@@ -278,6 +274,71 @@ def settings_layout_findings(path: str, source: str) -> list[tuple[str, str, int
     return hits
 
 
+TOPBAR_EDGE_CALL = re.compile(r"\b(dsTopEdgeMaterial|dsEdgeMaterial)\s*\(")
+PAGE_FRAME_CALL = re.compile(r"\bDsPageFrame\s*\(")
+BACKDROP_FALSE = re.compile(r"\bbackdrop\s*=\s*false\b")
+EDGE_TOP = re.compile(r"\bedge\s*=\s*DsEdge\.Top\b")
+OVERLAY_HEADER_FALSE = re.compile(r"\boverlayHeader\s*=\s*false\b")
+
+
+def _extract_call_args(code: str, open_paren: int) -> tuple[str, int]:
+    depth = 0
+    for idx in range(open_paren, len(code)):
+        ch = code[idx]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return code[open_paren + 1:idx], idx
+    return code[open_paren + 1:], len(code) - 1
+
+
+def _has_native_exemption(lines: list[str], start_line: int, end_line: int) -> bool:
+    if start_line > 1:
+        prev = lines[start_line - 2]
+        if prev.strip().startswith("//") and NATIVE_REASON.search(prev):
+            return True
+    for line in lines[start_line - 1:end_line]:
+        if NATIVE_REASON.search(line):
+            return True
+    return False
+
+
+def topbar_findings(path: str, source: str) -> list[tuple[str, str, int]]:
+    """Diff-gated guardrails for Telegram-style progressive top bars and scrims."""
+    if source_kind(path) != "ui" or path.startswith("core-designsystem/"):
+        return []
+    code = kotlin_code(source)
+    lines = source.splitlines()
+    hits: list[tuple[str, str, int]] = []
+
+    for match in TOPBAR_EDGE_CALL.finditer(code):
+        name = match.group(1)
+        args, end_idx = _extract_call_args(code, match.end() - 1)
+        if not BACKDROP_FALSE.search(args):
+            continue
+        if name == "dsEdgeMaterial" and not EDGE_TOP.search(args):
+            continue
+        start_line = code.count("\n", 0, match.start()) + 1
+        end_line = code.count("\n", 0, end_idx) + 1
+        if _has_native_exemption(lines, start_line, end_line):
+            continue
+        hits.append(("topbar:opaque-scrim", lines[start_line - 1].strip(), start_line))
+
+    for match in PAGE_FRAME_CALL.finditer(code):
+        args, end_idx = _extract_call_args(code, match.end() - 1)
+        if not OVERLAY_HEADER_FALSE.search(args):
+            continue
+        start_line = code.count("\n", 0, match.start()) + 1
+        end_line = code.count("\n", 0, end_idx) + 1
+        if _has_native_exemption(lines, start_line, end_line):
+            continue
+        hits.append(("topbar:non-overlay-frame", lines[start_line - 1].strip(), start_line))
+
+    return hits
+
+
 def source_kind(path: str) -> str | None:
     if "/src/main/" not in path:
         return None
@@ -320,6 +381,7 @@ def findings(path: str, source: str) -> list[tuple[str, str, int]]:
             if kind == "resource" or (kind in ("ui", "backend") and '"' in line):
                 result.append(("emoji:" + kind, stripped, number))
     result.extend(settings_layout_findings(path, source))
+    result.extend(topbar_findings(path, source))
     result.extend(motion_findings(path, source))
     return result
 
@@ -545,6 +607,21 @@ def self_test() -> None:
     assert not findings(path, "// ui-native: custom divider\nHorizontalDivider()")
     assert not findings(path, "DsHairlineDivider()\nDsInsetDivider()")
     assert not findings(ds_path, "HorizontalDivider()")
+    # Guardrails for legacy Material3 top bars and progressive top-bar/scrim standard.
+    assert findings(path, "SmallTopAppBar(title = { Text(label) })")[0][0] == "component:SmallTopAppBar"
+    assert findings(path, "MediumTopAppBar(title = { Text(label) })")[0][0] == "component:MediumTopAppBar"
+    assert findings(path, "LargeTopAppBar(title = { Text(label) })")[0][0] == "component:LargeTopAppBar"
+    assert findings(path, "Modifier.dsTopEdgeMaterial(base = bg, backdrop = false)")[0][0] == "topbar:opaque-scrim"
+    assert findings(path, "Modifier.dsEdgeMaterial(base = bg, edge = DsEdge.Top, backdrop = false)")[0][0] == "topbar:opaque-scrim"
+    assert not findings(path, "Modifier.dsTopEdgeMaterial(base = bg, backdrop = true)")
+    assert not findings(path, "Modifier.dsEdgeMaterial(base = bg, edge = DsEdge.Bottom, backdrop = false)")
+    assert not findings(path, "// ui-native: opaque terminal header\nModifier.dsTopEdgeMaterial(base = bg, backdrop = false)")
+    assert not findings(ds_path, "Modifier.dsTopEdgeMaterial(base = bg, backdrop = false)")
+    assert findings(path, "DsPageFrame(overlayHeader = false) {}")[0][0] == "topbar:non-overlay-frame"
+    assert findings(path, "DsPageFrame(\n    containerColor = bg,\n    overlayHeader = false\n) {}")[0][0] == "topbar:non-overlay-frame"
+    assert not findings(path, "DsPageFrame(overlayHeader = true) {}")
+    assert not findings(path, "// ui-native: WebView/canvas\nDsPageFrame(overlayHeader = false) {}")
+    assert not findings(ds_path, "DsPageFrame(overlayHeader = false) {}")
     print("UI check self-tests passed")
 
 

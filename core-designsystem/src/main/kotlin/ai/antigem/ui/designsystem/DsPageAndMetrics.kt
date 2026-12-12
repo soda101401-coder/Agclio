@@ -49,20 +49,33 @@ fun DsPageFrame(
         if (overlayHeader) {
             var headerHeight by remember { mutableStateOf<Dp>(0.dp) }
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalPageHeaderHeight provides headerHeight) {
-                Box(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
-                    Box(Modifier.fillMaxSize(), content = content)
-                    header?.let { headerContent ->
-                        Box(
-                            Modifier
-                                .align(Alignment.TopCenter)
-                                .onSizeChanged { size ->
-                                    headerHeight = with(density) { size.height.toDp() }
+            DsMaterialHost {
+                CompositionLocalProvider(LocalPageHeaderHeight provides headerHeight) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    ) {
+                        Box(Modifier.fillMaxSize().dsMaterialSource(visible = true), content = content)
+                        header?.let { headerContent ->
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .dsTopEdgeMaterial(base = containerColor, backdrop = true)
+                                    .onSizeChanged { size ->
+                                        headerHeight = with(density) { size.height.toDp() }
+                                    }
+                                    .windowInsetsPadding(insets.only(WindowInsetsSides.Top))
+                            ) {
+                                CompositionLocalProvider(LocalDsTopBarEdgeMaterialProvided provides true) {
+                                    headerContent()
                                 }
-                        ) { headerContent() }
-                    }
-                    footer?.let { footerContent ->
-                        Box(Modifier.align(Alignment.BottomCenter)) { footerContent() }
+                            }
+                        }
+                        footer?.let { footerContent ->
+                            Box(Modifier.align(Alignment.BottomCenter)) { footerContent() }
+                        }
                     }
                 }
             }

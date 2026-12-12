@@ -12,6 +12,15 @@
 | **通用管理区与低频深层角落** | 二三四级设置子页、Agent 配置、文件/备份/服务/插件/定时任务管理，以及冲突、报错、日志、分享、恢复、诊断、崩溃等边缘弹窗 | **全量收口**：统一卡片壳（`DsGroupedCard` / `DsSettingsGroup`）、按钮层级（`DsActionPair` / `DsJoinedActionPair` / `DsDangerRow`）、破坏性二次确认（`DsConfirmDialog`）、底部抽屉与系统栏边距 | 主动排查并清零平时不易注意到的隐藏角落、嵌套卡片、双重边距、未确认破坏性操作与绘制期性能/重组问题 |
 | **独立终端区** | 本地终端、PTY 附着页、命令输出 | 统一暗色终端材质、暗色系统栏反色（`terminalSystemBars` / `ApplyDialogSystemBars`）与动效令牌 | 保持终端专用深色画布，不套浅色通用设置卡片 |
 
+## 顶栏与顶部渐进模糊收口规则
+
+所有设置页、二级子页、引导/阅读器全屏弹窗及工作区工具页统一遵循以下顶栏与边缘材质规范：
+
+- **统一页面壳与顶栏组件**：默认使用 `DsPageFrame(overlayHeader = true)` + `DsTopBar`（设置页使用 `SettingsSubPage` / `SettingsTopBar`），使用统一圆形毛玻璃操作按钮；禁止新增原生 `TopAppBar` / `CenterAlignedTopAppBar` / `SmallTopAppBar` / `MediumTopAppBar` / `LargeTopAppBar`，禁止手搓 `Row + DsIconButton + DsHairlineDivider` 实色顶栏。
+- **Telegram 式渐进模糊与柔边渐隐**：顶栏与状态栏区域统一通过 `dsEdgeMaterial` / `dsTopEdgeMaterial` 承载渐进毛玻璃模糊与柔和渐变渐隐（`solidFraction = 0f`、开启 `backdrop = true`），禁止使用不透明纯色遮帘或 `DsHairlineDivider` 硬切分界线；正文滚动容器通过 `LocalPageHeaderHeight.current` 预留顶部内边距，让内容自然滚入顶栏与状态栏后方。
+- **底部悬浮停靠栏同源规则**：底部悬浮胶囊/输入栏（如文件浏览器底部胶囊、聊天输入停靠栏）遵循同套渐进边缘模糊与柔边渐隐材质规范，保持上下边缘视觉连续。
+- **原生画布例外（`// ui-native:`）**：仅当全屏页面内容为 WebView、画布、PTY 终端或 IDE 编辑器等交互表面、叠层顶栏会遮挡首行交互区域时，允许使用 `DsPageFrame(overlayHeader = false)` 配合 `DsTopBar`，且必须在调用处显式标注 `// ui-native: 具体原因`。
+
 ## 公共组件管理与预览
 
 改公共行为去 `core-designsystem` 组件或令牌单点收口；业务只传内容、真实状态和回调，不在业务模块复制局部卡片包装或私自覆盖底层边框、阴影与动效曲线。测量、绘制共用规格。查入口用 `python3 scripts/check_ui_design_system.py --catalog`，预览复用现有实现。

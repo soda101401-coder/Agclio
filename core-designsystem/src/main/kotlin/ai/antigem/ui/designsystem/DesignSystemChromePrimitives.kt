@@ -212,9 +212,21 @@ fun DsTopBar(
     navigationDescription: String?,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    containerColor: Color = dsGroupedCanvasColor(),
+    applyEdgeMaterial: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    DsTopBarLayout(title, navigationIcon, navigationDescription, onNavigateBack, modifier, false, actions)
+    DsTopBarLayout(
+        title = title,
+        navigationIcon = navigationIcon,
+        navigationDescription = navigationDescription,
+        onNavigateBack = onNavigateBack,
+        modifier = modifier,
+        scrolled = false,
+        actions = actions,
+        containerColor = containerColor,
+        applyEdgeMaterial = applyEdgeMaterial
+    )
 }
 
 /** Scroll-aware variant; caller supplies scroll state from its existing list. */
@@ -227,9 +239,22 @@ fun DsTopBar(
     scrolled: Boolean,
     modifier: Modifier = Modifier,
     titleLeading: (@Composable () -> Unit)? = null,
+    containerColor: Color = dsGroupedCanvasColor(),
+    applyEdgeMaterial: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    DsTopBarLayout(title, navigationIcon, navigationDescription, onNavigateBack, modifier, scrolled, actions, titleLeading)
+    DsTopBarLayout(
+        title = title,
+        navigationIcon = navigationIcon,
+        navigationDescription = navigationDescription,
+        onNavigateBack = onNavigateBack,
+        modifier = modifier,
+        scrolled = scrolled,
+        actions = actions,
+        titleLeading = titleLeading,
+        containerColor = containerColor,
+        applyEdgeMaterial = applyEdgeMaterial
+    )
 }
 
 @Composable
@@ -241,17 +266,24 @@ private fun DsTopBarLayout(
     modifier: Modifier,
     scrolled: Boolean,
     actions: @Composable RowScope.() -> Unit,
-    titleLeading: (@Composable () -> Unit)? = null
+    titleLeading: (@Composable () -> Unit)? = null,
+    containerColor: Color = dsGroupedCanvasColor(),
+    applyEdgeMaterial: Boolean = true
 ) {
     val reduced = AgclioDesign.reducedMotion
-    val canvas = dsGroupedCanvasColor()
+    val hostProvidedScrim = LocalDsTopBarEdgeMaterialProvided.current
     val buttonFill = dsMaterialCardColor(dsGroupedCardColor())
     val buttonBorder = BorderStroke(
         AgclioDesign.borders.hairline,
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     )
-    // 顶部用共享渐隐代替实色分隔：内容滚到顶栏下方时自然淡出，不再出现硬边。
-    Column(modifier = modifier.dsTopEdgeMaterial(base = canvas, backdrop = false).fillMaxWidth()) {
+    // 顶部用共享 Telegram 式渐进模糊与柔边渐隐代替实色分隔；当由 DsPageFrame(overlayHeader=true) 统一承载时不再重复叠加。
+    val scrimModifier = if (applyEdgeMaterial && !hostProvidedScrim) {
+        Modifier.dsTopEdgeMaterial(base = containerColor, backdrop = true)
+    } else {
+        Modifier
+    }
+    Column(modifier = modifier.then(scrimModifier).fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()

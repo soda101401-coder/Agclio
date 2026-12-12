@@ -126,7 +126,6 @@ object AppMotion {
         const val STATUS_PULSE_HALF_CYCLE = 850
         const val AGENT_BREATH_DOT_CYCLE = 1900
         const val AGENT_LABEL_SHIMMER_CYCLE = 2100
-        const val TOP_AMBIENT_GLOW_CYCLE = 18000
         const val COMPOSER_GLOW_ROTATION_CYCLE = 3200
         const val COMPOSER_GLOW_BREATH_HALF_CYCLE = 2200
         const val RUN_ARC_ROTATION_CYCLE = 1000L
