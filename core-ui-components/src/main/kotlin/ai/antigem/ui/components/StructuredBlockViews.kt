@@ -36,7 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -300,7 +300,7 @@ fun TurnExecutionSummaryCard(
     }
     val statusSuffix = if (failureCount > 0) "$failureCount 项未通过" else null
     val statusColor = contentColors.error
-    val chevronRotation by AppMotion.disclosureRotation(expanded && content != null)
+    val chevronRotation = AppMotion.disclosureRotation(expanded && content != null)
 
     // Historical execution record card stays static with a neutral border;
     // live running phase is shown separately by AgentWorkingSpinner.
@@ -310,6 +310,7 @@ fun TurnExecutionSummaryCard(
         showSurface = true,
         cornerRadius = AgclioDesign.radii.lg
     ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -363,7 +364,7 @@ fun TurnExecutionSummaryCard(
                 tint = scheme.onSurfaceVariant,
                 modifier = Modifier
                     .size(AgclioDesign.iconSizes.md)
-                    .rotate(chevronRotation)
+                    .graphicsLayer { rotationZ = chevronRotation.value }
             )
         }
         DsExpandableContent(expanded = expanded && content != null) {
@@ -383,6 +384,7 @@ fun TurnExecutionSummaryCard(
             ) {
                 content?.invoke(this)
             }
+        }
         }
     }
 }

@@ -8,6 +8,7 @@ import ai.antigem.ui.designsystem.DsProgressRing
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsLoadingRow
 
 import ai.antigem.core.resources.R
@@ -29,7 +30,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -37,11 +38,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.draw.rotate
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -225,13 +226,25 @@ fun ChatInputBar(
             val composerShape = RoundedCornerShape(composerRadius)
             val composerBase = MaterialTheme.colorScheme.surface
             val hasGlassBackdrop = ai.antigem.ui.designsystem.dsMaterialHasBackdrop()
+            val readableComposerFill = composerFill.copy(
+                alpha = composerFill.alpha.coerceAtLeast(if (isDark) 0.88f else 0.92f)
+            )
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (onComposerWidthChanged != null) Modifier.onSizeChanged {
                         onComposerWidthChanged(it.width)
                     } else Modifier)
-                    .then(if (hasGlassBackdrop) Modifier.dsMaterialBackdrop(composerShape, composerBase) else Modifier)
+                    .then(
+                        if (hasGlassBackdrop) {
+                            Modifier
+                                .clip(composerShape)
+                                .background(composerBase.copy(alpha = 1f))
+                                .dsMaterialBackdrop(composerShape, composerBase)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .then(if (contextState != null) Modifier.composerContextBorder(
                         contextState, composerRadius, contextAtTop, showActiveGlow
                     ) else Modifier)
@@ -242,8 +255,8 @@ fun ChatInputBar(
                         isDark = isDark
                     ),
                 shape = composerShape,
-                color = if (hasGlassBackdrop) Color.Transparent else composerFill,
-                shadowElevation = if (isDark || hasGlassBackdrop || composerFill.alpha < 1f) 0.dp else 3.dp,
+                color = if (hasGlassBackdrop) Color.Transparent else readableComposerFill,
+                shadowElevation = if (isDark || hasGlassBackdrop || readableComposerFill.alpha < 1f) 0.dp else 3.dp,
                 tonalElevation = 0.dp,
                 border = if (showActiveGlow) null else BorderStroke(
                     1.dp,
@@ -316,7 +329,7 @@ fun ChatInputBar(
 
                     // 2. Attachments Preview (if any)
                     val attachmentScope = rememberCoroutineScope()
-                    if (attachments.isNotEmpty() || isUploadingAttachment) {
+                    DsExpandableContent(expanded = attachments.isNotEmpty() || isUploadingAttachment) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -644,7 +657,7 @@ fun ChatInputBar(
                     }
 
                     // a text-only model gets no image: OpenCode tells it the file could not be read. Sending stays allowed.
-                    if (selectedModel.supportsImages == false && attachments.any { isImageAttachment(it) }) {
+                    DsExpandableContent(expanded = selectedModel.supportsImages == false && attachments.any { isImageAttachment(it) }) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -674,10 +687,20 @@ fun ChatInputBar(
                     val actionBtnSize = AgclioDesign.sizes.composerActionButton
                     val highContrastBg = dsHighContrastFill()
                     val highContrastFg = dsOnHighContrastFill()
-                    val plusRotation by animateFloatAsState(
+                    val plusRotation = animateFloatAsState(
                         targetValue = if (isAttachmentMenuOpen) 45f else 0f,
                         animationSpec = AppMotion.Springs.snappy(AgclioDesign.reducedMotion),
                         label = "composer_plus_rotation"
+                    )
+                    val attachBtnFill by animateColorAsState(
+                        targetValue = if (isAttachmentMenuOpen) highContrastBg else composerControlFill,
+                        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
+                        label = "composer_plus_fill"
+                    )
+                    val attachBtnTint by animateColorAsState(
+                        targetValue = if (isAttachmentMenuOpen) highContrastFg else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
+                        label = "composer_plus_tint"
                     )
                     Row(
                         modifier = Modifier
@@ -697,7 +720,7 @@ fun ChatInputBar(
                                 onClick = onAttachClick,
                                 interactionSource = attachInteraction,
                                 shape = CircleShape,
-                                color = if (isAttachmentMenuOpen) highContrastBg else composerControlFill,
+                                color = attachBtnFill,
                                 modifier = Modifier
                                     .size(actionBtnSize)
                                     .pressScaleFeedback(attachInteraction)
@@ -707,10 +730,10 @@ fun ChatInputBar(
                                 Icon(
                                     imageVector = DsRoundedIcons.Add,
                                     contentDescription = stringResource(R.string.chat_input_bar_add_attachments),
-                                    tint = if (isAttachmentMenuOpen) highContrastFg else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                                    tint = attachBtnTint,
                                     modifier = Modifier
                                         .size(20.dp)
-                                        .rotate(plusRotation)
+                                        .graphicsLayer { rotationZ = plusRotation.value }
                                 )
                             }
                             }
@@ -838,19 +861,18 @@ private fun Modifier.composerContextBorder(
         else -> normalColor
     }
 
-    val animatedFraction by animateFloatAsState(
+    val animatedFraction = animateFloatAsState(
         targetValue = targetFraction,
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
         label = "composer_context_fraction"
     )
-    val animatedColor by animateColorAsState(
+    val animatedColor = animateColorAsState(
         targetValue = targetColor,
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AgclioDesign.reducedMotion),
         label = "composer_context_color"
     )
 
-    return drawWithContent {
-        drawContent()
+    return drawWithCache {
         val strokeWidth = 2.dp.toPx()
         val inset = if (insetFromGlow) 3.dp.toPx() else strokeWidth / 2f
         val left = inset
@@ -860,27 +882,33 @@ private fun Modifier.composerContextBorder(
         val radius = (cornerRadius.toPx() - inset).coerceAtMost(
             minOf(right - left, bottom - top) / 2f
         )
-        if (radius <= 0f) return@drawWithContent
-
-        // 75° of each corner, mirrored vertically for the bottom position.
-        val path = Path().apply {
-            if (atTop) {
-                arcTo(Rect(left, top, left + 2 * radius, top + 2 * radius), 195f, 75f, true)
-                lineTo(right - radius, top)
-                arcTo(Rect(right - 2 * radius, top, right, top + 2 * radius), 270f, 75f, false)
-            } else {
-                arcTo(Rect(left, bottom - 2 * radius, left + 2 * radius, bottom), 165f, -75f, true)
-                lineTo(right - radius, bottom)
-                arcTo(Rect(right - 2 * radius, bottom - 2 * radius, right, bottom), 90f, -75f, false)
+        val path = if (radius > 0f) {
+            // 75° of each corner, mirrored vertically for the bottom position.
+            Path().apply {
+                if (atTop) {
+                    arcTo(Rect(left, top, left + 2 * radius, top + 2 * radius), 195f, 75f, true)
+                    lineTo(right - radius, top)
+                    arcTo(Rect(right - 2 * radius, top, right, top + 2 * radius), 270f, 75f, false)
+                } else {
+                    arcTo(Rect(left, bottom - 2 * radius, left + 2 * radius, bottom), 165f, -75f, true)
+                    lineTo(right - radius, bottom)
+                    arcTo(Rect(right - 2 * radius, bottom - 2 * radius, right, bottom), 90f, -75f, false)
+                }
             }
-        }
+        } else null
         val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-        drawPath(path, trackColor, style = stroke)
-        if (knownFraction != null && animatedFraction > 0f) {
-            val measure = PathMeasure().apply { setPath(path, false) }
-            val segment = Path()
-            measure.getSegment(0f, measure.length * animatedFraction.coerceIn(0f, 1f), segment, true)
-            drawPath(segment, animatedColor, style = stroke)
+        val measure = path?.let { p -> PathMeasure().apply { setPath(p, false) } }
+        val segment = Path()
+        onDrawWithContent {
+            drawContent()
+            if (path == null || measure == null) return@onDrawWithContent
+            drawPath(path, trackColor, style = stroke)
+            val fraction = animatedFraction.value.coerceIn(0f, 1f)
+            if (knownFraction != null && fraction > 0f) {
+                segment.reset()
+                measure.getSegment(0f, measure.length * fraction, segment, true)
+                drawPath(segment, animatedColor.value, style = stroke)
+            }
         }
     }
 }

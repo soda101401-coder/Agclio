@@ -156,7 +156,7 @@ fun AttachmentSelectorBottomSheet(
             anchor = anchor,
             onDismissRequest = { close() },
             horizontalAlignment = Alignment.Start,
-            focusable = false
+            focusable = true
         ) {
             menu()
         }
@@ -164,10 +164,11 @@ fun AttachmentSelectorBottomSheet(
         // Other screens without a composer trigger retain their existing presentation.
         ai.antigem.ui.designsystem.DsModalDialog(
             onDismissRequest = { close() },
-            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true),
+            useModalWindowMotion = false
         ) {
             ApplyPlainPopoverWindow(gravity = Gravity.BOTTOM or Gravity.START, xOffsetDp = 8.dp, yOffsetDp = 76.dp)
-            Box(Modifier.padding(menuPadding)) { menu() }
+            Box(Modifier.padding(18.dp)) { menu() }
         }
     }
 }

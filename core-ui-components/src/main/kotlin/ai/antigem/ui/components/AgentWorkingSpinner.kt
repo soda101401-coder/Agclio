@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -27,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
@@ -104,21 +106,26 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
         fontWeight = FontWeight.Medium,
         color = foreground
     )
+    val shimmerColors = remember(foreground) {
+        listOf(
+            foreground.copy(alpha = 0.46f),
+            foreground.copy(alpha = 0.98f),
+            foreground.copy(alpha = 0.46f)
+        )
+    }
     val shimmerModifier = if (isAnimating && shimmerPhase != null) {
         Modifier
             .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
             .drawWithContent {
                 drawContent()
-                val shift = (shimmerPhase.value * 2.4f - 0.7f) * 260f
+                val halfBandPx = (size.width * 0.28f).coerceIn(48.dp.toPx(), 120.dp.toPx())
+                val travelPx = size.width + halfBandPx * 2f
+                val shift = shimmerPhase.value * travelPx - halfBandPx
                 drawRect(
                     brush = Brush.linearGradient(
-                        colors = listOf(
-                            foreground.copy(alpha = 0.46f),
-                            foreground.copy(alpha = 0.98f),
-                            foreground.copy(alpha = 0.46f)
-                        ),
-                        start = Offset(shift - 120f, 0f),
-                        end = Offset(shift + 120f, 0f)
+                        colors = shimmerColors,
+                        start = Offset(shift - halfBandPx, 0f),
+                        end = Offset(shift + halfBandPx, 0f)
                     ),
                     blendMode = BlendMode.SrcAtop
                 )

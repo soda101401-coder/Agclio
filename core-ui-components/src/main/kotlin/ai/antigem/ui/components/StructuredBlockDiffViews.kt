@@ -42,7 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -143,7 +143,7 @@ fun FileDiffCard(
                 entry.changeType.equals("delete", ignoreCase = true) -> contentColors.error
                 else -> scheme.primary
             }
-            val chevronRotation by AppMotion.disclosureRotation(rowExpanded)
+            val chevronRotation = AppMotion.disclosureRotation(rowExpanded)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -213,7 +213,7 @@ fun FileDiffCard(
                             tint = scheme.onSurfaceVariant,
                             modifier = Modifier
                                 .size(AgclioDesign.iconSizes.sm)
-                                .rotate(chevronRotation)
+                                .graphicsLayer { rotationZ = chevronRotation.value }
                         )
                     }
                 }
@@ -318,8 +318,8 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                     else Modifier
                 )
             )
-            entry.addedLines?.takeIf { it > 0 }?.let { DiffStatBadge("+$it", chatContentColors().editing) }
-            entry.removedLines?.takeIf { it > 0 }?.let { DiffStatBadge("-$it", chatContentColors().success) }
+            entry.addedLines?.takeIf { it > 0 }?.let { DiffStatBadge("+$it", chatContentColors().success) }
+            entry.removedLines?.takeIf { it > 0 }?.let { DiffStatBadge("-$it", chatContentColors().error) }
             if (entry.diffPreview.isNotBlank()) {
                 MessageContentActionBar(text = entry.diffPreview, quoteText = "${entry.path}\n${entry.diffPreview}", fillWidth = false)
             }
@@ -366,7 +366,7 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                                 text = sourceLine.toString(),
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = chatContentColors().linkMuted,
+                                color = AppColors.editorInfoText,
                                 modifier = Modifier.widthIn(min = 36.dp).clickable { links.onOpenFile("${entry.path}:$sourceLine") }.padding(end = 6.dp)
                             ) else Spacer(Modifier.width(36.dp))
                             Text(

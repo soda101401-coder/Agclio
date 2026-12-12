@@ -6,6 +6,7 @@ import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.dsReadableForeground
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -626,11 +627,11 @@ internal fun A2UiStepsView(node: A2UiNode.Steps) {
                                 done -> Icon(
                                     imageVector = DsRoundedIcons.Check,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = dsReadableForeground(AppColors.success, scheme.onPrimary),
                                     modifier = Modifier.size(14.dp),
                                 )
                                 current -> Box(
-                                    Modifier.size(8.dp).clip(CircleShape).background(Color.White)
+                                    Modifier.size(8.dp).clip(CircleShape).background(scheme.onPrimary)
                                 )
                                 else -> Text(
                                     text = "${idx + 1}",

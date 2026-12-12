@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.preferences.AuthPreferences
@@ -251,7 +252,7 @@ fun ChatAudioPlayer(
                     if (isBuffering) {
                         DsActivityIndicator(
                             modifier = Modifier.size(18.dp),
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onPrimary,
                             strokeWidth = 2.dp
                         )
                     } else {
@@ -264,7 +265,7 @@ fun ChatAudioPlayer(
                             Icon(
                                 imageVector = if (playing) DsRoundedIcons.Pause else DsRoundedIcons.Play,
                                 contentDescription = if (playing) stringResource(R.string.chat_audio_player_pause) else stringResource(R.string.chat_audio_player_play),
-                                tint = Color.White,
+                                tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -281,7 +282,10 @@ fun ChatAudioPlayer(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(
                             imageVector = DsRoundedIcons.Mic,
                             contentDescription = null,
@@ -293,7 +297,9 @@ fun ChatAudioPlayer(
                             text = if (attachment.name.isNotBlank()) attachment.name else stringResource(R.string.chat_audio_player_voice_note),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 

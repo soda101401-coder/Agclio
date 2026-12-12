@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -235,7 +233,7 @@ object MarkdownTextCache {
         ) {
             val clean = if (text.contains("<br", ignoreCase = true)) text.replace(BR_REGEX, "\n") else text
             val str = if (isStrikethrough) {
-                AnnotatedString(clean, spanStyles = listOf(AnnotatedString.Range(SpanStyle(textDecoration = TextDecoration.LineThrough, color = Color.Gray), 0, clean.length)))
+                AnnotatedString(clean, spanStyles = listOf(AnnotatedString.Range(SpanStyle(textDecoration = TextDecoration.LineThrough, color = strikethroughColor(isDark)), 0, clean.length)))
             } else {
                 AnnotatedString(clean)
             }
@@ -371,9 +369,22 @@ private fun appendPlainTextWithSemanticIcons(
     }
 }
 
-internal fun compactFileLabel(label: String): String {
+private fun strikethroughColor(isDark: Boolean): Color =
+    if (isDark) Color(0xFFA1A1AA) else Color(0xFF52525B)
+
+private val filePillMeasurePaint = ThreadLocal.withInitial {
+    android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, 500, false)
+        } else {
+            android.graphics.Typeface.MONOSPACE
+        }
+    }
+}
+
+internal fun compactFileLabel(label: String, density: Density? = null): String {
     val singleLine = label.replace('\n', ' ')
-    if (estimateFilePillWidthSp(singleLine) <= 236f) return singleLine
+    if (estimateFilePillWidthSp(singleLine, hasIcon = true, density = density) <= 236f) return singleLine
     val leaf = singleLine.trimEnd('/').substringAfterLast('/')
     return if ('/' in singleLine && leaf.isNotEmpty()) "…/$leaf" else singleLine
 }
@@ -384,12 +395,20 @@ internal fun isDirectoryReference(path: String): Boolean {
         ('/' in path && '.' !in leaf && !PROJECT_REFERENCE.matches(leaf))
 }
 
-private fun estimateFilePillWidthSp(label: String): Float {
-    var textSp = 0f
-    for (ch in label) {
-        textSp += if (ch.code < 128) 8.05f else 13.5f
+private fun estimateFilePillWidthSp(label: String, hasIcon: Boolean = true, density: Density? = null): Float {
+    val chromeDp = (if (hasIcon) 19.5f else 0f) + 19f // icon 14.5dp + gap 5dp + hPadding 17dp + border/safety 2dp
+    val paint = filePillMeasurePaint.get()!!
+    if (density != null) {
+        paint.textSize = with(density) { 12.8.sp.toPx() }
+        val measuredPx = try { paint.measureText(label) } catch (_: Throwable) { 0f }
+        val textPx = if (measuredPx > 0f || label.isEmpty()) measuredPx else with(density) { (label.sumOf { if (it.code < 128) 7.7 else 12.8 }.toFloat()).sp.toPx() }
+        val totalPx = textPx + with(density) { chromeDp.dp.toPx() }
+        return with(density) { totalPx.coerceIn(36.dp.toPx(), 248.dp.toPx()).toSp().value }
     }
-    return (textSp + 40f).coerceIn(64f, 248f)
+    paint.textSize = 12.8f
+    val measuredSp = try { paint.measureText(label) } catch (_: Throwable) { 0f }
+    val textSp = if (measuredSp > 0f || label.isEmpty()) measuredSp else label.sumOf { if (it.code < 128) 7.7 else 12.8 }.toFloat()
+    return (textSp + chromeDp).coerceIn(36f, 248f)
 }
 
 private fun fileTypeIconColor(targetPath: String, isDir: Boolean, isDark: Boolean, fallback: Color): Color {
@@ -423,15 +442,16 @@ private fun appendReferencePill(
     muted: Boolean,
     directoryHint: String? = null,
     openCommit: ((String) -> Unit)? = null,
+    density: Density? = null,
     fileLinkHandler: FileLinkHandler?,
     inlineContentMap: MutableMap<String, InlineTextContent>
 ) {
     val original = displayLabel.trim()
     if (original.isEmpty()) return
-    val trimmed = if (openCommit != null) original.take(12) else compactFileLabel(original)
+    val trimmed = if (openCommit != null) original.take(12) else compactFileLabel(original, density)
     val isDir = isDirectoryReference(targetPath)
     val pillId = "file_pill_${openCommit != null}_${inlineContentMap.size}_${directoryHint}_${targetPath}_${original}"
-    val widthSp = estimateFilePillWidthSp(trimmed)
+    val widthSp = estimateFilePillWidthSp(trimmed, hasIcon = openCommit == null, density = density)
     builder.appendInlineContent(pillId, alternateText = original)
     inlineContentMap[pillId] = InlineTextContent(
         placeholder = Placeholder(
@@ -449,7 +469,7 @@ private fun appendReferencePill(
         val iconTint = if (muted) baseIconTint.copy(alpha = 0.65f) else baseIconTint
         Box(
             modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.CenterStart
+            contentAlignment = Alignment.Center
         ) {
             Row(
                 modifier = Modifier
@@ -537,12 +557,11 @@ internal fun buildRichAnnotatedString(
     muted: Boolean = false,
     palette: ChatContentColors = ChatPaletteSettings.colors(isDark)
 ): FormattedInlineResult {
-    val t0 = System.nanoTime()
     val builder = AnnotatedString.Builder()
     val inlineContentMap = mutableMapOf<String, InlineTextContent>()
 
     if (globalStrikethrough) {
-        builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = Color.Gray))
+        builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = strikethroughColor(isDark)))
     }
 
     // Pre-process <br> tags to newlines
@@ -622,6 +641,7 @@ internal fun buildRichAnnotatedString(
                     targetPath = linkUrl,
                     isDark = isDark,
                     muted = muted,
+                    density = density,
                     fileLinkHandler = fileLinkHandler,
                     inlineContentMap = inlineContentMap
                 )
@@ -682,6 +702,7 @@ internal fun buildRichAnnotatedString(
                     targetPath = linkUrl,
                     isDark = isDark,
                     muted = muted,
+                    density = density,
                     fileLinkHandler = fileLinkHandler,
                     inlineContentMap = inlineContentMap
                 )
@@ -736,7 +757,7 @@ internal fun buildRichAnnotatedString(
                 builder.pop()
             } else {
                 appendReferencePill(builder, fullMatch, fullMatch, isDark, muted, openCommit = handler,
-                    fileLinkHandler = fileLinkHandler, inlineContentMap = inlineContentMap)
+                    density = density, fileLinkHandler = fileLinkHandler, inlineContentMap = inlineContentMap)
             }
         } else if (FILE_URI_REFERENCE.matches(fullMatch) || ARTIFACT_PATH.matches(fullMatch) || PROJECT_REFERENCE.matches(fullMatch)) {
             // Bare file link
@@ -748,6 +769,7 @@ internal fun buildRichAnnotatedString(
                 directoryHint = hintFor(reference),
                 isDark = isDark,
                 muted = muted,
+                density = density,
                 fileLinkHandler = fileLinkHandler,
                 inlineContentMap = inlineContentMap
             )
@@ -764,7 +786,7 @@ internal fun buildRichAnnotatedString(
                 builder.appendWebLink(fileCandidate, fileCandidate, palette.reference(muted))
             } else if (GIT_HASH.matches(fileCandidate) && fileLinkHandler?.onOpenCommit != null) {
                 appendReferencePill(builder, fileCandidate, fileCandidate, isDark, muted,
-                    openCommit = fileLinkHandler.onOpenCommit, fileLinkHandler = fileLinkHandler,
+                    openCommit = fileLinkHandler.onOpenCommit, density = density, fileLinkHandler = fileLinkHandler,
                     inlineContentMap = inlineContentMap)
             } else if (isFileReference) {
                 appendReferencePill(
@@ -774,6 +796,7 @@ internal fun buildRichAnnotatedString(
                     directoryHint = hintFor(fileCandidate),
                     isDark = isDark,
                     muted = muted,
+                    density = density,
                     fileLinkHandler = fileLinkHandler,
                     inlineContentMap = inlineContentMap
                 )
@@ -835,17 +858,7 @@ internal fun buildRichAnnotatedString(
                     .color(baseColor)
                     .background(android.graphics.Color.TRANSPARENT)
                     .build()
-            } catch (_: Exception) {
-                try {
-                    JLatexMathDrawable.builder(texMath)
-                        .textSize(textSizePx)
-                        .color(baseColor)
-                        .background(android.graphics.Color.TRANSPARENT)
-                        .build()
-                } catch (_: Exception) {
-                    null
-                }
-            }
+            } catch (_: Exception) { null }
 
             if (drawable != null && density != null && drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0) {
                 val widthSp = with(density) { drawable.intrinsicWidth.toSp() }
@@ -912,7 +925,7 @@ internal fun buildRichAnnotatedString(
         } else if (fullMatch.startsWith("~~") && fullMatch.endsWith("~~") && fullMatch.length >= 4) {
             // Strikethrough ~~...~~
             val content = fullMatch.removeSurrounding("~~")
-            builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = Color.Gray))
+            builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = strikethroughColor(isDark)))
             appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
         } else if (fullMatch.startsWith("<u", ignoreCase = true)) {
@@ -942,7 +955,7 @@ internal fun buildRichAnnotatedString(
         } else if (fullMatch.startsWith("<s", ignoreCase = true) || fullMatch.startsWith("<del", ignoreCase = true) || fullMatch.startsWith("<strike", ignoreCase = true)) {
             // HTML Strikethrough <s>, <del>, <strike>
             val content = fullMatch.replace(Regex("<[^>]+>"), "")
-            builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = Color.Gray))
+            builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = strikethroughColor(isDark)))
             appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, muted, palette)
             builder.pop()
         } else if (fullMatch.startsWith("<kbd", ignoreCase = true)) {
@@ -977,7 +990,3 @@ internal fun buildRichAnnotatedString(
     return FormattedInlineResult(builder.toAnnotatedString(), inlineContentMap)
 }
 
-/**
- * Full Markdown block parser supporting:
- * Math ($$, \[\], ```math), Fenced Code, <details><summary>, GFM Tables, Headers (1-6), Images, Task Checklists, Blockquotes, Lists, Dividers, Paragraphs.
- */

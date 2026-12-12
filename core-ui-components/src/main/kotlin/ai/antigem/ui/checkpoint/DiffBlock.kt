@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -34,10 +33,10 @@ fun DiffBlock(diff: String) {
     ) {
         lines.take(maxLines).forEach { line ->
             val (bg, fg) = when {
-                line.startsWith("+") -> AppColors.success.copy(alpha = 0.14f) to AppColors.success
-                line.startsWith("-") -> AppColors.danger.copy(alpha = 0.14f) to AppColors.danger
-                line.startsWith("@@") -> Color.Transparent to AppColors.info
-                line.startsWith("\\") -> Color.Transparent to MaterialTheme.colorScheme.onSurfaceVariant
+                line.startsWith("+") && !line.startsWith("+++") -> AppColors.editorAddedBg to AppColors.editorAddedText
+                line.startsWith("-") && !line.startsWith("---") -> AppColors.editorRemovedBg to AppColors.editorRemovedText
+                line.startsWith("@@") -> AppColors.editorInfoBg to AppColors.editorInfoText
+                line.startsWith("\\") -> Color.Transparent to AppColors.editorMuted
                 else -> Color.Transparent to AppColors.codeText
             }
             Text(
@@ -47,7 +46,7 @@ fun DiffBlock(diff: String) {
             )
         }
         if (lines.size > maxLines) {
-            Text(stringResource(R.string.checkpoint_restore_sheet_more_lines, (lines.size - maxLines).toString()), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+            Text(stringResource(R.string.checkpoint_restore_sheet_more_lines, (lines.size - maxLines).toString()), fontSize = 11.sp, color = AppColors.editorMuted, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
         }
     }
 }

@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -42,7 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,18 +55,6 @@ private fun formatBlockDuration(ms: Long): String = when {
     ms < 1000L -> "${ms}ms"
     ms < 60_000L -> String.format(Locale.US, "%.1fs", ms / 1000.0)
     else -> "${ms / 60_000L}m ${(ms % 60_000L) / 1000L}s"
-}
-
-@Composable
-private fun ExecutionStateGlyph(state: ExecutionState, animate: Boolean = true) {
-    if (state == ExecutionState.RUNNING) {
-        AgentWorkingGlyph(active = animate)
-    } else {
-        val icon = executionStateIcon(state) ?: DsRoundedIcons.Clock
-        Icon(icon, contentDescription = executionStateLabel(state),
-            tint = chatContentColors().executionResultColor(state, chatContentColors().activity, agentThinkingForeground()),
-            modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
-    }
 }
 
 /** Translate the app's generic title; leave titles supplied by providers unchanged. */
@@ -341,41 +328,6 @@ private fun PlanTimelineBody(
     }
 }
 
-/** Compact status row shared by the plan popup's root and native child activities. */
-@Composable
-fun PlanAgentStatusRow(
-    title: String,
-    detail: String,
-    status: ExecutionState,
-    statusLabel: String = executionStateLabel(status),
-    mainAgent: Boolean = false
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = AgclioDesign.spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-    ) {
-        Box(Modifier.size(32.dp).clip(RoundedCornerShape(AgclioDesign.radii.md))
-            .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-            Icon(if (mainAgent) DsRoundedIcons.Agent else DsRoundedIcons.Branch,
-                contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(AgclioDesign.sizes.agentExecutionIcon))
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = AgclioDesign.typography.rowSubtitle, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
-            Text(detail.trim().ifBlank { statusLabel }, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            ExecutionStateGlyph(status)
-            if (detail.isNotBlank()) Text(statusLabel, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 90.dp))
-        }
-    }
-}
-
 /** Delegated activity: one header, with original prompt, result and child action in its disclosure. */
 @Composable
 fun SubagentActivityCard(
@@ -401,7 +353,7 @@ fun SubagentActivityCard(
     ).joinToString(" · ")
     val previewLine = block.resultSummary.ifBlank { block.taskPrompt }.trim()
     val childId = block.childConversationId?.takeIf { it.isNotBlank() }
-    val chevronRotation by AppMotion.disclosureRotation(expanded)
+    val chevronRotation = AppMotion.disclosureRotation(expanded)
 
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -448,7 +400,7 @@ fun SubagentActivityCard(
                 imageVector = DsRoundedIcons.Right,
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(AgclioDesign.iconSizes.sm).rotate(chevronRotation)
+                modifier = Modifier.size(AgclioDesign.iconSizes.sm).graphicsLayer { rotationZ = chevronRotation.value }
             )
         }
         DsExpandableContent(expanded = expanded) {

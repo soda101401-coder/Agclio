@@ -56,14 +56,15 @@ fun ProjectPickerDialog(
 ) {
     ai.antigem.ui.designsystem.DsModalDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        useModalWindowMotion = false
     ) {
         ai.antigem.ui.designsystem.ApplyPlainPopoverWindow(matchParentWidth = true)
         BoxWithConstraints(
-            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(18.dp),
             contentAlignment = Alignment.Center
         ) {
-            val panelWidth = (maxWidth - 32.dp).coerceIn(0.dp, 400.dp)
+            val panelWidth = maxWidth.coerceIn(0.dp, 400.dp)
             DsFloatingPopover(
                 modifier = Modifier.width(panelWidth).heightIn(max = maxHeight * 0.88f),
                 contentPadding = PaddingValues(0.dp),

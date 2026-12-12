@@ -31,7 +31,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -200,7 +200,7 @@ fun AgentToolCallCard(
     val technicalCommand = isBash || isMcp || isGrep || isFind || isSearch || isMath || isViewFile || isEditFile || isListDir || isReader
     val actionColor = if (isFailed) neutralColor else contentColors.executionActionColor(visualState, behaviorColor, neutralColor)
 
-    val rotation by AppMotion.disclosureRotation(isExpanded)
+    val rotation = AppMotion.disclosureRotation(isExpanded)
 
     val statusColor = contentColors.executionResultColor(visualState, behaviorColor, neutralColor)
 
@@ -324,7 +324,7 @@ fun AgentToolCallCard(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                     modifier = Modifier
                         .size(AgclioDesign.sizes.agentExecutionIcon)
-                        .rotate(rotation)
+                        .graphicsLayer { rotationZ = rotation.value }
                 )
             }
 
