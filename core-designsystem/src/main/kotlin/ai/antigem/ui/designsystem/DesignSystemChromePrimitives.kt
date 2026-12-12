@@ -92,9 +92,11 @@ fun DsCircleIconButton(
             spotColor = shadowColor
         )
     } else Modifier
-    val backdropMod = if (glass) {
-        Modifier.clip(CircleShape).background(containerColor.copy(alpha = 1f)).dsMaterialBackdrop(CircleShape, containerColor)
-    } else Modifier
+    val backdropMod = when {
+        glass -> Modifier.dsMaterialBackdrop(CircleShape, containerColor)
+        separatedSurface && containerColor.alpha > 0f -> Modifier.dsSubtleSpecularHighlight(CircleShape)
+        else -> Modifier
+    }
     val interaction = remember { MutableInteractionSource() }
     val pressModifier = if (animatePress) Modifier.pressScaleFeedback(interaction) else Modifier
     if (onLongClick != null) {
@@ -173,9 +175,11 @@ fun DsTopBarCapsuleSurface(
             spotColor = shadowColor
         )
     } else Modifier
-    val backdropMod = if (glass && backdropBase != null) {
-        Modifier.clip(CircleShape).background(backdropBase.copy(alpha = 1f)).dsMaterialBackdrop(CircleShape, backdropBase)
-    } else Modifier
+    val backdropMod = when {
+        glass && backdropBase != null -> Modifier.dsMaterialBackdrop(CircleShape, backdropBase)
+        backdropBase != null && backdropBase.alpha > 0f -> Modifier.dsSubtleSpecularHighlight(CircleShape)
+        else -> Modifier
+    }
     Surface(
         modifier = modifier.then(shadowMod).then(backdropMod),
         shape = CircleShape,
@@ -407,7 +411,8 @@ private fun Modifier.dsSoftPopoverShadow(
     elevation: Dp,
     cornerRadius: Dp,
     isDark: Boolean,
-    alphaScale: Float = 1f
+    alphaScale: Float = 1f,
+    dualPass: Boolean = true
 ): Modifier = drawWithCache {
     val clampedScale = alphaScale.coerceIn(0f, 1f)
     val elevationPx = elevation.toPx()
@@ -427,18 +432,22 @@ private fun Modifier.dsSoftPopoverShadow(
             color = Color.Black.copy(alpha = (if (isDark) 0.36f else 0.12f) * clampedScale).toArgb()
             maskFilter = android.graphics.BlurMaskFilter(keyBlur, android.graphics.BlurMaskFilter.Blur.NORMAL)
         }
-        val ambientPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.FILL
-            color = Color.Black.copy(alpha = (if (isDark) 0.20f else 0.06f) * clampedScale).toArgb()
-            maskFilter = android.graphics.BlurMaskFilter(ambientBlur, android.graphics.BlurMaskFilter.Blur.NORMAL)
-        }
+        val ambientPaint = if (dualPass) {
+            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.FILL
+                color = Color.Black.copy(alpha = (if (isDark) 0.20f else 0.06f) * clampedScale).toArgb()
+                maskFilter = android.graphics.BlurMaskFilter(ambientBlur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+            }
+        } else null
         onDrawBehind {
             drawIntoCanvas { canvas ->
                 val native = canvas.nativeCanvas
                 native.save()
                 native.clipOutPath(clipPath)
                 native.drawRoundRect(0f, keyOffsetY, size.width, size.height + keyOffsetY, radiusPx, radiusPx, keyPaint)
-                native.drawRoundRect(0f, ambientOffsetY, size.width, size.height + ambientOffsetY, radiusPx, radiusPx, ambientPaint)
+                if (ambientPaint != null) {
+                    native.drawRoundRect(0f, ambientOffsetY, size.width, size.height + ambientOffsetY, radiusPx, radiusPx, ambientPaint)
+                }
                 native.restore()
             }
         }
@@ -470,13 +479,14 @@ fun DsFloatingPopover(
             elevation = resolvedShadow,
             cornerRadius = cornerRadius,
             isDark = isDark,
-            alphaScale = shadowAlphaScale
+            alphaScale = shadowAlphaScale,
+            dualPass = glass
         )
     } else Modifier
-    val surfaceModifier = if (glass) {
-        modifier.then(shadowMod).clip(shape).background(base.copy(alpha = 1f)).dsMaterialBackdrop(shape, base)
-    } else {
-        modifier.then(shadowMod)
+    val surfaceModifier = when {
+        glass -> modifier.then(shadowMod).dsMaterialBackdrop(shape, base)
+        !fixedDark && backdrop && base.alpha > 0f -> modifier.then(shadowMod).dsSubtleSpecularHighlight(shape)
+        else -> modifier.then(shadowMod)
     }
     Surface(
         modifier = surfaceModifier,

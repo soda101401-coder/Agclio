@@ -32,8 +32,6 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.theme.applyAgclioWindowEdgeToEdge
-import ai.antigem.ui.designsystem.DsMaterialHost
-import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.data.agent.ChatRunNotification
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -343,7 +341,6 @@ class MainActivity : ComponentActivity() {
                     terminalSystemBars = currentViewMode == AppViewMode.TERMINAL && !showFullScreenInstaller,
                     groupedSystemBars = showFullScreenInstaller || currentViewMode == AppViewMode.RUN
                 ) {
-                    DsMaterialHost {
                     ai.antigem.ui.components.AppNotificationHost {
                     CompositionLocalProvider(ai.antigem.navigation.LocalAppNavigator provides appNavigator) {
                     Surface(
@@ -421,7 +418,6 @@ class MainActivity : ComponentActivity() {
                                                 keepMeasured = backDestination == AppViewMode.CHAT,
                                                 backProgress = backProgress
                                             )
-                                            .dsMaterialSource(currentViewMode == AppViewMode.CHAT)
                                     ) {
                                         ChatScreen(
                                             viewModel = chatViewModel,
@@ -452,7 +448,6 @@ class MainActivity : ComponentActivity() {
                                                 keepMeasured = backDestination == AppViewMode.IDE,
                                                 backProgress = backProgress
                                             )
-                                            .dsMaterialSource(currentViewMode == AppViewMode.IDE)
                                     ) {
                                         if (hasEverOpenedIde) {
                                             IdeScreen(
@@ -477,7 +472,6 @@ class MainActivity : ComponentActivity() {
                                                 keepMeasured = backDestination == AppViewMode.TERMINAL,
                                                 backProgress = backProgress
                                             )
-                                            .dsMaterialSource(currentViewMode == AppViewMode.TERMINAL)
                                     ) {
                                         if (isTerminalVisible || previewMode == AppViewMode.TERMINAL || (hasEverOpenedTerminal && (terminalSessions.isNotEmpty() || backDestination == AppViewMode.TERMINAL))) {
                                             ai.antigem.ui.components.LocalTerminalContent(
@@ -502,7 +496,6 @@ class MainActivity : ComponentActivity() {
                                                 keepMeasured = backDestination == AppViewMode.FILES,
                                                 backProgress = backProgress
                                             )
-                                            .dsMaterialSource(currentViewMode == AppViewMode.FILES)
                                     ) {
                                         if (hasEverOpenedFiles) {
                                             ai.antigem.ui.files.FileExplorer(
@@ -551,7 +544,6 @@ class MainActivity : ComponentActivity() {
                                                 keepMeasured = backDestination == AppViewMode.RUN,
                                                 backProgress = backProgress
                                             )
-                                            .dsMaterialSource(currentViewMode == AppViewMode.RUN)
                                     ) {
                                         if (hasEverOpenedRun) {
                                             ai.antigem.ui.run.RunScreen(
@@ -616,7 +608,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                    }
                     }
                     }
                     }

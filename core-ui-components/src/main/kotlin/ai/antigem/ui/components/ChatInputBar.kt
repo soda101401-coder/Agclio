@@ -1,6 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
+import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.compose.ui.unit.IntRect
 
@@ -260,7 +261,7 @@ fun ChatInputBar(
             val composerBase = MaterialTheme.colorScheme.surface
             val hasGlassBackdrop = ai.antigem.ui.designsystem.dsMaterialHasBackdrop()
             val readableComposerFill = composerFill.copy(
-                alpha = composerFill.alpha.coerceAtLeast(if (isDark) 0.88f else 0.92f)
+                alpha = composerFill.alpha.coerceAtLeast(if (isDark) 0.58f else 0.66f)
             )
             Surface(
                 modifier = Modifier
@@ -269,12 +270,10 @@ fun ChatInputBar(
                         onComposerWidthChanged(it.width)
                     } else Modifier)
                     .then(
-                        if (hasGlassBackdrop) {
-                            Modifier
-                                .clip(composerShape)
-                                .dsMaterialBackdrop(composerShape, composerBase)
-                        } else {
-                            Modifier
+                        when {
+                            hasGlassBackdrop -> Modifier.dsMaterialBackdrop(composerShape, composerBase)
+                            !showActiveGlow -> Modifier.dsSubtleSpecularHighlight(composerShape)
+                            else -> Modifier
                         }
                     )
                     .then(if (contextState != null) Modifier.composerContextBorder(

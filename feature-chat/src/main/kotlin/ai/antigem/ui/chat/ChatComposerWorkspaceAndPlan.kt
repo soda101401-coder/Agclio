@@ -17,6 +17,7 @@ import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
+import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.MutableTransitionState
@@ -168,7 +169,7 @@ internal fun ChatComposerWorkspaceControl(
             modifier = Modifier
                 .dsReportButtonAnchor { onAnchorChange(it) }
                 .pressScaleFeedback(pressed = capsulePressed)
-                .then(if (wsGlass) Modifier.dsMaterialBackdrop(wsShape, wsBase) else Modifier),
+                .then(if (wsGlass) Modifier.dsMaterialBackdrop(wsShape, wsBase) else Modifier.dsSubtleSpecularHighlight(wsShape)),
             shape = wsShape,
             color = if (wsGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(wsBase),
             border = BorderStroke(
@@ -346,7 +347,7 @@ private fun ExecutionPlanCapsule(
         modifier = modifier
             .widthIn(max = 204.dp)
             .pressScaleFeedback(interactionSource)
-            .then(if (pillGlass) Modifier.dsMaterialBackdrop(pillShape, pillBase) else Modifier)
+            .then(if (pillGlass) Modifier.dsMaterialBackdrop(pillShape, pillBase) else Modifier.dsSubtleSpecularHighlight(pillShape))
     ) {
         Row(
             modifier = Modifier

@@ -1,7 +1,9 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.DsNotificationSnackbarRenderer
 import ai.antigem.ui.designsystem.DsWindowNotificationOverlay
+import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.ui.designsystem.showAppToast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,10 +45,15 @@ fun AppNotificationHost(content: @Composable () -> Unit) {
         }
     }
 
+    val hasActiveToast = state.currentSnackbarData != null
     CompositionLocalProvider(LocalSnackbarHostState provides state) {
-        Box(Modifier.fillMaxSize()) {
-            content()
-            DsWindowNotificationOverlay(state = state, backdrop = true)
+        DsMaterialHost(enabled = hasActiveToast) {
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().dsMaterialSource(visible = hasActiveToast)) {
+                    content()
+                }
+                DsWindowNotificationOverlay(state = state, backdrop = hasActiveToast)
+            }
         }
     }
 }

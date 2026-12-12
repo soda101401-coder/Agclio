@@ -11,6 +11,7 @@ import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsElevatedFloatingSurfaceColor
 import ai.antigem.ui.designsystem.dsMaterialBackdrop
+import ai.antigem.ui.designsystem.dsSubtleSpecularHighlight
 import ai.antigem.ui.designsystem.dsMaterialCardColor
 import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import androidx.activity.compose.BackHandler
@@ -232,7 +233,7 @@ internal fun TopBarMorphingContextHudOverlay(
                 .clip(shape)
                 .then(
                     if (hasGlass) Modifier.dsMaterialBackdrop(shape, cardBase)
-                    else Modifier.background(cardFill, shape)
+                    else Modifier.background(cardFill, shape).dsSubtleSpecularHighlight(shape)
                 )
                 .border(AgclioDesign.borders.hairline, borderColor, shape)
                 .pointerInput(state, dragRangePx, reducedMotion) {

@@ -224,10 +224,13 @@ private fun AppearanceSubScreen(
                         size = DsSlidingSelectorSize.Standard
                     )
                     Text(
-                        text = if (manager.glassMaterialStyle == ai.antigem.theme.GlassMaterialStyle.LIQUID_GLASS) {
-                            "启用边缘折射与顶部渐进模糊，对 GPU 性能要求较高。"
-                        } else {
-                            "轻量均匀磨砂模糊，兼容性与帧率更稳。"
+                        text = when {
+                            !manager.frostedGlassEnabled ->
+                                "已关闭模糊渲染，仅保留轻量边缘高光，滚动帧率与功耗表现最佳。"
+                            manager.glassMaterialStyle == ai.antigem.theme.GlassMaterialStyle.LIQUID_GLASS ->
+                                "启用边缘折射与顶部渐进模糊，对 GPU 性能要求较高。"
+                            else ->
+                                "轻量均匀磨砂模糊，兼容性与帧率更稳。"
                         },
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
