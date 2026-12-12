@@ -762,10 +762,11 @@ class DshBackendService(
     }
 
     fun setWorkspaceOfNewChat(path: String): Conversation? {
-        val normalized = path.removePrefix("file://").trimEnd('/').takeIf { it.isNotBlank() }
+        val normalized = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(context, path).takeIf { it.isNotBlank() }
+        val conv = _currentConversation.value
+        if (conv != null && (_messages.value.isNotEmpty() || conv.id.isNotBlank())) return null
         pendingWorkspaceCwd = normalized
-        val conv = _currentConversation.value ?: return null
-        if (_messages.value.isNotEmpty()) return null
+        if (conv == null) return null
         val updated = conv.copy(
             workspaceUri = normalized?.let { ai.antigem.data.agent.workspaceUri(it) }.orEmpty(),
             workingDirectory = normalized
@@ -813,7 +814,7 @@ class DshBackendService(
                 }
             }.onFailure { Log.w(TAG, "apply default permission preset $desiredPerm failed: ${it.message}") }
         }
-        selectSession(created.sessionId, initialCwd = effectiveCwd)
+        selectSession(created.sessionId, initialCwd = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(context, effectiveCwd).takeIf { it.isNotBlank() })
         scope.launch { refreshCatalogAndSessions() }
         created.sessionId
     }
@@ -2550,8 +2551,8 @@ class DshBackendService(
             subagentRole = if (isSubagent) (title ?: "子任务") else null,
             subagentTypeName = if (isSubagent) "DSH Subagent" else null,
             nestingDepth = if (isSubagent) 1 else 0,
-            workspaceUri = cwd?.takeIf { it.isNotBlank() }?.let { ai.antigem.data.agent.workspaceUri(it) }.orEmpty(),
-            workingDirectory = cwd
+            workspaceUri = ai.antigem.data.agent.appWorkspaceUri(context, cwd),
+            workingDirectory = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(context, cwd).takeIf { it.isNotBlank() }
         )
     }
 

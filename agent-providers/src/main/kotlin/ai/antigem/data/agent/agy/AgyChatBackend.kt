@@ -2177,8 +2177,8 @@ class AgyChatBackend(
                 var hostPath = if (!att.reference && att.path.isNotBlank() && !att.path.startsWith("/data/") && !att.path.startsWith("content://")) att.path else ""
                 val b64 = when {
                     !att.base64.isNullOrBlank() -> att.base64
-                    att.path.isNotBlank() && java.io.File(att.path).exists() -> {
-                        android.util.Base64.encodeToString(java.io.File(att.path).readBytes(), android.util.Base64.NO_WRAP)
+                    att.path.isNotBlank() && java.io.File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(application, att.path)).exists() -> {
+                        android.util.Base64.encodeToString(java.io.File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(application, att.path)).readBytes(), android.util.Base64.NO_WRAP)
                     }
                     !att.localUri.isNullOrBlank() && java.io.File(android.net.Uri.parse(att.localUri).path ?: "").exists() -> {
                         android.util.Base64.encodeToString(java.io.File(android.net.Uri.parse(att.localUri).path ?: "").readBytes(), android.util.Base64.NO_WRAP)
@@ -2616,7 +2616,7 @@ class AgyChatBackend(
                             hubUrl = hubUrl
                         )
                     }
-                    val updatedWithWs = conv.copy(workspaceUri = workspaceUri)
+                    val updatedWithWs = conv.copy(workspaceUri = ai.antigem.data.agent.appWorkspaceUri(application, workspaceUri))
                     withContext(Dispatchers.Main) {
                         _currentConversation.value = updatedWithWs
                         _conversations.value = _conversations.value.map { if (it.id == updatedWithWs.id) updatedWithWs else it }

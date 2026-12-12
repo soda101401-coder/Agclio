@@ -125,15 +125,20 @@ object IdeDaemonManager {
         } else {
             // A renamed project can outlive its directory in both history and preferences.
             val root = ai.antigem.data.local.LocalEnvironmentManager.getProjectsDir(context)
-            sharedPrefix = RuntimeEnvironments.projectPathForRuntime(context, runtime, root.absolutePath) + "/"
+            sharedPrefix = RuntimeEnvironments.appWorkspacePath(context, root.absolutePath) + "/"
             val discovered = root.listFiles().orEmpty().filter {
                 !it.isHidden && it.isDirectory && !java.nio.file.Files.isSymbolicLink(it.toPath())
             }.sortedBy { it.name }.map { ProjectItem(it.name, it.absolutePath) }
             mergeProjects(conversations, daemonList + discovered, active) { raw ->
                 runCatching {
-                    val path = RuntimeEnvironments.projectPathForRuntime(context, runtime, raw)
-                    val dir = RuntimeEnvironments.guestHostFile(context, runtime, path)
-                    if (path.startsWith("/") && dir != null && dir.isDirectory && dir.canExecute()) path else ""
+                    val appPath = RuntimeEnvironments.appWorkspacePath(context, raw)
+                    if (!appPath.startsWith("/")) return@runCatching ""
+                    val direct = java.io.File(appPath)
+                    val dir = if (direct.isDirectory && direct.canExecute()) direct else {
+                        val guest = RuntimeEnvironments.projectPathForRuntime(context, runtime, appPath)
+                        RuntimeEnvironments.guestHostFile(context, runtime, guest)
+                    }
+                    if (dir != null && dir.isDirectory && dir.canExecute()) appPath else ""
                 }.getOrDefault("")
             }
         }
@@ -142,7 +147,7 @@ object IdeDaemonManager {
         if (active == null) {
             _activeProject.compareAndSet(null, merged.firstOrNull { it.path.startsWith(sharedPrefix.orEmpty()) })
         } else if (context != null && runtime != null) {
-            val selected = RuntimeEnvironments.projectPathForRuntime(context, runtime, active.path)
+            val selected = RuntimeEnvironments.appWorkspacePath(context, active.path)
             _activeProject.compareAndSet(active, merged.firstOrNull { it.path == selected })
         }
         merged
@@ -170,7 +175,7 @@ object IdeDaemonManager {
         val savedPath = prefs?.getString("active_proj_path", null)
         if (!savedName.isNullOrBlank() && !savedPath.isNullOrBlank()) {
             _activeProject.value = ProjectItem(savedName,
-                ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(app, savedPath))
+                ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(app, savedPath))
         }
 
         // Observe only the actual connection owner. Local workspace status must
@@ -235,7 +240,7 @@ object IdeDaemonManager {
 
     fun setActiveProject(project: ProjectItem?) {
         val normalized = project?.let { item ->
-            val path = appContext?.let { RuntimeEnvironments.projectPathForCurrent(it, item.path) } ?: item.path
+            val path = appContext?.let { RuntimeEnvironments.appWorkspacePath(it, item.path) } ?: item.path
             item.copy(path = path)
         }
         _activeProject.value = normalized

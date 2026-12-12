@@ -679,12 +679,14 @@ internal fun ChatWorkspacePicker(
     LaunchedEffect(Unit) {
         IdeDaemonManager.loadProjects(conversations)
     }
-    val currentConvPath = currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/') ?: ""
+    val pickerContext = LocalContext.current
+    val currentConvPath = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(pickerContext, currentConv?.workspaceUri)
     val nativeLocal = !isPaseoChat && currentConv?.acpProvider == null && !AuthPreferences.currentRemoteMode &&
         currentConv?.agent in setOf(ai.antigem.domain.model.AgentKind.CODEX, ai.antigem.domain.model.AgentKind.OPENCODE)
     val activeProj = if (currentConvPath.isNotBlank()) {
-        usedProjects.find { it.path == currentConvPath }
-            ?: if (nativeLocal) null else ProjectItem(File(currentConvPath).name, currentConvPath)
+        usedProjects.find {
+            ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(pickerContext, it.path) == currentConvPath
+        } ?: if (nativeLocal) null else ProjectItem(File(currentConvPath).name, currentConvPath)
     } else null
 
     val agyWorkspace = !isPaseoChat && isAgyChat

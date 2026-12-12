@@ -1312,8 +1312,10 @@ class CodexChatBackend(
             updatedAt = (t.long("updatedAt") ?: t.long("createdAt") ?: 0L) * 1000,
             isRunning = t.o("status").str("type") == "active",
             workspaceUri = directoryPreferences.getString("workspace:$id", null)
-                ?: if (cwd.isBlank()) "" else "file://$cwd",
-            workingDirectory = directoryPreferences.getString("cwd:$id", null)?.takeIf { it.isNotBlank() },
+                ?.let { ai.antigem.data.agent.appWorkspaceUri(application, it) }
+                ?: ai.antigem.data.agent.appWorkspaceUri(application, cwd),
+            workingDirectory = directoryPreferences.getString("cwd:$id", null)
+                ?.let { ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(application, it).takeIf { p -> p.isNotBlank() } },
             parentConversationId = parent,
             subagentRole = if (parent == null) null else (t.str("agentNickname") ?: spawn.str("agent_nickname") ?: t.str("agentRole") ?: spawn.str("agent_role")),
             subagentTypeName = if (parent == null) null else (t.str("agentRole") ?: spawn.str("agent_role")),
@@ -1684,7 +1686,7 @@ class CodexChatBackend(
                 return@launch
             }
             if (canChangeWorkingDirectory() && binding == null && cwd != null) {
-                val directory = java.io.File(cwd)
+                val directory = java.io.File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(application, cwd))
                 if (!directory.isAbsolute || !directory.isDirectory || !directory.canExecute()) {
                     restoreBeforeSend("${application.getString(R.string.agent_working_directory_unavailable)} $cwd")
                     return@launch
@@ -2563,8 +2565,11 @@ class CodexChatBackend(
 
     /** Inspect configured hooks without executing any or granting trust. */
     suspend fun nativeHooks(binding: RustCodexRuntime.Binding? = null): Result<NativeHooks> = runCatching {
-        val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it) }
-            ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
+        val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it, binding?.runtime) }
+            ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }?.let { path ->
+                binding?.runtime?.let { ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(application, it, path) }
+                    ?: ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(application, path)
+            }
         val response = client.rpc("hooks/list", buildJsonObject {
             cwd?.let { put("cwds", JsonArray(listOf(JsonPrimitive(it)))) }
         }, binding = binding).getOrThrow()
@@ -2907,8 +2912,12 @@ class CodexChatBackend(
                 val runtime = ai.antigem.data.local.RuntimeEnvironments.current(application)
                 val exe = ai.antigem.data.local.RuntimeEnvironments.resolveManagedCli(runtime, "codex")
                     ?: runtime.resolveExecutable("codex", runtime.homePath)
-                val dir = target?.takeIf { it.startsWith("/") && java.io.File(it).isDirectory }
-                    ?: runtime.homePath
+                val dir = target?.takeIf { it.startsWith("/") }?.let { raw ->
+                    val mapped = ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(application, runtime, raw)
+                    val hostDir = ai.antigem.data.local.RuntimeEnvironments.guestHostFile(application, runtime, mapped)
+                        ?: java.io.File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(application, raw))
+                    mapped.takeIf { hostDir.isDirectory }
+                } ?: runtime.homePath
                 val res = runtime.executeArgv(
                     listOf(exe, "debug", "prompt-input"),
                     timeoutSeconds = 90,

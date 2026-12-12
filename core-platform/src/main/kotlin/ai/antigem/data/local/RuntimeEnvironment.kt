@@ -781,8 +781,24 @@ object RuntimeEnvironments {
     }
 
     /** Maps a shared-project path (guest or host) to the app-owned host `files/home/projects` path. */
-    fun hostProjectPath(context: Context, path: String): String =
-        RuntimeProjectPaths.translate(path, LocalEnvironmentManager.getProjectsDir(context).absolutePath, toGuest = false)
+    fun hostProjectPath(context: Context, path: String): String {
+        val root = LocalEnvironmentManager.getProjectsDir(context).absolutePath
+        val canonical = runCatching { File(context.filesDir.canonicalFile, "home/projects").absolutePath }
+            .getOrDefault(root)
+        return RuntimeProjectPaths.translate(path, root, toGuest = false, canonicalHostRoot = canonical)
+    }
+
+    /**
+     * Canonical APP-level workspace path: strips `file://` and trailing `/`, keeps remote paths
+     * verbatim, and normalizes local shared-project guest paths (`/opt/agclio/projects/...`)
+     * back to the app-owned host path (`files/home/projects/...`).
+     */
+    fun appWorkspacePath(context: Context, raw: String?): String {
+        val clean = raw?.removePrefix("file://")?.trim()?.trimEnd('/').orEmpty()
+        if (clean.isBlank()) return ""
+        if (AuthPreferences.currentRemoteMode) return clean
+        return hostProjectPath(context, clean)
+    }
 
     /** App-owned legacy Termux environment for compatibility paths (legacy backups, unattributed ACP sessions). */
     fun appRuntime(context: Context): RuntimeEnvironment = RuntimeEnvironment.Termux(context.applicationContext)

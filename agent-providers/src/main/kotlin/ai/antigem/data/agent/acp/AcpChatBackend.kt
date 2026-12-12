@@ -876,8 +876,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return RuntimeEnvironments.withWorkspace(runtime, if (translated != selection) null else hostWorkspace(selection))
     }
 
-    private fun hostWorkspace(selection: String): File? = File(selection).takeIf {
-        selection.isNotEmpty() && it.isAbsolute && it.isDirectory && it.canExecute()
+    private fun hostWorkspace(selection: String): File? {
+        if (selection.isEmpty()) return null
+        val hostPath = RuntimeEnvironments.hostProjectPath(app, selection)
+        return File(hostPath).takeIf { it.isAbsolute && it.isDirectory && it.canExecute() }
     }
 
     private val discoveredCache = ConcurrentHashMap<String, List<AcpProvider>>()

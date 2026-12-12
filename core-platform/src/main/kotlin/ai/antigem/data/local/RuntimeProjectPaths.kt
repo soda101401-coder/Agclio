@@ -8,7 +8,7 @@ internal object RuntimeProjectPaths {
         if (path.isBlank() || path.split('/').any { it == ".." }) return path
         val candidate = File(path).toPath().normalize()
         if (!candidate.isAbsolute) return path
-        val sources = if (toGuest) listOf(hostRoot, canonicalHostRoot) else listOf(LinuxEnvironmentManager.GUEST_PROJECTS)
+        val sources = if (toGuest) listOf(hostRoot, canonicalHostRoot) else listOf(LinuxEnvironmentManager.GUEST_PROJECTS, canonicalHostRoot, hostRoot).distinct()
         val source = sources.map { File(it).toPath().normalize() }.firstOrNull { candidate.startsWith(it) }
             ?: return path
         val destination = File(if (toGuest) LinuxEnvironmentManager.GUEST_PROJECTS else hostRoot).toPath().normalize()

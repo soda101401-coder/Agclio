@@ -17,5 +17,7 @@ class RuntimeProjectPathsTest {
         val alias = "/data/data/example/files/home/projects"
         assertEquals("$guest/repo", RuntimeProjectPaths.translate("$alias/repo", host, true, alias))
         assertEquals("$alias-other/repo", RuntimeProjectPaths.translate("$alias-other/repo", host, true, alias))
+        assertEquals("$host/repo", RuntimeProjectPaths.translate("$alias/repo", host, false, alias))
+        assertEquals("$host/repo", RuntimeProjectPaths.translate("$guest/repo", host, false, alias))
     }
 }

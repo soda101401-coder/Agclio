@@ -1607,7 +1607,7 @@ class OpenCodeChatBackend(
             createdAt = s.o("time").long("created") ?: 0L,
             updatedAt = s.o("time").long("updated") ?: 0L,
             isRunning = active?.containsKey(id) == true,
-            workspaceUri = if (dir.isBlank()) "" else "file://$dir",
+            workspaceUri = ai.antigem.data.agent.appWorkspaceUri(application, dir),
             parentConversationId = s.str("parentID")?.takeIf { it.isNotBlank() },
             // a sub-agent session is named after its task; the agent that ran it (e.g. "explore") labels it
             subagentRole = s.str("parentID")?.takeIf { it.isNotBlank() }?.let { s.str("title")?.takeIf { t -> t.isNotBlank() } ?: s.str("agent") },
@@ -2433,8 +2433,9 @@ class OpenCodeChatBackend(
     /** A native location change also updates the active chat's app-side workspace metadata. */
     private fun updateNativeLocation(session: JsonObject) {
         val id = session.str("id") ?: return
-        val directory = session.o("location").str("directory")?.takeIf { it.startsWith("/") } ?: return
-        val uri = "file://$directory"
+        val rawDirectory = session.o("location").str("directory")?.takeIf { it.startsWith("/") } ?: return
+        val directory = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(application, rawDirectory)
+        val uri = ai.antigem.data.agent.workspaceUri(directory)
         conversationCatalog.nativeRows = conversationCatalog.nativeRows.map {
             if (it.id == id) it.copy(workspaceUri = uri, workingDirectory = directory) else it
         }

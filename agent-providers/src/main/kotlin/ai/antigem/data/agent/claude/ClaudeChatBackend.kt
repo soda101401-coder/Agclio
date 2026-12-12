@@ -527,7 +527,7 @@ class ClaudeChatBackend(
     fun setWorkspaceOfNewChat(path: String) {
         val conv = store.currentConversation.value ?: return
         if (conv.agent != AgentKind.CLAUDE || _messages.value.isNotEmpty()) return
-        val uri = if (path.isBlank()) "" else ai.antigem.data.agent.workspaceUri(path)
+        val uri = ai.antigem.data.agent.appWorkspaceUri(application, path)
         val updated = conv.copy(workspaceUri = uri)
         store.currentConversation.value = updated
         upsertLocal(updated)
@@ -1807,7 +1807,7 @@ class ClaudeChatBackend(
                     createdAt = s.created_at,
                     updatedAt = s.updated_at,
                     isRunning = s.busy,
-                    workspaceUri = if (s.cwd.isNotBlank()) "file://${s.cwd}" else "",
+                    workspaceUri = ai.antigem.data.agent.appWorkspaceUri(application, s.cwd),
                     agent = AgentKind.CLAUDE,
                     archived = s.archived,
                     // a subagent nests under the chat (or subagent) that started it and can only be read

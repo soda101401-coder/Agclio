@@ -588,7 +588,7 @@ class DshChatBackend(
     fun setWorkspaceOfNewChat(path: String) {
         val updated = service.setWorkspaceOfNewChat(path)
         val draft = store?.currentConversation?.value?.takeIf { it.agent == AgentKind.DSH && it.id.isBlank() }
-        val normalized = path.removePrefix("file://").trimEnd('/').takeIf { it.isNotBlank() }
+        val normalized = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(context, path).takeIf { it.isNotBlank() }
         if (attached) {
             (updated ?: draft?.copy(
                 workspaceUri = normalized?.let { ai.antigem.data.agent.workspaceUri(it) }.orEmpty(),
@@ -683,7 +683,7 @@ class DshChatBackend(
             val fileReceiptIds = ArrayList<String>(nonImageFiles.size)
             if (nonImageFiles.isNotEmpty()) {
                 for (att in nonImageFiles) {
-                    val file = File(att.path)
+                    val file = File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(context, att.path))
                     if (!file.isFile) {
                         failSend("无法读取附件：${att.name}")
                         return@launch
@@ -740,7 +740,7 @@ class DshChatBackend(
     private fun ChatAttachment.toDshPromptImage(): DshPromptImage? {
         if (!isImage) return null
         val encoded = base64?.takeIf { it.isNotBlank() } ?: runCatching {
-            val file = File(path)
+            val file = File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(context, path))
             if (file.isFile) Base64.encodeToString(file.readBytes(), Base64.NO_WRAP) else null
         }.getOrNull() ?: return null
         return DshPromptImage(

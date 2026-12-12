@@ -940,7 +940,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                         val host = RuntimeEnvironments.hostProjectPath(app, path)
                         val root = ai.antigem.data.local.LocalEnvironmentManager.getProjectsDir(app)
                         val project = if (host.startsWith(root.absolutePath + "/"))
-                            ai.antigem.data.daemon.ProjectItem(java.io.File(path).name, path) else null
+                            ai.antigem.data.daemon.ProjectItem(java.io.File(host).name, host) else null
                         ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(project)
                     }
                 }
@@ -956,13 +956,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /** Change only the selected chat, using its owner's existing workspace semantics. */
     private fun applyChatWorkspace(projectPath: String, onError: (String) -> Unit = {}): Boolean {
         val conversation = store.currentConversation.value ?: return false
-        val desired = projectPath.removePrefix("file://").trimEnd('/')
+        val app = getApplication<Application>()
+        val desired = RuntimeEnvironments.appWorkspacePath(app, projectPath)
         val owner = backendRegistry.ownerOf(conversation)
         val checkDirectory = owner == AgentBackendRegistry.Owner.NATIVE &&
             (conversation.agent == AgentKind.OPENCODE || conversation.agent == AgentKind.CODEX)
         fun matches(): Boolean = store.currentConversation.value?.let {
-            val cwd = it.workingDirectory?.removePrefix("file://")?.trimEnd('/')
-            it.id == conversation.id && it.workspaceUri.removePrefix("file://").trimEnd('/') == desired &&
+            val cwd = it.workingDirectory?.let { raw -> RuntimeEnvironments.appWorkspacePath(app, raw).takeIf { p -> p.isNotEmpty() } }
+            val ws = RuntimeEnvironments.appWorkspacePath(app, it.workspaceUri)
+            it.id == conversation.id && ws == desired &&
                 (!checkDirectory || cwd == null || cwd == desired)
         } == true
         if (matches()) return true
