@@ -1,83 +1,30 @@
 package ai.antigem.ui.components
 
-import ai.antigem.ui.designsystem.DsActivityIndicator
-
-import ai.antigem.ui.designsystem.DsIconButton
-
-import ai.antigem.ui.designsystem.DsHairlineDivider
-
-import ai.antigem.ui.designsystem.DsActionItem
-
-import ai.antigem.ui.designsystem.DsAnchoredPopup
-import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.dsStatusContentColor
-import ai.antigem.data.local.RuntimeHostClient
-
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
-import android.content.Context
+import ai.antigem.data.local.LocalPtySession
+import ai.antigem.data.local.LocalTerminalManager
+import ai.antigem.data.local.RuntimeHostClient
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsStatusTone
 import android.view.KeyEvent
-import android.view.MotionEvent
-import android.view.inputmethod.InputMethodManager
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import ai.antigem.data.local.LocalPtySession
-import ai.antigem.data.local.LocalTerminalManager
-import ai.antigem.data.local.AndroidHostRuntime
-import ai.antigem.data.local.LinuxExecPolicy
-import ai.antigem.data.local.LinuxExecutor
-import ai.antigem.data.local.LinuxEnvironmentManager
-import ai.antigem.data.local.LinuxTerminalRuntime
-import ai.antigem.data.local.LocalEnvironmentManager
-import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.theme.*
 import com.termux.terminal.KeyHandler
-import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
-import com.termux.view.TerminalViewClient
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.roundToInt
 
 /** Shared terminal-session presentation; consumes the existing session and service state. */
 fun terminalSessionTone(
@@ -209,8 +156,10 @@ fun LocalTerminalContent(
     val authPreferences = remember { AuthPreferences.getInstance(context) }
     val initialFontSizeSp = remember { authPreferences.getTerminalFontSizeSync() }
     val savedFontSize by authPreferences.terminalFontSize.collectAsState(initial = initialFontSizeSp)
-    val savedCursorStyle by authPreferences.terminalCursorStyle.collectAsState(initial = "BAR")
-    val savedBufferSize by authPreferences.terminalBufferSize.collectAsState(initial = 5000)
+    val savedCursorStyleState = authPreferences.terminalCursorStyle.collectAsState(initial = "BAR")
+    val savedCursorStyle by savedCursorStyleState
+    val savedBufferSizeState = authPreferences.terminalBufferSize.collectAsState(initial = 5000)
+    val savedBufferSize by savedBufferSizeState
 
     val density = androidx.compose.ui.platform.LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
@@ -222,11 +171,13 @@ fun LocalTerminalContent(
     val terminalConnected by RuntimeHostClient.connected.collectAsState()
     val activeSessionTone = terminalSessionTone(isExited, exitCode, activeSession.serviceOwned, terminalConnected, hostStatus != null)
 
-    var terminalTextSize by remember {
+    val terminalTextSizeState = remember {
         mutableIntStateOf((initialFontSizeSp * density.density).roundToInt().coerceIn(16, 60))
     }
+    var terminalTextSize by terminalTextSizeState
 
-    var currentTerminalView by remember { mutableStateOf<TerminalView?>(null) }
+    val currentTerminalViewState = remember { mutableStateOf<TerminalView?>(null) }
+    var currentTerminalView by currentTerminalViewState
     // a theme change repaints the terminal in its new colors
     val terminalThemeVersion = ai.antigem.theme.ThemeTerminal.version
     LaunchedEffect(terminalThemeVersion) { currentTerminalView?.onScreenUpdated() }
@@ -278,8 +229,10 @@ fun LocalTerminalContent(
             currentTerminalView?.setTextSize(newPx)
         }
     }
-    var ctrlState by remember { mutableStateOf(ModifierState.OFF) }
-    var altState by remember { mutableStateOf(ModifierState.OFF) }
+    val ctrlStateHolder = remember { mutableStateOf(ModifierState.OFF) }
+    var ctrlState by ctrlStateHolder
+    val altStateHolder = remember { mutableStateOf(ModifierState.OFF) }
+    var altState by altStateHolder
     var isTabsMenuExpanded by remember { mutableStateOf(false) }
     var showAdvancedTerminals by remember { mutableStateOf(false) }
     var showLegacyTerminals by remember { mutableStateOf(false) }
@@ -291,8 +244,8 @@ fun LocalTerminalContent(
     }
     var sessionToClose by remember { mutableStateOf<LocalPtySession?>(null) }
 
-    var dragOffsetX by remember { mutableFloatStateOf(0f) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val dragOffsetXState = remember { mutableFloatStateOf(0f) }
+    val dragOffsetYState = remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(savedCursorStyle, savedBufferSize) {
         LocalTerminalManager.updatePreferences(savedCursorStyle, savedBufferSize)
@@ -368,471 +321,55 @@ fun LocalTerminalContent(
                 .background(backgroundColor)
         ) {
             if (customSession != null && showSessionHeader) {
-                val activeTitle by activeSession.title.collectAsState()
-                val currentOnDragDelta by rememberUpdatedState(onDragDelta)
-                Surface(
-                    color = backgroundColor,
-                    shadowElevation = 0.dp,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (onDragDelta != null) {
-                                Modifier.draggable(
-                                    state = rememberDraggableState { delta ->
-                                        currentOnDragDelta?.invoke(delta)
-                                    },
-                                    orientation = Orientation.Vertical
-                                )
-                            } else Modifier
-                        )
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        // Small handle pill at the center of the header
-                        if (onDragDelta != null) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 5.dp, bottom = 2.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(36.dp)
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(Color.White.copy(alpha = 0.35f))
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(38.dp)
-                                .padding(start = 12.dp, end = 8.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(dsStatusContentColor(activeSessionTone))
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = activeTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            if (onToggleMaximize != null) {
-                                DsIconButton(
-                                    icon = if (isMaximized) DsRoundedIcons.FullscreenExit else DsRoundedIcons.Fullscreen,
-                                    label = if (isMaximized) stringResource(R.string.local_terminal_dialog_minimize_restore) else stringResource(R.string.local_terminal_dialog_maximize),
-                                    onClick = onToggleMaximize,
-                                    modifier = Modifier.size(30.dp),
-                                    tint = ai.antigem.theme.AppColors.terminalFg,
-                                    iconSize = 20.dp
-                                )
-                                Spacer(modifier = Modifier.width(2.dp))
-                            }
-
-                            if (onRetry != null) {
-                                DsIconButton(
-                                    icon = DsRoundedIcons.Refresh,
-                                    label = stringResource(R.string.chat_screen_retry),
-                                    onClick = onRetry,
-                                    modifier = Modifier.size(30.dp),
-                                    tint = ai.antigem.theme.AppColors.success,
-                                    iconSize = 18.dp
-                                )
-                                Spacer(modifier = Modifier.width(2.dp))
-                            }
-
-                            DsIconButton(
-                                icon = DsRoundedIcons.Close,
-                                label = stringResource(R.string.accounts_ui_close),
-                                onClick = onClose,
-                                modifier = Modifier.size(30.dp),
-                                tint = ai.antigem.theme.AppColors.terminalFg,
-                                iconSize = 18.dp
-                            )
-                        }
-                    }
-                }
-                DsHairlineDivider(color = ai.antigem.theme.AppColors.editorText.copy(alpha = 0.1f))
+                LocalTerminalSessionHeader(
+                    activeSession = activeSession,
+                    activeSessionTone = activeSessionTone,
+                    backgroundColor = backgroundColor,
+                    isMaximized = isMaximized,
+                    onToggleMaximize = onToggleMaximize,
+                    onDragDelta = onDragDelta,
+                    onRetry = onRetry,
+                    onClose = onClose
+                )
             }
 
             // NATIVE TERMUX TERMINAL VIEW (Full Screen, spans from the very top pixel)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .clipToBounds()
-                    .background(backgroundColor)
-                    .padding(horizontal = 4.dp)
-            ) {
-                key(activeSession.id) {
-                    AndroidView(
-                        factory = { ctx ->
-                            TerminalView(ctx, null).apply {
-                                setTopPadding(if (customSession != null) 0 else statusBarHeightPx)
-                                setTextSize(terminalTextSize)
-                                isFocusable = true
-                                isFocusableInTouchMode = true
-
-                                val createClient: () -> TerminalViewClient = {
-                                    object : TerminalViewClient {
-                                        override fun onScale(scale: Float): Float {
-                                            if (scale < 0.92f || scale > 1.08f) {
-                                                val doIncrease = scale > 1.0f
-                                                val newSize = if (doIncrease) terminalTextSize + 1 else terminalTextSize - 1
-                                                if (newSize in 16..60) {
-                                                    terminalTextSize = newSize
-                                                    currentTerminalView?.setTextSize(terminalTextSize)
-                                                    val newSp = (newSize / density.density).roundToInt().coerceIn(8, 28)
-                                                    authPreferences.saveTerminalPreferencesSync(
-                                                        fontSize = newSp,
-                                                        cursorStyle = savedCursorStyle,
-                                                        bufferSize = savedBufferSize,
-                                                        theme = "DEFAULT"
-                                                    )
-                                                    coroutineScope.launch {
-                                                        authPreferences.saveTerminalPreferences(
-                                                            fontSize = newSp,
-                                                            cursorStyle = savedCursorStyle,
-                                                            bufferSize = savedBufferSize,
-                                                            theme = "DEFAULT"
-                                                        )
-                                                    }
-                                                }
-                                                return 1.0f
-                                            }
-                                            return scale
-                                        }
-                                        override fun onSingleTapUp(e: MotionEvent) {
-                                            val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                                            this@apply.requestFocus()
-                                            imm.showSoftInput(this@apply, 0)
-                                        }
-                                        override fun shouldBackButtonBeMappedToEscape(): Boolean = false
-                                        override fun shouldEnforceCharBasedInput(): Boolean = true
-                                        override fun shouldUseCtrlSpaceWorkaround(): Boolean = false
-                                        override fun isTerminalViewSelected(): Boolean = true
-                                        override fun copyModeChanged(copyMode: Boolean) {}
-                                        override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession): Boolean {
-                                            val targetPty = customSession ?: LocalTerminalManager.sessions.value.find { it.terminalSession == session } ?: activeSession
-                                            if (targetPty.isExited.value) {
-                                                if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_CENTER) {
-                                                    if (customSession != null) {
-                                                        onClose()
-                                                    } else {
-                                                        LocalTerminalManager.closeSession(targetPty.id)
-                                                    }
-                                                    return true
-                                                }
-                                            }
-                                            val isCtrl = e.isCtrlPressed || ctrlState != ModifierState.OFF
-                                            if (isCtrl) {
-                                                when (keyCode) {
-                                                    KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_NUMPAD_1 -> {
-                                                        LocalTerminalManager.selectPreviousSession(ctx)
-                                                        if (ctrlState == ModifierState.ONE_SHOT) ctrlState = ModifierState.OFF
-                                                        return true
-                                                    }
-                                                    KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_NUMPAD_2 -> {
-                                                        LocalTerminalManager.selectNextSession(ctx)
-                                                        if (ctrlState == ModifierState.ONE_SHOT) ctrlState = ModifierState.OFF
-                                                        return true
-                                                    }
-                                                    KeyEvent.KEYCODE_T -> {
-                                                        LocalTerminalManager.createNewSession(ctx)
-                                                        if (ctrlState == ModifierState.ONE_SHOT) ctrlState = ModifierState.OFF
-                                                        return true
-                                                    }
-                                                }
-                                            }
-                                            return false
-                                        }
-                                        override fun onKeyUp(keyCode: Int, e: KeyEvent): Boolean = false
-                                        override fun onLongPress(event: MotionEvent): Boolean = false
-                                        override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean {
-                                            val targetPty = customSession ?: LocalTerminalManager.sessions.value.find { it.terminalSession == session } ?: activeSession
-                                            if (targetPty.isExited.value) {
-                                                if (codePoint == '\n'.code || codePoint == '\r'.code) {
-                                                    if (customSession != null) {
-                                                        onClose()
-                                                    } else {
-                                                        LocalTerminalManager.closeSession(targetPty.id)
-                                                    }
-                                                    return true
-                                                }
-                                            }
-                                            if (ctrlDown) {
-                                                when (codePoint.toChar()) {
-                                                    '1' -> {
-                                                        LocalTerminalManager.selectPreviousSession(ctx)
-                                                        if (ctrlState == ModifierState.ONE_SHOT) ctrlState = ModifierState.OFF
-                                                        return true
-                                                    }
-                                                    '2' -> {
-                                                        LocalTerminalManager.selectNextSession(ctx)
-                                                        if (ctrlState == ModifierState.ONE_SHOT) ctrlState = ModifierState.OFF
-                                                        return true
-                                                    }
-                                                    't', 'T' -> {
-                                                        LocalTerminalManager.createNewSession(ctx)
-                                                        if (ctrlState == ModifierState.ONE_SHOT) ctrlState = ModifierState.OFF
-                                                        return true
-                                                    }
-                                                }
-                                            }
-                                            return false
-                                        }
-                                        override fun readControlKey(): Boolean {
-                                            val active = ctrlState != ModifierState.OFF
-                                            if (ctrlState == ModifierState.ONE_SHOT) {
-                                                ctrlState = ModifierState.OFF
-                                            }
-                                            return active
-                                        }
-                                        override fun readAltKey(): Boolean {
-                                            val active = altState != ModifierState.OFF
-                                            if (altState == ModifierState.ONE_SHOT) {
-                                                altState = ModifierState.OFF
-                                            }
-                                            return active
-                                        }
-                                        override fun readShiftKey(): Boolean = false
-                                        override fun readFnKey(): Boolean = false
-                                        override fun onEmulatorSet() {}
-                                        override fun logError(tag: String, message: String) { android.util.Log.e("TerminalViewKey", message) }
-                                        override fun logWarn(tag: String, message: String) { android.util.Log.w("TerminalViewKey", message) }
-                                        override fun logInfo(tag: String, message: String) {}
-                                        override fun logDebug(tag: String, message: String) {}
-                                        override fun logVerbose(tag: String, message: String) {}
-                                        override fun logStackTraceWithMessage(tag: String, message: String, e: Exception) { android.util.Log.e("TerminalViewKey", message, e) }
-                                        override fun logStackTrace(tag: String, e: Exception) { android.util.Log.e("TerminalViewKey", "stacktrace", e) }
-                                    }
-                                }
-
-                                setTerminalViewClient(createClient())
-                                setTerminalInputListener(object : TerminalView.TerminalInputListener {
-                                    override fun onTerminalInput(text: String) {
-                                        val targetPty = customSession ?: LocalTerminalManager.sessions.value.find { it.terminalSession == currentSession } ?: activeSession
-                                        if (targetPty.isExited.value && (text.contains("\n") || text.contains("\r"))) {
-                                            if (customSession != null) {
-                                                onClose()
-                                            } else {
-                                                LocalTerminalManager.closeSession(targetPty.id)
-                                            }
-                                            return
-                                        }
-                                        targetPty.write(text)
-                                    }
-                                    override fun onTerminalInputCodePoint(prependEscape: Boolean, codePoint: Int) {
-                                        val targetPty = customSession ?: LocalTerminalManager.sessions.value.find { it.terminalSession == currentSession } ?: activeSession
-                                        if (targetPty.isExited.value && (codePoint == '\n'.code || codePoint == '\r'.code)) {
-                                            if (customSession != null) {
-                                                onClose()
-                                            } else {
-                                                LocalTerminalManager.closeSession(targetPty.id)
-                                            }
-                                            return
-                                        }
-                                        targetPty.writeCodePoint(prependEscape, codePoint)
-                                    }
-                                })
-                                setTerminalSizeListener { cols, rows, widthPx, heightPx ->
-                                    activeSession.updateSize(cols, rows, widthPx, heightPx)
-                                }
-                                attachSession(activeSession.terminalSession, activeSession.externalEmulator)
-                                activeSession.terminalSession.emulator?.setCursorStyle()
-                                currentTerminalView = this
-                                if (showKeyboardOnOpen) post {
-                                    requestFocus()
-                                    val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                                    imm.showSoftInput(this, 0)
-                                }
-                            }
-                        },
-                        update = { tv ->
-                            tv.setTopPadding(if (customSession != null) 0 else statusBarHeightPx)
-                            tv.setTextSize(terminalTextSize)
-                            if (tv.currentSession != activeSession.terminalSession) {
-                                tv.setTerminalSizeListener(null)
-                                tv.attachSession(activeSession.terminalSession, activeSession.externalEmulator)
-                                activeSession.terminalSession.emulator?.setCursorStyle()
-                            }
-                            tv.setTerminalInputListener(object : TerminalView.TerminalInputListener {
-                                override fun onTerminalInput(text: String) {
-                                    val targetPty = customSession ?: LocalTerminalManager.sessions.value.find { it.terminalSession == tv.currentSession } ?: activeSession
-                                    if (targetPty.isExited.value && (text.contains("\n") || text.contains("\r"))) {
-                                        if (customSession != null) {
-                                            onClose()
-                                        } else {
-                                            LocalTerminalManager.closeSession(targetPty.id)
-                                        }
-                                        return
-                                    }
-                                    targetPty.write(text)
-                                }
-                                override fun onTerminalInputCodePoint(prependEscape: Boolean, codePoint: Int) {
-                                    val targetPty = customSession ?: LocalTerminalManager.sessions.value.find { it.terminalSession == tv.currentSession } ?: activeSession
-                                    if (targetPty.isExited.value && (codePoint == '\n'.code || codePoint == '\r'.code)) {
-                                        if (customSession != null) {
-                                            onClose()
-                                        } else {
-                                            LocalTerminalManager.closeSession(targetPty.id)
-                                        }
-                                        return
-                                    }
-                                    targetPty.writeCodePoint(prependEscape, codePoint)
-                                }
-                            })
-                            tv.setTerminalSizeListener { cols, rows, widthPx, heightPx ->
-                                activeSession.updateSize(cols, rows, widthPx, heightPx)
-                            }
-                            currentTerminalView = tv
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
+            LocalTerminalViewHost(
+                activeSession = activeSession,
+                customSession = customSession,
+                backgroundColor = backgroundColor,
+                statusBarHeightPx = statusBarHeightPx,
+                terminalTextSizeState = terminalTextSizeState,
+                currentTerminalViewState = currentTerminalViewState,
+                ctrlStateHolder = ctrlStateHolder,
+                altStateHolder = altStateHolder,
+                savedCursorStyleState = savedCursorStyleState,
+                savedBufferSizeState = savedBufferSizeState,
+                density = density,
+                authPreferences = authPreferences,
+                coroutineScope = coroutineScope,
+                showKeyboardOnOpen = showKeyboardOnOpen,
+                onClose = onClose,
+                modifier = Modifier.weight(1f)
+            )
 
             // Visible status & one-tap recovery strip when a hosted PTY disconnects, drops input, or exits
-            val terminalNotice = hostStatus ?: if (isExited) "终端会话已结束" else null
-            if (terminalNotice != null) {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = terminalNotice,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (customSession == null) {
-                            Surface(
-                                onClick = {
-                                    val deadId = activeSession.id
-                                    LocalTerminalManager.createNewSession(context)
-                                    if (isExited || hostStatus != null) {
-                                        LocalTerminalManager.closeSession(deadId)
-                                    }
-                                },
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.14f)
-                            ) {
-                                Text(
-                                    text = "重建会话",
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            LocalTerminalRecoveryStrip(
+                hostStatus = hostStatus,
+                isExited = isExited,
+                customSession = customSession,
+                activeSession = activeSession,
+                context = context
+            )
 
             // EXTRA-KEYS TOOLBAR (Physical visual click feedback, auto-repeat for arrows, one-shot/lock modifiers)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 3.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                // ROW 1: ESC | / | - | HOME | ↑ | END | PGUP
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    ExtraKey(label = "ESC", modifier = Modifier.weight(1f)) {
-                        sendKeyToTerminal(KeyEvent.KEYCODE_ESCAPE, "\u001B")
-                    }
-                    ExtraKey(label = "/", enableRepeat = true, modifier = Modifier.weight(1f)) {
-                        sendKeyToTerminal(KeyEvent.KEYCODE_SLASH, "/")
-                    }
-                    ExtraKey(label = "-", enableRepeat = true, modifier = Modifier.weight(1f)) {
-                        sendKeyToTerminal(KeyEvent.KEYCODE_MINUS, "-")
-                    }
-                    ExtraKey(label = "HOME", modifier = Modifier.weight(1f)) {
-                        sendKeyToTerminal(KeyEvent.KEYCODE_MOVE_HOME, "\u0001")
-                    }
-                    ExtraKey(label = "↑", enableRepeat = true, modifier = Modifier.weight(1f)) {
-                        sendKeyToTerminal(KeyEvent.KEYCODE_DPAD_UP, "\u001B[A")
-                    }
-                    ExtraKey(label = "END", modifier = Modifier.weight(1f)) {
-                        sendKeyToTerminal(KeyEvent.KEYCODE_MOVE_END, "\u0005")
-                    }
-                    ExtraKey(label = "PGUP", enableRepeat = true, modifier = Modifier.weight(1f)) {
-                        sendKeyToTerminal(KeyEvent.KEYCODE_PAGE_UP, "\u001B[5~")
-                    }
-                }
-
-                // ROW 2: ↹ (TAB) | CTRL | ALT | ← | ↓ | → | PGDN
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    ExtraKey(label = "↹", enableRepeat = true, modifier = Modifier.weight(1f)) {
-                        sendKeyToTerminal(KeyEvent.KEYCODE_TAB, "\t")
-                    }
-                    ExtraKey(
-                        label = "CTRL",
-                        isActive = ctrlState != ModifierState.OFF,
-                        isLocked = ctrlState == ModifierState.LOCKED,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            ctrlState = if (ctrlState == ModifierState.OFF) ModifierState.ONE_SHOT else ModifierState.OFF
-                        },
-                        onLongClick = {
-                            ctrlState = if (ctrlState == ModifierState.LOCKED) ModifierState.OFF else ModifierState.LOCKED
-                        }
-                    )
-                    ExtraKey(
-                        label = "ALT",
-                        isActive = altState != ModifierState.OFF,
-                        isLocked = altState == ModifierState.LOCKED,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            altState = if (altState == ModifierState.OFF) ModifierState.ONE_SHOT else ModifierState.OFF
-                        },
-                        onLongClick = {
-                            altState = if (altState == ModifierState.LOCKED) ModifierState.OFF else ModifierState.LOCKED
-                        }
-                    )
-                    ExtraKey(label = "←", enableRepeat = true, modifier = Modifier.weight(1f)) {
-                        sendKeyToTerminal(KeyEvent.KEYCODE_DPAD_LEFT, "\u001B[D")
-                    }
-                    ExtraKey(label = "↓", enableRepeat = true, modifier = Modifier.weight(1f)) {
-                        sendKeyToTerminal(KeyEvent.KEYCODE_DPAD_DOWN, "\u001B[B")
-                    }
-                    ExtraKey(label = "→", enableRepeat = true, modifier = Modifier.weight(1f)) {
-                        sendKeyToTerminal(KeyEvent.KEYCODE_DPAD_RIGHT, "\u001B[C")
-                    }
-                    ExtraKey(label = "PGDN", enableRepeat = true, modifier = Modifier.weight(1f)) {
-                        sendKeyToTerminal(KeyEvent.KEYCODE_PAGE_DOWN, "\u001B[6~")
-                    }
-                }
-            }
+            LocalTerminalExtraKeysBar(
+                ctrlState = ctrlState,
+                altState = altState,
+                onCtrlStateChange = { ctrlState = it },
+                onAltStateChange = { altState = it },
+                onSendKey = sendKeyToTerminal
+            )
         }
 
         // FROSTED GLASS BLUR STATUS BAR OVERLAY (Only for full-screen standalone terminal dialog)
@@ -854,396 +391,32 @@ fun LocalTerminalContent(
 
         // DRAGGABLE FLOATING TAB PILL (Move anywhere on screen)
         if (showFloatingPill && customSession == null) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(top = 8.dp, end = 10.dp)
-                    .offset { IntOffset(dragOffsetX.roundToInt(), dragOffsetY.roundToInt()) }
-                    .pointerInput(Unit) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            dragOffsetX += dragAmount.x
-                            dragOffsetY += dragAmount.y
-                        }
-                    },
-                shape = RoundedCornerShape(20.dp),
-                color = ai.antigem.theme.AppColors.editorPanel.copy(alpha = 0.95f),
-                border = BorderStroke(1.dp, ai.antigem.theme.AppColors.editorText.copy(alpha = 0.22f)),
-                shadowElevation = 8.dp
-            ) {
-            Row(
-                modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Active Tab Name & Switcher Dropdown Anchor
-                Box {
-                    val activeTitle by activeSession.title.collectAsState()
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { isTabsMenuExpanded = true }
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (hostStatus == null) activeTitle else "$activeTitle · ${hostStatus.orEmpty()}",
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
-                        )
-                        Icon(
-                            imageVector = DsRoundedIcons.Down,
-                            contentDescription = stringResource(R.string.local_terminal_dialog_switch_tab),
-                            tint = ai.antigem.theme.AppColors.terminalFg,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    // Floating Sessions Dropdown Menu
-                    DsAnchoredPopup(
-                        expanded = isTabsMenuExpanded,
-                        onDismissRequest = { isTabsMenuExpanded = false },
-                        focusable = false,
-                        fitContent = true,
-                        maxMenuWidth = 260.dp
-                    ) {
-                        sessions.forEach { sess ->
-                            val isSelected = sess.id == activeSession.id
-                            val sessExited by sess.isExited.collectAsState()
-                            val sessTitle by sess.title.collectAsState()
-                            val sessExitCode by sess.exitCode.collectAsState()
-                            val sessDetail by sess.hostStatus.collectAsState()
-                            val sessTone = terminalSessionTone(sessExited, sessExitCode, sess.serviceOwned, terminalConnected, sessDetail != null)
-                            DsActionItem(
-                                text = { Text(sessTitle, fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal) },
-                                leadingIcon = {
-                                    Box(
-                                        Modifier.size(6.dp).clip(CircleShape)
-                                            .background(dsStatusContentColor(sessTone))
-                                    )
-                                },
-                                trailingIcon = {
-                                    DsIconButton(
-                                        icon = DsRoundedIcons.Close,
-                                        label = stringResource(R.string.floating_terminal_inspector_close_tab),
-                                        onClick = {
-                                            sessionToClose = sess
-                                            isTabsMenuExpanded = false
-                                        },
-                                        modifier = Modifier.size(32.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        iconSize = DsRoundedIcons.popoverSize
-                                    )
-                                },
-                                selected = isSelected,
-                                onClick = {
-                                    LocalTerminalManager.selectSession(sess.id)
-                                    isTabsMenuExpanded = false
-                                }
-                            )
-                        }
-                        DsHairlineDivider()
-
-                        val independent = LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }
-                        val policies = LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }
-                        val hasIndependent = independent.isNotEmpty() && policies.isNotEmpty()
-                        val hasTermux = LocalEnvironmentManager.isTermuxInstalled(context)
-                        val hasAndroidShell = AndroidHostRuntime.available()
-                        val legacy = if (!activeSession.isSsh && hasTermux &&
-                            android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
-                            LinuxTerminalRuntime.entries.filter { it.legacyInstalled(context) }
-                        } else emptyList()
-
-                        if (hasIndependent) {
-                            independent.forEach { distro ->
-                                DsActionItem(
-                                    text = { Text(distro.title) },
-                                    onClick = {
-                                        isTabsMenuExpanded = false
-                                        LocalTerminalManager.openDefaultLinuxTerminal(context, distro)
-                                    }
-                                )
-                            }
-                        } else if (hasTermux) {
-                            DsActionItem(
-                                text = { Text("Termux") },
-                                onClick = {
-                                    isTabsMenuExpanded = false
-                                    LocalTerminalManager.openTermuxTerminal(context)
-                                }
-                            )
-                        }
-
-                        val hasExtraOptions = hasIndependent || hasAndroidShell || (hasIndependent && hasTermux) || legacy.isNotEmpty()
-                        if (hasExtraOptions) {
-                            DsActionItem(
-                                text = { Text(if (showAdvancedTerminals) "收起其他环境与调试" else "其他环境与调试") },
-                                onClick = { showAdvancedTerminals = !showAdvancedTerminals }
-                            )
-                            if (showAdvancedTerminals) {
-                                if (hasIndependent && hasTermux) {
-                                    DsActionItem(
-                                        text = { Text("Termux") },
-                                        onClick = {
-                                            isTabsMenuExpanded = false
-                                            LocalTerminalManager.openTermuxTerminal(context)
-                                        }
-                                    )
-                                }
-                                if (hasAndroidShell) {
-                                    DsActionItem(
-                                        text = { Text("Android · Shell") },
-                                        onClick = {
-                                            isTabsMenuExpanded = false
-                                            LocalTerminalManager.openAndroidTerminal(context)
-                                        }
-                                    )
-                                }
-                                if (hasIndependent) independent.forEach { distro ->
-                                    policies.forEach { policy ->
-                                        val executorName = when (policy) {
-                                            LinuxExecPolicy.DEFAULT -> LinuxExecutor.CREST.title
-                                            LinuxExecPolicy.KERNEL_EXEC -> LinuxExecutor.PROOT.title
-                                            LinuxExecPolicy.BURROW -> LinuxExecutor.BURROW.title
-                                        }
-                                        DsActionItem(
-                                            text = { Text("${distro.title} · $executorName") },
-                                            onClick = {
-                                                isTabsMenuExpanded = false
-                                                LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, policy)
-                                            }
-                                        )
-                                        if (AndroidHostRuntime.rustAvailable(context)) {
-                                            DsActionItem(
-                                                text = { Text("${distro.title} · $executorName · 后台持久") },
-                                                onClick = {
-                                                    isTabsMenuExpanded = false
-                                                    LocalTerminalManager.openPersistentLinuxTerminal(context, distro, policy)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                                if (legacy.isNotEmpty()) {
-                                    legacy.forEach { distro ->
-                                        LinuxExecutor.entries.filter { LinuxTerminalRuntime.isLegacyExecutorAvailable(context, it) }.forEach { executor ->
-                                            DsActionItem(
-                                                text = { Text("${distro.title} · ${executor.title} (旧环境)") },
-                                                onClick = {
-                                                    isTabsMenuExpanded = false
-                                                    LocalTerminalManager.openLinuxTerminal(context, distro, executor)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        DsHairlineDivider()
-
-                        Surface(
-                            color = Color.Transparent,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .combinedClickable(
-                                    enabled = !isSyncingTmux,
-                                    onClick = {
-                                        LocalTerminalManager.createNewSession(context)
-                                        isTabsMenuExpanded = false
-                                    },
-                                    onLongClick = {
-                                        LocalTerminalManager.createNewSession(context, forceShell = "bash")
-                                        isTabsMenuExpanded = false
-                                    }
-                                )
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Add,
-                                    contentDescription = stringResource(R.string.browser_screen_new_tab),
-                                    tint = if (!isSyncingTmux) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                    modifier = Modifier.size(DsRoundedIcons.popoverSize)
-                                )
-                                Spacer(modifier = Modifier.width(AgclioDesign.spacing.sm))
-                                Column {
-                                    Text(
-                                        text = stringResource(R.string.floating_terminal_inspector_new_session),
-                                        color = if (!isSyncingTmux) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                        style = AgclioDesign.typography.rowTitle
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.local_terminal_dialog_long_press_to_force_bash_shell),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        style = AgclioDesign.typography.rowSubtitle
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (isSyncingTmux && AgclioDesign.reducedMotion) {
-                    Icon(DsRoundedIcons.Refresh, contentDescription = stringResource(R.string.agent_sheet_ui_refresh),
-                        tint = AppColors.terminalFg, modifier = Modifier.size(DsRoundedIcons.messageSize))
-                } else if (isSyncingTmux) {
-                    DsActivityIndicator(
-                        modifier = Modifier
-                            .padding(horizontal = 4.dp)
-                            .size(12.dp),
-                        color = AppColors.primary,
-                        strokeWidth = 1.5.dp
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(2.dp))
-
-                // Close / Hide Button
-                DsIconButton(
-                    icon = DsRoundedIcons.Close,
-                    label = stringResource(R.string.accounts_ui_close),
-                    onClick = onClose,
-                    modifier = Modifier.size(24.dp),
-                    tint = ai.antigem.theme.AppColors.terminalFg,
-                    iconSize = 14.dp
-                )
-            }
-        }
-        }
-
-
-        if (sessionToClose != null) {
-            val targetSession = sessionToClose!!
-            val sessTitle by targetSession.title.collectAsState()
-            ai.antigem.ui.designsystem.DsConfirmDialog(
-                title = stringResource(R.string.local_terminal_dialog_close_tab),
-                message = stringResource(R.string.local_terminal_dialog_are_you_sure_you_want_to_close, sessTitle.toString()),
-                confirmLabel = stringResource(R.string.floating_terminal_inspector_close_tab),
-                dismissLabel = stringResource(R.string.accounts_ui_cancel),
-                destructive = true,
-                onConfirm = {
-                    val idToClose = targetSession.id
-                    sessionToClose = null
-                    LocalTerminalManager.closeSession(idToClose)
-                },
-                onDismiss = { sessionToClose = null }
+            LocalTerminalFloatingTabPill(
+                sessions = sessions,
+                activeSession = activeSession,
+                hostStatus = hostStatus,
+                terminalConnected = terminalConnected,
+                isSyncingTmux = isSyncingTmux,
+                isTabsMenuExpanded = isTabsMenuExpanded,
+                onTabsMenuExpandedChange = { isTabsMenuExpanded = it },
+                showAdvancedTerminals = showAdvancedTerminals,
+                onShowAdvancedTerminalsChange = { showAdvancedTerminals = it },
+                dragOffsetXState = dragOffsetXState,
+                dragOffsetYState = dragOffsetYState,
+                onRequestCloseSession = { sessionToClose = it },
+                onClose = onClose,
+                modifier = Modifier.align(Alignment.TopEnd)
             )
         }
-    }
-}
 
-@Composable
-private fun ExtraKey(
-    label: String,
-    isActive: Boolean = false,
-    isLocked: Boolean = false,
-    modifier: Modifier = Modifier,
-    enableRepeat: Boolean = false,
-    onLongClick: (() -> Unit)? = null,
-    onClick: () -> Unit
-) {
-    val currentOnClick by rememberUpdatedState(onClick)
-    val currentOnLongClick by rememberUpdatedState(onLongClick)
-    val scope = rememberCoroutineScope()
-    var isPressed by remember { mutableStateOf(false) }
-
-    val keyModifier = if (enableRepeat) {
-        modifier.pointerInput(Unit) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                down.consume()
-                isPressed = true
-                currentOnClick()
-
-                val repeatJob = scope.launch {
-                    delay(350)
-                    while (true) {
-                        currentOnClick()
-                        delay(55)
-                    }
-                }
-
-                try {
-                    waitForUpOrCancellation()
-                } finally {
-                    repeatJob.cancel()
-                    isPressed = false
-                }
+        LocalTerminalCloseSessionDialog(
+            sessionToClose = sessionToClose,
+            onDismiss = { sessionToClose = null },
+            onConfirmClose = { targetSession ->
+                val idToClose = targetSession.id
+                sessionToClose = null
+                LocalTerminalManager.closeSession(idToClose)
             }
-        }
-    } else {
-        modifier.pointerInput(Unit) {
-            detectTapGestures(
-                onPress = {
-                    isPressed = true
-                    tryAwaitRelease()
-                    isPressed = false
-                },
-                onTap = {
-                    currentOnClick()
-                },
-                onLongPress = {
-                    currentOnLongClick?.invoke()
-                }
-            )
-        }
-    }
-
-    val backgroundColor = when {
-        isPressed -> ai.antigem.theme.AppColors.editorLine
-        isLocked -> AppColors.primary.copy(alpha = 0.5f)
-        isActive -> AppColors.primary.copy(alpha = 0.25f)
-        else -> Color.Transparent
-    }
-
-    val textColor = when {
-        isPressed -> Color.White
-        isLocked -> Color.White
-        isActive -> AppColors.primary
-        else -> ai.antigem.theme.AppColors.editorText
-    }
-
-    val border = when {
-        isLocked -> BorderStroke(1.dp, AppColors.primary)
-        isActive -> BorderStroke(0.5.dp, AppColors.primary.copy(alpha = 0.5f))
-        else -> null
-    }
-
-    Surface(
-        modifier = keyModifier
-            .height(34.dp)
-            .clip(RoundedCornerShape(5.dp)),
-        color = backgroundColor,
-        border = border,
-        shape = RoundedCornerShape(5.dp)
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = label,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = if (isActive || isLocked || isPressed) FontWeight.Bold else FontWeight.SemiBold,
-                    color = textColor
-                )
-                if (isLocked) {
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(4.dp)
-                            .background(Color.White, CircleShape)
-                    )
-                }
-            }
-        }
+        )
     }
 }
