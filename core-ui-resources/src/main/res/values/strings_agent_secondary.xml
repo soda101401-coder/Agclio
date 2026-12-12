@@ -27,7 +27,7 @@
     <string name="agent_secondary_dsh_stopped">Installed · stopped</string>
     <string name="agent_secondary_not_installed">Not installed</string>
     <string name="agent_secondary_dsh_fast_boot">Fast startup</string>
-    <string name="agent_secondary_dsh_fast_boot_detail">On by default. Skips the built-in browser UI; restart the local engine to apply.</string>
+    <string name="agent_secondary_dsh_fast_boot_detail">On by default. Skips only the built-in DSH browser UI for faster startup and lower memory; does not affect model capabilities, HTML generation, or Agclio preview. Restart the local engine to apply.</string>
     <string name="agent_secondary_dsh_modules">Built-in tools</string>
     <string name="agent_secondary_dsh_modules_all">All optional modules enabled</string>
     <string name="agent_secondary_dsh_modules_disabled">%1$d optional modules disabled</string>

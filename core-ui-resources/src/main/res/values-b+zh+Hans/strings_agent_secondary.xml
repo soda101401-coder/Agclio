@@ -27,7 +27,7 @@
     <string name="agent_secondary_dsh_stopped">已安装 · 未运行</string>
     <string name="agent_secondary_not_installed">未安装</string>
     <string name="agent_secondary_dsh_fast_boot">加速启动</string>
-    <string name="agent_secondary_dsh_fast_boot_detail">默认开启，跳过自带网页界面；重启本地引擎后生效。</string>
+    <string name="agent_secondary_dsh_fast_boot_detail">默认开启，仅跳过 DSH 自带浏览器网页界面以提速省内存，不影响模型能力、HTML 生成与 Agclio 内预览；重启本地引擎后生效。</string>
     <string name="agent_secondary_dsh_modules">内置工具</string>
     <string name="agent_secondary_dsh_modules_all">可选模块全部启用</string>
     <string name="agent_secondary_dsh_modules_disabled">已关闭 %1$d 个可选模块</string>
