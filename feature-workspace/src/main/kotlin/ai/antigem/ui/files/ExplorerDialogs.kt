@@ -706,12 +706,15 @@ internal fun ViewOptionsContent(
     pickingFolder: Boolean,
     onChange: ((ExplorerSettings) -> ExplorerSettings) -> Unit,
     onForgetChoices: () -> Unit,
-    rememberedCount: Int
+    rememberedCount: Int,
+    showTitle: Boolean = true
 ) {
     Column(Modifier.widthIn(min = 220.dp), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
-        Text(stringResource(R.string.explorer_dialogs_sort_view),
-            style = AgclioDesign.typography.rowTitle,
-            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm))
+        if (showTitle) {
+            Text(stringResource(R.string.explorer_dialogs_sort_view),
+                style = AgclioDesign.typography.rowTitle,
+                modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm))
+        }
         Text(stringResource(R.string.explorer_dialogs_sort_by),
             style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md))

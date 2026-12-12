@@ -8,7 +8,10 @@ import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.DsModalDialog
 import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsMaterialSource
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -186,6 +189,12 @@ private fun FileExplorerBody(
         }
     }
 
+    LaunchedEffect(isVisible, state.loaded, state.side) {
+        if (isVisible && state.loaded && state.roots.isEmpty()) {
+            state.roots = state.src().roots().second
+        }
+    }
+
     // "Show in Files" and similar requests from elsewhere in the app
     val navRequest by ExplorerNav.request.collectAsState()
     LaunchedEffect(navRequest) {
@@ -307,17 +316,14 @@ private fun FileExplorerBody(
                     if (inDialog) {
                         ai.antigem.ui.components.AppNotificationSnackbarHost(state = state.snackbar)
                     }
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.CenterEnd
+                    val reducedMotion = AgclioDesign.reducedMotion
+                    AnimatedVisibility(
+                        visible = state.showFloatingBottomDock,
+                        enter = AppMotion.Transitions.selectionBarEnter(reducedMotion),
+                        exit = AppMotion.Transitions.selectionBarExit(reducedMotion),
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
                     ) {
-                        FileExplorerFab(state = state)
-                    }
-                    if (state.showFloatingBottomDock) {
-                        FileExplorerFloatingBottomDock(
-                            state = state,
-                            modifier = Modifier.align(Alignment.CenterHorizontally)
-                        )
+                        FileExplorerFloatingBottomDock(state = state)
                     }
                     FileExplorerBottomBar(
                         state = state,

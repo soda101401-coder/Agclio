@@ -15,6 +15,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.fillMaxSize
@@ -239,6 +240,10 @@ fun DsTopBar(
     scrolled: Boolean,
     modifier: Modifier = Modifier,
     titleLeading: (@Composable () -> Unit)? = null,
+    titleTrailing: (@Composable () -> Unit)? = null,
+    onTitleClick: (() -> Unit)? = null,
+    titleClickDescription: String? = null,
+    titleHorizontalPadding: Dp = 56.dp,
     containerColor: Color = dsGroupedCanvasColor(),
     applyEdgeMaterial: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {}
@@ -252,6 +257,10 @@ fun DsTopBar(
         scrolled = scrolled,
         actions = actions,
         titleLeading = titleLeading,
+        titleTrailing = titleTrailing,
+        onTitleClick = onTitleClick,
+        titleClickDescription = titleClickDescription,
+        titleHorizontalPadding = titleHorizontalPadding,
         containerColor = containerColor,
         applyEdgeMaterial = applyEdgeMaterial
     )
@@ -267,6 +276,10 @@ private fun DsTopBarLayout(
     scrolled: Boolean,
     actions: @Composable RowScope.() -> Unit,
     titleLeading: (@Composable () -> Unit)? = null,
+    titleTrailing: (@Composable () -> Unit)? = null,
+    onTitleClick: (() -> Unit)? = null,
+    titleClickDescription: String? = null,
+    titleHorizontalPadding: Dp = 56.dp,
     containerColor: Color = dsGroupedCanvasColor(),
     applyEdgeMaterial: Boolean = true
 ) {
@@ -290,29 +303,70 @@ private fun DsTopBarLayout(
                 .defaultMinSize(minHeight = AgclioDesign.sizes.listRow)
                 .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)
         ) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = 56.dp)
-                    .semantics { heading() },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
-            ) {
-                titleLeading?.invoke()
-                AnimatedContent(
-                    targetState = title,
-                    transitionSpec = { AppMotion.Transitions.pageSwitch(reduced) },
-                    label = "top_bar_title"
-                ) { currentTitle ->
-                    Text(
-                        text = currentTitle,
-                        style = AgclioDesign.typography.pageTitle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
+            val titleBody: @Composable (Modifier) -> Unit = { rowMod ->
+                Row(
+                    modifier = rowMod,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
+                ) {
+                    titleLeading?.invoke()
+                    AnimatedContent(
+                        targetState = title,
+                        transitionSpec = { AppMotion.Transitions.pageSwitch(reduced) },
+                        modifier = Modifier.weight(1f, fill = false),
+                        label = "top_bar_title"
+                    ) { currentTitle ->
+                        Text(
+                            text = currentTitle,
+                            style = AgclioDesign.typography.pageTitle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    titleTrailing?.invoke()
+                }
+            }
+            if (onTitleClick != null) {
+                val titleInteraction = remember { MutableInteractionSource() }
+                DsTopBarCapsuleSurface(
+                    color = buttonFill,
+                    border = buttonBorder,
+                    backdropBase = dsGroupedCardColor(),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = titleHorizontalPadding)
+                        .animateContentSize(AppMotion.Springs.snappy(reduced))
+                        .pressScaleFeedback(titleInteraction)
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = titleInteraction,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClick = onTitleClick
+                        )
+                        .semantics {
+                            heading()
+                            titleClickDescription?.let { contentDescription = it }
+                        }
+                ) {
+                    titleBody(
+                        Modifier.padding(
+                            start = AgclioDesign.spacing.md,
+                            end = if (titleTrailing != null) AgclioDesign.spacing.sm else AgclioDesign.spacing.md,
+                            top = AgclioDesign.spacing.xs,
+                            bottom = AgclioDesign.spacing.xs
+                        )
                     )
                 }
+            } else {
+                titleBody(
+                    Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = titleHorizontalPadding)
+                        .semantics { heading() }
+                )
             }
             IconButton(
                 onClick = onNavigateBack,

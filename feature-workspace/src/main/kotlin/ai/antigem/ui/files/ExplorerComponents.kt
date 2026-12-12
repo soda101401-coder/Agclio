@@ -343,7 +343,8 @@ internal fun BreadcrumbBar(
     crumbs: List<Crumb>,
     onPlaces: () -> Unit,
     onCrumb: (Crumb) -> Unit,
-    onCopyPath: () -> Unit
+    onCopyPath: () -> Unit,
+    showPlacesButton: Boolean = true
 ) {
     val scroll = rememberScrollState()
     LaunchedEffect(crumbs) { scroll.animateScrollTo(scroll.maxValue) }
@@ -353,17 +354,19 @@ internal fun BreadcrumbBar(
             .padding(start = AgclioDesign.spacing.screenHorizontal, end = AgclioDesign.spacing.screenHorizontal, bottom = AgclioDesign.spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(AgclioDesign.sizes.topBarCircleButton)
-                .clip(CircleShape)
-                .background(dsSoftSelectedFill())
-                .clickable(onClick = onPlaces),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(DsRoundedIcons.SdCard, contentDescription = stringResource(R.string.explorer_components_places), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(AgclioDesign.iconSizes.sm))
+        if (showPlacesButton) {
+            Box(
+                modifier = Modifier
+                    .size(AgclioDesign.sizes.topBarCircleButton)
+                    .clip(CircleShape)
+                    .background(dsSoftSelectedFill())
+                    .clickable(onClick = onPlaces),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(DsRoundedIcons.SdCard, contentDescription = stringResource(R.string.explorer_components_places), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(AgclioDesign.iconSizes.sm))
+            }
+            Spacer(Modifier.width(AgclioDesign.spacing.sm))
         }
-        Spacer(Modifier.width(AgclioDesign.spacing.sm))
         Box(Modifier.weight(1f)) {
             Row(
                 Modifier
