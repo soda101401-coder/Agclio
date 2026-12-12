@@ -7,6 +7,7 @@ import ai.antigem.data.files.AttachedFiles
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.HubMediaResolver
 import ai.antigem.theme.GeminiTheme
+import ai.antigem.theme.applyAgclioWindowEdgeToEdge
 import ai.antigem.theme.isSystemInDarkThemeRobust
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsActionGroup
@@ -36,6 +37,7 @@ import android.os.storage.StorageManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -101,7 +103,17 @@ class ManageSpaceActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
+        applyAgclioWindowEdgeToEdge(window)
 
         setContent {
             val initialThemeMode = remember { authPreferences.getThemeModeSync() }
@@ -113,7 +125,7 @@ class ManageSpaceActivity : ComponentActivity() {
                 else -> isSystemDark
             }
 
-            GeminiTheme(darkTheme = useDarkTheme) {
+            GeminiTheme(darkTheme = useDarkTheme, groupedSystemBars = true) {
                 ai.antigem.ui.components.AppNotificationHost {
                     ManageSpaceScreen(
                         onBack = { finish() },
@@ -243,7 +255,7 @@ internal fun ManageSpaceScreen(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(scroll)
-                .navigationBarsPadding()
+                .then(if (!showHeader) Modifier.navigationBarsPadding() else Modifier)
                 .then(if (applyPageGutter) Modifier.padding(SettingsDesign.PageGutter) else Modifier),
             verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
         ) {

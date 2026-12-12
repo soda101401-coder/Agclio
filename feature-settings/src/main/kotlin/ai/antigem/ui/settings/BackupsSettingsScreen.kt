@@ -61,7 +61,7 @@ data class ScriptExecutionInfo(
 @Composable
 internal fun BackupsSettingsScreen(
     cardBg: Color,
-    cardBorder: BorderStroke
+    cardBorder: BorderStroke?
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

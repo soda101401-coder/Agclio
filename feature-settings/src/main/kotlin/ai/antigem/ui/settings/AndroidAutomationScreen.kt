@@ -50,7 +50,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbConnect: () -> Unit) {
+fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke?, onOpenAdbConnect: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { AdbConnectManager.init(context); AdbConnectManager.refresh() }

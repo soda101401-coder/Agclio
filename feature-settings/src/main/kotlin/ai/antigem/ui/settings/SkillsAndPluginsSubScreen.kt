@@ -86,7 +86,7 @@ fun SkillsAndPluginsSubScreen(
     errorMessage: String?,
     onClearStatus: () -> Unit,
     cardBg: Color,
-    cardBorder: BorderStroke,
+    cardBorder: BorderStroke?,
     localImportsAvailable: Boolean = true
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0: Skills, 1: Installed Plugins, 2: Google Marketplace

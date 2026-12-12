@@ -11,8 +11,6 @@ import ai.antigem.data.local.LocalPtySession
 import ai.antigem.ui.components.LocalTerminalContent
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.rememberSettingsOperation
@@ -219,10 +217,10 @@ private fun OpenCodeAttachedTerminal(session: LocalPtySession, onDetach: () -> U
         val title by session.title.collectAsState()
         val exited by session.isExited.collectAsState()
         val exitCode by session.exitCode.collectAsState()
-        // ui-native: full-screen PTY terminal modal window
-        Dialog(onDismissRequest = onDetach, properties = DialogProperties(
-            usePlatformDefaultWidth = false, decorFitsSystemWindows = false
-        )) {
+        DsFullScreenDialog(
+            onDismissRequest = onDetach,
+            systemBarSurfaceColor = AppColors.editorBg
+        ) {
             Column(Modifier.fillMaxSize().background(AppColors.terminalBg)) {
                 Column(Modifier.fillMaxWidth().background(AppColors.editorBg)
                     .statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {

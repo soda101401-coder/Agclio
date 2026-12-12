@@ -257,10 +257,12 @@ fun SettingsDialog(
     val canvasBg = dsGroupedCanvasColor()
     val cardBg = dsGroupedCardColor()
     val isDark = isAppInDarkTheme()
-    val cardBorder = BorderStroke(
-        width = AgclioDesign.borders.hairline,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.22f)
-    )
+    val cardBorder = if (isDark) {
+        BorderStroke(
+            width = AgclioDesign.borders.hairline,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        )
+    } else null
 
     // every list in settings bounces at its ends like iOS instead of Android's stretch
     ai.antigem.ui.components.ProvideBouncyOverscroll {

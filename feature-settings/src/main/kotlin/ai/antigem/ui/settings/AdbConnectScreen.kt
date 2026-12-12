@@ -50,17 +50,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import ai.antigem.ui.designsystem.DsModalDialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 import ai.antigem.ui.designsystem.DsActionPair
 
@@ -555,24 +550,11 @@ internal fun FeatureGuideDialog(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    DsModalDialog(
+    val background = dsGroupedCanvasColor()
+    DsFullScreenDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        systemBarSurfaceColor = background
     ) {
-        val view = LocalView.current
-        val window = (view.parent as? DialogWindowProvider)?.window
-        val background = dsGroupedCanvasColor()
-        if (window != null) {
-            SideEffect {
-                window.statusBarColor = android.graphics.Color.TRANSPARENT
-                window.navigationBarColor = android.graphics.Color.TRANSPARENT
-                WindowCompat.getInsetsController(window, view).apply {
-                    val useDarkIcons = background.luminance() > 0.179f
-                    isAppearanceLightStatusBars = useDarkIcons
-                    isAppearanceLightNavigationBars = useDarkIcons
-                }
-            }
-        }
         val scrollState = rememberScrollState()
         DsPageFrame(
             containerColor = background,
@@ -590,7 +572,7 @@ internal fun FeatureGuideDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .bouncyVerticalScroll(scrollState).navigationBarsPadding()
+                    .bouncyVerticalScroll(scrollState)
                     .padding(SettingsDesign.PageGutter),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
                 content = content

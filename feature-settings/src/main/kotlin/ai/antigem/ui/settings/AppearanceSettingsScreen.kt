@@ -128,7 +128,7 @@ import ai.antigem.ui.designsystem.DsJoinedActionPair
 internal fun AppearanceSettingsScreen(
     authPrefs: AuthPreferences,
     cardBg: Color,
-    cardBorder: BorderStroke
+    cardBorder: BorderStroke?
 ) {
     val chatFontScale by authPrefs.chatFontScale.collectAsStateWithLifecycle(initialValue = 1.0f)
     val themeMode by authPrefs.themeMode.collectAsStateWithLifecycle(initialValue = authPrefs.getThemeModeSync())
@@ -156,7 +156,7 @@ private fun AppearanceSubScreen(
     onSetThemeMode: (String) -> Unit,
     chatFontScale: Float,
     cardBg: Color,
-    cardBorder: BorderStroke,
+    cardBorder: BorderStroke?,
     onSetChatFontScale: (Float) -> Unit
 ) {
     val navCtx = LocalContext.current

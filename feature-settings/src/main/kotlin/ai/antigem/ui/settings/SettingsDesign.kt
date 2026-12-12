@@ -36,6 +36,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsKeyValueCard
@@ -92,14 +93,11 @@ import androidx.compose.ui.platform.LocalContext
 import ai.antigem.data.local.LocalCliJobs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -109,9 +107,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
 
 object SettingsDesign {
     val PageGutter: Dp @Composable get() = AgclioDesign.spacing.lg
@@ -214,25 +209,11 @@ internal fun SettingsSubPage(
     actions: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    // ui-native: full-screen settings page modal host
-    Dialog(
+    val background = dsGroupedCanvasColor()
+    DsFullScreenDialog(
         onDismissRequest = onBack,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        systemBarSurfaceColor = background
     ) {
-        val view = LocalView.current
-        val window = (view.parent as? DialogWindowProvider)?.window
-        val background = dsGroupedCanvasColor()
-        if (window != null) {
-            SideEffect {
-                window.statusBarColor = android.graphics.Color.TRANSPARENT
-                window.navigationBarColor = android.graphics.Color.TRANSPARENT
-                WindowCompat.getInsetsController(window, view).apply {
-                    val useDarkIcons = background.luminance() > 0.179f
-                    isAppearanceLightStatusBars = useDarkIcons
-                    isAppearanceLightNavigationBars = useDarkIcons
-                }
-            }
-        }
         val scrollState = rememberScrollState()
         DsPageFrame(
             containerColor = background,
@@ -254,7 +235,6 @@ internal fun SettingsSubPage(
         ) {
             Column(
                 Modifier.fillMaxWidth()
-                    .imePadding()
                     .then(if (scrollContent) Modifier.bouncyVerticalScroll(scrollState) else Modifier.fillMaxSize())
                     .padding(top = LocalPageHeaderHeight.current)
                     .padding(SettingsDesign.PageGutter),
@@ -423,11 +403,15 @@ internal fun <T> SettingsRadioGroup(
 @Composable
 internal fun SettingsContentCard(
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
+    containerColor: Color = dsGroupedCardColor(),
+    content: @Composable ColumnScope.() -> Unit
 ) {
-    DsGroupedCard(modifier = modifier) {
-        Column(Modifier.padding(SettingsDesign.PageGutter)) { content() }
-    }
+    DsGroupedCard(
+        modifier = modifier,
+        containerColor = containerColor,
+        contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding),
+        content = content
+    )
 }
 
 /** Flat surface for a settings group whose content owns its padding and layout. */

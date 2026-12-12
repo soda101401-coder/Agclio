@@ -98,7 +98,7 @@ internal fun CommandsSettingsScreen(
     authPrefs: AuthPreferences,
     securityManager: ai.antigem.data.agent.agy.AgySecuritySettingsManager,
     cardBg: Color,
-    cardBorder: BorderStroke
+    cardBorder: BorderStroke?
 ) {
     val defaultApprovalScope by authPrefs.defaultApprovalScope.collectAsState(initial = "PERMISSION_SCOPE_ONCE")
 
@@ -267,7 +267,7 @@ private fun CommandsSubScreen(
     projectsList: List<ai.antigem.data.remote.AgyHubClient.ProjectItem>,
     isProjectsLoading: Boolean,
     cardBg: Color,
-    cardBorder: BorderStroke,
+    cardBorder: BorderStroke?,
     onSetGlobalArtifactReviewMode: (String) -> Unit,
     onSetGlobalSecurityPreset: (presetId: String) -> Unit,
     onSetGlobalCustomTerminalPolicy: (String) -> Unit,

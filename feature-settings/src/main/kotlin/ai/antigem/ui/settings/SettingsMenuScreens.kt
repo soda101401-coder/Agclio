@@ -142,7 +142,7 @@ internal fun ServersSettingsRoute(
     authPrefs: AuthPreferences,
     agyBackend: ai.antigem.data.agent.agy.AgyChatBackend,
     cardBg: Color,
-    cardBorder: BorderStroke,
+    cardBorder: BorderStroke?,
     onOpenLocalTerminal: () -> Unit = {},
     backRequest: Int = 0,
     onNavigateBack: () -> Unit = {}

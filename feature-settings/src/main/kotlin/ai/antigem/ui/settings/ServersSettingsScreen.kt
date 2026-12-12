@@ -64,7 +64,7 @@ internal fun ServersSubScreen(
     isServerOnline: Boolean,
     isBridgeOnline: Boolean = false,
     cardBg: Color,
-    cardBorder: BorderStroke,
+    cardBorder: BorderStroke?,
     onSaveServerUrls: suspend (String, String) -> Unit,
     onOpenLocalTerminal: () -> Unit = {},
     backRequest: Int = 0,

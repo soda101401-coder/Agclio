@@ -140,7 +140,7 @@ internal fun McpSettingsScreen(
 internal fun SkillsAndPluginsSettingsScreen(
     pluginsManager: ai.antigem.data.agent.agy.AgyPluginsManager,
     cardBg: Color,
-    cardBorder: BorderStroke
+    cardBorder: BorderStroke?
 ) {
     if (usesNativeAgySettings()) {
         AgyNativeExtensionsScreen()
