@@ -86,6 +86,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -685,11 +686,13 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         chatCount == 2 -> 1
         else -> 0
     }
-    val bottomCorner by animateDpAsState(
-        targetValue = if (isOpenGroup) 0.dp else AgclioDesign.radii.cardGroup,
+    val cardCorner = AgclioDesign.radii.cardGroup
+    val animatedBottomCorner by animateDpAsState(
+        targetValue = if (isOpenGroup) 0.dp else cardCorner,
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "ws_card_bottom_corner",
     )
+    val bottomCorner = boundedWorkspaceCardCorner(animatedBottomCorner, cardCorner)
     val firstRimHeight by animateDpAsState(
         targetValue = if (!isOpenGroup && rimCount >= 1) 6.dp else 0.dp,
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
@@ -913,3 +916,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
     }
     }
 }
+
+// Underdamped springs can overshoot both endpoints; Compose rejects negative radii.
+internal fun boundedWorkspaceCardCorner(radius: Dp, maximum: Dp): Dp =
+    radius.coerceIn(0.dp, maximum)
