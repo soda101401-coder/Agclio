@@ -25,7 +25,6 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -159,14 +158,13 @@ internal fun ChatTimeline(
     state: ChatTimelineUiState,
     callbacks: ChatTimelineCallbacks,
     bottomOverlayPadding: androidx.compose.ui.unit.Dp = 0.dp,
-    topOverlayPadding: androidx.compose.ui.unit.Dp = 0.dp
+    topOverlayPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    onPullUpNewChat: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val fileLinkHandler = LocalFileLinkHandler.current
     val scope = rememberCoroutineScope()
     val renderExecutionRecord = executionRecordRenderer(viewModel, state, callbacks)
-
-
     val chatFontScale by viewModel.chatFontScale.collectAsState(initial = 1.0f)
 
     val currentConv = state.currentConv
@@ -208,6 +206,7 @@ internal fun ChatTimeline(
         else viewModel.rejectTerminalTool(toolCall, messageId)
     }
 
+                val pullUpState = rememberChatPullUpNewChatState(onTrigger = onPullUpNewChat)
                 Box(
                     modifier = modifier
                 ) {
@@ -230,7 +229,7 @@ internal fun ChatTimeline(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .verticalScroll(emptyScrollState)
+                                    .then(pullUpState.emptyScrollModifier(emptyScrollState))
                                     .heightIn(min = minHeight)
                                     .padding(horizontal = 24.dp, vertical = 24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -325,7 +324,7 @@ internal fun ChatTimeline(
                         ) {
                                 // iOS-style vertical bounce at the top and bottom (also for a short chat that cannot scroll);
                                 // only this list: code blocks and other sideways scrollers keep Android's own edge effect
-                                val chatBounce = ai.antigem.ui.components.rememberBouncyLazyScroll(listState)
+                                val chatBounce = pullUpState.rememberChatBounce(listState)
                                 LazyColumn(
                                     state = listState,
                                     modifier = Modifier.fillMaxSize().then(chatBounce.modifier),
@@ -726,6 +725,7 @@ internal fun ChatTimeline(
                         bottomOverlayPadding = bottomOverlayPadding,
                         topOverlayPadding = topOverlayPadding
                     )
+                    ChatPullUpNewChatOverlay(state = pullUpState, bottomOverlayPadding = bottomOverlayPadding)
                 }
 
     AgyTimelineConnectionBanners(
@@ -994,4 +994,3 @@ private fun AgyTimelineConnectionBanners(
         )
     }
 }
-

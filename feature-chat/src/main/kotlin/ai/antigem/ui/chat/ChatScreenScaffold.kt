@@ -216,7 +216,12 @@ internal fun ChatScreenScaffold(
                             state = timelineUiState,
                             callbacks = timelineCallbacks,
                             bottomOverlayPadding = overlayPadding,
-                            topOverlayPadding = if (hasPaseoError) 0.dp else paddingValues.calculateTopPadding()
+                            topOverlayPadding = if (hasPaseoError) 0.dp else paddingValues.calculateTopPadding(),
+                            onPullUpNewChat = {
+                                saveCurrentScroll()
+                                conversationBackStack.clear()
+                                viewModel.startNewChat()
+                            }
                         )
                         Box(
                             modifier = Modifier
