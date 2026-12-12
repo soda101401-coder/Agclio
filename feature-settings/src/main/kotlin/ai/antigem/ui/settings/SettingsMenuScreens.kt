@@ -72,6 +72,9 @@ import ai.antigem.domain.model.ModelQuota
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.*
 import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -458,10 +461,13 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
     val adb by ai.antigem.data.adb.AdbConnectManager.state.collectAsState()
     val connected = adb.connectedDevice
     var automationAllowed by remember { mutableStateOf(ai.antigem.data.automation.AndroidAutomation.isServiceRunning()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            automationAllowed = ai.antigem.data.automation.AndroidAutomation.isServiceRunning()
-            delay(1000)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                automationAllowed = ai.antigem.data.automation.AndroidAutomation.isServiceRunning()
+                delay(1000)
+            }
         }
     }
     val c = ai.antigem.theme.AppColors

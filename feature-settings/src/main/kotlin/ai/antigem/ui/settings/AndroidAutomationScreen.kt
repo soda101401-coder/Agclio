@@ -39,6 +39,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -57,12 +60,15 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
     var running by remember { mutableStateOf(AndroidAutomation.isServiceRunning()) }
     var enabledInSettings by remember { mutableStateOf(AndroidAutomation.isServiceEnabledInSettings(context)) }
     var shizuku by remember { mutableStateOf(ShizukuAutomation.status()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            running = AndroidAutomation.isServiceRunning()
-            enabledInSettings = AndroidAutomation.isServiceEnabledInSettings(context)
-            shizuku = ShizukuAutomation.status()
-            delay(1000)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                running = AndroidAutomation.isServiceRunning()
+                enabledInSettings = AndroidAutomation.isServiceEnabledInSettings(context)
+                shizuku = ShizukuAutomation.status()
+                delay(1000)
+            }
         }
     }
     var enablingViaAdb by remember { mutableStateOf(false) }
