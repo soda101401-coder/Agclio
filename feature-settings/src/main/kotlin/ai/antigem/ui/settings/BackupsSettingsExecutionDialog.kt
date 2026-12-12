@@ -12,7 +12,7 @@ import ai.antigem.theme.*
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsLogPanel
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -29,7 +29,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -151,13 +150,9 @@ private fun ExecutionStatusDialog(
     canStop: Boolean = true,
 ) {
     var logsExpanded by remember { mutableStateOf(false) }
-    DsContentDialog(
+    DsBottomSheet(
         onDismiss = { if (!isRunning) onDismiss() },
-        properties = DialogProperties(
-            dismissOnBackPress = !isRunning,
-            dismissOnClickOutside = !isRunning
-        ),
-        modifier = Modifier.fillMaxWidth()
+        skipPartiallyExpanded = true
     ) {
             Column(
                 modifier = Modifier.padding(AgclioDesign.spacing.lg),

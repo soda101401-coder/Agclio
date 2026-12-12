@@ -4,7 +4,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
-import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,11 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -153,6 +151,7 @@ fun repoSetupPrompt(source: String, agent: AgentKind, kind: RepoSetupKind): Stri
  * request to paste into an AI agent, which reads the README and sets it up. Nothing opens by itself: the user copies
  * it into the chat they want. [agent]: the agent whose settings page this came from (picked first).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -163,9 +162,8 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
     val accent = MaterialTheme.colorScheme.primary
     LaunchedEffect(prompt) { copied = false }
 
-    DsContentDialog(onDismiss = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.9f)) {
-            Column(Modifier.padding(AgclioDesign.spacing.lg)) {
+    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
+            Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(AgclioDesign.spacing.lg)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(DsRoundedIcons.Agent, null, tint = accent, modifier = Modifier.size(AgclioDesign.iconSizes.md))
                     Spacer(Modifier.width(AgclioDesign.spacing.sm))
@@ -233,11 +231,11 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                 }
 
                 Spacer(Modifier.height(AgclioDesign.spacing.md))
-                DsActionPair(
-                    secondaryLabel = stringResource(R.string.accounts_ui_close),
-                    primaryLabel = if (copied) stringResource(R.string.code_block_copied) else stringResource(R.string.setup_with_ai_dialog_copy_prompt),
-                    onSecondary = onDismiss,
-                    onPrimary = { copyText(context, prompt); copied = true }
+                DsButton(
+                    text = if (copied) stringResource(R.string.code_block_copied) else stringResource(R.string.setup_with_ai_dialog_copy_prompt),
+                    onClick = { copyText(context, prompt); copied = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = DsButtonKind.PRIMARY
                 )
             }
     }

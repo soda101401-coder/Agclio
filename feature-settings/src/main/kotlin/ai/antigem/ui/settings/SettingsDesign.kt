@@ -492,7 +492,6 @@ internal fun SettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = SettingsDesign.PageGutter)
                 .padding(bottom = SettingsDesign.PageGutter),

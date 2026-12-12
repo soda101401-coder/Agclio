@@ -5,7 +5,7 @@ import ai.antigem.ui.components.openExternalWebLink
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -42,7 +42,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.updater.AppUpdateInfo
 import ai.antigem.data.updater.AppUpdateManager
 import ai.antigem.data.updater.DownloadState
@@ -53,6 +52,7 @@ import java.util.Locale
 
 internal const val AGCLIO_PROJECT_URL = "https://github.com/soda101401-coder/Agclio"
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppUpdateDialog(
     updateInfo: AppUpdateInfo,
@@ -74,17 +74,13 @@ fun AppUpdateDialog(
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
     val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
 
-    ai.antigem.ui.designsystem.DsContentDialog(
+    DsBottomSheet(
         onDismiss = {
             if (!updateInfo.isCritical && downloadState !is DownloadState.Downloading) {
                 onDismiss()
             }
         },
-        properties = DialogProperties(
-            dismissOnBackPress = !updateInfo.isCritical && downloadState !is DownloadState.Downloading,
-            dismissOnClickOutside = !updateInfo.isCritical && downloadState !is DownloadState.Downloading
-        ),
-        modifier = Modifier.padding(horizontal = 4.dp)
+        skipPartiallyExpanded = true
     ) {
             Column(
                 modifier = Modifier
@@ -349,22 +345,13 @@ fun AppUpdateDialog(
                     )
                     Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 }
-                if (!updateInfo.isCritical && !downloading) {
-                    DsActionPair(
-                        secondaryLabel = stringResource(R.string.bridge_ui_later),
-                        primaryLabel = updateLabel,
-                        onSecondary = onDismiss,
-                        onPrimary = runUpdate
-                    )
-                } else {
-                    DsButton(
-                        text = updateLabel,
-                        onClick = runUpdate,
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !downloading,
-                        loading = downloading
-                    )
-                }
+                DsButton(
+                    text = updateLabel,
+                    onClick = runUpdate,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !downloading,
+                    loading = downloading
+                )
             }
     }
 }

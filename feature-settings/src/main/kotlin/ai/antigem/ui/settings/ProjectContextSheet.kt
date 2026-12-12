@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,7 +60,7 @@ private data class ProjectFileStatus(
 
 /**
  * Standalone project-scoped instruction card dialog, shared by the workspace picker
- * and the chat history drawer. Uses [DsContentDialog] (floating card + M07 modal card motion)
+ * and the chat history drawer. Uses [DsBottomSheet]
  * and scans workspace config status asynchronously so users can see which instruction files
  * are already configured before opening the editor.
  */
@@ -128,7 +127,6 @@ fun ProjectContextSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = AgclioDesign.spacing.lg)
                 .padding(bottom = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)

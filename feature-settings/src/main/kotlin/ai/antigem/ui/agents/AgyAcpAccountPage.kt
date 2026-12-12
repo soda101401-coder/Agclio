@@ -1,5 +1,6 @@
 package ai.antigem.ui.agents
 
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import android.app.Application
 import ai.antigem.data.agent.acp.AcpChatBackend
@@ -24,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,6 +33,7 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 import androidx.compose.material3.Icon
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {}) {
     val context = LocalContext.current
@@ -401,10 +402,10 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             terminalOperation = null
             refresh()
         }
-        DsContentDialog(
+        DsBottomSheet(
             onDismiss = ::closeTerminal,
-            modifier = Modifier.fillMaxSize(),
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+            skipPartiallyExpanded = true,
+            modifier = Modifier.fillMaxSize()
         ) {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {

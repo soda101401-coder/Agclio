@@ -121,7 +121,7 @@ fun CheckpointRestoreSheet(
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 22.dp)
-                .navigationBarsPadding().animateContentSize(animationSpec = AppMotion.standardTween(reducedMotion = AgclioDesign.reducedMotion))
+                .animateContentSize(animationSpec = AppMotion.standardTween(reducedMotion = AgclioDesign.reducedMotion))
         ) {
             SheetHeader(checkpoint, onRestoreChat != null)
             Spacer(Modifier.height(14.dp))

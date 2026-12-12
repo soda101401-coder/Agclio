@@ -2,7 +2,7 @@ package ai.antigem.ui.agents
 
 import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import ai.antigem.ui.designsystem.DsContentDialog
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -47,6 +47,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -65,8 +66,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.label
 
@@ -286,16 +285,17 @@ fun AgentsSettingsPage(
 }
 
 /** Shown while the server stops before the app restarts for a new agent selection. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AgentsApplyingDialog() {
-    DsContentDialog(onDismiss = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
+    DsBottomSheet(onDismiss = {}, skipPartiallyExpanded = true) {
         Row(Modifier.padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                DsActivityIndicator(diameter = 20.dp)
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    Text(stringResource(R.string.agents_setup_ui_applying_agents), style = AgclioDesign.typography.rowTitle)
-                    Text(stringResource(R.string.agents_setup_ui_stopping_the_local_server_then_restarting_the), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            DsActivityIndicator(diameter = 20.dp)
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text(stringResource(R.string.agents_setup_ui_applying_agents), style = AgclioDesign.typography.rowTitle)
+                Text(stringResource(R.string.agents_setup_ui_stopping_the_local_server_then_restarting_the), style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
     }
 }
