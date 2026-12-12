@@ -1,11 +1,12 @@
 diff --git a/src/burrow.h b/src/burrow.h
-index 22d2b42..8b7d30f 100644
+index 22d2b42..45af31e 100644
 --- a/src/burrow.h
 +++ b/src/burrow.h
-@@ -326,6 +326,10 @@ long proc_statx(struct kstatx* stx);
+@@ -326,6 +326,11 @@ long proc_statx(struct kstatx* stx);
  /* l2s.c */
  int l2s_stat(const char* host, struct kstat* st);
  int l2s_statx(const char* host, long flags, long mask, struct kstatx* stx);
++void l2s_fd_track(long fd, const char* host);
 +void l2s_fstat(long fd, struct kstat* st);
 +void l2s_fstatx(long fd, struct kstatx* stx);
 +void l2s_stat_final(const char* host, struct kstat* st);
@@ -14,10 +15,10 @@ index 22d2b42..8b7d30f 100644
  long l2s_unlinked(const char* host);
  int l2s_resolve(const char* host, char* intermediate);
 diff --git a/src/l2s.c b/src/l2s.c
-index 521d25f..bccfc95 100644
+index 521d25f..22e08a4 100644
 --- a/src/l2s.c
 +++ b/src/l2s.c
-@@ -185,6 +185,46 @@ int l2s_statx(const char* host, long flags, long mask, struct kstatx* stx) {
+@@ -185,6 +185,75 @@ int l2s_statx(const char* host, long flags, long mask, struct kstatx* stx) {
      return 1;
  }
  
@@ -45,8 +46,36 @@ index 521d25f..bccfc95 100644
 +    if (count > 0) stx->nlink = (uint32_t) count;
 +}
 +
++/* Fast-path bitmap of fds opened on .l2s backing files so normal fstat() pays zero syscalls. */
++static uint64_t l2s_fd_bits[4];
++static uint32_t l2s_fd_any;
++static uint32_t l2s_fd_high;
++
++void l2s_fd_track(long fd, const char* host) {
++    if (fd < 0) return;
++    int is_l2s = host != 0 && starts_with(base_name(host), PREFIX);
++    if (!is_l2s) {
++        if (!__atomic_load_n(&l2s_fd_any, __ATOMIC_RELAXED)) return;
++        if (fd < 256)
++            __atomic_fetch_and(&l2s_fd_bits[fd >> 6], ~(1ULL << (fd & 63)), __ATOMIC_RELAXED);
++        return;
++    }
++    if (fd < 256)
++        __atomic_fetch_or(&l2s_fd_bits[fd >> 6], 1ULL << (fd & 63), __ATOMIC_RELAXED);
++    else
++        __atomic_store_n(&l2s_fd_high, 1, __ATOMIC_RELAXED);
++    __atomic_store_n(&l2s_fd_any, 1, __ATOMIC_RELEASE);
++}
++
++static int l2s_fd_maybe(long fd) {
++    if (fd < 0 || !__atomic_load_n(&l2s_fd_any, __ATOMIC_ACQUIRE)) return 0;
++    if (fd < 256) return (__atomic_load_n(&l2s_fd_bits[fd >> 6], __ATOMIC_RELAXED) >> (fd & 63)) & 1;
++    return __atomic_load_n(&l2s_fd_high, __ATOMIC_RELAXED) != 0;
++}
++
 +void l2s_fstat(long fd, struct kstat* st) {
-+    if ((st->mode & S_IFMT) == S_IFDIR || st->nlink != 1) return;
++    if (!l2s_fd_maybe(fd)) return;
++    if ((st->mode & S_IFMT) != S_IFREG || st->nlink != 1) return;
 +    char host[PATH_MAX];
 +    if (fd_path(fd, host, PATH_MAX) <= 0) return;
 +    long count = l2s_final_nlink(host);
@@ -54,7 +83,8 @@ index 521d25f..bccfc95 100644
 +}
 +
 +void l2s_fstatx(long fd, struct kstatx* stx) {
-+    if (((stx->mask & 1 /* STATX_TYPE */) && (stx->mode & S_IFMT) == S_IFDIR) || stx->nlink != 1) return;
++    if (!l2s_fd_maybe(fd)) return;
++    if (((stx->mask & 1 /* STATX_TYPE */) && (stx->mode & S_IFMT) != S_IFREG) || stx->nlink != 1) return;
 +    char host[PATH_MAX];
 +    if (fd_path(fd, host, PATH_MAX) <= 0) return;
 +    long count = l2s_final_nlink(host);
@@ -110,16 +140,28 @@ index 4f10855..7d61d95 100644
      long n = host_to_guest(host, out, PATH_MAX);
      if (n < 0) return n;
 diff --git a/src/procfs.c b/src/procfs.c
-index 89d5512..8cd020c 100644
+index 89d5512..1e4871e 100644
 --- a/src/procfs.c
 +++ b/src/procfs.c
-@@ -289,10 +289,32 @@ static const char* const files[] = {
+@@ -289,10 +289,44 @@ static const char* const files[] = {
      "/proc/filesystems", "/proc/sys/kernel/overflowuid", "/proc/sys/kernel/overflowgid",
  };
  
-+/* Normalizes redundant slashes and "/./" components in an absolute path into @out; returns length or -1. */
++/* Fast 2-ns check: returns 1 only if the first real component of @in is "proc/". */
++static int is_proc_candidate(const char* in) {
++    if (in == 0 || in[0] != '/') return 0;
++    const char* p = in;
++    for (;;) {
++        while (*p == '/') p++;
++        if (p[0] == '.' && (p[1] == '/' || p[1] == 0)) { p++; continue; }
++        break;
++    }
++    return starts_with(p, "proc/");
++}
++
++/* Normalizes redundant slashes and "/./" components in a /proc/ path into @out; returns length or -1. */
 +static long norm_proc_path(const char* in, char* out, long size) {
-+    if (in == 0 || in[0] != '/' || size < 2) return -1;
++    if (!is_proc_candidate(in) || size < 2) return -1;
 +    long to = 0;
 +    for (long at = 0; in[at];) {
 +        while (in[at] == '/') at++;
@@ -148,7 +190,7 @@ index 89d5512..8cd020c 100644
      return -1;
  }
  
-@@ -403,8 +425,9 @@ long proc_copy_target(const char* host, char* out) {
+@@ -403,8 +437,9 @@ long proc_copy_target(const char* host, char* out) {
  /* /proc/<pid>/maps names the rootfs' files by their host paths: their guest
   * paths instead (VLC finds its plugins from libvlccore's, gdb its libraries). */
  int proc_maps(const char* host) {
@@ -160,7 +202,7 @@ index 89d5512..8cd020c 100644
  }
  
  struct output {
-@@ -429,12 +452,25 @@ static void out_put(struct output* o, const char* s, long n) {
+@@ -429,12 +464,25 @@ static void out_put(struct output* o, const char* s, long n) {
  static void maps_line(struct output* o, char* line, long n, char* guest) {
      long at = 0;
      while (at < n && line[at] != '/') at++;
@@ -189,7 +231,7 @@ index 89d5512..8cd020c 100644
      }
      out_put(o, "\n", 1);
  }
-@@ -476,10 +512,11 @@ long proc_maps_open(const char* host, long flags) {
+@@ -476,10 +524,11 @@ long proc_maps_open(const char* host, long flags) {
   * /sys/fs/...) show below it. df, findmnt, Dolphin and bwrap read them. Every
   * process gets this process's bindings. */
  int proc_mounts(const char* host) {
@@ -205,7 +247,7 @@ index 89d5512..8cd020c 100644
  }
  
  struct host_mount {
-@@ -766,8 +803,9 @@ long proc_mounts_open(const char* host, long flags) {
+@@ -766,8 +815,9 @@ long proc_mounts_open(const char* host, long flags) {
  /* /proc/<pid>/status has the app's uid and gid: the guest's instead, as
   * fake_owner() shows files (ps's user, "own processes" of system monitors). */
  int proc_status(const char* host) {
@@ -217,7 +259,7 @@ index 89d5512..8cd020c 100644
  }
  
  /* "Uid:" or "Gid:" and its real, effective, saved and file system ids, @base RUID or RGID. */
-@@ -839,8 +877,9 @@ long proc_statx(struct kstatx* stx) {
+@@ -839,8 +889,9 @@ long proc_statx(struct kstatx* stx) {
   * The guest's instead, which the loader left on the process's stack; the
   * kernel's for a process with no program loaded (the launcher). */
  int proc_auxv(const char* host) {
@@ -229,7 +271,7 @@ index 89d5512..8cd020c 100644
  }
  
  #define AUXV_WORDS 256
-@@ -870,8 +909,10 @@ static long guest_auxv(const char* path, uint64_t* out) {
+@@ -870,8 +921,10 @@ static long guest_auxv(const char* path, uint64_t* out) {
  }
  
  long proc_auxv_open(const char* host, long flags) {
@@ -242,7 +284,7 @@ index 89d5512..8cd020c 100644
      long in = sys(NR_openat, AT_FDCWD, host, O_RDONLY | O_CLOEXEC, 0);
      if (in < 0) return in;
 diff --git a/src/trap.c b/src/trap.c
-index c6244c6..1cd6c0d 100644
+index c6244c6..7499926 100644
 --- a/src/trap.c
 +++ b/src/trap.c
 @@ -519,12 +519,15 @@ static long do_stat(long dirfd, const char* path, struct kstat* st, long flags)
@@ -281,7 +323,46 @@ index c6244c6..1cd6c0d 100644
      }
      fake_statx(r, stx);
      return r;
-@@ -1298,6 +1304,7 @@ static long emulate(long nr, const uint64_t* x) {
+@@ -975,6 +981,10 @@ static long open_as_root(long nr, const char* host, long flags, long a, long b)
+     if (!(flags & O_PATH) && proc_mounts(host)) return proc_mounts_open(host, flags);
+     if (!(flags & O_PATH) && proc_auxv(host)) return proc_auxv_open(host, flags);
+     long r = sys(nr, AT_FDCWD, host, a, b);
++    if (r >= 0) {
++        l2s_fd_track(r, host);
++        return r;
++    }
+     if (r == -ELOOP && (flags & O_NOFOLLOW) && !(flags & O_PATH)) {
+         /* A faked hard link is its file, also unfollowed (ostree's checkouts). */
+         char final[PATH_MAX];
+@@ -990,6 +1000,7 @@ static long open_as_root(long nr, const char* host, long flags, long a, long b)
+     if (sys(NR_fchmodat, AT_FDCWD, host, (st.mode & 07777) | need, 0) < 0) return r;
+     r = sys(nr, AT_FDCWD, host, a, b);
+     sys(NR_fchmodat, AT_FDCWD, host, st.mode & 07777, 0);
++    if (r >= 0) l2s_fd_track(r, host);
+     return r;
+ }
+ 
+@@ -1005,6 +1016,7 @@ static long l2s_path_fd(long fd, long flags) {
+     long r = sys(NR_openat, AT_FDCWD, final, flags, 0);
+     if (r < 0) return fd;
+     sys(NR_close, fd, 0, 0, 0);
++    l2s_fd_track(r, final);
+     return r;
+ }
+ 
+@@ -1265,7 +1277,10 @@ static long emulate(long nr, const uint64_t* x) {
+          * glibc's tmpfile()) fall back to a named file. */
+         if (flags & 020000000 /* __O_TMPFILE */) return -95 /* EOPNOTSUPP */;
+         long r = open_direct(dirfd, path, flags, (long) x[3]);
+-        if (r != -ELOOP && r != -EINVAL && r != -EACCES) return l2s_path_fd(r, flags);
++        if (r != -ELOOP && r != -EINVAL && r != -EACCES) {
++            if (r >= 0) l2s_fd_track(r, 0);
++            return l2s_path_fd(r, flags);
++        }
+         int follow = !(flags & O_NOFOLLOW) && (flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
+         char host[PATH_MAX], resolved[PATH_MAX];
+         r = host_path_resolved(dirfd, path, follow, host, resolved);
+@@ -1298,6 +1313,7 @@ static long emulate(long nr, const uint64_t* x) {
      case NR_newfstatat: return do_stat(dirfd, path, (struct kstat*) x[2], (long) x[3]);
      case NR_fstat: {
          long r = sys(NR_fstat, x[0], x[1], 0, 0);
@@ -289,7 +370,7 @@ index c6244c6..1cd6c0d 100644
          fake_stat(r, (struct kstat*) x[1]);
          return r;
      }
-@@ -1382,6 +1389,7 @@ static long emulate(long nr, const uint64_t* x) {
+@@ -1382,6 +1398,7 @@ static long emulate(long nr, const uint64_t* x) {
          r = host_path_resolved((long) (int) x[2], (const char*) x[3], 0, to, to_guest);
          if (r < 0) return r;
          if (is_readonly_guest(from_guest) || is_readonly_guest(to_guest)) return -EROFS;
