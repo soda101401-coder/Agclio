@@ -299,12 +299,22 @@ object AppMotion {
         fun notificationEnter(reducedMotion: Boolean): EnterTransition =
             if (reducedMotion) EnterTransition.None
             else fadeIn(standardTween(Durations.FAST)) +
-                slideInVertically(standardTween(Durations.NORMAL)) { -it / 4 }
+                scaleIn(
+                    initialScale = 0.72f,
+                    transformOrigin = TransformOrigin(0.5f, 0f),
+                    animationSpec = Springs.snappy()
+                ) +
+                slideInVertically(animationSpec = Springs.snappy()) { -it / 2 }
 
         fun notificationExit(reducedMotion: Boolean): ExitTransition =
             if (reducedMotion) ExitTransition.None
-            else slideOutVertically(standardTween(Durations.FAST)) { -it / 4 } +
-                fadeOut(standardTween(Durations.FAST))
+            else scaleOut(
+                targetScale = 0.76f,
+                transformOrigin = TransformOrigin(0.5f, 0f),
+                animationSpec = standardTween(Durations.FAST)
+            ) +
+                slideOutVertically(standardTween(Durations.FAST)) { -it / 2 } +
+                fadeOut(standardTween(Durations.MICRO))
 
         fun capsuleContent(reducedMotion: Boolean): ContentTransform =
             if (reducedMotion) EnterTransition.None togetherWith ExitTransition.None

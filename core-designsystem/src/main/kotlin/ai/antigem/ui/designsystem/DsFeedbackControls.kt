@@ -10,6 +10,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.ChatToastType
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
@@ -64,26 +65,48 @@ fun DsNotificationCard(
         ChatToastType.INFO -> DsStatusTone.NEUTRAL
     }
     val icon = dsFeedbackIcon(tone)
+    val reducedMotion = AgclioDesign.reducedMotion
+    val useRolling = !message.contains('\n') && message.length <= 42
     DsFloatingPopover(
-        modifier = modifier.widthIn(max = 420.dp).width(IntrinsicSize.Max),
-        contentPadding = PaddingValues(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm),
+        modifier = modifier
+            .widthIn(min = 180.dp, max = 420.dp)
+            .heightIn(min = 48.dp)
+            .width(IntrinsicSize.Max)
+            .animateContentSize(
+                animationSpec = if (reducedMotion) snap() else AppMotion.Springs.snappy()
+            ),
+        contentPadding = PaddingValues(horizontal = AgclioDesign.spacing.lg, vertical = 12.dp),
         backdrop = backdrop
     ) {
         Row(
-            modifier = if (actionLabel == null && onDismiss != null)
-                Modifier.clickable(onClick = onDismiss) else Modifier,
+            modifier = Modifier
+                .defaultMinSize(minHeight = 24.dp)
+                .then(
+                    if (actionLabel == null && onDismiss != null)
+                        Modifier.clickable(onClick = onDismiss) else Modifier
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
         ) {
             Icon(icon, contentDescription = null, tint = dsStatusContentColor(tone),
                 modifier = Modifier.size(22.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f, fill = false)
-                    .heightIn(max = 160.dp).verticalScroll(rememberScrollState())
-            )
+            if (useRolling) {
+                DsRollingText(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            } else {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f, fill = false)
+                        .heightIn(max = 180.dp).verticalScroll(rememberScrollState())
+                )
+            }
             if (actionLabel != null && onAction != null) {
                 DsButton(text = actionLabel, onClick = onAction, kind = DsButtonKind.TEXT)
             }

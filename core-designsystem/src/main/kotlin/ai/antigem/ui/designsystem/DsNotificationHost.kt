@@ -6,7 +6,9 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToast
 import ai.antigem.ui.components.ChatToastType
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
@@ -25,9 +27,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -35,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 
 class DsNoticeVisuals(
@@ -131,6 +137,16 @@ fun DsNotificationSnackbarRenderer(
     SideEffect { if (active != null) retained = active }
     val transition = remember { MutableTransitionState(false) }
     transition.targetState = active != null
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 28.dp.toPx() }
+    val dragOffsetY = remember { Animatable(0f) }
+
+    LaunchedEffect(active) {
+        if (active != null && dragOffsetY.value != 0f) {
+            dragOffsetY.snapTo(0f)
+        }
+    }
 
     Box(modifier) {
         // Preserve Material's queue, timeout and accessibility duration without stacking
@@ -153,7 +169,41 @@ fun DsNotificationSnackbarRenderer(
                     onDismiss = { if (state.currentSnackbarData === data) data.dismiss() },
                     showDismiss = visuals.withDismissAction,
                     backdrop = backdrop,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .graphicsLayer {
+                            val offset = dragOffsetY.value
+                            translationY = offset
+                            if (offset < 0f) {
+                                val fraction = (-offset / (dismissThresholdPx * 2.5f)).coerceIn(0f, 0.12f)
+                                scaleX = 1f - fraction * 0.5f
+                                scaleY = 1f - fraction * 0.5f
+                            }
+                        }
+                        .pointerInput(data, reduced) {
+                            detectVerticalDragGestures(
+                                onVerticalDrag = { _, dragAmount ->
+                                    val next = (dragOffsetY.value + dragAmount * 0.65f).coerceIn(-dismissThresholdPx * 2.4f, 12f)
+                                    scope.launch { dragOffsetY.snapTo(next) }
+                                },
+                                onDragEnd = {
+                                    if (dragOffsetY.value <= -dismissThresholdPx) {
+                                        if (state.currentSnackbarData === data) data.dismiss()
+                                    } else {
+                                        scope.launch {
+                                            if (reduced) dragOffsetY.snapTo(0f)
+                                            else dragOffsetY.animateTo(0f, AppMotion.Springs.snappy())
+                                        }
+                                    }
+                                },
+                                onDragCancel = {
+                                    scope.launch {
+                                        if (reduced) dragOffsetY.snapTo(0f)
+                                        else dragOffsetY.animateTo(0f, AppMotion.Springs.snappy())
+                                    }
+                                }
+                            )
+                        }
                 )
             }
         }
