@@ -7,11 +7,11 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsPickerSubPage
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,7 +70,7 @@ internal fun AddProviderCard(
     var customModels by remember { mutableStateOf<List<ModelRowDraft>>(emptyList()) }
     var showCatalogPicker by remember { mutableStateOf(false) }
 
-    DsCard {
+    SettingsContentCard {
         Text("添加模型提供方", style = AgclioDesign.typography.rowTitle)
 
         if (dormantCatalogRows.isNotEmpty()) {

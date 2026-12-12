@@ -5,16 +5,18 @@ import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsChoiceRow
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsSection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -76,7 +78,7 @@ internal fun ShellSettingsCard(
     val isDirty = available && (timeoutTrimmed != savedTimeout || maxOutputTrimmed != savedMaxOutput)
     val isInvalid = timeoutInvalid || maxOutputInvalid
 
-    DsCard {
+    SettingsContentCard {
         SectionHeader(
             icon = DsRoundedIcons.Terminal,
             title = "终端执行器",
@@ -95,7 +97,7 @@ internal fun ShellSettingsCard(
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            return@DsCard
+            return@SettingsContentCard
         }
 
         DsHairlineDivider()
@@ -170,7 +172,7 @@ internal fun AgentLoopSettingsCard(
     val invalid = trimmed.isNotEmpty() && (parsed == null || parsed < 1)
     val isDirty = available && trimmed != savedMaxParallel
 
-    DsCard {
+    SettingsContentCard {
         SectionHeader(
             icon = DsRoundedIcons.Runtime,
             title = "Agent 循环并行上限",
@@ -189,7 +191,7 @@ internal fun AgentLoopSettingsCard(
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            return@DsCard
+            return@SettingsContentCard
         }
 
         DsHairlineDivider()
@@ -225,49 +227,6 @@ internal fun AgentLoopSettingsCard(
     }
 }
 
-// ── 5. Data & Privacy ───────────────────────────────────────────────────────
-
-@Composable
-internal fun DataPrivacySettingsCard(
-    sessionLogNs: DshSettingsNamespace,
-    anySaving: Boolean,
-    onToggleSessionLog: (Boolean) -> Unit
-) {
-    val enabled = sessionLogNs.value.booleanField("enabled") == true
-    val disabled = !sessionLogNs.writable || anySaving
-
-    DsCard {
-        SectionHeader(
-            icon = DsRoundedIcons.Security,
-            title = "数据与隐私",
-            subtitle = "管理使用 DeepSeek 官方模型 API 时的会话日志上传偏好。",
-            badge = if (!sessionLogNs.writable) ("只读" to DsStatusTone.WARNING) else null
-        )
-
-        DsHairlineDivider()
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("使用官方模型 API 时上传会话日志", style = AgclioDesign.typography.rowTitle)
-                Text(
-                    "帮助改进 DeepSeek 模型与产品。",
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            DsSwitch(
-                checked = enabled,
-                enabled = !disabled,
-                onCheckedChange = onToggleSessionLog
-            )
-        }
-    }
-}
-
 @Composable
 internal fun DefaultPermissionPresetCard(
     selectedPreset: String,
@@ -280,16 +239,15 @@ internal fun DefaultPermissionPresetCard(
         Triple("read-only", R.string.dsh_preset_read_only, R.string.dsh_preset_read_only_detail),
         Triple("", R.string.dsh_preset_follow_host, R.string.dsh_preset_follow_host_detail)
     )
-    DsCard {
-        SectionHeader(
-            icon = DsRoundedIcons.Security,
-            title = stringResource(R.string.dsh_preset_title),
-            subtitle = stringResource(R.string.dsh_preset_scope)
+    SettingsSection(title = stringResource(R.string.dsh_preset_title)) {
+        Text(
+            text = stringResource(R.string.dsh_preset_scope),
+            style = AgclioDesign.typography.rowSubtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
-
-        DsHairlineDivider()
-
-        options.forEach { (presetId, title, description) ->
+        DsSettingsGroup(options.size) { index ->
+            val (presetId, title, description) = options[index]
             val label = stringResource(title)
             val selected = selectedPreset.equals(presetId, ignoreCase = true)
             DsChoiceRow(
@@ -358,10 +316,17 @@ internal fun SectionActionRow(
     onSave: () -> Unit
 ) {
     Spacer(Modifier.height(4.dp))
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    if (canDiscard) {
+        DsActionPair(
+            secondaryLabel = "放弃修改",
+            primaryLabel = if (saving) "保存中…" else "保存",
+            onSecondary = onDiscard,
+            onPrimary = onSave,
+            primaryEnabled = canSave,
+            primaryLoading = saving,
+            modifier = Modifier.fillMaxWidth()
+        )
+    } else {
         DsButton(
             text = if (saving) "保存中…" else "保存",
             kind = DsButtonKind.PRIMARY,
@@ -369,16 +334,8 @@ internal fun SectionActionRow(
             enabled = canSave,
             loading = saving,
             onClick = onSave,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.fillMaxWidth()
         )
-        if (canDiscard) {
-            DsButton(
-                text = "放弃修改",
-                kind = DsButtonKind.SECONDARY,
-                leadingIcon = DsRoundedIcons.Undo,
-                onClick = onDiscard
-            )
-        }
     }
 }
 

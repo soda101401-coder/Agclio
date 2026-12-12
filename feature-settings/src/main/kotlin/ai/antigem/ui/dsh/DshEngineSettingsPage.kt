@@ -7,9 +7,14 @@ import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.settings.SettingsPageBody
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.SettingsSubPage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -179,135 +184,208 @@ fun DshEngineSettingsPage(
             return@SettingsPageBody
         }
 
-        // 1. Web search & fetch
-        WebSearchSettingsCard(
-            webNs = namespaces[NS_WEB],
-            apiNs = namespaces[NS_WEB_DEEPSEEK_API],
-            legacyNs = namespaces[NS_WEB_SEARCH_DEEPSEEK],
-            saving = savingSection == "web",
-            anySaving = savingSection != null,
-            onSave = { apiOps, legacyOps, webOps ->
-                scope.launch {
-                    savingSection = "web"
-                    feedback = null
-                    var failedMsg: String? = null
-                    // Official save order: provider-specific namespaces first, then selection (`web`).
-                    if (apiOps.isNotEmpty()) {
-                        val ns = namespaces[NS_WEB_DEEPSEEK_API]
-                        applyMutation(NS_WEB_DEEPSEEK_API, apiOps, ns?.revision)
-                            .onFailure { failedMsg = it.message ?: "保存 DeepSeek Search/Fetch API 设置失败" }
-                    }
-                    if (failedMsg == null && legacyOps.isNotEmpty()) {
-                        val ns = namespaces[NS_WEB_SEARCH_DEEPSEEK]
-                        applyMutation(NS_WEB_SEARCH_DEEPSEEK, legacyOps, ns?.revision)
-                            .onFailure { failedMsg = it.message ?: "保存 DeepSeek 服务端搜索设置失败" }
-                    }
-                    if (failedMsg == null && webOps.isNotEmpty()) {
-                        val ns = namespaces[NS_WEB]
-                        applyMutation(NS_WEB, webOps, ns?.revision)
-                            .onFailure { failedMsg = it.message ?: "保存网页搜索与获取提供方失败" }
-                    }
-                    feedback = if (failedMsg == null) {
-                        "已保存联网搜索与网页抓取设置" to true
-                    } else {
-                        failedMsg!! to false
-                    }
-                    savingSection = null
-                }
-            }
-        )
+        var activeSection by remember { mutableStateOf<String?>(null) }
 
-        // 2. Subagent limits & model selection
-        SubagentSettingsCard(
-            limitsNs = namespaces[NS_SUBAGENT],
-            modelNs = namespaces[NS_SUBAGENT_MODEL_SELECTION],
-            modelCatalog = modelCatalog,
-            saving = savingSection == "subagent",
-            anySaving = savingSection != null,
-            onSave = { limitOps, modelOps ->
-                scope.launch {
-                    savingSection = "subagent"
-                    feedback = null
-                    var failedMsg: String? = null
-                    if (limitOps.isNotEmpty()) {
-                        val ns = namespaces[NS_SUBAGENT]
-                        applyMutation(NS_SUBAGENT, limitOps, ns?.revision)
-                            .onFailure { failedMsg = it.message ?: "保存子智能体运行限制失败" }
-                    }
-                    if (failedMsg == null && modelOps.isNotEmpty()) {
-                        val ns = namespaces[NS_SUBAGENT_MODEL_SELECTION]
-                        applyMutation(NS_SUBAGENT_MODEL_SELECTION, modelOps, ns?.revision)
-                            .onFailure { failedMsg = it.message ?: "保存子智能体模型选择失败" }
-                    }
-                    feedback = if (failedMsg == null) {
-                        "已保存子 Agent 模型与并发设置" to true
-                    } else {
-                        failedMsg!! to false
-                    }
-                    savingSection = null
-                }
-            }
-        )
-
-        // 3. Shell executor timeout & output cap
+        val webNs = namespaces[NS_WEB]
+        val webSearchSummary = webNs?.value.stringField("searchProvider")?.takeIf { it.isNotBlank() } ?: "自动跟随"
+        val limitsNs = namespaces[NS_SUBAGENT]
+        val subagentSummary = listOfNotNull(
+            limitsNs?.value.intField("maxDepth")?.let { "深度 $it" },
+            limitsNs?.value.intField("maxActiveSubagents")?.let { "并发 $it" }
+        ).joinToString(" · ").ifBlank { "默认并发与模型策略" }
         val shellNs = namespaces[NS_BASH_SANDBOX] ?: namespaces[NS_PWSH_SANDBOX]
-        ShellSettingsCard(
-            shellNs = shellNs,
-            saving = savingSection == "shell",
-            anySaving = savingSection != null,
-            onSave = { targetNs, ops ->
-                scope.launch {
-                    savingSection = "shell"
-                    feedback = null
-                    applyMutation(targetNs.ns, ops, targetNs.revision)
-                        .onSuccess { feedback = "已保存终端执行器设置" to true }
-                        .onFailure { feedback = (it.message ?: "保存终端执行器设置失败") to false }
-                    savingSection = null
+        val shellSummary = listOfNotNull(
+            shellNs?.value.longField("timeoutMs")?.let { "${it / 1000}s 超时" },
+            shellNs?.value.longField("maxOutputBytes")?.let { "${it / 1024} KB 上限" }
+        ).joinToString(" · ").ifBlank { "默认超时与输出上限" }
+        val loopNs = namespaces[NS_AGENT_LOOP]
+        val loopSummary = loopNs?.value.intField("maxParallelToolCalls")?.let { "单步最多并行 $it 个工具" } ?: "默认并行上限"
+
+        SettingsSection(title = "运行参数") {
+            DsSettingsGroup(4) { idx ->
+                when (idx) {
+                    0 -> DsSettingsRow(
+                        title = "联网搜索与网页抓取",
+                        subtitle = webSearchSummary,
+                        icon = DsRoundedIcons.Search,
+                        showChevron = true,
+                        onClick = { activeSection = "web" }
+                    )
+                    1 -> DsSettingsRow(
+                        title = "子 Agent 模型与并发",
+                        subtitle = subagentSummary,
+                        icon = DsRoundedIcons.Agent,
+                        showChevron = true,
+                        onClick = { activeSection = "subagent" }
+                    )
+                    2 -> DsSettingsRow(
+                        title = "终端执行器",
+                        subtitle = shellSummary,
+                        icon = DsRoundedIcons.Terminal,
+                        showChevron = true,
+                        onClick = { activeSection = "shell" }
+                    )
+                    else -> DsSettingsRow(
+                        title = "Agent 循环并行上限",
+                        subtitle = loopSummary,
+                        icon = DsRoundedIcons.Runtime,
+                        showChevron = true,
+                        onClick = { activeSection = "agent-loop" }
+                    )
                 }
             }
-        )
+        }
 
-        // 4. Agent loop parallel tool calls
-        AgentLoopSettingsCard(
-            loopNs = namespaces[NS_AGENT_LOOP],
-            saving = savingSection == "agent-loop",
-            anySaving = savingSection != null,
-            onSave = { targetNs, ops ->
-                scope.launch {
-                    savingSection = "agent-loop"
-                    feedback = null
-                    applyMutation(targetNs.ns, ops, targetNs.revision)
-                        .onSuccess { feedback = "已保存 Agent 循环并发设置" to true }
-                        .onFailure { feedback = (it.message ?: "保存 Agent 循环设置失败") to false }
-                    savingSection = null
-                }
-            }
-        )
-
-        // 5. Data & privacy (official model API session log upload)
+        // Data & privacy (single toggle directly on hub)
         namespaces[NS_SESSION_LOG_DEEPSEEK]?.let { sessionLogNs ->
-            DataPrivacySettingsCard(
-                sessionLogNs = sessionLogNs,
-                anySaving = savingSection != null,
-                onToggleSessionLog = { next ->
-                    scope.launch {
-                        savingSection = NS_SESSION_LOG_DEEPSEEK
-                        feedback = null
-                        applyMutation(
-                            ns = NS_SESSION_LOG_DEEPSEEK,
-                            ops = listOf(DshSettingsOp.Set(listOf("enabled"), JsonPrimitive(next))),
-                            expectedRevision = sessionLogNs.revision
-                        )
-                            .onSuccess {
-                                feedback = (if (next) "已开启使用官方模型 API 时上传会话日志" else "已关闭使用官方模型 API 时上传会话日志") to true
-                            }
-                            .onFailure { err ->
-                                feedback = (err.message ?: "保存会话日志上传设置失败") to false
-                            }
-                        savingSection = null
-                    }
+            val logEnabled = sessionLogNs.value.booleanField("enabled") == true
+            val logDisabled = !sessionLogNs.writable || savingSection != null
+            fun toggleSessionLog(next: Boolean) {
+                scope.launch {
+                    savingSection = NS_SESSION_LOG_DEEPSEEK
+                    feedback = null
+                    applyMutation(
+                        ns = NS_SESSION_LOG_DEEPSEEK,
+                        ops = listOf(DshSettingsOp.Set(listOf("enabled"), JsonPrimitive(next))),
+                        expectedRevision = sessionLogNs.revision
+                    )
+                        .onSuccess {
+                            feedback = (if (next) "已开启使用官方模型 API 时上传会话日志" else "已关闭使用官方模型 API 时上传会话日志") to true
+                        }
+                        .onFailure { err ->
+                            feedback = (err.message ?: "保存会话日志上传设置失败") to false
+                        }
+                    savingSection = null
                 }
-            )
+            }
+            SettingsSection(title = "数据与隐私") {
+                DsSettingsGroup(1) {
+                    DsSettingsRow(
+                        title = "使用官方模型 API 时上传会话日志",
+                        subtitle = if (!sessionLogNs.writable) "只读 · 帮助改进 DeepSeek 模型与产品" else "帮助改进 DeepSeek 模型与产品",
+                        icon = DsRoundedIcons.Security,
+                        enabled = !logDisabled,
+                        onClick = { if (!logDisabled) toggleSessionLog(!logEnabled) },
+                        trailing = {
+                            DsSwitch(
+                                checked = logEnabled,
+                                enabled = !logDisabled,
+                                onCheckedChange = { next -> toggleSessionLog(next) }
+                            )
+                        }
+                    )
+                }
+            }
+        }
+
+        activeSection?.let { sectionKey ->
+            val subTitle = when (sectionKey) {
+                "web" -> "联网搜索与网页抓取"
+                "subagent" -> "子 Agent 模型与并发"
+                "shell" -> "终端执行器"
+                else -> "Agent 循环并行上限"
+            }
+            SettingsSubPage(title = subTitle, onBack = { activeSection = null }) {
+                feedback?.let { (msg, ok) ->
+                    DsHintBanner(
+                        text = msg,
+                        icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
+                        tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
+                        actionLabel = stringResource(R.string.dsh_preset_dismiss),
+                        onAction = { feedback = null }
+                    )
+                }
+                when (sectionKey) {
+                    "web" -> WebSearchSettingsCard(
+                        webNs = namespaces[NS_WEB],
+                        apiNs = namespaces[NS_WEB_DEEPSEEK_API],
+                        legacyNs = namespaces[NS_WEB_SEARCH_DEEPSEEK],
+                        saving = savingSection == "web",
+                        anySaving = savingSection != null,
+                        onSave = { apiOps, legacyOps, webOps ->
+                            scope.launch {
+                                savingSection = "web"
+                                feedback = null
+                                var failedMsg: String? = null
+                                // Official save order: provider-specific namespaces first, then selection (`web`).
+                                if (apiOps.isNotEmpty()) {
+                                    val ns = namespaces[NS_WEB_DEEPSEEK_API]
+                                    applyMutation(NS_WEB_DEEPSEEK_API, apiOps, ns?.revision)
+                                        .onFailure { failedMsg = it.message ?: "保存 DeepSeek Search/Fetch API 设置失败" }
+                                }
+                                if (failedMsg == null && legacyOps.isNotEmpty()) {
+                                    val ns = namespaces[NS_WEB_SEARCH_DEEPSEEK]
+                                    applyMutation(NS_WEB_SEARCH_DEEPSEEK, legacyOps, ns?.revision)
+                                        .onFailure { failedMsg = it.message ?: "保存 DeepSeek 服务端搜索设置失败" }
+                                }
+                                if (failedMsg == null && webOps.isNotEmpty()) {
+                                    val ns = namespaces[NS_WEB]
+                                    applyMutation(NS_WEB, webOps, ns?.revision)
+                                        .onFailure { failedMsg = it.message ?: "保存网页搜索与获取提供方失败" }
+                                }
+                                feedback = if (failedMsg == null) "已保存联网搜索与网页抓取设置" to true else failedMsg!! to false
+                                savingSection = null
+                            }
+                        }
+                    )
+                    "subagent" -> SubagentSettingsCard(
+                        limitsNs = namespaces[NS_SUBAGENT],
+                        modelNs = namespaces[NS_SUBAGENT_MODEL_SELECTION],
+                        modelCatalog = modelCatalog,
+                        saving = savingSection == "subagent",
+                        anySaving = savingSection != null,
+                        onSave = { limitOps, modelOps ->
+                            scope.launch {
+                                savingSection = "subagent"
+                                feedback = null
+                                var failedMsg: String? = null
+                                if (limitOps.isNotEmpty()) {
+                                    val ns = namespaces[NS_SUBAGENT]
+                                    applyMutation(NS_SUBAGENT, limitOps, ns?.revision)
+                                        .onFailure { failedMsg = it.message ?: "保存子智能体运行限制失败" }
+                                }
+                                if (failedMsg == null && modelOps.isNotEmpty()) {
+                                    val ns = namespaces[NS_SUBAGENT_MODEL_SELECTION]
+                                    applyMutation(NS_SUBAGENT_MODEL_SELECTION, modelOps, ns?.revision)
+                                        .onFailure { failedMsg = it.message ?: "保存子智能体模型选择失败" }
+                                }
+                                feedback = if (failedMsg == null) "已保存子 Agent 模型与并发设置" to true else failedMsg!! to false
+                                savingSection = null
+                            }
+                        }
+                    )
+                    "shell" -> ShellSettingsCard(
+                        shellNs = shellNs,
+                        saving = savingSection == "shell",
+                        anySaving = savingSection != null,
+                        onSave = { targetNs, ops ->
+                            scope.launch {
+                                savingSection = "shell"
+                                feedback = null
+                                applyMutation(targetNs.ns, ops, targetNs.revision)
+                                    .onSuccess { feedback = "已保存终端执行器设置" to true }
+                                    .onFailure { feedback = (it.message ?: "保存终端执行器设置失败") to false }
+                                savingSection = null
+                            }
+                        }
+                    )
+                    else -> AgentLoopSettingsCard(
+                        loopNs = loopNs,
+                        saving = savingSection == "agent-loop",
+                        anySaving = savingSection != null,
+                        onSave = { targetNs, ops ->
+                            scope.launch {
+                                savingSection = "agent-loop"
+                                feedback = null
+                                applyMutation(targetNs.ns, ops, targetNs.revision)
+                                    .onSuccess { feedback = "已保存 Agent 循环并发设置" to true }
+                                    .onFailure { feedback = (it.message ?: "保存 Agent 循环设置失败") to false }
+                                savingSection = null
+                            }
+                        }
+                    )
+                }
+            }
         }
     }
 }

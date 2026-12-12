@@ -3,7 +3,6 @@ package ai.antigem.ui.dsh
 import ai.antigem.protocol.dsh.DshSettingsNamespace
 import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -12,6 +11,7 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.settings.SettingsContentCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -96,7 +96,7 @@ internal fun WebSearchSettingsCard(
 
     val isInvalid = countInvalid || maxUsesInvalid
 
-    DsCard {
+    SettingsContentCard {
         SectionHeader(
             icon = DsRoundedIcons.Search,
             title = "联网搜索与网页抓取",
@@ -115,7 +115,7 @@ internal fun WebSearchSettingsCard(
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            return@DsCard
+            return@SettingsContentCard
         }
 
         DsHairlineDivider()

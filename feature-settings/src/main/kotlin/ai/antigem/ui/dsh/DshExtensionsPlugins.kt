@@ -17,6 +17,7 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
@@ -474,14 +475,16 @@ internal fun DshPluginsPageContent(backend: DshChatBackend) {
                 }
 
                 if (builtinReadOnly.isNotEmpty()) {
-                    SettingsContentCard {
-                        DsDisclosureHeader(
-                            title = "内置核心组件（${builtinReadOnly.size}，只读）",
-                            expanded = showBuiltinBundles,
-                            onToggle = { showBuiltinBundles = !showBuiltinBundles }
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                        DsGroupedCard {
+                            DsDisclosureHeader(
+                                title = "内置核心组件（${builtinReadOnly.size}，只读）",
+                                expanded = showBuiltinBundles,
+                                onToggle = { showBuiltinBundles = !showBuiltinBundles }
+                            )
+                        }
                         DsExpandableContent(expanded = showBuiltinBundles) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
                                 builtinReadOnly.forEach { bundle ->
                                     DshBundleCard(
                                         bundle = bundle,

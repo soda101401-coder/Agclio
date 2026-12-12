@@ -7,21 +7,25 @@ import ai.antigem.protocol.dsh.DshSettingsOp
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsPageBody
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.SettingsSubPage
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -231,8 +235,87 @@ fun DshModelsSettingsPage(
             return@SettingsPageBody
         }
 
-        // Add provider card (Catalog or Custom API)
-        if (showAddCard) {
+        // Configured providers list
+        SettingsSection(title = "已配置的模型提供方") {
+            Text(
+                "接入的厂商和自定义中转 API 会自动同步到聊天页顶部模型选择器，也可在“引擎与运行参数”里分配给子 Agent。",
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+            if (configuredRows.isEmpty()) {
+                SettingsContentCard {
+                    DsHintBanner(
+                        text = "当前还没有已启用的模型提供方，点击上方「添加提供方」接入 OpenAI、Anthropic、Gemini 或任意兼容中转站。",
+                        icon = DsRoundedIcons.Model,
+                        tone = DsStatusTone.NEUTRAL
+                    )
+                }
+            } else {
+                configuredRows.forEach { row ->
+                    ProviderSummaryRow(
+                        row = row,
+                        canEdit = row.entry.settingsNs.isNotBlank() && namespaces.containsKey(row.entry.settingsNs),
+                        busy = busy,
+                        onEdit = {
+                            showAddCard = false
+                            editingProvider = row
+                        },
+                        onRemove = { pendingRemove = row }
+                    )
+                }
+            }
+        }
+
+        // Dormant built-in providers quick overview
+        if (dormantCatalogRows.isNotEmpty()) {
+            SettingsSection(title = "可一键接入的内置厂商（${dormantCatalogRows.size}）") {
+                DsGroupedCard {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "DSH 内置支持以下主流厂商目录，填入 API Key 即可直接使用，无需手写协议与端点。",
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val preview = dormantCatalogRows.take(8).joinToString(" · ") { it.entry.displayName }
+                        Text(
+                            text = if (dormantCatalogRows.size > 8) "$preview 等" else preview,
+                            style = AgclioDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    DsHairlineDivider()
+                    DsSettingsRow(
+                        title = "从内置目录接入",
+                        icon = DsRoundedIcons.Add,
+                        showChevron = true,
+                        enabled = !busy,
+                        onClick = {
+                            editingProvider = null
+                            addMode = AddProviderMode.CATALOG
+                            showAddCard = true
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    // Add provider dedicated subpage
+    if (showAddCard) {
+        SettingsSubPage(title = "添加模型提供方", onBack = { showAddCard = false }) {
+            feedback?.let { (msg, ok) ->
+                DsHintBanner(
+                    text = msg,
+                    icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
+                    tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
+                    actionLabel = "关闭",
+                    onAction = { feedback = null }
+                )
+            }
             AddProviderCard(
                 backend = backend,
                 mode = if (dormantCatalogRows.isEmpty()) AddProviderMode.CUSTOM else addMode,
@@ -251,11 +334,22 @@ fun DshModelsSettingsPage(
                 onCancel = { showAddCard = false }
             )
         }
+    }
 
-        // Active editor card
-        editingProvider?.let { target ->
-            val ns = namespaces[target.entry.settingsNs]
-            if (ns != null) {
+    // Active editor dedicated subpage
+    editingProvider?.let { target ->
+        val ns = namespaces[target.entry.settingsNs]
+        if (ns != null) {
+            SettingsSubPage(title = "配置 · ${target.entry.displayName}", onBack = { editingProvider = null }) {
+                feedback?.let { (msg, ok) ->
+                    DsHintBanner(
+                        text = msg,
+                        icon = if (ok) DsRoundedIcons.Success else DsRoundedIcons.Warning,
+                        tone = if (ok) DsStatusTone.SUCCESS else DsStatusTone.DANGER,
+                        actionLabel = "关闭",
+                        onAction = { feedback = null }
+                    )
+                }
                 EditProviderCard(
                     backend = backend,
                     row = target,
@@ -270,69 +364,6 @@ fun DshModelsSettingsPage(
                     onError = { err -> feedback = err to false },
                     onCancel = { editingProvider = null }
                 )
-            }
-        }
-
-        // Configured providers list
-        DsCard {
-            Text("已配置的模型提供方", style = AgclioDesign.typography.rowTitle)
-            Text(
-                "接入的厂商和自定义中转 API 会自动同步到聊天页顶部模型选择器，也可在“引擎与运行参数”里分配给子 Agent。",
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            if (configuredRows.isEmpty()) {
-                DsHintBanner(
-                    text = "当前还没有已启用的模型提供方，点击右上角「添加提供方」接入 OpenAI、Anthropic、Gemini 或任意兼容中转站。",
-                    icon = DsRoundedIcons.Model,
-                    tone = DsStatusTone.NEUTRAL
-                )
-            } else {
-                configuredRows.forEachIndexed { idx, row ->
-                    if (idx > 0) DsHairlineDivider()
-                    ProviderSummaryRow(
-                        row = row,
-                        canEdit = row.entry.settingsNs.isNotBlank() && namespaces.containsKey(row.entry.settingsNs),
-                        busy = busy,
-                        onEdit = {
-                            showAddCard = false
-                            editingProvider = row
-                        },
-                        onRemove = { pendingRemove = row }
-                    )
-                }
-            }
-        }
-
-        // Dormant built-in providers quick overview
-        if (dormantCatalogRows.isNotEmpty() && !showAddCard) {
-            DsCard {
-                Text("可一键接入的内置厂商（${dormantCatalogRows.size}）", style = AgclioDesign.typography.rowTitle)
-                Text(
-                    "DSH 内置支持以下主流厂商目录，填入 API Key 即可直接使用，无需手写协议与端点。",
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                val preview = dormantCatalogRows.take(8).joinToString(" · ") { it.entry.displayName }
-                Text(
-                    text = if (dormantCatalogRows.size > 8) "$preview 等" else preview,
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                DsSettingsGroup(1) {
-                    DsSettingsRow(
-                        title = "从内置目录接入",
-                        icon = DsRoundedIcons.Add,
-                        showChevron = true,
-                        enabled = !busy,
-                        onClick = {
-                            editingProvider = null
-                            addMode = AddProviderMode.CATALOG
-                            showAddCard = true
-                        },
-                    )
-                }
             }
         }
     }

@@ -153,7 +153,6 @@ internal fun DshPluginMarketTab(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DshBundleCard(
     bundle: DshPluginBundle,
@@ -259,13 +258,6 @@ private fun connectorPhaseLabel(phase: String): String = when (phase) {
     "unavailable" -> "不可用"
     "disconnected" -> "未连接"
     else -> phase
-}
-
-private fun connectorPhaseTone(phase: String): DsStatusTone = when (phase) {
-    "connected" -> DsStatusTone.SUCCESS
-    "connecting", "checking", "unavailable" -> DsStatusTone.WARNING
-    "failed", "error" -> DsStatusTone.DANGER
-    else -> DsStatusTone.NEUTRAL
 }
 
 private val CONNECTOR_LOOPBACK_HOSTS = setOf("127.0.0.1", "localhost", "::1", "[::1]")

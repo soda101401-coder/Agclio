@@ -7,7 +7,6 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -15,6 +14,7 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsPickerSubPage
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -142,7 +142,7 @@ internal fun SubagentSettingsCard(
     val isDirty = limitsDirty || modelsDirty
     val isInvalid = maxDepthInvalid || maxActiveInvalid || allowedRequiredError
 
-    DsCard {
+    SettingsContentCard {
         SectionHeader(
             icon = DsRoundedIcons.Agent,
             title = "子 Agent 模型与并发",
@@ -161,7 +161,7 @@ internal fun SubagentSettingsCard(
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            return@DsCard
+            return@SettingsContentCard
         }
 
         if (limitsNs != null) {
