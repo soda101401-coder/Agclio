@@ -316,7 +316,8 @@ internal fun ColumnScope.IdeEditorContentArea(
     onUndoRedoStateChange: (Boolean, Boolean) -> Unit,
     onSearchResultChange: (Int, Int) -> Unit,
     onOpenConflictDialog: (OpenTab) -> Unit,
-    coroutineScope: CoroutineScope
+    coroutineScope: CoroutineScope,
+    openTabs: List<OpenTab> = emptyList()
 ) {
     // Auto-Reload Info Banner
     if (autoUpdateNotification != null) {
@@ -353,12 +354,19 @@ internal fun ColumnScope.IdeEditorContentArea(
     // Editor / Asset Viewer / Diff Content Area
     if (activeTab != null) {
         if (activeTab.isDiff) {
+            val diffTabs = openTabs.filter { it.isDiff }
+            val currentDiffIdx = diffTabs.indexOfFirst { it.path == activeTab.path }
+            val nextDiffTab = if (currentDiffIdx >= 0) diffTabs.getOrNull(currentDiffIdx + 1) else null
             UnifiedDiffViewer(
                 filePath = activeTab.diffFile ?: activeTab.path,
                 rawDiff = activeTab.content,
                 isStaged = activeTab.isStagedDiff,
                 commitHash = activeTab.commitHash,
                 isAgentDiff = activeTab.agentEventId != null,
+                onNextFile = nextDiffTab?.let { next ->
+                    { IdeDaemonManager.setActiveTabPath(next.path) }
+                },
+                nextFileLabel = nextDiffTab?.name,
                 onOpenCurrentFile = {
                     coroutineScope.launch {
                         val projPath = activeProject?.path ?: ""

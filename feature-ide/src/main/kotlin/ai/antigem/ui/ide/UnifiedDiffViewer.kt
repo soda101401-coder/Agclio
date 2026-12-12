@@ -1,5 +1,8 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.designsystem.DsOverscrollActionContainer
+import ai.antigem.ui.designsystem.DsOverscrollActionEdge
+import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsIconButton
 
@@ -11,6 +14,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -51,7 +55,9 @@ fun UnifiedDiffViewer(
     onOpenHistoricalFile: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    isAgentDiff: Boolean = false
+    isAgentDiff: Boolean = false,
+    onNextFile: (() -> Unit)? = null,
+    nextFileLabel: String? = null
 ) {
     val fileName = remember(filePath) { File(filePath).name }
 
@@ -150,9 +156,19 @@ fun UnifiedDiffViewer(
                         .background(ai.antigem.theme.AppColors.editorBg, RoundedCornerShape(4.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Text(text = "+$additionsCount", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ai.antigem.theme.AppColors.success)
+                    DsRollingText(
+                        text = "+$additionsCount",
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = ai.antigem.theme.AppColors.success
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = "-$deletionsCount", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ai.antigem.theme.AppColors.danger)
+                    DsRollingText(
+                        text = "-$deletionsCount",
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = ai.antigem.theme.AppColors.danger
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(6.dp))
@@ -206,24 +222,39 @@ fun UnifiedDiffViewer(
             }
         } else {
             val horizontalScrollState = rememberScrollState()
+            val listState = rememberLazyListState()
+            LaunchedEffect(filePath, commitHash, isStaged) {
+                listState.scrollToItem(0)
+            }
 
-            BoxWithConstraints(
+            DsOverscrollActionContainer(
+                edge = DsOverscrollActionEdge.Bottom,
+                enabled = onNextFile != null,
+                idleLabel = nextFileLabel?.let { "Pull for $it" } ?: "Pull for next file",
+                armedLabel = nextFileLabel?.let { "Release for $it" } ?: "Release for next file",
+                icon = DsRoundedIcons.ArrowDown,
+                onTrigger = { onNextFile?.invoke() },
                 modifier = Modifier.fillMaxSize()
             ) {
-                val minRowWidth = maxWidth
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .horizontalScroll(horizontalScrollState)
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    LazyColumn(
+                    val minRowWidth = maxWidth
+                    Box(
                         modifier = Modifier
-                            .fillMaxHeight()
-                            .widthIn(min = minRowWidth),
-                        contentPadding = PaddingValues(bottom = 24.dp)
+                            .fillMaxSize()
+                            .horizontalScroll(horizontalScrollState)
                     ) {
-                        itemsIndexed(parsedLines) { _, line ->
-                            DiffLineRow(line, minRowWidth)
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .widthIn(min = minRowWidth),
+                            contentPadding = PaddingValues(bottom = 24.dp)
+                        ) {
+                            itemsIndexed(parsedLines) { _, line ->
+                                DiffLineRow(line, minRowWidth)
+                            }
                         }
                     }
                 }

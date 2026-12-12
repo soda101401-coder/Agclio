@@ -435,7 +435,8 @@ fun IdeScreen(
                             currentMatchIndex = idx
                         },
                         onOpenConflictDialog = { conflictDialogTab = it },
-                        coroutineScope = coroutineScope
+                        coroutineScope = coroutineScope,
+                        openTabs = openTabs
                     )
                 }
 

@@ -11,10 +11,13 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsButtonSize
+import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -37,6 +40,9 @@ import android.net.Uri
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -393,30 +399,62 @@ internal fun ProjectsBackupRestorePage(
                         }
 
                         // Select All / Deselect Bar + Count
+                        val reducedMotion = AgclioDesign.reducedMotion
+                        var previousSelectedCount by remember { mutableIntStateOf(selectedCount) }
+                        val countDirection = if (selectedCount >= previousSelectedCount) 1 else -1
+                        SideEffect {
+                            if (previousSelectedCount != selectedCount) {
+                                previousSelectedCount = selectedCount
+                            }
+                        }
+                        val hasSelection = selectedCount > 0
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(
+                                    animationSpec = AppMotion.Springs.snappy(reducedMotion)
+                                ),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
+                            DsRollingText(
                                 text = stringResource(R.string.settings_dialog_select_projects, selectedCount.toString(), validProjects.size.toString()),
-                                fontSize = 12.5.sp,
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = if (hasSelection) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                direction = countDirection,
                                 modifier = Modifier.weight(1f)
                             )
-                            DsJoinedActionPair(
-                                first = DsAction(
-                                    label = stringResource(R.string.select_all),
-                                    onClick = { selectedProjectKeys = availableKeys }
-                                ),
-                                second = DsAction(
-                                    label = stringResource(R.string.settings_dialog_deselect_all),
-                                    onClick = { selectedProjectKeys = emptySet() }
-                                )
-                            )
+                            AnimatedContent(
+                                targetState = hasSelection,
+                                transitionSpec = {
+                                    AppMotion.Transitions.capsuleContent(reducedMotion) using SizeTransform(clip = false)
+                                },
+                                label = "projects_selection_bar_actions"
+                            ) { active ->
+                                if (active) {
+                                    DsJoinedActionPair(
+                                        first = DsAction(
+                                            label = stringResource(R.string.select_all),
+                                            onClick = { selectedProjectKeys = availableKeys }
+                                        ),
+                                        second = DsAction(
+                                            label = stringResource(R.string.settings_dialog_deselect_all),
+                                            onClick = { selectedProjectKeys = emptySet() }
+                                        )
+                                    )
+                                } else {
+                                    DsButton(
+                                        text = stringResource(R.string.select_all),
+                                        onClick = { selectedProjectKeys = availableKeys },
+                                        kind = DsButtonKind.SECONDARY,
+                                        size = DsButtonSize.COMPACT,
+                                        enabled = availableKeys.isNotEmpty()
+                                    )
+                                }
+                            }
                         }
 
                         // Project Items Tree List
