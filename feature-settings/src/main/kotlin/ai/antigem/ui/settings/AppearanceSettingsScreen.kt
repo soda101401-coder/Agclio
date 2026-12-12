@@ -208,12 +208,10 @@ private fun AppearanceSubScreen(
                 2 -> AppearanceInlineControl(stringResource(R.string.agclio_material_title)) {
                     val manager = ai.antigem.theme.ThemeManager
                     val blur = if (manager.frostedGlassEnabled) manager.glassBlurRadius else 0
-                    val materialStyleOptions = remember {
-                        listOf(
-                            DsSegmentOption(ai.antigem.theme.GlassMaterialStyle.FROSTED, "标准磨砂"),
-                            DsSegmentOption(ai.antigem.theme.GlassMaterialStyle.LIQUID_GLASS, "液态玻璃")
-                        )
-                    }
+                    val materialStyleOptions = listOf(
+                        DsSegmentOption(ai.antigem.theme.GlassMaterialStyle.FROSTED, stringResource(R.string.agclio_material_frosted)),
+                        DsSegmentOption(ai.antigem.theme.GlassMaterialStyle.LIQUID_GLASS, stringResource(R.string.agclio_material_liquid))
+                    )
                     ai.antigem.ui.designsystem.DsSlidingSelector(
                         options = materialStyleOptions,
                         selected = manager.glassMaterialStyle,
@@ -227,11 +225,11 @@ private fun AppearanceSubScreen(
                     Text(
                         text = when {
                             isLiquidGlass ->
-                                "使用原生液态玻璃折射、亮度自适应与无遮罩顶栏模糊，自动匹配最佳观感，无需手动调节。"
+                                stringResource(R.string.agclio_material_liquid_detail)
                             !manager.frostedGlassEnabled ->
-                                "已关闭模糊渲染，仅保留轻量边缘高光与指尖光晕，帧率与功耗表现最佳。"
+                                stringResource(R.string.agclio_material_no_blur_detail)
                             else ->
-                                "默认轻量磨砂模糊，可按需自定义模糊强度与透明度（拉到 0 关闭模糊）。"
+                                stringResource(R.string.agclio_material_frosted_detail)
                         },
                         style = AgclioDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

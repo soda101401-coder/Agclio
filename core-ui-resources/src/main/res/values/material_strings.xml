@@ -4,4 +4,9 @@
     <string name="agclio_material_strength">%1$d dp</string>
     <string name="agclio_material_blur">Frosted glass blur</string>
     <string name="agclio_material_transparency">Card transparency</string>
+    <string name="agclio_material_frosted">Frosted glass</string>
+    <string name="agclio_material_liquid">Liquid glass</string>
+    <string name="agclio_material_liquid_detail">Uses a fixed preset with adaptive brightness.</string>
+    <string name="agclio_material_no_blur_detail">Blur is off. Edge and touch highlights stay on.</string>
+    <string name="agclio_material_frosted_detail">Adjust blur and card transparency separately. Set blur to 0 to turn it off.</string>
 </resources>
