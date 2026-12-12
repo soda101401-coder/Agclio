@@ -288,7 +288,7 @@ fun AgentsSettingsPage(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AgentsApplyingDialog() {
-    DsBottomSheet(onDismiss = {}, skipPartiallyExpanded = true) {
+    DsBottomSheet(onDismiss = {}, skipPartiallyExpanded = true, dismissible = false) {
         Row(Modifier.padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             DsActivityIndicator(diameter = 20.dp)
             Spacer(Modifier.width(14.dp))

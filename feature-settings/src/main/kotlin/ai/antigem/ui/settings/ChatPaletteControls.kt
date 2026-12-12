@@ -62,7 +62,10 @@ internal fun ChatPaletteControls() {
         dark, { dark = it }
     )
     val palette = manager.colors(dark)
-    val previewBg = if (dark) Color(0xFF171717) else Color.White
+    val previewScheme = remember(dark, ThemeManager.lightId, ThemeManager.darkId, ThemeManager.customThemes) {
+        ThemeManager.schemeOf(ThemeManager.themeFor(dark))
+    }
+    val previewBg = previewScheme.background
     if (manager.custom) {
         Text(stringResource(R.string.chat_palette_base), style = AgclioDesign.typography.rowTitle)
         SettingsSegments(presets, manager.preset, manager::setBase)
@@ -75,7 +78,7 @@ internal fun ChatPaletteControls() {
         var hex by remember(dark, role, manager.preset, current) { mutableStateOf(ChatContentColors.hex(current)) }
         val parsed = ChatContentColors.parseHex(hex)
         val lowContrast = parsed != null && ChatContentColors.contrast(
-            Color(parsed), if (dark) Color(0xFF282828) else Color(0xFFF5F5F5)
+            Color(parsed), previewScheme.surfaceVariant
         ) < 4.5f
         DsTextField(
             value = hex, onValueChange = { hex = it },

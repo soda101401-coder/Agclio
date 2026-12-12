@@ -11,6 +11,8 @@ import androidx.compose.ui.window.DialogProperties
 
 import ai.antigem.ui.designsystem.DsSettingsRow
 
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsLoadingRow
 
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -235,8 +237,11 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
 
         val connected = integrations.filter { it.connected }
         if (connected.isEmpty() && error == null && !loading) {
-            Text(stringResource(R.string.open_code_providers_page_nothing_connected_yet_opencode_s_free_models), style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            DsEmptyState(
+                icon = DsRoundedIcons.Model,
+                title = stringResource(R.string.open_code_providers_page_nothing_connected_yet_opencode_s_free_models),
+                kind = DsEmptyStateKind.INLINE
+            )
         }
         connected.forEach { integ ->
             DsHairlineDivider(Modifier.padding(vertical = 8.dp))

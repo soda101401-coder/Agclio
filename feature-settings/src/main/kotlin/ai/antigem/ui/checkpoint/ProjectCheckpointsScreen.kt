@@ -51,7 +51,9 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -532,21 +534,40 @@ private fun HistoryRow(cp: CheckpointSummary, onClick: () -> Unit) {
 @Composable
 fun TrackProjectDialog(state: CheckpointProjectState, onAnswer: (String?) -> Unit) {
     val name = state.path.trimEnd('/').substringAfterLast('/').ifBlank { state.path }
-    DsConfirmDialog(
-        title = stringResource(R.string.project_checkpoints_screen_keep_checkpoints_for, name.toString()),
-        message = "每条消息发送前，Agclio 都会保存一份该项目文件的隐藏副本。这样每条消息都有一个还原" +
-            "点：可以回到它之前的状态，并预览每个发生变化的文件。你的 git 历史、分支和暂存区不受影响。",
-        confirmLabel = stringResource(R.string.project_checkpoints_screen_keep_checkpoints),
-        dismissLabel = stringResource(R.string.project_checkpoints_screen_not_for_this_project),
-        onConfirm = { onAnswer("on") },
-        onDismiss = { onAnswer("off") }
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    DsBottomSheet(onDismiss = { onAnswer(null) }, skipPartiallyExpanded = true) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+        ) {
+            Text(
+                text = stringResource(R.string.project_checkpoints_screen_keep_checkpoints_for, name.toString()),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "每条消息发送前，Agclio 都会保存一份该项目文件的隐藏副本。这样每条消息都有一个还原" +
+                    "点：可以回到它之前的状态，并预览每个发生变化的文件。你的 git 历史、分支和暂存区不受影响。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             if (!state.isGit) {
-                Notice(DsRoundedIcons.Warning, AppColors.warning,
-                    "此文件夹不是 git 仓库。检查点仅适用于 git 项目：在此运行 git init 后才会开始工作。")
+                Notice(
+                    DsRoundedIcons.Warning,
+                    AppColors.warning,
+                    "此文件夹不是 git 仓库。检查点仅适用于 git 项目：在此运行 git init 后才会开始工作。"
+                )
             }
-            Text(stringResource(R.string.project_checkpoints_screen_you_can_change_this_any_time_in), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = stringResource(R.string.project_checkpoints_screen_you_can_change_this_any_time_in),
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.project_checkpoints_screen_not_for_this_project),
+                primaryLabel = stringResource(R.string.project_checkpoints_screen_keep_checkpoints),
+                onSecondary = { onAnswer("off") },
+                onPrimary = { onAnswer("on") }
+            )
         }
     }
 }

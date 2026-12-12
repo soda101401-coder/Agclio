@@ -29,8 +29,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.ui.designsystem.DsModalDialog
-import androidx.compose.ui.window.DialogProperties
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.data.context.GlobalContext
 import ai.antigem.data.render.RenderBundle
 import ai.antigem.data.render.RenderComponent
@@ -210,7 +209,7 @@ private fun mb(bytes: Long): String = if (bytes <= 0) "0 MB" else "%.1f MB".form
 private fun StemGuideDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val blocks = remember { parseMarkdownBlocks(RenderBundle.guideText(context), emptyList()) }
-    DsModalDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    DsFullScreenDialog(onDismissRequest = onDismiss) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 Row(
@@ -226,7 +225,7 @@ private fun StemGuideDialog(onDismiss: () -> Unit) {
                     Text(stringResource(R.string.stem_rendering_screen_stem_diagrams_guide), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 DsHairlineDivider()
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
                     items(blocks) { block -> MarkdownBlockView(block = block) }
                 }
             }

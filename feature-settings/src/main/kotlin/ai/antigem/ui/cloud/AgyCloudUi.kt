@@ -91,8 +91,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.ui.designsystem.DsModalDialog
-import androidx.compose.ui.window.DialogProperties
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.data.agent.agy.AgyCloud
 import exa.language_server_pb.RemoteResource
 import kotlinx.coroutines.launch
@@ -254,7 +253,7 @@ fun CloudProjectsDialog(
     var actionError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { AgyCloud.refreshProjects() }
 
-    DsModalDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    DsFullScreenDialog(onDismissRequest = onDismiss, systemBarSurfaceColor = dsGroupedCanvasColor()) {
         Box(Modifier.fillMaxSize().background(dsGroupedCanvasColor())) {
             Column(Modifier.systemBarsPadding().padding(horizontal = SettingsDesign.PageGutter, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -649,7 +648,7 @@ fun CloudChatStrip(projectName: String?, onProject: () -> Unit, onPreview: () ->
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(50)).clickable(onClick = onProject).padding(horizontal = 6.dp, vertical = 4.dp),
+            Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(50)).clickable(onClick = onProject).padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))

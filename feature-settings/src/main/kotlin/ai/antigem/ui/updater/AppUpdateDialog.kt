@@ -6,7 +6,6 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsProgress
@@ -40,6 +39,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.updater.AppUpdateInfo
@@ -69,7 +69,7 @@ fun AppUpdateDialog(
     val unknownDownloadError = stringResource(R.string.main_ui_unknown_error)
 
     val primaryColor = DsRoundedIcons.foreground()
-    val surfaceColor = dsGroupedCardColor()
+    val surfaceColor = MaterialTheme.colorScheme.background
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
     val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
@@ -80,13 +80,20 @@ fun AppUpdateDialog(
                 onDismiss()
             }
         },
-        skipPartiallyExpanded = true
+        skipPartiallyExpanded = true,
+        dismissible = !(updateInfo.isCritical || downloadState is DownloadState.Downloading)
     ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(AgclioDesign.spacing.xl)
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                ) {
                 // Header with themed icon
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -124,15 +131,20 @@ fun AppUpdateDialog(
                         .clip(RoundedCornerShape(AgclioDesign.radii.md))
                         .background(surfaceVariantColor.copy(alpha = 0.5f))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
                             text = "v${updateInfo.currentVersionName}",
                             color = onSurfaceVariantColor,
                             fontSize = 12.5.sp,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Icon(
                             imageVector = DsRoundedIcons.Forward,
@@ -147,7 +159,10 @@ fun AppUpdateDialog(
                             color = primaryColor,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
 
@@ -345,6 +360,8 @@ fun AppUpdateDialog(
                     )
                     Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 }
+                }
+                Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 DsButton(
                     text = updateLabel,
                     onClick = runUpdate,

@@ -20,9 +20,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -73,7 +76,7 @@ fun ProjectContextSheet(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val manager = remember(context) { AgyNativeConfigManager(context) }
-    var editing by remember { mutableStateOf<Pair<String, AgyNativeConfigTarget>?>(null) }
+    var editing by remember(workspace) { mutableStateOf<Pair<String, AgyNativeConfigTarget>?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
     var statuses by remember(workspace) { mutableStateOf<Map<AgyNativeConfigKind, ProjectFileStatus>>(emptyMap()) }
     var pathCopied by remember(workspace) { mutableStateOf(false) }
@@ -127,13 +130,14 @@ fun ProjectContextSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = AgclioDesign.spacing.lg)
                 .padding(bottom = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
             DsSheetHeader(title = titleText)
         DsInsetBlock(
-            modifier = Modifier.clickable {
+            modifier = Modifier.heightIn(min = 44.dp).clickable {
                 clipboard.setText(AnnotatedString(cleanWorkspace))
                 pathCopied = true
             }

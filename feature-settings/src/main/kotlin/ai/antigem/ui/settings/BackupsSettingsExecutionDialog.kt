@@ -20,6 +20,8 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -152,12 +154,20 @@ private fun ExecutionStatusDialog(
     var logsExpanded by remember { mutableStateOf(false) }
     DsBottomSheet(
         onDismiss = { if (!isRunning) onDismiss() },
-        skipPartiallyExpanded = true
+        skipPartiallyExpanded = true,
+        dismissible = !isRunning
     ) {
             Column(
-                modifier = Modifier.padding(AgclioDesign.spacing.lg),
+                modifier = Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                ) {
                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center)
                 if (isRunning) {
@@ -200,6 +210,7 @@ private fun ExecutionStatusDialog(
                                     lineHeight = 15.sp
                                 )
                     }
+                }
                 }
                 DsButton(
                     text = stringResource(if (isRunning) R.string.settings_dialog_stop_execution else R.string.browser_screen_done),

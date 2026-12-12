@@ -17,7 +17,7 @@ import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
+import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -45,6 +45,8 @@ import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsStatusPill
@@ -405,7 +407,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
         if (d == null) {
             Column(Modifier.padding(SettingsDesign.PageGutter)) {
                 if (error != null) {
-                    Text(error, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
+                    DsHintBanner(text = error, tone = DsStatusTone.DANGER)
                     Spacer(Modifier.height(8.dp))
                     if (tab == 1) {
                         DsButton(
@@ -442,12 +444,17 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (error != null) item(key = "error") {
-                Text(error, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
+                DsHintBanner(text = error, tone = DsStatusTone.DANGER)
             }
-            d.loadErrors.forEachIndexed { i, e -> item(key = "le$i") { Text(e, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) } }
+            d.loadErrors.forEachIndexed { i, e -> item(key = "le$i") { DsHintBanner(text = e, tone = DsStatusTone.DANGER) } }
             when (tab) {
                 0 -> {
-                    if (installed.isEmpty()) item(key = "none") { Hint(stringResource(R.string.codex_plugins_page_no_plugins_installed_find_some_in_discover)) }
+                    if (installed.isEmpty()) item(key = "none") {
+                        DsEmptyState(
+                            icon = DsRoundedIcons.Extensions,
+                            title = stringResource(R.string.codex_plugins_page_no_plugins_installed_find_some_in_discover)
+                        )
+                    }
                     items(installed.size, key = { "i_${installed[it].id}_$it" }) { i ->
                         val p = installed[i]
                         var pluginMenuOpen by remember(p.id) { mutableStateOf(false) }
@@ -756,7 +763,7 @@ private fun parseHexColor(hex: String?): Color? {
 
 @Composable
 private fun PluginIcon(p: CxPlugin) {
-    val dark = isSystemInDarkTheme()
+    val dark = isAppInDarkTheme()
     val model: Any? = remember(p.logoUrl, p.logoUrlDark, p.composerIconUrl, p.logoPath, p.logoPathDark, dark) {
         val url = (if (dark) p.logoUrlDark else p.logoUrl)
             ?: (if (dark) p.logoUrl else p.logoUrlDark)

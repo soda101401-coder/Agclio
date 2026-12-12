@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -155,15 +154,16 @@ fun repoSetupPrompt(source: String, agent: AgentKind, kind: RepoSetupKind): Stri
 @Composable
 fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var target by remember { mutableStateOf(agent) }
-    var kind by remember { mutableStateOf(RepoSetupKind.ALL) }
+    var target by remember(agent, source) { mutableStateOf(agent) }
+    var kind by remember(agent, source) { mutableStateOf(RepoSetupKind.ALL) }
     var copied by remember { mutableStateOf(false) }
     val prompt = remember(source, target, kind) { repoSetupPrompt(source, target, kind) }
     val accent = MaterialTheme.colorScheme.primary
     LaunchedEffect(prompt) { copied = false }
 
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-            Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(AgclioDesign.spacing.lg)) {
+            Column(Modifier.fillMaxWidth().padding(AgclioDesign.spacing.lg)) {
+                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(DsRoundedIcons.Agent, null, tint = accent, modifier = Modifier.size(AgclioDesign.iconSizes.md))
                     Spacer(Modifier.width(AgclioDesign.spacing.sm))
@@ -197,7 +197,7 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                 )
                 Spacer(Modifier.height(AgclioDesign.spacing.sm))
                 DsInsetBlock(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     radius = AgclioDesign.radii.md
                 ) {
                     Box {
@@ -205,7 +205,7 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                             Text(
                                 prompt, style = AgclioDesign.typography.codeBlock,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 44.dp)
+                                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 44.dp)
                             )
                         }
                         Box(
@@ -223,11 +223,12 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                                     copied = true
                                 },
                                 tint = accent,
-                                iconSize = AgclioDesign.iconSizes.sm,
-                                modifier = Modifier.size(AgclioDesign.sizes.composerActionButton)
+                                iconSize = AgclioDesign.iconSizes.sm
                             )
                         }
                     }
+                }
+
                 }
 
                 Spacer(Modifier.height(AgclioDesign.spacing.md))

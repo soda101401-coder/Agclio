@@ -50,6 +50,8 @@ import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsMetricBar
@@ -634,9 +636,16 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
     LaunchedEffect(backend, inventoryRevision) { reload() }
     SettingsContentCard {
         Text("Codex 原生技能", style = AgclioDesign.typography.rowTitle)
-        error?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) }
+        if (busy && skills.isEmpty() && error == null) {
+            DsLoadingRow(stringResource(R.string.project_checkpoints_screen_loading))
+        }
+        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (!busy && error == null && skills.isEmpty()) {
-            Text("当前工作区没有发现技能", style = AgclioDesign.typography.rowSubtitle)
+            DsEmptyState(
+                icon = DsRoundedIcons.Skills,
+                title = "当前工作区没有发现技能",
+                kind = DsEmptyStateKind.INLINE
+            )
         }
         skills.forEach { skill ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {

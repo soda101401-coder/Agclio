@@ -12,7 +12,6 @@ import ai.antigem.ui.designsystem.SettingsRowList
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Security
@@ -119,7 +118,6 @@ fun ClaudeSettingsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    BackHandler { onBack() }
     LaunchedEffect(Unit) {
         deps.config.messages.collect { AppToastHelper.showToast(it) }
     }

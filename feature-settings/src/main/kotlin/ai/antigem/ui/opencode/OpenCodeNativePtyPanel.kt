@@ -221,7 +221,7 @@ private fun OpenCodeAttachedTerminal(session: LocalPtySession, onDetach: () -> U
             onDismissRequest = onDetach,
             systemBarSurfaceColor = AppColors.editorBg
         ) {
-            Column(Modifier.fillMaxSize().background(AppColors.terminalBg)) {
+            Column(Modifier.fillMaxSize().background(AppColors.terminalBg).imePadding()) {
                 Column(Modifier.fillMaxWidth().background(AppColors.editorBg)
                     .statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

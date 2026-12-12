@@ -155,7 +155,7 @@ internal fun AgyNativeConfigScreen(
                     val fields = remember(state) { runCatching {
                         ai.antigem.data.agent.agy.nativeAgyPermissionFields(state.text)
                     }.getOrDefault(emptyList()) }
-                    if (fields.isEmpty()) Text("无法读取结构化权限字段，请在下方高级配置中查看。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (fields.isEmpty()) DsHintBanner(text = "无法读取结构化权限字段，请在下方高级配置中查看。", tone = DsStatusTone.WARNING)
                     else AgyNativePermissionsPanel(
                         fields = fields,
                         enabled = !busy && draft == state.text,

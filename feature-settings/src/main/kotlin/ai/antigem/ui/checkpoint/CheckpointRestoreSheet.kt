@@ -7,14 +7,12 @@ import ai.antigem.ui.designsystem.DsStatusTone
 
 import ai.antigem.theme.AgclioDesign
 
-import ai.antigem.theme.AppMotion
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -117,11 +115,11 @@ fun CheckpointRestoreSheet(
     DsBottomSheet(
         onDismiss = { if (state !is SheetState.Working) onDismiss() },
         skipPartiallyExpanded = true,
+        dismissible = state !is SheetState.Working,
         sheetState = sheetState
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 22.dp)
-                .animateContentSize(animationSpec = AppMotion.standardTween(reducedMotion = AgclioDesign.reducedMotion))
         ) {
             SheetHeader(checkpoint, onRestoreChat != null)
             Spacer(Modifier.height(14.dp))
@@ -130,6 +128,13 @@ fun CheckpointRestoreSheet(
                 SheetState.Working -> Busy("正在还原…")
                 is SheetState.Failed -> {
                     Notice(DsRoundedIcons.Error, AppColors.danger, s.message)
+                    Spacer(Modifier.height(14.dp))
+                    DsActionPair(
+                        secondaryLabel = stringResource(R.string.accounts_ui_close),
+                        primaryLabel = stringResource(R.string.chat_screen_retry),
+                        onSecondary = onDismiss,
+                        onPrimary = { reload++ }
+                    )
                 }
                 is SheetState.Ready -> {
                     val pv = s.preview
@@ -269,6 +274,7 @@ private fun checkpointTone(color: Color): DsStatusTone = when (color) {
     else -> DsStatusTone.NEUTRAL
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: CheckpointPreview, files: Boolean, storage: String) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -280,14 +286,17 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
     if (pv.files.isEmpty()) {
         Notice(DsRoundedIcons.Success, AppColors.success, "文件没有变化：项目文件已经和这个时间点一致。")
     } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             if (pv.modified > 0) CountChip(DsRoundedIcons.Edit, AppColors.warning, "${pv.modified} 个已修改")
             if (pv.recreated > 0) CountChip(DsRoundedIcons.Add, AppColors.success, "${pv.recreated} 个将恢复")
             if (pv.deleted > 0) CountChip(DsRoundedIcons.Remove, AppColors.danger, "${pv.deleted} 个被删除")
         }
         Spacer(Modifier.height(10.dp))
         DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+            Column(Modifier.padding(vertical = 4.dp)) {
                 pv.files.forEachIndexed { i, f ->
                     if (i > 0) DsHairlineDivider()
                     key(projectPath, cp.id, storage, f.path) { FileRow(projectPath, cp.id, f, storage) }
@@ -355,7 +364,7 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
     val dir = f.path.substringBeforeLast('/', "")
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 9.dp),
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { open = !open }.padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(icon, label, tint = color, modifier = Modifier.size(17.dp))
