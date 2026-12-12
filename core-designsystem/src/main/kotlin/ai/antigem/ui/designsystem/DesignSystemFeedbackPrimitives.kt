@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import ai.antigem.theme.pressScaleFeedback
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.remember
@@ -160,9 +161,6 @@ fun DsPresetChip(
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (enabled) 0.65f else 0.65f * AgclioDesign.alpha.disabled)
     }
     Surface(
-        onClick = onClick,
-        enabled = enabled,
-        interactionSource = interaction,
         shape = RoundedCornerShape(AgclioDesign.radii.pill),
         color = fill,
         contentColor = content,
@@ -173,7 +171,15 @@ fun DsPresetChip(
         modifier = modifier.semantics { this.selected = selected }.pressScaleFeedback(interaction)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+            modifier = Modifier
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick
+                )
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)
         ) {

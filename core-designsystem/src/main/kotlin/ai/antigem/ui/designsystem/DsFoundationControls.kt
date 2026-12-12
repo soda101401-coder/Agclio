@@ -9,6 +9,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -977,9 +978,8 @@ fun DsChoiceSurface(
     val question = kind == DsChoiceSurfaceKind.QUESTION
     val dark = isAppInDarkTheme()
     val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
     Surface(
-        onClick = onClick,
-        enabled = enabled,
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(AgclioDesign.radii.md),
         color = if (selected) dsSoftSelectedFill() else if (question) Color.Transparent else dsGroupedCardColor(),
@@ -988,7 +988,20 @@ fun DsChoiceSurface(
             color = if (selected) colors.onSurface.copy(alpha = if (question) 0.22f else 0.2f)
             else colors.outlineVariant.copy(alpha = if (question) 0.5f else if (dark) 0.55f else 0.25f)
         ),
-        shadowElevation = if (question || dark || selected) 0.dp else 0.5.dp,
-        content = content
-    )
+        shadowElevation = if (question || dark || selected) 0.dp else 0.5.dp
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick
+                )
+        ) {
+            content()
+        }
+    }
 }

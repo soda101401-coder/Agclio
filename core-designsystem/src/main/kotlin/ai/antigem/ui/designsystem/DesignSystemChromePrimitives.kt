@@ -120,15 +120,23 @@ fun DsCircleIconButton(
         return
     }
     Surface(
-        onClick = onClick,
-        interactionSource = interaction,
         shape = CircleShape,
         color = surfaceColor,
         shadowElevation = 0.dp,
         border = border,
         modifier = modifier.size(size).then(pressModifier).then(shadowMod).then(backdropMod)
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onClick
+                ),
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
@@ -455,9 +463,19 @@ private fun DsTopBarLayout(
                         .semantics { heading() }
                 )
             }
-            IconButton(
-                onClick = onNavigateBack,
-                modifier = Modifier.align(Alignment.CenterStart).size(AgclioDesign.sizes.touchTarget)
+            val navInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(AgclioDesign.sizes.touchTarget)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = navInteraction,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                        onClick = onNavigateBack
+                    ),
+                contentAlignment = Alignment.Center
             ) {
                 DsTopBarCapsuleSurface(
                     color = buttonFill,
@@ -656,11 +674,20 @@ fun DsIconButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val canClick = enabled && !loading
-    IconButton(
-        onClick = onClick,
-        modifier = modifier.semantics { contentDescription = label }.pressScaleFeedback(interactionSource),
-        enabled = canClick,
-        interactionSource = interactionSource
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = AgclioDesign.sizes.touchTarget, minHeight = AgclioDesign.sizes.touchTarget)
+            .semantics { contentDescription = label }
+            .pressScaleFeedback(interactionSource)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                enabled = canClick,
+                role = Role.Button,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
     ) {
         if (loading) {
             DsActivityIndicator(modifier = Modifier.size(loadingIndicatorSize), color = tint)

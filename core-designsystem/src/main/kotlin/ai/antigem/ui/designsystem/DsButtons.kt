@@ -4,7 +4,9 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.ThemeTokens
 import androidx.compose.ui.graphics.compositeOver
 import ai.antigem.theme.pressScaleFeedback
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -17,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -102,14 +105,21 @@ fun DsButton(
     val interaction = remember { MutableInteractionSource() }
     val padding = buttonHorizontalPadding(compact)
     Surface(
-        onClick = onClick, enabled = enabled && !loading, interactionSource = interaction,
         modifier = modifier.heightIn(min = resolvedMinHeight).pressScaleFeedback(interaction),
         shape = CircleShape,
         color = paintedFill,
         contentColor = tint
     ) {
         Row(
-            Modifier.padding(horizontal = padding, vertical = if (compact) AgclioDesign.spacing.xs else AgclioDesign.spacing.sm),
+            Modifier
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    enabled = enabled && !loading,
+                    role = Role.Button,
+                    onClick = onClick
+                )
+                .padding(horizontal = padding, vertical = if (compact) AgclioDesign.spacing.xs else AgclioDesign.spacing.sm),
             horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {

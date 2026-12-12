@@ -59,9 +59,18 @@ private fun FileExplorerTopBarCircleButton(
         AgclioDesign.borders.hairline,
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     )
-    IconButton(
-        onClick = onClick,
-        modifier = modifier.size(AgclioDesign.sizes.touchTarget)
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .size(AgclioDesign.sizes.touchTarget)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
     ) {
         DsTopBarCapsuleSurface(
             color = buttonFill,
