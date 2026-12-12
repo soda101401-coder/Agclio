@@ -69,7 +69,7 @@ fun DsChoiceRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(AgclioDesign.radii.md))
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
             .defaultMinSize(minHeight = AgclioDesign.sizes.touchTarget)

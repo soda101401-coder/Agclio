@@ -97,24 +97,34 @@ fun dsGroupedRowShape(
     return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
 }
 
+/** Single source of truth for static card borders across DsGroupedCard, DsCard, DsSettingsGroup, and DsGroupedListRow. */
+@Composable
+internal fun dsStaticCardBorder(isDark: Boolean = isAppInDarkTheme()): BorderStroke? =
+    if (isDark) BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)) else null
+
+/** Single source of truth for static card elevation across grouped cards and rows. */
+internal fun dsStaticCardShadow(isDark: Boolean, containerColor: Color, flat: Boolean = false): Dp =
+    if (flat || isDark || containerColor.alpha < 1f) 0.dp else 0.5.dp
+
 @Composable
 fun DsCard(
     modifier: Modifier = Modifier,
     containerColor: Color = dsGroupedCardColor(),
-    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+    borderColor: Color? = null,
     cornerRadius: Dp = AgclioDesign.radii.cardGroup,
     contentPadding: PaddingValues = PaddingValues(AgclioDesign.spacing.cardPadding),
     flat: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val isDark = isAppInDarkTheme()
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(cornerRadius),
         color = containerColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
-        border = BorderStroke(AgclioDesign.borders.hairline, borderColor),
+        border = borderColor?.let { BorderStroke(AgclioDesign.borders.hairline, it) } ?: dsStaticCardBorder(isDark),
         tonalElevation = AgclioDesign.elevation.flat,
-        shadowElevation = if (flat || isAppInDarkTheme() || containerColor.alpha < 1f) 0.dp else 1.dp
+        shadowElevation = dsStaticCardShadow(isDark, containerColor, flat)
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
@@ -125,12 +135,15 @@ fun DsCard(
 }
 
 /**
- * 柔和分组卡片（22dp 圆角，无内部 padding，组内使用 [DsSettingsRow] + [DsInsetDivider] 形成连续表面）。
+ * 柔和分组卡片（22dp 圆角；默认无内部 padding，供 [DsSettingsRow] + [DsInsetDivider] 形成连续表面；
+ * 也可传入 [contentPadding] 与 [verticalArrangement] 承载表单或内容块）。
  */
 @Composable
 fun DsGroupedCard(
     modifier: Modifier = Modifier,
     containerColor: Color = dsGroupedCardColor(),
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
@@ -139,18 +152,22 @@ fun DsGroupedCard(
         shape = RoundedCornerShape(AgclioDesign.radii.cardGroup),
         color = containerColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
-        border = if (isDark) BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)) else null,
-        tonalElevation = 0.dp,
-        shadowElevation = if (isDark || containerColor.alpha < 1f) 0.dp else 0.5.dp
+        border = dsStaticCardBorder(isDark),
+        tonalElevation = AgclioDesign.elevation.flat,
+        shadowElevation = dsStaticCardShadow(isDark, containerColor)
     ) {
-        Column(modifier = Modifier.fillMaxWidth(), content = content)
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(contentPadding),
+            verticalArrangement = verticalArrangement,
+            content = content
+        )
     }
 }
 
 /**
  * Settings navigation/control group: large outer corners, small inner corners,
- * and a narrow canvas-colored gap between rows. Use DsGroupedCard for uninterrupted
- * forms, previews and other free-form content.
+ * and a narrow canvas-colored gap between rows. Shares [dsStaticCardBorder] and [dsStaticCardShadow]
+ * with [DsGroupedCard] so card material stays uniform app-wide.
  */
 @Composable
 fun DsSettingsGroup(
@@ -159,18 +176,28 @@ fun DsSettingsGroup(
     containerColor: Color = dsGroupedCardColor(),
     item: @Composable (Int) -> Unit
 ) {
+    val isDark = isAppInDarkTheme()
     val outer = AgclioDesign.radii.cardGroup
     val inner = AgclioDesign.spacing.xs
+    val border = dsStaticCardBorder(isDark)
+    val shadow = dsStaticCardShadow(isDark, containerColor)
+    val contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface)
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
     ) {
         repeat(count) { index ->
-            Box(
-                Modifier.fillMaxWidth()
-                    .clip(dsGroupedRowShape(index, count, outside = outer, inside = inner))
-                    .background(containerColor)
-            ) { item(index) }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = dsGroupedRowShape(index, count, outside = outer, inside = inner),
+                color = containerColor,
+                contentColor = contentColor,
+                border = border,
+                tonalElevation = AgclioDesign.elevation.flat,
+                shadowElevation = shadow
+            ) {
+                Box(Modifier.fillMaxWidth()) { item(index) }
+            }
         }
     }
 }
@@ -317,7 +344,7 @@ fun DsInsetDivider(
 ) {
     HorizontalDivider(
         modifier = modifier.padding(start = startIndent, end = 16.dp),
-        thickness = 0.5.dp,
+        thickness = AgclioDesign.borders.hairline,
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     )
 }

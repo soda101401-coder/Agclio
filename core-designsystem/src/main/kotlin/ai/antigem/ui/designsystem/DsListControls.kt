@@ -2,6 +2,7 @@ package ai.antigem.ui.designsystem
 
 import androidx.compose.ui.graphics.Shape
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -272,7 +273,7 @@ fun DsInsetBlock(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(radius))
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)),
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = AgclioDesign.alpha.subtleBg)),
         content = content
     )
 }
@@ -299,11 +300,16 @@ fun DsGroupedListRow(
     containerColor: Color = dsGroupedCardColor(),
     content: @Composable BoxScope.() -> Unit
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(containerColor),
-        content = content
-    )
+    val isDark = isAppInDarkTheme()
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = containerColor,
+        contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
+        border = dsStaticCardBorder(isDark),
+        tonalElevation = AgclioDesign.elevation.flat,
+        shadowElevation = dsStaticCardShadow(isDark, containerColor)
+    ) {
+        Box(modifier = Modifier.fillMaxWidth(), content = content)
+    }
 }
