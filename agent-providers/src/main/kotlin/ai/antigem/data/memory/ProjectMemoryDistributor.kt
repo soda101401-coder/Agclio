@@ -107,8 +107,10 @@ enum class ProjectMemoryTarget(val label: String, internal val kind: AgyNativeCo
     DSH("DeepSeek", AgyNativeConfigKind.DSH_HOME_AGENTS);
 
     companion object {
+        // Project-scoped knowledge publishes only to the unified workspace AGENTS.md
+        // (shared across all models); per-engine targets apply only to global scope.
         fun forScope(project: String): List<ProjectMemoryTarget> = if (project.isEmpty())
-            listOf(CODEX, AGY, CLAUDE, OPENCODE, DSH) else listOf(SHARED, AGY, CLAUDE, OPENCODE)
+            listOf(CODEX, AGY, CLAUDE, OPENCODE, DSH) else listOf(SHARED)
     }
 
     internal fun globalTarget(): NativeGlobalContextTarget = when (this) {
@@ -120,11 +122,7 @@ enum class ProjectMemoryTarget(val label: String, internal val kind: AgyNativeCo
         SHARED -> error("全局知识需选择具体 Agent。")
     }
 
-    fun overlappingTargets(): List<ProjectMemoryTarget> = when (this) {
-        SHARED -> listOf(AGY, CLAUDE, OPENCODE)
-        AGY, CLAUDE, OPENCODE -> listOf(SHARED)
-        CODEX, DSH -> emptyList()
-    }
+    fun overlappingTargets(): List<ProjectMemoryTarget> = emptyList()
 }
 
 /** Register one reference-only index alongside native user instructions. */

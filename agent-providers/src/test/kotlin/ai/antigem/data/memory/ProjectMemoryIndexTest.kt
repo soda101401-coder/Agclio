@@ -23,11 +23,8 @@ class ProjectMemoryIndexTest {
     }
 
     @Test fun dedicatedTargetsAreAdditiveAndDoNotOverlapEachOther() {
-        assertEquals(setOf(ProjectMemoryTarget.AGY, ProjectMemoryTarget.CLAUDE, ProjectMemoryTarget.OPENCODE),
-            ProjectMemoryTarget.SHARED.overlappingTargets().toSet())
-        assertEquals(listOf(ProjectMemoryTarget.SHARED), ProjectMemoryTarget.AGY.overlappingTargets())
-        assertEquals(listOf(ProjectMemoryTarget.SHARED), ProjectMemoryTarget.CLAUDE.overlappingTargets())
-        assertEquals(listOf(ProjectMemoryTarget.SHARED), ProjectMemoryTarget.OPENCODE.overlappingTargets())
+        assertEquals(listOf(ProjectMemoryTarget.SHARED), ProjectMemoryTarget.forScope(project))
+        assertTrue(ProjectMemoryTarget.SHARED.overlappingTargets().isEmpty())
     }
 
     @Test fun openCodeRegistrationPreservesOtherFieldsAndIsIdempotent() {

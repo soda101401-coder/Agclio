@@ -465,6 +465,7 @@ class ClaudeChatBackend(
     private val queuedByChat = HashMap<String, LinkedHashMap<String, ai.antigem.domain.model.QueuedMessage>>()
     // Worker-owned, bounded native command UUIDs; no optimistic acceptance.
     private val contextReceipts = LinkedHashMap<String, Pair<String, (String) -> Unit>>()
+    private val workspaceAgentsDelivered = LinkedHashMap<String, String>()
     private var loopJob: Job? = null
     private val titleRefreshes = HashMap<String, Job>()
     private val historyLock = Mutex()
@@ -623,6 +624,7 @@ class ClaudeChatBackend(
                 contextReceipts[uuid] = conv.id to onAccepted
                 while (contextReceipts.size > 128) contextReceipts.remove(contextReceipts.keys.first())
             }
+            val wireText = prependWorkspaceAgentsIfNeeded(conv, text, checkpointRuntime)
             if (processLive && transcript.isTurnActive) {
                 // Claude is replying: the CLI queues it (command_lifecycle "queued") and delivers it at the next tool
                 // boundary, or as the next turn. Its replay adds it to the chat once it is delivered ("started").
@@ -639,7 +641,7 @@ class ClaudeChatBackend(
                 publishQueue()
                 // project checkpoint (when on): sent while Claude works, so marked mid-turn; its reply never waits for it
                 if (checkpointStorage != null) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.CLAUDE, conv.id, conv.workspaceUri, uuid, displayText, storage = checkpointStorage)
-                val frame = ClaudeJson.encodeToString(ClaudeUserMessage(uuid = uuid, message = ClaudeOutgoingMessage(buildBlocks(text, atts))))
+                val frame = ClaudeJson.encodeToString(ClaudeUserMessage(uuid = uuid, message = ClaudeOutgoingMessage(buildBlocks(wireText, atts))))
                 ensureConnected(conv.id)
                 send(frame)
                 return@launch
@@ -661,10 +663,46 @@ class ClaudeChatBackend(
                     ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CLAUDE, conv.id, conv.workspaceUri, uuid, displayText, storage = checkpointStorage)
                 }
             }
-            val frame = ClaudeJson.encodeToString(ClaudeUserMessage(uuid = uuid, message = ClaudeOutgoingMessage(buildBlocks(text, atts))))
+            val frame = ClaudeJson.encodeToString(ClaudeUserMessage(uuid = uuid, message = ClaudeOutgoingMessage(buildBlocks(wireText, atts))))
             ensureConnected(conv.id)
             send(frame)
         }
+    }
+
+    /**
+     * Claude Code does not natively read workspace `AGENTS.md`. Bridge the unified project
+     * instructions as a hidden first-message block (re-sent on edit or after compaction) so
+     * one project-level `AGENTS.md` applies across every engine without creating `CLAUDE.md`.
+     */
+    private suspend fun prependWorkspaceAgentsIfNeeded(
+        conv: Conversation,
+        text: String,
+        runtimeId: String?,
+    ): String {
+        if (AuthPreferences.isRemoteEndpoint() || text.trimStart().startsWith("/")) return text
+        val workspace = conv.workspaceUri.removePrefix("file://").trimEnd('/').takeIf { it.isNotBlank() } ?: return text
+        val manager = ai.antigem.data.agent.agy.AgyNativeConfigManager(application)
+        val target = ai.antigem.data.agent.agy.AgyNativeConfigTarget(
+            ai.antigem.data.agent.agy.AgyNativeConfigKind.AGENTS_MD,
+            workspace = workspace,
+        )
+        val snap = runCatching {
+            if (runtimeId != null) manager.inspectForRuntime(target, runtimeId) else manager.inspect(target)
+        }.getOrNull() ?: return text
+        val body = snap.text.trim()
+        if (!snap.exists || body.isEmpty()) return text
+        val fp = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(body.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        val alreadySent = synchronized(workspaceAgentsDelivered) { workspaceAgentsDelivered[conv.id] == fp }
+        if (alreadySent) return text
+        synchronized(workspaceAgentsDelivered) {
+            workspaceAgentsDelivered.remove(conv.id)
+            workspaceAgentsDelivered[conv.id] = fp
+            while (workspaceAgentsDelivered.size > 200) workspaceAgentsDelivered.remove(workspaceAgentsDelivered.keys.first())
+        }
+        val note = "[Agclio project instructions from workspace AGENTS.md — apply these project-wide instructions to this conversation.]\n\n$body"
+        return ai.antigem.data.remote.PromptExpansion.labeled("", note) + text
     }
 
     /** Synchronize the shared MCP before a new Claude process starts; never overwrite another server. */
@@ -2122,8 +2160,10 @@ class ClaudeChatBackend(
                         "compact_boundary" -> {
                             endCompactingNotice()
                             // the chat's first message (with the app's global context) was summarized away: resend it next time
-                            ai.antigem.data.context.GlobalContext.forget(attachedId ?: store.currentConversation.value?.id)
-                            ai.antigem.data.memory.AgentMemory.resendAfterCompaction(attachedId ?: store.currentConversation.value?.id)
+                            val compactChatId = attachedId ?: store.currentConversation.value?.id
+                            ai.antigem.data.context.GlobalContext.forget(compactChatId)
+                            ai.antigem.data.memory.AgentMemory.resendAfterCompaction(compactChatId)
+                            if (!compactChatId.isNullOrBlank()) synchronized(workspaceAgentsDelivered) { workspaceAgentsDelivered.remove(compactChatId) }
                             contextReceipts.clear()
                         }
                     }
