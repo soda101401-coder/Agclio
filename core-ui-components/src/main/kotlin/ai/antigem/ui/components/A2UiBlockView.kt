@@ -1352,113 +1352,159 @@ fun A2UiBlockView(
     }
 
     val scheme = MaterialTheme.colorScheme
-    val standaloneTable = if (!(devDebugEnabled && showRaw)) {
-        document.blocks.singleOrNull() as? A2UiNode.Table
-    } else null
+    val cardGroups = remember(document.blocks, devDebugEnabled, showRaw) {
+        if (devDebugEnabled && showRaw) listOf(document.blocks) else splitA2UiCardGroups(document.blocks)
+    }
+    val firstRegularIdx = cardGroups.indexOfFirst { it.singleOrNull() !is A2UiNode.Table }
+    val lastRegularIdx = cardGroups.indexOfLast { it.singleOrNull() !is A2UiNode.Table }
 
-    A2UiAppCard(modifier) {
-        A2UiCardEnter {
-            if (standaloneTable != null) {
-                A2UiTableView(node = standaloneTable, fullBleedCard = true)
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                val hasTitle = !document.title.isNullOrBlank()
-                val hasSubtitle = !document.subtitle.isNullOrBlank()
-                if (hasTitle || hasSubtitle || showRaw) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            if (hasTitle) {
-                                Text(
-                                    text = document.title.orEmpty(),
-                                    fontSize = 17.sp,
-                                    lineHeight = 22.sp,
-                                    letterSpacing = (-0.25).sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = scheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (hasSubtitle) {
-                                Text(
-                                    text = document.subtitle.orEmpty(),
-                                    fontSize = 12.5.sp,
-                                    lineHeight = 17.sp,
-                                    color = scheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        if (devDebugEnabled) {
-                            DsIconButton(
-                                icon = if (showRaw) DsRoundedIcons.Eye else DsRoundedIcons.Code,
-                                label = stringResource(if (showRaw) R.string.a2ui_view_surface else R.string.a2ui_view_json),
-                                onClick = { showRaw = !showRaw },
-                                modifier = Modifier.size(28.dp).alpha(if (showRaw) 1f else 0.45f)
-                            )
-                        }
-                    }
-                }
-
-                if (devDebugEnabled && showRaw) {
-                    CodeBlock(code = json, language = "json", modifier = Modifier.fillMaxWidth())
+    val renderGroup: @Composable (Int, List<A2UiNode>, Modifier) -> Unit = { groupIdx, groupBlocks, cardMod ->
+        val standaloneTable = if (!(devDebugEnabled && showRaw)) {
+            groupBlocks.singleOrNull() as? A2UiNode.Table
+        } else null
+        A2UiAppCard(cardMod) {
+            A2UiCardEnter {
+                if (standaloneTable != null) {
+                    A2UiTableView(node = standaloneTable, fullBleedCard = true)
                 } else {
-                    document.blocks.forEachIndexed { idx, node ->
-                        if (idx > 0 && node.isMajorVisualSection() && document.blocks[idx - 1].isMajorVisualSection()) {
-                            DsHairlineDivider(modifier = Modifier.padding(vertical = 2.dp))
-                        }
-                        A2UiNodeView(
-                            node = node,
-                            initialDataModel = document.initialDataModel,
-                            formValues = formValues,
-                            onAction = dispatchNativeAction
-                        )
-                    }
-                    if (handedOff || pendingLocalAction != null) {
-                        Text(
-                            text = stringResource(
-                                when {
-                                    handedOff -> R.string.a2ui_action_handed_off
-                                    copied -> R.string.a2ui_native_copied
-                                    else -> R.string.a2ui_action_local_only
-                                }
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant
-                        )
-                    }
-                    pendingLocalAction?.let { payload ->
-                        DsButton(
-                            text = stringResource(R.string.a2ui_action_copy),
-                            onClick = {
-                                val clipboard = context.getSystemService(ClipboardManager::class.java)
-                                if (clipboard != null) {
-                                    val clip = ClipData.newPlainText(context.getString(R.string.a2ui_action_copy), payload)
-                                    clip.description.extras = PersistableBundle().apply {
-                                        putBoolean("android.content.extra.IS_SENSITIVE", true)
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        val isHeaderCard = groupIdx == firstRegularIdx || (devDebugEnabled && showRaw)
+                        val hasTitle = isHeaderCard && !document.title.isNullOrBlank()
+                        val hasSubtitle = isHeaderCard && !document.subtitle.isNullOrBlank()
+                        if (hasTitle || hasSubtitle || (isHeaderCard && showRaw)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    if (hasTitle) {
+                                        Text(
+                                            text = document.title.orEmpty(),
+                                            fontSize = 17.sp,
+                                            lineHeight = 22.sp,
+                                            letterSpacing = (-0.25).sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = scheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
-                                    clipboard.setPrimaryClip(clip)
-                                    copied = true
+                                    if (hasSubtitle) {
+                                        Text(
+                                            text = document.subtitle.orEmpty(),
+                                            fontSize = 12.5.sp,
+                                            lineHeight = 17.sp,
+                                            color = scheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
-                            },
-                            kind = DsButtonKind.TEXT,
-                            size = DsButtonSize.COMPACT
-                        )
+                                if (devDebugEnabled && isHeaderCard) {
+                                    DsIconButton(
+                                        icon = if (showRaw) DsRoundedIcons.Eye else DsRoundedIcons.Code,
+                                        label = stringResource(if (showRaw) R.string.a2ui_view_surface else R.string.a2ui_view_json),
+                                        onClick = { showRaw = !showRaw },
+                                        modifier = Modifier.size(28.dp).alpha(if (showRaw) 1f else 0.45f)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (devDebugEnabled && showRaw) {
+                            CodeBlock(code = json, language = "json", modifier = Modifier.fillMaxWidth())
+                        } else {
+                            groupBlocks.forEachIndexed { idx, node ->
+                                if (idx > 0 && node.isMajorVisualSection() && groupBlocks[idx - 1].isMajorVisualSection()) {
+                                    DsHairlineDivider(modifier = Modifier.padding(vertical = 2.dp))
+                                }
+                                A2UiNodeView(
+                                    node = node,
+                                    initialDataModel = document.initialDataModel,
+                                    formValues = formValues,
+                                    onAction = dispatchNativeAction
+                                )
+                            }
+                            if (groupIdx == lastRegularIdx) {
+                                if (handedOff || pendingLocalAction != null) {
+                                    Text(
+                                        text = stringResource(
+                                            when {
+                                                handedOff -> R.string.a2ui_action_handed_off
+                                                copied -> R.string.a2ui_native_copied
+                                                else -> R.string.a2ui_action_local_only
+                                            }
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = scheme.onSurfaceVariant
+                                    )
+                                }
+                                pendingLocalAction?.let { payload ->
+                                    DsButton(
+                                        text = stringResource(R.string.a2ui_action_copy),
+                                        onClick = {
+                                            val clipboard = context.getSystemService(ClipboardManager::class.java)
+                                            if (clipboard != null) {
+                                                val clip = ClipData.newPlainText(context.getString(R.string.a2ui_action_copy), payload)
+                                                clip.description.extras = PersistableBundle().apply {
+                                                    putBoolean("android.content.extra.IS_SENSITIVE", true)
+                                                }
+                                                clipboard.setPrimaryClip(clip)
+                                                copied = true
+                                            }
+                                        },
+                                        kind = DsButtonKind.TEXT,
+                                        size = DsButtonSize.COMPACT
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
-            }
             }
         }
     }
+
+    if (cardGroups.size <= 1) {
+        renderGroup(0, cardGroups.firstOrNull().orEmpty(), modifier)
+    } else {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            cardGroups.forEachIndexed { idx, groupBlocks ->
+                renderGroup(idx, groupBlocks, Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+/**
+ * Splits any [A2UiNode.Table] out of a multi-block card into its own standalone full-bleed card,
+ * preserving block order so tables never get squeezed inside another card's horizontal padding.
+ */
+internal fun splitA2UiCardGroups(blocks: List<A2UiNode>): List<List<A2UiNode>> {
+    if (blocks.size <= 1 || blocks.none { it is A2UiNode.Table }) return listOf(blocks)
+    val groups = mutableListOf<List<A2UiNode>>()
+    val current = mutableListOf<A2UiNode>()
+    for (node in blocks) {
+        if (node is A2UiNode.Table) {
+            if (current.isNotEmpty()) {
+                groups += current.toList()
+                current.clear()
+            }
+            groups += listOf(node)
+        } else {
+            current += node
+        }
+    }
+    if (current.isNotEmpty()) groups += current.toList()
+    return groups
 }
 
 @Composable

@@ -383,6 +383,17 @@ class A2UiParserTest {
         assertEquals(A2UiTone.SUCCESS, gauge.tone)
     }
 
+    @Test fun splitsMixedTableBlocksIntoStandaloneCards() {
+        val doc = parseA2UiDocument("""{"title":"裁决","blocks":[
+          {"type":"donut","title":"去向","items":[{"label":"成立","value":4},{"label":"证伪","value":1}]},
+          {"type":"table","columns":["批评","裁决"],"rows":[["gauge","成立"]]}
+        ]}""")!!
+        val groups = splitA2UiCardGroups(doc.blocks)
+        assertEquals(2, groups.size)
+        assertTrue(groups[0].single() is A2UiNode.BarChart)
+        assertTrue(groups[1].single() is A2UiNode.Table)
+    }
+
     @Test
     fun parsesRichTableNewChartTypesCompareToneAndLabeledHeatmap() {
         val raw = """
