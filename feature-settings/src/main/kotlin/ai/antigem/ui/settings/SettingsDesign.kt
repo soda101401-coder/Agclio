@@ -309,14 +309,7 @@ internal fun SettingsSectionFooter(
     text: String,
     modifier: Modifier = Modifier
 ) {
-    Text(
-        text = text,
-        style = AgclioDesign.typography.rowSubtitle,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = SettingsDesign.PageGutter, vertical = AgclioDesign.spacing.xs)
-    )
+    ai.antigem.ui.designsystem.DsSectionFooter(text = text, modifier = modifier)
 }
 
 @Composable

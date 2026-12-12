@@ -243,6 +243,26 @@ fun DsSectionHeader(
 }
 
 /**
+ * Telegram-style below-card section footer caption rendered on the page canvas.
+ * Use for static explanations, scope notes, defaults, and non-blocking neutral hints
+ * instead of wrapping neutral prose in a card or [DsHintBanner].
+ */
+@Composable
+fun DsSectionFooter(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = text,
+        style = AgclioDesign.typography.rowSubtitle,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.xs)
+    )
+}
+
+/**
  * 标准设置项行（58dp 最小行高，支持图标/自定义前导、主副标题、右侧值或箭头、以及危险操作红字模式）。
  */
 @Composable
