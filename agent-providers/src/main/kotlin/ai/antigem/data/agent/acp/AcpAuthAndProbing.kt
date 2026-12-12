@@ -570,7 +570,12 @@ internal suspend fun AcpChatBackend.buildTerminalLoginCommandImpl(
         provider.environment.forEach { (k, v) -> if (envNameRegex.matches(k)) put(k, v) }
         method?.env?.forEach { (k, v) -> if (envNameRegex.matches(k)) put(k, v) }
     }
-    val mergedEnv = AcpCliAuthProbe.withTermuxBrowserIfAvailable(runtime, workdir, baseEnv)
+    val withTermux = AcpCliAuthProbe.withTermuxBrowserIfAvailable(runtime, workdir, baseEnv)
+    val mergedEnv = if (runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX &&
+        !withTermux.containsKey("DISPLAY") && !withTermux.containsKey("WAYLAND_DISPLAY")
+    ) {
+        withTermux + ("DISPLAY" to ":0")
+    } else withTermux
     val exports = mergedEnv.entries.joinToString("; ") { (k, v) -> "export $k=${shellQuote(v)}" }
     fun wrapKeepOpenOnFailure(execCmd: String): String {
         val runCmd = execCmd.removePrefix("exec ")

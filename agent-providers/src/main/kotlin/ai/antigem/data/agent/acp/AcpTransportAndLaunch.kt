@@ -481,9 +481,20 @@ internal suspend fun AcpChatBackend.launch(runtime: RuntimeEnvironment, provider
         }
         listOf(executable) + config.command.drop(1)
     }
-    val environment = if ((accountMutation || (provider.id == "agy" && !applyPermissionMode)) &&
-        selected.identity.type == RuntimeEnvironmentType.TERMUX) {
-        AcpCliAuthProbe.withTermuxBrowserIfAvailable(selected, directory, config.environment)
+    val environment = if (accountMutation || (provider.id == "agy" && !applyPermissionMode)) {
+        when (selected.identity.type) {
+            RuntimeEnvironmentType.TERMUX ->
+                AcpCliAuthProbe.withTermuxBrowserIfAvailable(selected, directory, config.environment)
+            RuntimeEnvironmentType.INDEPENDENT_LINUX ->
+                if (config.environment.containsKey("DISPLAY") || config.environment.containsKey("WAYLAND_DISPLAY")) {
+                    config.environment
+                } else {
+                    // Expose a virtual DISPLAY during interactive auth so Linux CLIs invoke $BROWSER/xdg-open
+                    // (routed to LinuxBrowserBridge) instead of short-circuiting as headless Linux.
+                    config.environment + ("DISPLAY" to ":0")
+                }
+            else -> config.environment
+        }
     } else config.environment
     val socket = RustAcpSocket.open(app, selected, RuntimeLaunchRequest(command, directory,
         environment + if (provider.id == "agy") feedbackEnvironment else emptyMap()), accountMutation, sharedWorkspace)

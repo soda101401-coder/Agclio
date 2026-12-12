@@ -35,20 +35,27 @@ object LinuxBrowserBridge {
     private val main = Handler(Looper.getMainLooper())
     private var resumed: Activity? = null
     private val pendingOpeners = mutableMapOf<java.nio.file.Path, Runnable>()
+    private val activeRequests = java.util.Collections.synchronizedSet(mutableSetOf<java.nio.file.Path>())
     private val mutableOpenEvents = MutableSharedFlow<BrowserOpenEvent>(extraBufferCapacity = 8)
     val openEvents: SharedFlow<BrowserOpenEvent> = mutableOpenEvents.asSharedFlow()
 
     internal fun openerScript(directory: String = GUEST_DIR): String = """
         #!/bin/sh
-        case "${'$'}{1:-}" in
-            https://*|http://*) ;;
-            *) printf '%s\n' 'Expected an HTTP or HTTPS URL' >&2; exit 1 ;;
-        esac
+        url=""
+        for arg in "${'$'}@"; do
+            case "${'$'}arg" in
+                https://*|http://*) url="${'$'}arg"; break ;;
+            esac
+        done
+        if [ -z "${'$'}url" ]; then
+            printf '%s\n' 'Expected an HTTP or HTTPS URL' >&2
+            exit 1
+        fi
         umask 077
         tmp=${'$'}(mktemp "$directory/.request.XXXXXX") || exit 1
         trap 'rm -f "${'$'}tmp" "${'$'}tmp.url" "${'$'}tmp.ok" "${'$'}tmp.fail"' EXIT
         trap 'exit 1' HUP INT TERM
-        printf '%s' "${'$'}1" > "${'$'}tmp" &&
+        printf '%s' "${'$'}url" > "${'$'}tmp" &&
             mv -f "${'$'}tmp" "${'$'}tmp.url" || exit 1
         # Only an actual browser request waits for Android's reply, never startup.
         i=0
@@ -58,7 +65,7 @@ object LinuxBrowserBridge {
             sleep 0.1
             i=${'$'}((i + 1))
         done
-        printf '%s\n' 'Android could not open the browser. Open the authorization URL manually:' "${'$'}1" >&2
+        printf '%s\n' 'Android could not open the browser. Open the authorization URL manually:' "${'$'}url" >&2
         exit 4
     """.trimIndent() + "\n"
 
@@ -66,14 +73,15 @@ object LinuxBrowserBridge {
     internal fun directory(context: Context, distro: LinuxTerminalRuntime): File {
         val dir = File(context.filesDir, "linux-browser/" + distro.container)
         Files.createDirectories(dir.toPath())
-        val opener = openerScript()
-        for (name in listOf("open-url", "xdg-open", "sensible-browser")) {
+        val openerBytes = openerScript().toByteArray(Charsets.UTF_8)
+        for (name in listOf("open-url", "xdg-open", "sensible-browser", "x-www-browser")) {
             val file = File(dir, name)
             if (Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) && file.canExecute() &&
-                file.length() == opener.toByteArray(Charsets.UTF_8).size.toLong()) continue
+                file.length() == openerBytes.size.toLong() &&
+                runCatching { file.readBytes().contentEquals(openerBytes) }.getOrDefault(false)) continue
             val stage = Files.createTempFile(dir.toPath(), ".opener-", ".tmp")
             try {
-                Files.write(stage, opener.toByteArray(Charsets.UTF_8))
+                Files.write(stage, openerBytes)
                 check(stage.toFile().setExecutable(true, true))
                 Files.move(stage, file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
             } finally { Files.deleteIfExists(stage) }
@@ -112,6 +120,7 @@ object LinuxBrowserBridge {
                 fun handleEvent(path: String?) {
                     if (path == null || !path.startsWith(".request.") || !path.endsWith(".url") || '/' in path) return
                     val request = File(dir, path).toPath()
+                    if (!activeRequests.add(request)) return
                     val raw = runCatching {
                         Files.newInputStream(request, NOFOLLOW_LINKS).use {
                             it.readNBytes(8193).decodeToString()
@@ -123,6 +132,7 @@ object LinuxBrowserBridge {
                                 !it.host.isNullOrBlank() && it.userInfo == null
                         }
                     val open = Runnable {
+                        activeRequests.remove(request)
                         // The CLI removes the request when it times out or is cancelled.
                         if (!Files.isRegularFile(request, NOFOLLOW_LINKS)) return@Runnable
                         val activity = resumed
@@ -142,19 +152,25 @@ object LinuxBrowserBridge {
                     main.post {
                         if (uri == null || resumed != null) open.run()
                         else {
+                            // Surface the URL immediately so the login dialog can offer manual open/copy even during transitions.
+                            mutableOpenEvents.tryEmit(BrowserOpenEvent(uri.toString(), openedByBridge = false))
                             // Allow a short activity transition, within the CLI's existing deadline.
                             pendingOpeners[request] = open
-                            main.postDelayed({ pendingOpeners.remove(request) }, 5_000L)
+                            main.postDelayed({
+                                pendingOpeners.remove(request)
+                                activeRequests.remove(request)
+                            }, 5_000L)
                         }
                     }
                 }
+                val watchMask = FileObserver.MOVED_TO or FileObserver.CLOSE_WRITE
                 val observer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    object : FileObserver(dir, FileObserver.MOVED_TO) {
+                    object : FileObserver(dir, watchMask) {
                         override fun onEvent(event: Int, path: String?) = handleEvent(path)
                     }
                 } else {
                     @Suppress("DEPRECATION")
-                    object : FileObserver(dir.absolutePath, FileObserver.MOVED_TO) {
+                    object : FileObserver(dir.absolutePath, watchMask) {
                         override fun onEvent(event: Int, path: String?) = handleEvent(path)
                     }
                 }
