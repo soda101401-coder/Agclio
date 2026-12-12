@@ -2,6 +2,7 @@
 
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -98,7 +99,7 @@ fun OpenCodeNativeRevertPanel(backend: OpenCodeChatBackend, sessionId: String?, 
         }
     }
     if (review) {
-        DsBottomSheet(onDismiss = { review = false }) {
+        DsBottomSheet(onDismiss = { review = false }, skipPartiallyExpanded = true) {
             Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("原生回退状态", style = MaterialTheme.typography.titleMedium)
@@ -112,10 +113,14 @@ fun OpenCodeNativeRevertPanel(backend: OpenCodeChatBackend, sessionId: String?, 
                     if (file.patch.isNotBlank()) ai.antigem.ui.checkpoint.DiffBlock(file.patch)
                 }
                 if (state.files.isEmpty()) Text("服务未返回文件变更记录。", style = MaterialTheme.typography.bodySmall)
-                DsButton(text = "确认回退", kind = DsButtonKind.PRIMARY, enabled = enabled,
-                    onClick = { confirmation = true })
-                DsButton(text = "撤销暂存回退", kind = DsButtonKind.TEXT, enabled = enabled,
-                    onClick = { confirmation = false })
+                DsActionPair(
+                    secondaryLabel = "撤销暂存回退",
+                    primaryLabel = "确认回退",
+                    secondaryEnabled = enabled,
+                    primaryEnabled = enabled,
+                    onSecondary = { confirmation = false },
+                    onPrimary = { confirmation = true }
+                )
             }
         }
     }

@@ -1,5 +1,6 @@
 package ai.antigem.ui.files
 
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -45,7 +46,9 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsProgress
@@ -461,7 +464,7 @@ internal fun NameDialog(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CreateSheet(allowProject: Boolean, onFolder: () -> Unit, onFile: () -> Unit, onProject: () -> Unit, onDismiss: () -> Unit) {
-    DsBottomSheet(onDismiss = onDismiss) {
+    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 28.dp)) {
             Text(stringResource(R.string.workspace_folder_browser_dialog_create), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp))
             SheetRow(DsRoundedIcons.FolderAdd, stringResource(R.string.explorer_dialogs_folder), tint = MaterialTheme.colorScheme.primary, onClick = onFolder)
@@ -578,36 +581,46 @@ private fun DetailRow(label: String, value: String, mono: Boolean = false, onCop
         Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(104.dp))
         Text(value, fontSize = 13.5.sp, fontFamily = if (mono) FontFamily.Monospace else null, modifier = Modifier.weight(1f))
         if (onCopy != null) {
-            Icon(DsRoundedIcons.Copy, stringResource(R.string.explorer_dialogs_copy_path), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp).clickable(onClick = onCopy))
+            DsIconButton(
+                icon = DsRoundedIcons.Copy,
+                label = stringResource(R.string.explorer_dialogs_copy_path),
+                tint = MaterialTheme.colorScheme.primary,
+                iconSize = 18.dp,
+                onClick = onCopy
+            )
         }
     }
 }
 
 // ---------------- paste conflicts ----------------
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ConflictDialog(names: List<String>, move: Boolean, onChoose: (ConflictPolicy) -> Unit, onDismiss: () -> Unit) {
-    ai.antigem.ui.designsystem.DsContentDialog(onDismiss = onDismiss) {
-            Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    if (names.size == 1) stringResource(R.string.explorer_dialogs_already_exists, (names.first()).toString()) else stringResource(R.string.explorer_dialogs_items_already_exist_here, names.size.toString()),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (names.size > 1) Text(names.take(5).joinToString("\n") + if (names.size > 5) "\n…" else "", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(stringResource(if (move) R.string.workspace_file_conflict_move else R.string.workspace_file_conflict_copy), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChoiceButton(DsRoundedIcons.Copy, stringResource(R.string.workspace_file_keep_both), stringResource(R.string.workspace_file_rename_conflict)) { onChoose(ConflictPolicy.RENAME) }
-                    ChoiceButton(DsRoundedIcons.Skip, stringResource(R.string.workspace_file_skip), stringResource(R.string.workspace_file_skip_conflict)) { onChoose(ConflictPolicy.SKIP) }
-                    ChoiceButton(DsRoundedIcons.Replace, stringResource(R.string.workspace_file_replace), stringResource(R.string.workspace_file_replace_conflict), danger = true) { onChoose(ConflictPolicy.OVERWRITE) }
-                }
-                DsButton(
-                    text = stringResource(R.string.accounts_ui_cancel),
-                    onClick = onDismiss,
-                    kind = DsButtonKind.TEXT,
-                    modifier = Modifier.align(Alignment.End)
-                )
+    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                if (names.size == 1) stringResource(R.string.explorer_dialogs_already_exists, (names.first()).toString()) else stringResource(R.string.explorer_dialogs_items_already_exist_here, names.size.toString()),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (names.size > 1) Text(names.take(5).joinToString("\n") + if (names.size > 5) "\n…" else "", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(if (move) R.string.workspace_file_conflict_move else R.string.workspace_file_conflict_copy), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DsGroupedCard {
+                ChoiceButton(DsRoundedIcons.Copy, stringResource(R.string.workspace_file_keep_both), stringResource(R.string.workspace_file_rename_conflict)) { onChoose(ConflictPolicy.RENAME) }
+                DsInsetDivider()
+                ChoiceButton(DsRoundedIcons.Skip, stringResource(R.string.workspace_file_skip), stringResource(R.string.workspace_file_skip_conflict)) { onChoose(ConflictPolicy.SKIP) }
+                DsInsetDivider()
+                ChoiceButton(DsRoundedIcons.Replace, stringResource(R.string.workspace_file_replace), stringResource(R.string.workspace_file_replace_conflict), danger = true) { onChoose(ConflictPolicy.OVERWRITE) }
             }
+        }
     }
 }
 

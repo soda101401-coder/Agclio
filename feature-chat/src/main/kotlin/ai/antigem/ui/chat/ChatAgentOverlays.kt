@@ -16,19 +16,31 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.models.ModelSelectorBottomSheet
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 
 /**
  * Paseo-specific workspace and child task dialogs.
  * Reads workspaces, providers, and profiles directly from [PaseoChatBackend].
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatPaseoDialogsHost(
     paseoBackend: PaseoChatBackend,
@@ -43,15 +55,35 @@ internal fun ChatPaseoDialogsHost(
     onDismissDelegateDialog: () -> Unit
 ) {
     if (showWorkspaceDialog && isPaseoChat && !paseoDraft) {
-        DsConfirmDialog(
-            title = "Paseo 会话工作区",
-            confirmLabel = "确定",
-            dismissLabel = "关闭",
-            onConfirm = onDismissWorkspaceDialog,
-            onDismiss = onDismissWorkspaceDialog,
-            message = boundPaseoWorkspace?.displayName
-        ) {
-            Text(conversationDirectory.ifBlank { "Daemon 未返回工作区目录。" })
+        DsBottomSheet(onDismiss = onDismissWorkspaceDialog, skipPartiallyExpanded = true) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
+            ) {
+                Text(
+                    text = "Paseo 会话工作区",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                boundPaseoWorkspace?.displayName?.takeIf { it.isNotBlank() }?.let { workspaceName ->
+                    Text(
+                        text = workspaceName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                DsInsetBlock(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = conversationDirectory.ifBlank { "Daemon 未返回工作区目录。" },
+                        style = AgclioDesign.typography.codeInline,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
         }
     }
     val delegationParent = currentConv?.takeIf { it.id == delegateParentId && it.paseo }

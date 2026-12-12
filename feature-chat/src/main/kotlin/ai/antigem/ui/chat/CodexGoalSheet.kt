@@ -1,5 +1,8 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDangerRow
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsBottomSheet
@@ -124,13 +127,15 @@ internal fun CodexGoalCardContent(
                 placeholder = "留空表示不限或沿用当前预算",
                 isError = !validBudget,
                 enabled = !busy,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                ),
                 colors = dsTextFieldColors(dsGroupedCardColor())
             )
             DsButton(
                 text = if (goal == null) "设定并执行" else "保存并继续",
                 kind = DsButtonKind.PRIMARY,
                 enabled = loaded && !busy && objective.isNotBlank() && validBudget,
-                minHeight = 36.dp,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     backend.goalAction(objective, objective = true, tokenBudget = parsedBudget)
@@ -169,27 +174,19 @@ internal fun CodexGoalCardContent(
                 tone = tone,
                 lifecycleDot = true
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    "$tokText · ${formatElapsedCompact(goal.timeUsedSeconds)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                DsIconButton(
-                    icon = DsRoundedIcons.Refresh,
-                    label = "刷新",
-                    loading = busy,
-                    enabled = !busy,
-                    onClick = { backend.goalAction("status", quiet = true) }
-                )
-            }
+            Text(
+                "$tokText · ${formatElapsedCompact(goal.timeUsedSeconds)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         if (!loaded && !busy && error == null) {
-            DsHintBanner(text = "目标状态尚未确认，点右上角刷新。")
+            DsHintBanner(
+                text = "目标状态尚未确认。",
+                actionLabel = "重试",
+                onAction = { backend.goalAction("status", quiet = true) }
+            )
         }
 
         // Objective body text
@@ -210,59 +207,53 @@ internal fun CodexGoalCardContent(
             )
         }
 
-        // Compact bottom action bar with inline two-tap clear confirmation
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (goal.status != "complete") {
-                    DsButton(
-                        text = if (goal.status == "active") "暂停" else "恢复",
-                        kind = DsButtonKind.PRIMARY,
-                        size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                        enabled = loaded && !busy,
-                        onClick = {
-                            confirmClear = false
-                            backend.goalAction(if (goal.status == "active") "pause" else "resume")
-                        }
-                    )
+        if (goal.status != "complete") {
+            DsActionPair(
+                secondaryLabel = "编辑",
+                primaryLabel = if (goal.status == "active") "暂停" else "恢复",
+                secondaryEnabled = loaded && !busy,
+                primaryEnabled = loaded && !busy,
+                onSecondary = {
+                    confirmClear = false
+                    editing = true
+                },
+                onPrimary = {
+                    confirmClear = false
+                    backend.goalAction(if (goal.status == "active") "pause" else "resume")
                 }
-                DsButton(
-                    text = "编辑",
-                    kind = DsButtonKind.TEXT,
-                    size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                    enabled = loaded && !busy,
-                    onClick = {
-                        confirmClear = false
-                        editing = true
-                    }
-                )
-            }
-            if (confirmClear) {
-                DsButton(
-                    text = "确认清除？",
-                    kind = DsButtonKind.DANGER,
-                    size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                    enabled = loaded && !busy,
-                    onClick = {
-                        confirmClear = false
-                        backend.goalAction("clear")
-                    }
-                )
-            } else {
-                DsButton(
-                    text = "清除",
-                    kind = DsButtonKind.TEXT,
-                    size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                    enabled = loaded && !busy,
-                    onClick = { confirmClear = true }
-                )
-            }
+            )
+        } else {
+            DsButton(
+                text = "编辑目标",
+                kind = DsButtonKind.SECONDARY,
+                enabled = loaded && !busy,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    confirmClear = false
+                    editing = true
+                }
+            )
+        }
+        DsDangerRow(
+            label = "清除当前目标",
+            detail = "需确认",
+            icon = DsRoundedIcons.Delete,
+            enabled = loaded && !busy,
+            onClick = { confirmClear = true }
+        )
+        if (confirmClear) {
+            DsConfirmDialog(
+                title = "清除当前目标？",
+                message = "清除后将不再持续对齐此目标。",
+                confirmLabel = "清除",
+                dismissLabel = "取消",
+                destructive = true,
+                onDismiss = { confirmClear = false },
+                onConfirm = {
+                    confirmClear = false
+                    backend.goalAction("clear")
+                }
+            )
         }
     }
 }

@@ -70,12 +70,25 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
             }
             Text("只读官方会话记录 · 收到原生活动事件后刷新；不接管或重新启动子 Agent", style = AgclioDesign.typography.rowSubtitle)
             val topActions = buildList {
-                if (childId != null) add(DsAction("返回列表", { childId = null }, DsButtonKind.TEXT,
+                if (childId != null) add(DsAction("返回列表", { childId = null }, DsButtonKind.SECONDARY,
                     leadingIcon = DsRoundedIcons.Back))
-                if (failure != null) add(DsAction("重试", { revision++ }, DsButtonKind.TEXT, enabled = !loading,
+                if (failure != null) add(DsAction("重试", { revision++ }, DsButtonKind.SECONDARY, enabled = !loading,
                     loading = loading, leadingIcon = DsRoundedIcons.Refresh))
             }
-            if (topActions.isNotEmpty()) DsActionGroup(actions = topActions)
+            if (topActions.size == 2) {
+                DsJoinedActionPair(topActions[0], topActions[1], modifier = Modifier.fillMaxWidth())
+            } else if (topActions.size == 1) {
+                val action = topActions[0]
+                DsButton(
+                    text = action.label,
+                    kind = DsButtonKind.SECONDARY,
+                    leadingIcon = action.leadingIcon,
+                    enabled = action.enabled,
+                    loading = action.loading,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = action.onClick
+                )
+            }
             failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             if (childId == null) inventory?.let { data ->
                 if (data.truncated) DsHintBanner(text = "已达到查询上限，可能还有其他子会话。", tone = DsStatusTone.WARNING)

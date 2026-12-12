@@ -1,5 +1,8 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.ui.designsystem.DsJoinedActionPair
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.theme.AgclioDesign
@@ -108,51 +111,35 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                 }
 
                 if (editing) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                    ) {
-                        DsButton(
-                            text = "取消",
-                            kind = DsButtonKind.SECONDARY,
-                            enabled = !busy,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                editing = false
+                    DsActionPair(
+                        secondaryLabel = "取消",
+                        primaryLabel = "保存目标",
+                        secondaryEnabled = !busy,
+                        primaryEnabled = !busy && editDraft.isNotBlank(),
+                        onSecondary = {
+                            editing = false
+                            errorMsg = null
+                        },
+                        onPrimary = {
+                            val trimmed = editDraft.trim()
+                            if (trimmed.isEmpty()) return@DsActionPair
+                            scope.launch {
+                                busy = true
                                 errorMsg = null
-                            },
-                        )
-                        DsButton(
-                            text = "保存目标",
-                            kind = DsButtonKind.PRIMARY,
-                            enabled = !busy && editDraft.isNotBlank(),
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                val trimmed = editDraft.trim()
-                                if (trimmed.isEmpty()) return@DsButton
-                                scope.launch {
-                                    busy = true
-                                    errorMsg = null
-                                    backend.editGoal(trimmed)
-                                        .onSuccess { editing = false }
-                                        .onFailure { errorMsg = it.message ?: "保存失败" }
-                                    busy = false
-                                }
-                            },
-                        )
-                    }
+                                backend.editGoal(trimmed)
+                                    .onSuccess { editing = false }
+                                    .onFailure { errorMsg = it.message ?: "保存失败" }
+                                busy = false
+                            }
+                        }
+                    )
                 } else {
                     val isPaused = current.phase == "paused"
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
-                    ) {
-                        DsButton(
-                            text = if (isPaused) "恢复目标" else "暂停目标",
-                            kind = DsButtonKind.SECONDARY,
+                    DsJoinedActionPair(
+                        first = DsAction(
+                            label = if (isPaused) "恢复目标" else "暂停目标",
                             leadingIcon = if (isPaused) DsRoundedIcons.Play else DsRoundedIcons.Pause,
                             enabled = !busy,
-                            modifier = Modifier.weight(1f),
                             onClick = {
                                 scope.launch {
                                     busy = true
@@ -161,21 +148,20 @@ internal fun DshGoalDialog(backend: DshChatBackend, onDismiss: () -> Unit) {
                                     res.onFailure { errorMsg = it.message ?: "操作失败" }
                                     busy = false
                                 }
-                            },
-                        )
-                        DsButton(
-                            text = "编辑目标",
-                            kind = DsButtonKind.SECONDARY,
+                            }
+                        ),
+                        second = DsAction(
+                            label = "编辑目标",
                             leadingIcon = DsRoundedIcons.Edit,
                             enabled = !busy,
-                            modifier = Modifier.weight(1f),
                             onClick = {
                                 editDraft = current.objective
                                 editing = true
                                 errorMsg = null
-                            },
-                        )
-                    }
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     DsDangerRow(
                         label = "清除当前目标",

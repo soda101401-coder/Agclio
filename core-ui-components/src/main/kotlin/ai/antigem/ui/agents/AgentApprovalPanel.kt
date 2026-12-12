@@ -240,7 +240,7 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
                     DsButton(
                         text = choice.label,
                         onClick = { submitOnce(choice.onClick) },
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         enabled = !submitted,
                         modifier = Modifier.fillMaxWidth()
                     )

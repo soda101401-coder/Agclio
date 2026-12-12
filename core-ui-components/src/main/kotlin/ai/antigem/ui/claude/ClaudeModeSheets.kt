@@ -44,7 +44,7 @@ import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ClaudePickerSheet(title: String, detail: String, onDismiss: () -> Unit, agent: AgentKind = AgentKind.CLAUDE, content: @Composable ColumnScope.() -> Unit) {
-    DsBottomSheet(onDismiss = onDismiss) {
+    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 22.dp).navigationBarsPadding()
         ) {

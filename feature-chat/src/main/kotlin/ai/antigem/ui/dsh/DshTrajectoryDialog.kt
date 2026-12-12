@@ -21,7 +21,7 @@ import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.background
@@ -177,11 +177,11 @@ private fun TrajectoryTabContent(
     TrajectoryMiniTimelineCard(records = snapshot.records)
 
     // 2. Search & Kind filter
-    DsTextField(
+    DsSearchField(
         value = searchQuery,
         onValueChange = onSearchChange,
         placeholder = "搜索工具名、文本或错误信息…",
-        singleLine = true
+        clearDescription = "清空搜索"
     )
 
     Row(

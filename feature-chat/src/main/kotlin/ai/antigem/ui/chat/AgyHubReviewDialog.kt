@@ -35,7 +35,7 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
         catch (_: Exception) { error = "未能读取原生会话变更。此版本可能不支持该接口。" }
     }
     val loading = result == null && error == null
-    DsBottomSheet(onDismiss = onDismiss) {
+    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

@@ -2,7 +2,6 @@ package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsAction
-import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -48,6 +47,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.JsonPrimitive
+import ai.antigem.ui.designsystem.DsJoinedActionPair
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,11 +102,30 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
             if (isAgy && liveChildId == null && childId == null) {
                 DsSectionHeader("原生后台任务")
                 Text("原生记录与 Hook 观测，不是完整实时任务目录；官方 /tasks 可核实状态并控制任务，独立终端不接管当前 ACP。", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                DsActionGroup(actions = buildList {
-                    add(DsAction("刷新任务记录", { taskRefresh++ }, DsButtonKind.TEXT,
-                        enabled = session?.connected == true && !taskLoading, leadingIcon = DsRoundedIcons.Refresh))
-                    onOpenTasksTerminal?.let { add(DsAction("打开独立终端 /tasks", it, DsButtonKind.TEXT)) }
-                })
+                if (onOpenTasksTerminal != null) {
+                    DsJoinedActionPair(
+                        first = DsAction(
+                            label = "刷新任务记录",
+                            leadingIcon = DsRoundedIcons.Refresh,
+                            enabled = session?.connected == true && !taskLoading,
+                            onClick = { taskRefresh++ }
+                        ),
+                        second = DsAction(
+                            label = "独立终端 /tasks",
+                            onClick = onOpenTasksTerminal
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    DsButton(
+                        text = "刷新任务记录",
+                        kind = DsButtonKind.SECONDARY,
+                        leadingIcon = DsRoundedIcons.Refresh,
+                        enabled = session?.connected == true && !taskLoading,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { taskRefresh++ }
+                    )
+                }
                 if (taskLoading) DsLoadingRow(label = "读取任务身份…")
                 taskFailure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
                 taskSnapshot?.takeIf { it.truncated }?.let {
@@ -165,12 +184,31 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                 return@Column
             }
             Text("只读本地记录 · 不启动或修改会话", style = AgclioDesign.typography.rowSubtitle)
-            DsActionGroup(actions = buildList {
-                if (childId != null) add(DsAction("返回列表", { childId = null }, DsButtonKind.TEXT,
-                    leadingIcon = DsRoundedIcons.Back))
-                add(DsAction("刷新", { refresh++ }, DsButtonKind.TEXT, enabled = !loading,
-                    leadingIcon = DsRoundedIcons.Refresh))
-            })
+            if (childId != null) {
+                DsJoinedActionPair(
+                    first = DsAction(
+                        label = "返回列表",
+                        leadingIcon = DsRoundedIcons.Back,
+                        onClick = { childId = null }
+                    ),
+                    second = DsAction(
+                        label = "刷新",
+                        leadingIcon = DsRoundedIcons.Refresh,
+                        enabled = !loading,
+                        onClick = { refresh++ }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                DsButton(
+                    text = "刷新",
+                    kind = DsButtonKind.SECONDARY,
+                    leadingIcon = DsRoundedIcons.Refresh,
+                    enabled = !loading,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { refresh++ }
+                )
+            }
             if (loading) DsLoadingRow(label = "读取原生记录…")
             failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             snapshot?.let { data ->

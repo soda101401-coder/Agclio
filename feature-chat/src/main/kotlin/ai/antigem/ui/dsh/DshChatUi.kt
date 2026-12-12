@@ -1,5 +1,8 @@
 package ai.antigem.ui.dsh
 
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChoiceOption
@@ -843,11 +846,11 @@ internal fun DshSessionRefPickerDialog(
                 detail = "@session"
             )
 
-            DsTextField(
+            DsSearchField(
                 value = query,
                 onValueChange = { query = it },
                 placeholder = "搜索历史会话标题…",
-                singleLine = true,
+                clearDescription = "清空搜索",
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -871,14 +874,9 @@ internal fun DshSessionRefPickerDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    items.forEach { item ->
-                        DsCard(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            borderColor = androidx.compose.ui.graphics.Color.Transparent,
-                            cornerRadius = AgclioDesign.radii.md,
-                            contentPadding = PaddingValues(0.dp),
-                            flat = true
-                        ) {
+                    DsGroupedCard {
+                        items.forEachIndexed { idx, item ->
+                            if (idx > 0) DsInsetDivider()
                             DsCompactRow(
                                 title = item.title,
                                 subtitle = item.mention + (if (!item.sameWorkspace && !item.cwd.isNullOrBlank()) " · ${item.cwd}" else ""),
@@ -888,13 +886,6 @@ internal fun DshSessionRefPickerDialog(
                     }
                 }
             }
-
-            DsButton(
-                text = "关闭",
-                onClick = onDismiss,
-                kind = DsButtonKind.SECONDARY,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 }

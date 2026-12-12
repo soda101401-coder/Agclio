@@ -5,11 +5,11 @@ import ai.antigem.ui.files.fileKindIcon
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsCard
+import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.theme.AgclioDesign
 import androidx.compose.foundation.rememberScrollState
@@ -91,6 +91,7 @@ fun extractFileDetails(rawPath: String): FileDetailsInfo {
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FileDetailsDialog(
     filePath: String,
@@ -124,75 +125,88 @@ fun FileDetailsDialog(
     // only text belongs in the editor; videos, PDFs, archives… get the app chooser
     val opensInIde = kind.isTextual
 
-    DsConfirmDialog(
-        title = details.name,
-        confirmLabel = when {
-            details.isMarkdown -> stringResource(R.string.file_link_handler_read_markdown)
-            opensInIde -> stringResource(R.string.file_link_handler_open_in_ide)
-            else -> stringResource(R.string.file_link_handler_open_with)
-        },
-        dismissLabel = stringResource(R.string.accounts_ui_close),
-        onConfirm = {
-            onDismiss()
-            when {
-                details.isMarkdown -> onOpenMarkdownViewer(details.fullPath)
-                opensInIde -> onOpenInIde(details.fullPath)
-                else -> onOpenWith(details.fullPath)
-            }
-        },
-        onDismiss = onDismiss
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
         ) {
-            Icon(
-                imageVector = fileKindIcon(kind, details.name),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(AgclioDesign.iconSizes.lg),
-            )
-            Text(
-                text = if (details.extension.isNotBlank()) {
-                    stringResource(R.string.file_link_handler_file, details.extension)
-                } else stringResource(R.string.file_link_handler_file_reference),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        DsCard(flat = true) {
-            Text(
-                text = stringResource(R.string.file_link_handler_full_path),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(details.fullPath, style = AgclioDesign.typography.codeInline)
-        }
-
-        if (loaded == null) {
-            DsLoadingRow(stringResource(R.string.file_link_handler_loading_details))
-        } else {
-            val sizeText = details.sizeBytes?.let { android.text.format.Formatter.formatFileSize(context, it) }
-            val missing = stringResource(R.string.file_link_handler_metadata_unavailable)
-            FileLinkMetadataRow(stringResource(R.string.file_details_dialog_size), sizeText ?: missing)
-            details.lineCount?.let {
-                FileLinkMetadataRow(stringResource(R.string.file_link_handler_lines), it.toString())
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+            ) {
+                Icon(
+                    imageVector = fileKindIcon(kind, details.name),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(AgclioDesign.iconSizes.lg),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = details.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (details.extension.isNotBlank()) {
+                            stringResource(R.string.file_link_handler_file, details.extension)
+                        } else stringResource(R.string.file_link_handler_file_reference),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            FileLinkMetadataRow(stringResource(R.string.file_link_handler_modified), date ?: missing)
-        }
 
-        DsButton(
-            text = stringResource(R.string.file_link_handler_copy_path),
-            onClick = {
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("File Path", details.fullPath))
-                AppToastHelper.showToast(context.getString(R.string.file_details_dialog_path_copied), ChatToastType.SUCCESS)
-            },
-            kind = DsButtonKind.OUTLINE,
-            leadingIcon = DsRoundedIcons.Copy,
-            modifier = Modifier.fillMaxWidth()
-        )
+            DsInsetBlock(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.file_link_handler_full_path),
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(details.fullPath, style = AgclioDesign.typography.codeInline)
+                }
+            }
+
+            if (loaded == null) {
+                DsLoadingRow(stringResource(R.string.file_link_handler_loading_details))
+            } else {
+                val sizeText = details.sizeBytes?.let { android.text.format.Formatter.formatFileSize(context, it) }
+                val missing = stringResource(R.string.file_link_handler_metadata_unavailable)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FileLinkMetadataRow(stringResource(R.string.file_details_dialog_size), sizeText ?: missing)
+                    details.lineCount?.let {
+                        FileLinkMetadataRow(stringResource(R.string.file_link_handler_lines), it.toString())
+                    }
+                    FileLinkMetadataRow(stringResource(R.string.file_link_handler_modified), date ?: missing)
+                }
+            }
+
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.file_link_handler_copy_path),
+                primaryLabel = when {
+                    details.isMarkdown -> stringResource(R.string.file_link_handler_read_markdown)
+                    opensInIde -> stringResource(R.string.file_link_handler_open_in_ide)
+                    else -> stringResource(R.string.file_link_handler_open_with)
+                },
+                onSecondary = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("File Path", details.fullPath))
+                    AppToastHelper.showToast(context.getString(R.string.file_details_dialog_path_copied), ChatToastType.SUCCESS)
+                },
+                onPrimary = {
+                    onDismiss()
+                    when {
+                        details.isMarkdown -> onOpenMarkdownViewer(details.fullPath)
+                        opensInIde -> onOpenInIde(details.fullPath)
+                        else -> onOpenWith(details.fullPath)
+                    }
+                }
+            )
+        }
     }
 }
 

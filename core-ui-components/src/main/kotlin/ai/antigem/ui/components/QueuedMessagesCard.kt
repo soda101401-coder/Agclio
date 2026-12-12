@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.core.resources.R
 import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.domain.model.QueuedMessage
@@ -42,13 +43,13 @@ fun QueuedMessagesCard(
         expanded = messages.isNotEmpty(),
         modifier = modifier
     ) {
-        DsCard(
-            contentPadding = PaddingValues(
-                horizontal = AgclioDesign.spacing.md,
-                vertical = AgclioDesign.spacing.xs
-            ),
-            flat = true
-        ) {
+        DsGroupedCard {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = AgclioDesign.spacing.md,
+                    vertical = AgclioDesign.spacing.xs
+                )
+            ) {
             val count = if (messages.size == 1) {
                 stringResource(R.string.queued_messages_card_1_queued_message)
             } else {
@@ -70,6 +71,7 @@ fun QueuedMessagesCard(
                         onDelete = onDelete
                     )
                 }
+            }
             }
         }
     }
@@ -123,8 +125,7 @@ private fun QueuedRow(
                     label = stringResource(R.string.queued_messages_card_delete, msg.text.take(60)),
                     onClick = { onDelete(msg.id) },
                     tint = colors.onSurfaceVariant,
-                    iconSize = AgclioDesign.iconSizes.sm,
-                    modifier = Modifier.size(32.dp)
+                    iconSize = AgclioDesign.iconSizes.sm
                 )
             }
         }

@@ -1,5 +1,7 @@
 package ai.antigem.crash
 
+import ai.antigem.ui.designsystem.DsInsetBlock
+import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -223,27 +225,24 @@ private fun CrashScreen(
         DsButton(
             text = stringResource(R.string.crash_screen_report_on_github),
             onClick = onReport,
-            kind = DsButtonKind.PRIMARY,
+            kind = DsButtonKind.SECONDARY,
             leadingIcon = DsRoundedIcons.Bug,
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DsButton(
-                text = stringResource(R.string.copy_text),
-                onClick = onCopy,
-                kind = DsButtonKind.SECONDARY,
+        DsJoinedActionPair(
+            first = DsAction(
+                label = stringResource(R.string.copy_text),
                 leadingIcon = DsRoundedIcons.Copy,
-                modifier = Modifier.weight(1f)
-            )
-            DsButton(
-                text = stringResource(R.string.share_text),
-                onClick = onShare,
-                kind = DsButtonKind.SECONDARY,
+                onClick = onCopy
+            ),
+            second = DsAction(
+                label = stringResource(R.string.share_text),
                 leadingIcon = DsRoundedIcons.Share,
-                modifier = Modifier.weight(1f)
-            )
-        }
+                onClick = onShare
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
         Spacer(Modifier.height(8.dp))
         DsActionPair(
             secondaryLabel = stringResource(R.string.crash_screen_close),
@@ -266,15 +265,13 @@ private fun CrashScreen(
                 onToggle = { showDetails = !showDetails }
             )
             DsExpandableContent(expanded = showDetails) {
-                Surface(
-                    shape = RoundedCornerShape(AgclioDesign.radii.md),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                DsInsetBlock(
                     modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                 ) {
                     SelectionContainer {
                         Text(
                             report,
-                            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(12.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             lineHeight = 15.sp,
