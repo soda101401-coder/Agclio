@@ -325,8 +325,39 @@ fun UserMessageBubble(
             }
         }
 
+        val audioAtts = remember(message.attachments) { message.attachments.filter { it.isAudio } }
+        val imageAtts = remember(message.attachments) {
+            message.attachments.filter {
+                // an image sent only by path (too big to shrink, TIFF, …) is a file card that opens it
+                !(it.reference && it.base64.isNullOrBlank()) && (
+                    it.isImage || it.name.endsWith(".jpg", true) || it.name.endsWith(".png", true) ||
+                        it.name.endsWith(".jpeg", true) || it.name.endsWith(".webp", true) ||
+                        it.name.endsWith(".gif", true) || it.mimeType?.startsWith("image/") == true
+                )
+            }
+        }
+        val docAtts = remember(message.attachments, imageAtts) {
+            message.attachments.filter { !it.isAudio && !imageAtts.contains(it) }
+        }
+        val displayContent = remember(message.content) { formatUserDisplayContent(message.content) }
+        val hasTextContent = displayContent.isNotBlank() &&
+            !(audioAtts.isNotEmpty() && (displayContent == "Voice note" || displayContent == "Voice message"))
+        val hasBubbleBody = supplement || audioAtts.isNotEmpty() || docAtts.isNotEmpty() ||
+            message.viaVoice || !message.voiceLine.isNullOrBlank() || hasTextContent
+
+        if (!supplement && imageAtts.isNotEmpty()) {
+            UserMessageImagesGrid(
+                attachments = imageAtts,
+                onImageClick = { previewImageUrl = it }
+            )
+            if (hasBubbleBody) {
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+        }
+
         val userBubbleShape = if (supplement) RoundedCornerShape(AgclioDesign.radii.md) else
             RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
+        if (hasBubbleBody) {
         Box(
             modifier = Modifier
                 .then(if (supplement) Modifier.fillMaxWidth() else Modifier.widthIn(max = 330.dp))
@@ -358,35 +389,20 @@ fun UserMessageBubble(
                             color = if (delivery == null) chatContentColors().success else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    if (imageAtts.isNotEmpty()) {
+                        UserMessageImagesGrid(
+                            attachments = imageAtts,
+                            onImageClick = { previewImageUrl = it },
+                            alignment = Alignment.Start
+                        )
+                    }
                 }
                 // 1. Audio attachments player
-                val audioAtts = remember(message.attachments) { message.attachments.filter { it.isAudio } }
                 for (att in audioAtts) {
                     ChatAudioPlayer(attachment = att)
                 }
 
-                // 2. Image attachments preview
-                val imageAtts = remember(message.attachments) {
-                    message.attachments.filter {
-                        // an image sent only by path (too big to shrink, TIFF, …) is a file card that opens it
-                        !(it.reference && it.base64.isNullOrBlank()) && (
-                            it.isImage || it.name.endsWith(".jpg", true) || it.name.endsWith(".png", true) ||
-                                it.name.endsWith(".jpeg", true) || it.name.endsWith(".webp", true) ||
-                                it.name.endsWith(".gif", true) || it.mimeType?.startsWith("image/") == true
-                        )
-                    }
-                }
-                if (imageAtts.isNotEmpty()) {
-                    UserMessageImagesGrid(
-                        attachments = imageAtts,
-                        onImageClick = { previewImageUrl = it }
-                    )
-                }
-
                 // 3. Document / other attachments
-                val docAtts = remember(message.attachments, imageAtts) {
-                    message.attachments.filter { !it.isAudio && !imageAtts.contains(it) }
-                }
                 if (docAtts.isNotEmpty()) {
                     for (doc in docAtts) {
                         UserMessageDocumentItem(attachment = doc)
@@ -408,7 +424,6 @@ fun UserMessageBubble(
                 }
 
                 // 4. Text content (if not just placeholder "Voice note")
-                val displayContent = remember(message.content) { formatUserDisplayContent(message.content) }
                 val secretMask = remember(displayContent) { SecretMasking.mask(displayContent) }
                 var revealSecrets by remember(message.id, displayContent) { mutableStateOf(false) }
                 val visibleContent = if (secretMask.hasSecrets && !revealSecrets) secretMask.maskedText else displayContent
@@ -505,6 +520,7 @@ fun UserMessageBubble(
                     )
                 }
             }
+        }
         }
 
         // a project checkpoint was saved right before this message: one tap to go back to it
@@ -859,17 +875,20 @@ private fun UserMessageImageItem(
         }
     }
 
+    val thumbShape = RoundedCornerShape(16.dp)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(AgclioDesign.radii.md))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .clip(thumbShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thumbShape)
             .clickable {
                 when {
                     finalUri.isNotBlank() -> onImageClick(finalUri)
                     // image kept only as data (e.g. a reopened Claude chat)
                     !attachment.base64.isNullOrBlank() -> onImageClick("data:${attachment.mimeType ?: "image/jpeg"};base64,${attachment.base64}")
                 }
-            }
+            },
+        contentAlignment = Alignment.Center
     ) {
         if (coilData != null) {
             AsyncImage(
@@ -886,6 +905,13 @@ private fun UserMessageImageItem(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
+        } else {
+            Icon(
+                imageVector = DsRoundedIcons.Image,
+                contentDescription = attachment.name,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.size(26.dp)
+            )
         }
     }
 }
@@ -893,57 +919,28 @@ private fun UserMessageImageItem(
 @Composable
 private fun UserMessageImagesGrid(
     attachments: List<ai.antigem.domain.model.ChatAttachment>,
-    onImageClick: (String) -> Unit
+    onImageClick: (String) -> Unit,
+    alignment: Alignment.Horizontal = Alignment.End
 ) {
     if (attachments.isEmpty()) return
 
-    if (attachments.size == 1) {
-        UserMessageImageItem(
-            attachment = attachments.first(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(180.dp),
-            onImageClick = onImageClick
-        )
-    } else if (attachments.size == 2) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            for (att in attachments) {
-                UserMessageImageItem(
-                    attachment = att,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(130.dp),
-                    onImageClick = onImageClick
-                )
-            }
-        }
-    } else {
-        // 3 or more images: chunked in rows of 2
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            val chunks = attachments.chunked(2)
-            for (row in chunks) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    for (att in row) {
-                        UserMessageImageItem(
-                            attachment = att,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(110.dp),
-                            onImageClick = onImageClick
-                        )
-                    }
-                    if (row.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
+    val thumbSize = 88.dp
+    val chunks = remember(attachments) { attachments.chunked(3) }
+    Column(
+        horizontalAlignment = alignment,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        for (row in chunks) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                for (att in row) {
+                    UserMessageImageItem(
+                        attachment = att,
+                        modifier = Modifier.size(thumbSize),
+                        onImageClick = onImageClick
+                    )
                 }
             }
         }

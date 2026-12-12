@@ -354,6 +354,7 @@ class DshBackendService(
     private var pendingWorkspaceCwd: String? = null
 
     private val hydratedImagePaths = ConcurrentHashMap<String, String>()
+    private val pendingLocalSentImages = ConcurrentHashMap<String, ArrayDeque<List<DshPromptImage>>>()
     private val inFlightImageFetches = ConcurrentHashMap.newKeySet<String>()
 
     private data class DshBalanceSnapshot(
@@ -895,6 +896,10 @@ class DshBackendService(
         _error.value = null
         val sessionId = _currentConversation.value?.id ?: createAndSelectSession().getOrThrow()
         val balanceCapture = captureBeforeTurnBalance(sessionId)
+        if (images.isNotEmpty()) {
+            val queue = pendingLocalSentImages.getOrPut(sessionId) { ArrayDeque() }
+            synchronized(queue) { queue.addLast(images) }
+        }
         val reqId = try {
             client.prompt(
                 sessionId = sessionId,
@@ -904,6 +909,9 @@ class DshBackendService(
                 fileReceiptIds = fileReceiptIds
             )
         } catch (e: Exception) {
+            if (images.isNotEmpty()) {
+                pendingLocalSentImages[sessionId]?.let { q -> synchronized(q) { if (q.isNotEmpty()) q.removeLast() } }
+            }
             if (balanceCapture != null) pendingTurnBalance.compareAndSet(balanceCapture, null)
             throw e
         }
@@ -2059,11 +2067,48 @@ class DshBackendService(
         }
     }
 
+    private fun bindPendingLocalSentImages(sessionId: String, transcript: DshTranscript): Boolean {
+        val queue = pendingLocalSentImages[sessionId] ?: return false
+        val missing = transcript.missingImageRefs()
+        if (missing.isEmpty()) return false
+        val batch = synchronized(queue) {
+            if (queue.isEmpty()) null else queue.removeFirst()
+        } ?: return false
+        val targetRefs = missing.takeLast(batch.size)
+        val count = minOf(targetRefs.size, batch.size)
+        if (count == 0) return false
+        val dir = File(context.cacheDir, "dsh-attachments/${sessionId.replace(Regex("[^A-Za-z0-9._-]"), "_")}")
+        dir.mkdirs()
+        var boundAny = false
+        for (i in 0 until count) {
+            val ref = targetRefs[i]
+            val sent = batch[i]
+            val bytes = runCatching {
+                android.util.Base64.decode(sent.base64Data, android.util.Base64.DEFAULT)
+            }.getOrNull() ?: continue
+            val ext = when ((ref.mediaType ?: sent.mediaType).lowercase()) {
+                "image/jpeg", "image/jpg" -> "jpg"
+                "image/webp" -> "webp"
+                "image/gif" -> "gif"
+                else -> "png"
+            }
+            val safeId = ref.attachmentId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val outFile = File(dir, "$safeId.$ext")
+            runCatching {
+                outFile.writeBytes(bytes)
+                hydratedImagePaths["$sessionId:${ref.attachmentId}"] = outFile.absolutePath
+                boundAny = true
+            }
+        }
+        return boundAny
+    }
+
     private fun publishFollowTranscript(
         sessionId: String,
         transcript: DshTranscript,
         includeHeavyMetadata: Boolean
     ) {
+        bindPendingLocalSentImages(sessionId, transcript)
         val rawMsgs = transcript.toChatMessages()
         val enrichedMsgs = enrichMessagesWithTurnCosts(sessionId, rawMsgs)
         val pendingOpt = pendingOptimisticMessage

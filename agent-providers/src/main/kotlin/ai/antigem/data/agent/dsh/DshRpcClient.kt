@@ -362,7 +362,17 @@ class DshRpcClient(
                 throw e
             }
         } as? JsonObject ?: return null
-        val rawData = res.str("data")?.takeIf { it.isNotBlank() } ?: return null
+        val nested = (res["attachment"] as? JsonObject) ?: (res["result"] as? JsonObject)
+        val rawData = listOfNotNull(
+            res.str("data"),
+            res.str("base64"),
+            res.str("content"),
+            res.str("dataUrl"),
+            nested?.str("data"),
+            nested?.str("base64"),
+            nested?.str("content"),
+            nested?.str("dataUrl")
+        ).firstOrNull { it.isNotBlank() } ?: return null
         val b64 = if (rawData.startsWith("data:") && rawData.contains("base64,")) {
             rawData.substringAfter("base64,")
         } else {
