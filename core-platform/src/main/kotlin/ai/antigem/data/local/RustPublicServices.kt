@@ -744,27 +744,53 @@ object RustPublicServices {
      * The shared project mount is common; guest HOME/system paths carry the owning distro and identity. */
     fun chatFilePath(context: Context, path: String, runtimeId: String?): String {
         if (AuthPreferences.isRemoteEndpoint()) throw IOException("会话所属本地连接已切换。")
-        val mapped = RuntimeEnvironments.hostProjectPath(context, path)
+        if (path.startsWith("/@agclio-guest/")) return path
+        val cleanInput = if (path.startsWith("/") && !path.split('/').any { it == ".." }) {
+            File(path).toPath().normalize().toString()
+        } else path
+        val mapped = RuntimeEnvironments.hostProjectPath(context, cleanInput)
         val projectRoot = LocalEnvironmentManager.getProjectsDir(context).absoluteFile.toPath()
         val canonicalProjectRoot = projectRoot.toFile().canonicalFile.toPath()
         val candidate = File(mapped).toPath()
         if (candidate.isAbsolute && candidate == candidate.normalize() &&
             (candidate.startsWith(projectRoot) || candidate.startsWith(canonicalProjectRoot))) return mapped
-        if (runtimeId == null) throw IOException("无法确认文件所属会话的运行环境。")
-        val runtime = RuntimeEnvironments.byId(context, runtimeId)
-            ?: throw IOException("会话所属运行环境不可用。")
+        // Direct readable Android local files (phone storage, app cache/attachments) open directly via FileProbe.
+        if (candidate.isAbsolute && candidate == candidate.normalize() &&
+            (mapped.startsWith("/storage/") || mapped.startsWith("/sdcard/") ||
+                candidate.startsWith(context.cacheDir.absoluteFile.toPath()) ||
+                candidate.startsWith(context.cacheDir.canonicalFile.toPath()) ||
+                candidate.startsWith(context.filesDir.absoluteFile.toPath()) ||
+                candidate.startsWith(context.filesDir.canonicalFile.toPath()))
+        ) {
+            val directFile = File(mapped)
+            if (directFile.exists() && directFile.canRead()) return mapped
+        }
+        val runtime = (runtimeId?.let { RuntimeEnvironments.byId(context, it) }
+            ?: RuntimeEnvironments.current(context).takeIf { it.isInstalled })
+            ?: throw IOException("无法确认文件所属会话的运行环境。")
         if (!runtime.isInstalled) throw IOException("会话所属运行环境尚未安装。")
         val linux = runtime as? RuntimeEnvironment.IndependentLinux
         if (linux == null) {
             if (runtime.id != RuntimeEnvironments.current(context).id)
                 throw IOException("请切换到会话所属环境后打开私有文件。")
-            return path
+            return cleanInput
+        }
+        if (cleanInput == "/workspace" || cleanInput.startsWith("/workspace/")) {
+            val hostWorkspaceFile = RuntimeEnvironments.guestHostFile(context, linux, cleanInput)
+            if (hostWorkspaceFile != null) {
+                val hostPath = hostWorkspaceFile.absolutePath
+                val hostCandidate = hostWorkspaceFile.toPath().normalize()
+                if (hostCandidate.startsWith(projectRoot) || hostCandidate.startsWith(canonicalProjectRoot)) {
+                    return hostPath
+                }
+                if (hostWorkspaceFile.exists() && hostWorkspaceFile.canRead()) return hostPath
+            }
         }
         // HOME has the existing editable scope; system scopes retain their read-only policy.
-        val root = linux.homePath.takeIf { path == it || path.startsWith(it + "/") }
-            ?: guestSystemScopes.keys.filter { path == it || path.startsWith(it + "/") }.maxByOrNull { it.length }
+        val root = linux.homePath.takeIf { cleanInput == it || cleanInput.startsWith(it + "/") }
+            ?: guestSystemScopes.keys.filter { cleanInput == it || cleanInput.startsWith(it + "/") }.maxByOrNull { it.length }
             ?: throw IOException("此 Linux 路径不在现有文件服务范围内，请在会话终端打开。")
-        return guestExplorerPath(context, linux, root) + path.removePrefix(root)
+        return guestExplorerPath(context, linux, root) + cleanInput.removePrefix(root)
     }
 
     private fun guestRuntime(context: Context, input: String?): RuntimeEnvironment.IndependentLinux? {

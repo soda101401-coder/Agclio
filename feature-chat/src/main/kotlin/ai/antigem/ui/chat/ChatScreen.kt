@@ -1245,6 +1245,8 @@ private fun rememberChatLinkHandlers(
         }
     )
     val linkWorkspace = currentConv?.workingDirectory?.takeIf { it.isNotBlank() } ?: currentConv?.workspaceUri
+    val activeIdeProject by IdeDaemonManager.activeProject.collectAsState()
+    val cloudProjectsForLinks by ai.antigem.data.agent.agy.AgyCloud.projects.collectAsState()
     val linkRuntimeId = currentConv?.let { conversation ->
         if (conversation.paseo) viewModel.paseoBackend.fileRuntimeId(conversation.id)
         else viewModel.workspaceRuntimeId(conversation)
@@ -1294,6 +1296,36 @@ private fun rememberChatLinkHandlers(
         return best?.third ?: directPath
     }
 
+    fun localDirExists(rawDir: String?, runtime: ai.antigem.data.local.RuntimeEnvironment?): Boolean {
+        val clean = rawDir?.removePrefix("file://")?.trim()?.takeIf { it.isNotBlank() } ?: return false
+        val hostMapped = ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(context, clean)
+        if (File(hostMapped).isDirectory) return true
+        if (runtime != null) {
+            val guestHost = ai.antigem.data.local.RuntimeEnvironments.guestHostFile(context, runtime, clean)
+            if (guestHost?.isDirectory == true) return true
+        }
+        return false
+    }
+
+    fun rebaseStaleProjectPath(rawAbsPath: String, activeProjectPath: String?): String? {
+        val activeClean = activeProjectPath?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return null
+        val hostDirect = ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(context, rawAbsPath)
+        if (File(hostDirect).exists()) return null
+        val guestRoot = ai.antigem.data.local.LinuxEnvironmentManager.GUEST_PROJECTS.trimEnd('/') + "/"
+        val hostRoot = ai.antigem.data.local.LocalEnvironmentManager.getProjectsDir(context).absolutePath.trimEnd('/') + "/"
+        val relAfterRoot = when {
+            rawAbsPath.startsWith(guestRoot) -> rawAbsPath.removePrefix(guestRoot)
+            rawAbsPath.startsWith(hostRoot) -> rawAbsPath.removePrefix(hostRoot)
+            else -> return null
+        }
+        val slash = relAfterRoot.indexOf('/')
+        if (slash <= 0 || slash >= relAfterRoot.length - 1) return null
+        val relInsideProject = relAfterRoot.substring(slash + 1)
+        val rebased = "$activeClean/$relInsideProject"
+        val rebasedHost = ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(context, rebased)
+        return if (File(rebasedHost).exists()) rebased else null
+    }
+
     // All file-reference actions use the same session directory and runtime binding.
     suspend fun resolveFileReference(reference: ChatSourceReference, directoryHint: String? = null): String =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -1303,8 +1335,18 @@ private fun rememberChatLinkHandlers(
                 return@withContext resolveRelativeFallback(reference.path, direct, root)
             }
             val runtimeId = linkRuntimeId
-            val home = runtimeId?.let { ai.antigem.data.local.RuntimeEnvironments.byId(context, it)?.homePath }
-            val baseDir = linkWorkspace?.takeIf { it.isNotBlank() } ?: home.orEmpty()
+                ?: ai.antigem.data.local.RuntimeEnvironments.current(context).takeIf { it.isInstalled }?.id
+            val runtime = runtimeId?.let { ai.antigem.data.local.RuntimeEnvironments.byId(context, it) }
+            val home = runtime?.homePath
+            val activeProjectPath = activeIdeProject?.path?.removePrefix("file://")?.takeIf { it.isNotBlank() }
+            val sessionWorkspace = linkWorkspace?.takeIf { it.isNotBlank() }
+            val baseDir = when {
+                sessionWorkspace != null && localDirExists(sessionWorkspace, runtime) -> sessionWorkspace
+                activeProjectPath != null && localDirExists(activeProjectPath, runtime) -> activeProjectPath
+                sessionWorkspace != null -> sessionWorkspace
+                !home.isNullOrBlank() -> home
+                else -> ai.antigem.data.local.LocalEnvironmentManager.getProjectsDir(context).absolutePath
+            }
             if (home == null && (reference.path == "~" || reference.path.startsWith("~/"))) {
                 throw java.io.IOException("无法确认主目录所属的运行环境。")
             }
@@ -1318,12 +1360,29 @@ private fun rememberChatLinkHandlers(
                     return@withContext ai.antigem.data.local.RustPublicServices.chatFilePath(context, hinted, runtimeId)
                 }
             }
-            val resolved = resolveChatFileLink(reference.path, baseDir, home)
+            val rebasedAbs = if (reference.path.startsWith("/")) rebaseStaleProjectPath(reference.path, activeProjectPath) else null
+            val resolved = rebasedAbs ?: resolveChatFileLink(reference.path, baseDir, home)
             val mapped = ai.antigem.data.local.RustPublicServices.chatFilePath(context, resolved, runtimeId)
             val searchRoot = runCatching {
                 ai.antigem.data.local.RustPublicServices.chatFilePath(context, baseDir.removePrefix("file://"), runtimeId)
             }.getOrNull()
-            resolveRelativeFallback(reference.path, mapped, searchRoot)
+            val primary = resolveRelativeFallback(reference.path, mapped, searchRoot)
+            if (primary != mapped || activeProjectPath == null) return@withContext primary
+            val activeRoot = runCatching {
+                ai.antigem.data.local.RustPublicServices.chatFilePath(context, activeProjectPath, runtimeId)
+            }.getOrNull()
+            if (activeRoot != null && activeRoot != searchRoot &&
+                ai.antigem.data.files.FileProbe.probe(primary) is ai.antigem.data.files.FileProbe.Result.Unavailable
+            ) {
+                val altDirect = runCatching {
+                    ai.antigem.data.local.RustPublicServices.chatFilePath(
+                        context,
+                        resolveChatFileLink(reference.path, activeProjectPath, home),
+                        runtimeId
+                    )
+                }.getOrNull() ?: primary
+                resolveRelativeFallback(reference.path, altDirect, activeRoot)
+            } else primary
         }
 
     fun withChatFile(rawUrl: String, directoryHint: String? = null, action: (String, ChatSourceReference) -> Unit) {
@@ -1341,19 +1400,60 @@ private fun rememberChatLinkHandlers(
             }
         }
     }
-    val commitWorkspace = currentConv?.takeUnless { it.isCloud }?.let { it.workspaceUri.ifBlank { linkWorkspace.orEmpty() } }
-        ?.removePrefix("file://")?.takeIf { it.startsWith("/") }
+    val cloudCommitBaseUrl = remember(currentConv?.isCloud, currentConv?.cloudProjectId, cloudProjectsForLinks) {
+        if (currentConv?.isCloud != true) return@remember null
+        val targetId = currentConv.cloudProjectId?.takeIf { it.isNotBlank() }
+            ?: ai.antigem.data.agent.agy.AgyCloud.selectedProjectId.value
+        val project = cloudProjectsForLinks.firstOrNull { it.id == targetId } ?: cloudProjectsForLinks.firstOrNull()
+        val repo = project?.repos?.firstOrNull {
+            it.type.startsWith("github", ignoreCase = true) || it.url.contains("github.com", ignoreCase = true)
+        } ?: project?.repos?.firstOrNull()
+        val rawUrl = repo?.url?.trim().orEmpty()
+        when {
+            rawUrl.startsWith("https://", ignoreCase = true) || rawUrl.startsWith("http://", ignoreCase = true) ->
+                rawUrl.removeSuffix(".git").trimEnd('/')
+            repo?.resource_id?.contains('/') == true && !repo.resource_id.contains(' ') ->
+                "https://github.com/${repo.resource_id.trim().removePrefix("/").removeSuffix(".git")}"
+            repo?.display_name?.contains('/') == true && !repo.display_name.contains(' ') ->
+                "https://github.com/${repo.display_name.trim().removePrefix("/").removeSuffix(".git")}"
+            else -> null
+        }
+    }
+    val commitWorkspace = remember(currentConv?.isCloud, currentConv?.workspaceUri, linkWorkspace, activeIdeProject?.path, localFileLinks) {
+        if (currentConv?.isCloud == true) return@remember null
+        val candidate = currentConv?.let { it.workingDirectory?.takeIf { d -> d.isNotBlank() } ?: it.workspaceUri }
+            ?.ifBlank { linkWorkspace.orEmpty() }
+            ?.removePrefix("file://")?.takeIf { it.startsWith("/") }
+        val activePath = activeIdeProject?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
+        if (!localFileLinks) return@remember candidate ?: activePath
+        val candidateExists = candidate != null && File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(context, candidate)).isDirectory
+        val activeExists = activePath != null && File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(context, activePath)).isDirectory
+        when {
+            candidateExists -> candidate
+            activeExists -> activePath
+            else -> candidate ?: activePath
+        }
+    }
     val gitLinkScope = ai.antigem.data.local.RustPublicServices.gitConnectionScope()
-    val fileLinkHandler = remember(scope, conversations, currentConv?.id, linkWorkspace, linkRuntimeId, localFileLinks, commitWorkspace, gitLinkScope, listState, feedSize, isAtBottom) {
+    val fileLinkHandler = remember(scope, conversations, currentConv?.id, currentConv?.isCloud, linkWorkspace, linkRuntimeId, localFileLinks, activeIdeProject?.path, commitWorkspace, cloudCommitBaseUrl, gitLinkScope, listState, feedSize, isAtBottom) {
         FileLinkHandler(
             previewWorkspace = if (localFileLinks) linkWorkspace else null,
             resolveMediaPath = if (localFileLinks) { raw -> resolveFileReference(parseChatSourceReference(raw)) } else null,
-            onOpenCommit = commitWorkspace?.let { project -> { hash: String ->
-                if (gitLinkScope == ai.antigem.data.local.RustPublicServices.gitConnectionScope()) {
-                    IdeDaemonManager.requestCommitReference(project, hash)
-                    onNavigateToIde()
-                } else AppToastHelper.showToast("Git 连接或运行环境已变化，请重新打开引用。", ChatToastType.ERROR)
-            } },
+            onOpenCommit = when {
+                currentConv?.isCloud == true -> cloudCommitBaseUrl?.let { repoBase ->
+                    { hash: String ->
+                        runCatching { currentUriHandler.openUri("$repoBase/commit/$hash") }
+                            .onFailure { AppToastHelper.showToast("无法打开云端提交链接", ChatToastType.ERROR) }
+                    }
+                }
+                commitWorkspace != null -> { hash: String ->
+                    if (gitLinkScope == ai.antigem.data.local.RustPublicServices.gitConnectionScope()) {
+                        IdeDaemonManager.requestCommitReference(commitWorkspace, hash)
+                        onNavigateToIde()
+                    } else AppToastHelper.showToast("Git 连接或运行环境已变化，请重新打开引用。", ChatToastType.ERROR)
+                }
+                else -> null
+            },
             onOpenFile = { rawUrl ->
                 try {
                     if (rawUrl.startsWith("https://", true) || rawUrl.startsWith("http://", true) || rawUrl.startsWith("content://", true)) {
@@ -1371,10 +1471,15 @@ private fun rememberChatLinkHandlers(
             onOpenWith = { rawUrl -> withChatFile(rawUrl) { path, _ -> fileLinkOpener.openWith(path) } },
             onShowDetails = { rawUrl -> withChatFile(rawUrl) { path, _ -> onShowFileDetails(path) } },
             onOpenAgentDiff = { eventId, entry ->
-                if (entry.diffPreview.isNotBlank()) withChatFile(entry.path) { path, _ ->
-                    IdeDaemonManager.openDiffTab(path, entry.diffPreview, isStaged = false,
-                        agentEventId = "${currentConv?.id.orEmpty()}:$eventId")
-                    onNavigateToIde()
+                if (entry.diffPreview.isNotBlank()) {
+                    scope.launch {
+                        val resolvedPath = runCatching {
+                            resolveFileReference(parseChatSourceReference(entry.path))
+                        }.getOrNull()?.takeIf { it.isNotBlank() } ?: entry.path
+                        IdeDaemonManager.openDiffTab(resolvedPath, entry.diffPreview, isStaged = false,
+                            agentEventId = "${currentConv?.id.orEmpty()}:$eventId")
+                        onNavigateToIde()
+                    }
                 }
             },
             onOpenConversation = { convId ->

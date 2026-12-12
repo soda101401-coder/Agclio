@@ -1377,12 +1377,53 @@ private fun GitFileRow(
     }
 }
 
+internal fun buildRemoteCommitWebUrl(remoteUrl: String, hash: String): String? {
+    val trimmed = remoteUrl.trim().removeSuffix("/").removeSuffix(".git")
+    val cleanHash = hash.trim()
+    if (trimmed.isEmpty() || cleanHash.isEmpty()) return null
+    val base = when {
+        trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("http://", ignoreCase = true) -> {
+            // Strip embedded credentials if any (e.g. https://token@github.com/owner/repo)
+            val schemeEnd = trimmed.indexOf("://") + 3
+            val rest = trimmed.substring(schemeEnd)
+            val at = rest.indexOf('@')
+            val slash = rest.indexOf('/')
+            if (at in 0 until slash) trimmed.substring(0, schemeEnd) + rest.substring(at + 1) else trimmed
+        }
+        trimmed.startsWith("ssh://", ignoreCase = true) -> {
+            val rest = trimmed.substring(6).substringAfter('@')
+            val slash = rest.indexOf('/')
+            if (slash <= 0) return null
+            val host = rest.substring(0, slash).substringBefore(':')
+            val path = rest.substring(slash + 1)
+            "https://$host/$path"
+        }
+        trimmed.contains('@') && trimmed.contains(':') -> {
+            val afterAt = trimmed.substringAfter('@')
+            val host = afterAt.substringBefore(':')
+            val path = afterAt.substringAfter(':').removePrefix("/")
+            if (host.isBlank() || path.isBlank()) return null
+            "https://$host/$path"
+        }
+        else -> return null
+    }
+    val lower = base.lowercase()
+    return when {
+        "bitbucket.org/" in lower -> "$base/commits/$cleanHash"
+        "gitlab.com/" in lower || "/gitlab/" in lower -> "$base/-/commit/$cleanHash"
+        else -> "$base/commit/$cleanHash"
+    }
+}
+
 /** Open the commit detail bottom sheet for an explicit, conversation-owned reference. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    var resolvedProjectPath by remember(reference) { mutableStateOf(reference.projectPath) }
+    var webCommitUrl by remember(reference) { mutableStateOf<String?>(null) }
     var details by remember(reference) { mutableStateOf<GitCommitDetails?>(null) }
     var loading by remember(reference) { mutableStateOf(true) }
     var openingDiff by remember(reference) { mutableStateOf(false) }
@@ -1398,8 +1439,30 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
     LaunchedEffect(reference, reloadNonce) {
         loading = true
         error = null
-        val loaded = if (sameConnection()) GitApiClient.getCommitDetails(reference.projectPath, reference.hash) else null
-        details = if (sameConnection()) loaded else null
+        var effectivePath = reference.projectPath
+        var loaded = if (sameConnection()) GitApiClient.getCommitDetails(effectivePath, reference.hash) else null
+        val fallbackProject = IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf {
+            it.isNotBlank() && it != effectivePath
+        }
+        if (loaded == null && fallbackProject != null && sameConnection()) {
+            val fallbackLoaded = GitApiClient.getCommitDetails(fallbackProject, reference.hash)
+            if (fallbackLoaded != null) {
+                effectivePath = fallbackProject
+                loaded = fallbackLoaded
+            }
+        }
+        val remoteUrl = if (sameConnection()) {
+            GitApiClient.getConfig(effectivePath)?.remoteUrl?.takeIf { it.isNotBlank() }
+                ?: fallbackProject?.let { GitApiClient.getConfig(it)?.remoteUrl?.takeIf { u -> u.isNotBlank() } }
+        } else null
+        if (sameConnection()) {
+            resolvedProjectPath = effectivePath
+            details = loaded
+            webCommitUrl = remoteUrl?.let { buildRemoteCommitWebUrl(it, loaded?.hash ?: reference.hash) }
+        } else {
+            details = null
+            webCommitUrl = null
+        }
         loading = false
         if (details == null) error = "当前仓库无法解析此提交：${reference.hash}"
     }
@@ -1486,12 +1549,28 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                         }
                     }
                     Text(
-                        text = reference.projectPath,
+                        text = resolvedProjectPath,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+                webCommitUrl?.takeIf { details != null }?.let { url ->
+                    DsCircleIconButton(
+                        icon = DsRoundedIcons.External,
+                        contentDescription = "在浏览器打开",
+                        onClick = {
+                            runCatching { uriHandler.openUri(url) }
+                                .onFailure { AppToastHelper.showToast("无法打开提交链接", ChatToastType.ERROR) }
+                        },
+                        size = 36.dp,
+                        iconSize = AgclioDesign.iconSizes.sm,
+                        containerColor = cardColor,
+                        contentColor = scheme.onSurfaceVariant,
+                        shadowElevation = 0.dp,
+                        border = null
                     )
                 }
                 DsCircleIconButton(
@@ -1586,6 +1665,20 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                 modifier = Modifier.padding(horizontal = AgclioDesign.spacing.md)
                             )
                             Spacer(modifier = Modifier.height(AgclioDesign.spacing.xs))
+                            webCommitUrl?.let { url ->
+                                val isGitHub = "github.com/" in url.lowercase()
+                                DsButton(
+                                    text = if (isGitHub) "在 GitHub 打开" else "在浏览器查看",
+                                    onClick = {
+                                        runCatching { uriHandler.openUri(url) }
+                                            .onFailure { AppToastHelper.showToast("无法打开提交链接", ChatToastType.ERROR) }
+                                    },
+                                    kind = DsButtonKind.PRIMARY,
+                                    leadingIcon = DsRoundedIcons.External,
+                                    size = DsButtonSize.COMPACT,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
@@ -1593,7 +1686,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                 DsButton(
                                     text = "重新查询",
                                     onClick = { reloadNonce++ },
-                                    kind = DsButtonKind.PRIMARY,
+                                    kind = if (webCommitUrl == null) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
                                     leadingIcon = DsRoundedIcons.Refresh,
                                     size = DsButtonSize.COMPACT,
                                     modifier = Modifier.weight(1f)
@@ -1742,17 +1835,17 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                                     openingDiff = true
                                                     error = null
                                                     val diff = if (sameConnection())
-                                                        GitApiClient.getCommitFileDiff(reference.projectPath, commit.hash, fileChange.path) else null
+                                                        GitApiClient.getCommitFileDiff(resolvedProjectPath, commit.hash, fileChange.path) else null
                                                     openingDiff = false
                                                     if (diff != null && sameConnection()) {
                                                         IdeDaemonManager.setActiveProject(
                                                             ProjectItem(
-                                                                name = reference.projectPath.substringAfterLast('/'),
-                                                                path = reference.projectPath
+                                                                name = resolvedProjectPath.substringAfterLast('/'),
+                                                                path = resolvedProjectPath
                                                             )
                                                         )
                                                         val path = if (fileChange.path.startsWith("/")) fileChange.path
-                                                            else "${reference.projectPath.trimEnd('/')}/${fileChange.path}"
+                                                            else "${resolvedProjectPath.trimEnd('/')}/${fileChange.path}"
                                                         IdeDaemonManager.openDiffTab(path, diff, false, commit.hash)
                                                         onDismiss()
                                                     } else {
