@@ -399,7 +399,7 @@ internal fun EntryEditor(
     ) {
         if (isProject) {
             Text(
-                text = "项目级指令已改为各引擎自己的 AGENTS.md / CLAUDE.md，由 CLI 原生读取，不在这里维护。",
+                text = "项目级指令已统一为工作区 AGENTS.md，对所有模型生效，不在这里维护。",
                 style = AgclioDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp)

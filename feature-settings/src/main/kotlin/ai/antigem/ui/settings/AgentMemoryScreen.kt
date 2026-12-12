@@ -1100,35 +1100,23 @@ private fun ProjectMemoryIndexPanel(
             Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
                 Text(
                     text = if (global) "将选中的全局记忆路径写入当前环境的 Agent 全局指令文件，正文按需读取。"
-                    else "仅更新目标原生文件的 Agclio 管理区块：公共 AGENTS.md；AGY GEMINI.md；Claude .claude/rules/agclio-project-memory.md；OpenCode 原生 instructions。文件名可能随 Git 公开。",
+                    else "仅更新工作区 AGENTS.md 的 Agclio 管理区块，对所有模型生效。文件名可能随 Git 公开。",
                     style = AgclioDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (!global && destination == ai.antigem.data.memory.ProjectMemoryTarget.CLAUDE) {
-                    Text(
-                        text = "Claude 专属规则不会替换 CLAUDE.md；旧版可在 CLAUDE.md 中使用 @AGENTS.md 引用。",
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (!global && destination == ai.antigem.data.memory.ProjectMemoryTarget.OPENCODE) {
-                    Text(
-                        text = "追加专属索引路径到官方 instructions，保留用户原有条目。",
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
-        ai.antigem.ui.designsystem.DsSlidingSelector(
-            options = targets.map {
-                ai.antigem.ui.designsystem.DsSegmentOption(it, it.label, enabled = !busy)
-            },
-            selected = destination,
-            onSelect = { if (!busy) { saved = null; destination = it } },
-            enabled = !busy, equalWidth = true,
-            modifier = Modifier.fillMaxWidth()
-        )
+        if (targets.size > 1) {
+            ai.antigem.ui.designsystem.DsSlidingSelector(
+                options = targets.map {
+                    ai.antigem.ui.designsystem.DsSegmentOption(it, it.label, enabled = !busy)
+                },
+                selected = destination,
+                onSelect = { if (!busy) { saved = null; destination = it } },
+                enabled = !busy, equalWidth = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         DsSectionHeader("分配状态")
         val observed = inventory
         if (observed != null) {

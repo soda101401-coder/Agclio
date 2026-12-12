@@ -79,11 +79,11 @@ fun ProjectContextSheet(
     var statuses by remember(workspace) { mutableStateOf<Map<AgyNativeConfigKind, ProjectFileStatus>>(emptyMap()) }
     var pathCopied by remember(workspace) { mutableStateOf(false) }
 
-    // 各引擎私有指令（CLAUDE.md / GEMINI.md / opencode.json）在各自设置页维护；
-    // 这里只保留多引擎共享的 AGENTS.md。
+    // 各引擎全局原生指令在各自设置页维护；
+    // 项目级指令统一放在工作区 AGENTS.md，对所有引擎生效（Claude 由 Agclio 自动桥接）。
     val sharedFiles = remember {
         listOf(
-            ProjectInstructionEntry("AGENTS.md", "通用 · Codex / AGY / OpenCode / DSH", AgyNativeConfigKind.AGENTS_MD),
+            ProjectInstructionEntry("AGENTS.md", "所有引擎通用 · Codex / AGY / Claude / OpenCode / DSH", AgyNativeConfigKind.AGENTS_MD),
         )
     }
 
