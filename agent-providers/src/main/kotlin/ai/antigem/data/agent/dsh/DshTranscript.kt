@@ -552,13 +552,30 @@ class DshTranscript(
                     }
                     turnStartIndex = null
                     turnStartTime = null
-                    val reason = data["reason"] as? JsonObject ?: continue
-                    val kind = reason.str("kind") ?: continue
-                    if (kind == "error") {
-                        val errObj = reason["error"] as? JsonObject
-                        val code = errObj?.str("code")?.takeIf { it.isNotBlank() }
-                        val msg = errObj?.str("message")?.takeIf { it.isNotBlank() }
-                            ?: reason.str("message")?.takeIf { it.isNotBlank() }
+                    val reason = data["reason"] as? JsonObject
+                    val kind = reason?.str("kind")
+                    val status = (data.str("status") ?: event.str("status"))?.lowercase()
+                    val fallbackErrObj = (reason?.get("error") as? JsonObject)
+                        ?: (data["error"] as? JsonObject)
+                        ?: (data["failure"] as? JsonObject)
+                        ?: (event["error"] as? JsonObject)
+                        ?: (event["failure"] as? JsonObject)
+                    val isError = kind == "error" ||
+                        fallbackErrObj != null ||
+                        data["error"] != null ||
+                        data["failure"] != null ||
+                        event["error"] != null ||
+                        event["failure"] != null ||
+                        status == "error" ||
+                        status == "failed"
+                    if (isError) {
+                        val code = fallbackErrObj?.str("code")?.takeIf { it.isNotBlank() }
+                        val msg = fallbackErrObj?.str("message")?.takeIf { it.isNotBlank() }
+                            ?: reason?.str("message")?.takeIf { it.isNotBlank() }
+                            ?: data.str("error")?.takeIf { it.isNotBlank() }
+                            ?: data.str("failure")?.takeIf { it.isNotBlank() }
+                            ?: event.str("error")?.takeIf { it.isNotBlank() }
+                            ?: event.str("failure")?.takeIf { it.isNotBlank() }
                             ?: "本轮请求执行失败"
                         val formatted = if (code != null) "**执行失败（$code）：** $msg" else "**执行失败：** $msg"
                         result += ChatMessage(

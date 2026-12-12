@@ -1,6 +1,10 @@
 package ai.antigem.data.local
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.util.Log
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.*
@@ -805,11 +809,111 @@ object LocalServerManager {
         }
     }
 
+    private val networkObserverLock = Any()
+    private var networkObserverManager: ConnectivityManager? = null
+    private var networkObserverCallback: ConnectivityManager.NetworkCallback? = null
+    private var networkRefreshJob: Job? = null
+    @Volatile
+    private var lastNetworkSignature: LocalNetworkSignature? = null
+    private const val NETWORK_REFRESH_DEBOUNCE_MS = 1_500L
+
+    private fun ensureNetworkObserver(context: Context) {
+        val app = context.applicationContext
+        synchronized(networkObserverLock) {
+            if (networkObserverCallback != null) return
+            val cm = app.getSystemService(ConnectivityManager::class.java) ?: return
+            lastNetworkSignature = LocalNetworkSignature.capture(app)
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = scheduleNetworkRefresh(app)
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = scheduleNetworkRefresh(app)
+                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = scheduleNetworkRefresh(app)
+                override fun onLost(network: Network) = scheduleNetworkRefresh(app)
+            }
+            try {
+                cm.registerDefaultNetworkCallback(callback)
+                networkObserverManager = cm
+                networkObserverCallback = callback
+            } catch (failure: Exception) {
+                Log.w(TAG, "[ServerManager] Default network observation unavailable", failure)
+            }
+        }
+    }
+
+    private fun stopNetworkObserver() {
+        synchronized(networkObserverLock) {
+            networkRefreshJob?.cancel()
+            networkRefreshJob = null
+            val callback = networkObserverCallback
+            networkObserverCallback = null
+            if (callback != null) {
+                runCatching { networkObserverManager?.unregisterNetworkCallback(callback) }
+            }
+            networkObserverManager = null
+            lastNetworkSignature = null
+        }
+    }
+
+    private fun scheduleNetworkRefresh(app: Context) {
+        synchronized(networkObserverLock) {
+            networkRefreshJob?.cancel()
+            networkRefreshJob = managerScope.launch {
+                delay(NETWORK_REFRESH_DEBOUNCE_MS)
+                val current = LocalNetworkSignature.capture(app) ?: return@launch
+                val previous = lastNetworkSignature
+                if (previous == null) {
+                    lastNetworkSignature = current
+                    return@launch
+                }
+                if (!LocalNetworkSignature.requiresDaemonRefresh(previous, current)) return@launch
+                lastNetworkSignature = current
+                refreshLocalServicesForNetworkChange(app)
+            }
+        }
+    }
+
+    /**
+     * Restarts currently active local model daemons (AGY, Codex, OpenCode, DSH) when the
+     * Android host switches network/proxy/VPN environments so child processes pick up fresh
+     * proxy and DNS settings instead of hanging on stale launch-time environment variables.
+     */
+    private fun refreshLocalServicesForNetworkChange(app: Context) {
+        if (AuthPreferences.isRemoteEndpoint() || rustHostPaused || activeJob?.isActive == true) return
+        val host = activeRustHost() ?: return
+        val targets = projectedRecoveryTargets(host)
+        val dshRuntimes = targets.dsh.toMutableSet()
+        val selectedRuntime = RuntimeEnvironments.current(app)
+        if (selectedRuntime.isInstalled && selectedRuntime.supportsStdio &&
+            (selectedRuntime is RuntimeEnvironment.Termux || selectedRuntime is RuntimeEnvironment.IndependentLinux) &&
+            DshLocalRuntime.isAgentEnabled(app) && !DshLocalRuntime.usesRemoteEndpoint(app) &&
+            !DshLocalRuntime.wasExplicitlyStopped()
+        ) {
+            val phase = DshLocalRuntime.status.value.phase
+            if (phase == DshLocalRuntime.Phase.ERROR || phase == DshLocalRuntime.Phase.STOPPED) {
+                dshRuntimes.add(selectedRuntime.id)
+            }
+        }
+        val runtimeIds = targets.hubs + targets.codex + targets.openCode + dshRuntimes
+        if (runtimeIds.isEmpty()) return
+        for (id in runtimeIds) {
+            val runtime = RuntimeEnvironments.byId(app, id) ?: continue
+            val services = buildSet {
+                if (id in targets.hubs) add(RuntimeExecutionAgent.AGY)
+                if (id in targets.codex) add(RuntimeExecutionAgent.CODEX)
+                if (id in targets.openCode) add(RuntimeExecutionAgent.OPENCODE)
+                if (id in dshRuntimes) add(RuntimeExecutionAgent.DSH)
+            }
+            if (services.isEmpty()) continue
+            Log.i(TAG, "[ServerManager] Network environment changed; restarting active local services in $id: $services")
+            startEnabledLocalServices(app, runtime, restart = true, services = services, selectedOnly = false)
+        }
+    }
+
     /** Start the shared host and prepare enabled CLI launches concurrently.
      * Native admission still waits for the same authenticated host generation. */
     private suspend fun startHostAndEnabledLocalServices(
         app: Context, runtime: RuntimeEnvironment, restart: Boolean = false
     ) {
+        ensureNetworkObserver(app)
         // Host startup runs on managerScope so a subsequent scheduleLocalOperation()
         // cancellation does not abort in-flight concurrent Agent warmups awaiting it.
         val host = managerScope.async(Dispatchers.IO) {
@@ -1480,6 +1584,7 @@ object LocalServerManager {
             return
         }
         hasInitialAutoStarted = true
+        stopNetworkObserver()
         activeJob?.cancelAndJoin()
         operationLock.withLock {
             shutdownSharedHost()

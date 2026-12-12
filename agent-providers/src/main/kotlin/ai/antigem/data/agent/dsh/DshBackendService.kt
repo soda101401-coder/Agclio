@@ -497,6 +497,12 @@ class DshBackendService(
         }
     }
 
+    @Volatile
+    private var connectedLocalSessionKey: String? = null
+
+    private fun localSessionKey(session: DshLocalRuntime.RunningSession): String =
+        "${session.runtimeId}:${session.port}:${session.launchToken}"
+
     init {
         restoreBootCache()
         scope.launch {
@@ -505,7 +511,9 @@ class DshBackendService(
                 when (status.phase) {
                     DshLocalRuntime.Phase.RUNNING -> {
                         cancelAutoRestart()
-                        if (!_connected.value && !userDisconnected.get()) {
+                        val currentKey = DshLocalRuntime.currentSession()?.let(::localSessionKey)
+                        val sessionChanged = currentKey != null && currentKey != connectedLocalSessionKey
+                        if ((!_connected.value || sessionChanged) && !userDisconnected.get()) {
                             connectLocal(autoInstallIfMissing = false)
                         }
                     }
@@ -571,7 +579,9 @@ class DshBackendService(
      */
     suspend fun connectLocal(autoInstallIfMissing: Boolean = false): Result<Unit> = connectMutex.withLock {
         userDisconnected.set(false)
-        if (_connected.value && rpc != null && DshLocalRuntime.currentSession() != null) {
+        val activeSession = DshLocalRuntime.currentSession()
+        val activeKey = activeSession?.let(::localSessionKey)
+        if (_connected.value && rpc != null && activeKey != null && activeKey == connectedLocalSessionKey) {
             return@withLock Result.success(Unit)
         }
         return@withLock try {
@@ -584,6 +594,7 @@ class DshBackendService(
                 callbackOrigin = session.callbackOrigin,
                 attachLocalMemoryMcp = true
             )
+            connectedLocalSessionKey = localSessionKey(session)
             Result.success(Unit)
         } catch (timeout: TimeoutCancellationException) {
             val err = IOException("连接本地 DSH 引擎超时（等待服务就绪超时）", timeout)
@@ -1242,6 +1253,7 @@ class DshBackendService(
         _pluginInstallRequestId.value = null
         _slashCommands.value = emptyList()
         accountManager.detach()
+        connectedLocalSessionKey = null
         mux?.close()
         mux = null
         rpc = null
@@ -1864,6 +1876,9 @@ class DshBackendService(
 
         accountManager.attach(rpcClient, callbackOrigin)
         observeHostEvents(muxClient)
+        _currentConversation.value?.id?.takeIf { it.isNotBlank() }?.let { activeSessionId ->
+            startFollowingSession(activeSessionId)
+        }
         // Stage hydration into critical chat state first (sessions, models, presets) and defer
         // secondary streams/metadata (MCP watch, session badges, slash commands, schedules,
         // notifications, memory MCP auto-attach) until after the critical path completes so the
