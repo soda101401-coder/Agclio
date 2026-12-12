@@ -2676,7 +2676,8 @@ fun ChatScreen(
                             Box {
                                 Box(Modifier.matchParentSize().dsTopEdgeMaterial(
                                     base = if (isGestureSwipeNav && !overlayHeader) Color.Transparent else MaterialTheme.colorScheme.background,
-                                    backdrop = isVisible && overlayHeader
+                                    backdrop = isVisible && overlayHeader,
+                                    solidFraction = if (overlayHeader) 0.94f else 0.72f
                                 ))
                                 if (ambientGlow != null && overlayHeader) {
                                     Canvas(
