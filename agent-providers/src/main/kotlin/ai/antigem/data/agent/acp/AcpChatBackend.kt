@@ -3660,7 +3660,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 projectOpenCodeAcpActivity(state.openCodeRetry, state.openCodeCompactionId, update)
             else state.openCodeRetry to state.openCodeCompactionId
             val compactionCompleted = state.openCodeCompactionId != null && compaction == null &&
-                update.obj("_meta")?.obj("opencode/compaction")?.text("status") == "completed"
+                update?.obj("_meta")?.obj("opencode/compaction")?.text("status") == "completed"
             state.copy(transcript = next, turnPhase = phase, nativeRootTools = nativeTools,
                 openCodeRetry = retry, openCodeCompactionId = compaction,
                 openCodeCompactionCount = if (compactionCompleted) state.openCodeCompactionCount + 1 else state.openCodeCompactionCount,
