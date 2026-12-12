@@ -15,7 +15,6 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -218,7 +217,7 @@ fun ChatInputBar(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Box(Modifier.weight(1f, fill = false), contentAlignment = Alignment.CenterStart) {
-                        AnimatedVisibility(
+                        androidx.compose.animation.AnimatedVisibility(
                             visible = workspaceCapsuleVisible,
                             enter = fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) +
                                 scaleIn(

@@ -67,7 +67,7 @@ internal fun AgyChatBackend.sendMessageWithReceiptImpl(content: String, onNotSen
             ai.antigem.data.remote.SystemStatus.ERROR -> R.string.native_agy_toast_send_server_error
             else -> R.string.native_agy_toast_cannot_send_message
         }
-        ai.antigem.data.remote.DataUiBridge.showToast(reason, true, false)
+        ai.antigem.data.remote.DataUiBridge.showToast(application.getString(reason), true, false)
         return false
     }
 

@@ -492,8 +492,8 @@ fun <T> DsSlidingSelector(
                             }
                             change.consume()
                             velocityTracker.addPosition(change.uptimeMillis, change.position)
-                            if (!reducedMotion && size.width > 0) {
-                                val normVelocity = (velocityTracker.calculateVelocity().x / size.width.toFloat())
+                            if (!reducedMotion && this@pointerInput.size.width > 0) {
+                                val normVelocity = (velocityTracker.calculateVelocity().x / this@pointerInput.size.width.toFloat())
                                     .coerceIn(-4f, 4f)
                                 jellyScope.launch {
                                     dragVelocityAnim.animateTo(normVelocity, velocitySpring)
