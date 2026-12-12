@@ -12,8 +12,6 @@ data class AgyNativeTaskSnapshot(val tasks: List<AgyNativeTaskRecord>, val trunc
 private fun taskStep(session: String, id: String): Long? =
     id.takeIf { it.startsWith("$session/task-") }?.removePrefix("$session/task-")
         ?.takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }?.toLongOrNull()
-private fun JsonObject.string(key: String): String? =
-    (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 /** Pinned native transcript layout; never persist commands or outputs. */
 internal fun projectAgyNativeTasks(root: String, rows: List<JsonObject>): List<AgyNativeTaskRecord> {

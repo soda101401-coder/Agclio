@@ -527,8 +527,6 @@ class AuthPreferences(context: Context) {
         return if (saved == null || saved == LEGACY_TERMUX_ENVIRONMENT_TYPE || saved == "UBUNTU_CHROOT") DEFAULT_FRESH_ENVIRONMENT_TYPE else saved
     }
 
-    fun isChrootModeSync(): Boolean = false
-
     fun observeEnvironmentType(): Flow<String> = observeSyncPreference("environment_type", ::getEnvironmentTypeSync)
 
     fun observeRemoteMode(): Flow<Boolean> = observeSyncPreference("remote_mode", ::isRemoteModeSync)

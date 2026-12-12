@@ -506,7 +506,7 @@ class ClaudeChatBackend(
             title = "New Chat",
             modelId = _selectedModelId.value,
             sessionId = id,
-            workspaceUri = ai.antigem.data.agent.activeWorkspaceUri(),
+            workspaceUri = ai.antigem.data.agent.nativeDraftWorkspace(application),
             agent = AgentKind.CLAUDE
         )
         showConversation(conv, loading = false)

@@ -741,25 +741,6 @@ sealed interface ClaudeAppCommand {
 
 // ---------------------------------------------------------------- attachments & sandbox
 
-@Serializable
-data class ClaudeAttachmentSave(
-    val session_id: String,
-    val name: String,
-    val mime_type: String,
-    /** File content, base64. */
-    val data: String
-)
-
-@Serializable
-data class ClaudeSavedAttachment(
-    val success: Boolean = false,
-    val path: String? = null,
-    val name: String? = null,
-    val size: Long = 0,
-    val mime_type: String? = null,
-    val error: String? = null
-)
-
 /** Whether Claude Code's command sandbox (bubblewrap) can run on this device, and whether it is turned on. */
 @Serializable
 data class ClaudeSandboxInfo(

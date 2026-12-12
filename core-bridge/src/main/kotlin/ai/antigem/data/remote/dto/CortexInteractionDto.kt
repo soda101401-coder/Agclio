@@ -6,39 +6,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
-/**
- * Request payload for /exa.language_server_pb.LanguageServerService/HandleCascadeUserInteraction
- * Verified directly against recorded live traffic logs on port 1235/8091.
- */
-@Serializable
-data class HandleCascadeUserInteractionRequestDto(
-    val cascadeId: String,
-    val interaction: CascadeInteractionPayloadDto
-)
-
-/**
- * Request payload for /exa.language_server_pb.LanguageServerService/CancelCascadeSteps
- */
-@Serializable
-data class CancelCascadeStepsRequestDto(
-    val cascadeId: String = "",
-    val stepIndices: List<Int> = emptyList()
-)
-
-@Serializable
-data class CascadeInteractionPayloadDto(
-    val trajectoryId: String = "",
-    val stepIndex: Int,
-    val permission: PermissionResolutionDto? = null,
-    val questionnaire: QuestionnaireResolutionDto? = null,
-    val askQuestion: AskQuestionInteractionDto? = null
-)
-
-@Serializable
-data class AskQuestionInteractionDto(
-    val responses: List<AskQuestionResponseItemDto> = emptyList()
-)
-
 @Serializable
 data class AskQuestionResponseItemDto(
     val question: String,
@@ -100,26 +67,6 @@ object FlexibleAskQuestionOptionSerializer : kotlinx.serialization.KSerializer<A
     }
 }
 
-@Serializable
-data class PermissionResolutionDto(
-    val allow: Boolean,
-    val scope: String = PermissionScopes.ONCE,
-    val persistGrants: PersistGrantsDto? = null,
-    val userDenyInstruction: String? = null
-)
-
-@Serializable
-data class PersistGrantsDto(
-    val allow: List<String> = emptyList(),
-    val deny: List<String> = emptyList()
-)
-
-@Serializable
-data class QuestionnaireResolutionDto(
-    val selectedChoices: List<String> = emptyList(),
-    val freeformText: String = ""
-)
-
 /**
  * Incoming interaction request emitted by Cortex when status == CORTEX_STEP_STATUS_WAITING
  */
@@ -153,31 +100,6 @@ data class QuestionChoiceDto(
     val question: String = "",
     val options: List<String> = emptyList(),
     val isMultiSelect: Boolean = false
-)
-
-/**
- * Historical record of approved/denied interaction in completedInteractions list
- */
-@Serializable
-data class CompletedInteractionDto(
-    val request: CompletedInteractionRequestDto? = null,
-    val response: CompletedInteractionResponseDto? = null
-)
-
-@Serializable
-data class CompletedInteractionRequestDto(
-    val permission: RequestedPermissionDto? = null,
-    val questionnaire: QuestionnaireDto? = null,
-    val askQuestion: AskQuestionInteractionDto? = null
-)
-
-@Serializable
-data class CompletedInteractionResponseDto(
-    val trajectoryId: String = "",
-    val stepIndex: Int = 0,
-    val permission: PermissionResolutionDto? = null,
-    val questionnaire: QuestionnaireResolutionDto? = null,
-    val askQuestion: AskQuestionInteractionDto? = null
 )
 
 object PermissionScopes {

@@ -218,7 +218,6 @@ internal object AcpRegistry {
     private val PACKAGE_SPEC = Regex("^(@[A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+(@[A-Za-z0-9._+-]+|==[A-Za-z0-9._+-]+)?$")
     private val ENV_KEY = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
 
-    private fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
     private fun JsonObject.httpsUrl(key: String) = string(key)?.trim()?.takeIf { it.startsWith("https://") }
 
     private fun JsonObject.arguments(): List<String>? {

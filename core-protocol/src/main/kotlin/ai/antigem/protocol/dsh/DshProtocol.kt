@@ -487,11 +487,6 @@ object DshProtocol {
         return if (status != null && status != "ready") null else obj
     }
 
-    private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
-    private fun JsonObject.bool(key: String): Boolean? = (get(key) as? JsonPrimitive)?.booleanOrNull
-    private fun JsonObject.int(key: String): Int? = (get(key) as? JsonPrimitive)?.intOrNull
-    private fun JsonObject.long(key: String): Long? = (get(key) as? JsonPrimitive)?.longOrNull
-
     private fun parseQueryParam(rawQuery: String?, name: String): String? {
         if (rawQuery.isNullOrBlank()) return null
         for (pair in rawQuery.split('&')) {
@@ -765,3 +760,8 @@ data class DshUserQuestionRequest(
     val timed: Boolean = false,
     val rawPayload: JsonObject
 )
+
+internal fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
+internal fun JsonObject.bool(key: String): Boolean? = (get(key) as? JsonPrimitive)?.booleanOrNull
+internal fun JsonObject.int(key: String): Int? = (get(key) as? JsonPrimitive)?.intOrNull
+internal fun JsonObject.long(key: String): Long? = (get(key) as? JsonPrimitive)?.longOrNull

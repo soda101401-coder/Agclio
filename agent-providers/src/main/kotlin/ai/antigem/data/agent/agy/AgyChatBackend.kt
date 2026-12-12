@@ -1537,10 +1537,7 @@ class AgyChatBackend(
         } else {
             (_enabledModels.value.firstOrNull()?.id ?: "")
         }
-        val defaultProjPath = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path ?: ""
-        val defaultWorkspaceUri = if (defaultProjPath.isNotBlank()) {
-            if (defaultProjPath.startsWith("file://")) defaultProjPath else "file://$defaultProjPath"
-        } else ""
+        val defaultWorkspaceUri = ai.antigem.data.agent.activeWorkspaceUri()
         // a cloud project picked in the project chooser: the chat runs in Google's cloud (Remote Agents)
         val cloudProject = AgyCloud.selectedProjectId.value?.takeIf { AgyCloud.enabled.value }
         val newConv = Conversation(
@@ -2187,14 +2184,22 @@ class AgyChatBackend(
                 // the hub MOVES a file given that way, so only an image's shrunk copy goes (saved as a hub artifact)
                 if (att.reference && att.base64.isNullOrBlank()) continue
                 var hostPath = if (!att.reference && att.path.isNotBlank() && !att.path.startsWith("/data/") && !att.path.startsWith("content://")) att.path else ""
+                val resolvedPathFile = att.path.takeIf { it.isNotBlank() }
+                    ?.let { java.io.File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(application, it)) }
+                    ?.takeIf { it.isFile && it.canRead() }
+                val resolvedLocalFile = att.localUri?.takeIf { it.isNotBlank() }
+                    ?.let { android.net.Uri.parse(it).path }
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { java.io.File(it) }
+                    ?.takeIf { it.isFile && it.canRead() }
                 val b64 = when {
                     !att.base64.isNullOrBlank() -> att.base64
-                    att.path.isNotBlank() && java.io.File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(application, att.path)).exists() -> {
-                        android.util.Base64.encodeToString(java.io.File(ai.antigem.data.local.RuntimeEnvironments.hostProjectPath(application, att.path)).readBytes(), android.util.Base64.NO_WRAP)
-                    }
-                    !att.localUri.isNullOrBlank() && java.io.File(android.net.Uri.parse(att.localUri).path ?: "").exists() -> {
-                        android.util.Base64.encodeToString(java.io.File(android.net.Uri.parse(att.localUri).path ?: "").readBytes(), android.util.Base64.NO_WRAP)
-                    }
+                    resolvedPathFile != null -> runCatching {
+                        android.util.Base64.encodeToString(resolvedPathFile.readBytes(), android.util.Base64.NO_WRAP)
+                    }.getOrNull()
+                    resolvedLocalFile != null -> runCatching {
+                        android.util.Base64.encodeToString(resolvedLocalFile.readBytes(), android.util.Base64.NO_WRAP)
+                    }.getOrNull()
                     else -> null
                 }
 
@@ -2404,18 +2409,6 @@ class AgyChatBackend(
                 executeStream(conv, truncated)
             }
         }
-    }
-
-    fun prepareEditMessage(messageId: String): String? {
-        val conv = _currentConversation.value ?: return null
-        val current = _messages.value
-        val index = current.indexOfFirst { it.id == messageId }
-        if (index < 0) return null
-
-        val targetMsg = current[index]
-        val truncated = current.take(index)
-        _messages.value = truncated
-        return targetMsg.content
     }
 
     /** Restore the input only after the owning Hub confirms the native rewind. */

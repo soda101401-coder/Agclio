@@ -803,9 +803,6 @@ object DshExtensionsProtocol {
         }
     }
 
-    private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
-    private fun JsonObject.bool(key: String): Boolean? = (get(key) as? JsonPrimitive)?.booleanOrNull
-    private fun JsonObject.int(key: String): Int? = (get(key) as? JsonPrimitive)?.intOrNull
 }
 
 data class DshActionCard(

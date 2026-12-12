@@ -4,6 +4,7 @@ import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.withDraftWorkspace
 import ai.antigem.data.local.DshLocalRuntime
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
@@ -608,18 +609,14 @@ class DshChatBackend(
     override fun startNewChat() {
         attached = true
         service.resetForNewChat()
-        val workspace = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path
-            ?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.startsWith("/") }
         // A blank chat is a local draft. Create a native session only for an
         // operation that needs it (send/command/upload), not for Agent selection.
         onCurrentConversationChanged(
             Conversation(
                 id = "",
                 title = "New Chat",
-                agent = AgentKind.DSH,
-                workspaceUri = workspace?.let { ai.antigem.data.agent.workspaceUri(it) }.orEmpty(),
-                workingDirectory = workspace
-            )
+                agent = AgentKind.DSH
+            ).withDraftWorkspace(ai.antigem.data.agent.nativeDraftWorkspace(context))
         )
     }
 

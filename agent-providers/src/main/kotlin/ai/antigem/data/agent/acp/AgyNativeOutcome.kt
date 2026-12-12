@@ -48,7 +48,6 @@ internal object AgyNativeOutcomeReader {
         }
         return ceil(total).takeIf { it.isFinite() && it in 0.0..31_536_000.0 }?.toLong()
     }
-    private fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
     fun rpc(error: JsonElement, observedAtMs: Long): AgyNativeOutcome {
         val obj = error as? JsonObject
         val code = (obj?.get("code") as? JsonPrimitive)?.intOrNull

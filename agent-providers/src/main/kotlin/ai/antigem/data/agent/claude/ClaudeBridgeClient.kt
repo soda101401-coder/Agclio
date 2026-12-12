@@ -531,10 +531,6 @@ class ClaudeBridgeClient(
         }
     }
 
-    /** Saves an attachment of chat [sessionId] on the bridge; Claude is given its path. */
-    suspend fun saveAttachment(sessionId: String, name: String, mimeType: String, base64: String): Result<ClaudeSavedAttachment> =
-        call(Request.Builder().url(url("/attachments")).post(ClaudeJson.encodeToString(ClaudeAttachmentSave(sessionId, name, mimeType, base64)).toRequestBody(jsonType)).build(), slowClient)
-
     suspend fun sandbox(): Result<ClaudeSandboxInfo> = nativeManage<ClaudeSandboxInfo>("sandbox")
         ?: call(Request.Builder().url(url("/sandbox")).get().build(), slowClient)
 

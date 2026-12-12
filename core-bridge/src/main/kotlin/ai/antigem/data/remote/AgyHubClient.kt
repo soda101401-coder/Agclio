@@ -2,7 +2,6 @@ package ai.antigem.data.remote
 
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.core.AgyCsrfManager
-import ai.antigem.data.remote.dto.AgyStreamFrameDto
 import ai.antigem.data.remote.services.*
 import ai.antigem.domain.chat.TrajectoryParser
 import ai.antigem.domain.model.AiModel

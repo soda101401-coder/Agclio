@@ -12,7 +12,6 @@ data class AgyNativeMcpCall(
 data class AgyMcpUseObservation(val rootSessionId: String, val conversationTitle: String,
     val call: AgyNativeMcpCall, val connected: Boolean)
 
-private fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 private fun identifier(value: String?) = value?.takeIf { it.length in 1..256 && it.all { c ->
     c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "_.-"
 } }
