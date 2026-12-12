@@ -892,9 +892,10 @@ internal fun ChatTopBar(
                                     workspaces = recentWorkspaces,
                                     selectedPath = currentWorkspacePath,
                                     onSelectPath = { path ->
-                                        if (!viewModel.selectChatWorkspace(ProjectItem(name = File(path).name.ifBlank { path }, path = path))) {
-                                            showWorkspaceDropdown = true
+                                        val selected = path?.takeIf { it.isNotBlank() }?.let {
+                                            ProjectItem(name = File(it).name.ifBlank { it }, path = it)
                                         }
+                                        viewModel.selectChatWorkspace(selected)
                                     },
                                     onOpenFullPicker = {
                                         if (isPaseoChat && !paseoDraft) onOpenPaseoWorkspaceDialog() else onOpenProjectPicker()
@@ -1260,7 +1261,7 @@ private fun TopBarWorkspaceDropdownPopover(
     expanded: Boolean,
     workspaces: List<Pair<String, String>>,
     selectedPath: String,
-    onSelectPath: (String) -> Unit,
+    onSelectPath: (String?) -> Unit,
     onOpenFullPicker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1274,6 +1275,12 @@ private fun TopBarWorkspaceDropdownPopover(
                 leadingIcon = { Icon(DsRoundedIcons.Folder, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
             )
         }
+        DsActionItem(
+            text = { Text(stringResource(R.string.workspace_picker_none), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            onClick = { closeWithAction { onSelectPath(null) } },
+            enabled = interactive, selected = selectedPath.isBlank(),
+            leadingIcon = { Icon(DsRoundedIcons.FolderOff, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
+        )
         ai.antigem.ui.designsystem.DsHairlineDivider(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
         )

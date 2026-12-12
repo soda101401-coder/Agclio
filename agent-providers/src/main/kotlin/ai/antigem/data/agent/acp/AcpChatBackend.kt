@@ -2707,18 +2707,25 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         } == true
 
     fun updateWorkspace(id: String, workspace: String): Boolean {
-        val path = workspace.removePrefix("file://")
-        if (!path.startsWith("/")) return false
+        val path = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(app, workspace)
+        if (path.isNotEmpty() && !path.startsWith("/")) return false
         val current = stateOrNull(id) ?: return false
-        if (current.transcript.conversation.workspaceUri.removePrefix("file://") == path) return true
+        val currentPath = ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(
+            app,
+            current.transcript.conversation.workspaceUri,
+        )
+        if (currentPath == path) return true
         if (!canUpdateWorkspace(id)) return false
         editConversation(id) { conversation ->
             conversation.copy(
                 workspaceUri = path,
-                workingDirectory = path,
+                workingDirectory = path.takeIf { it.isNotEmpty() },
             )
         }
-        return stateOrNull(id)?.transcript?.conversation?.workspaceUri == path
+        return ai.antigem.data.local.RuntimeEnvironments.appWorkspacePath(
+            app,
+            stateOrNull(id)?.transcript?.conversation?.workspaceUri.orEmpty(),
+        ) == path
     }
 
     private fun selectedDirectory(conversation: Conversation): String =

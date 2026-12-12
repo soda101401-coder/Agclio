@@ -1783,6 +1783,9 @@ class OpenCodeChatBackend(
         }
     }
 
+    fun canChangeWorkspace(conversationId: String): Boolean =
+        conversationId !in created && !_isStreaming.value
+
     /** The folder of the fresh chat (nothing sent yet). */
     fun setWorkspaceOfNewChat(path: String) {
         val conv = store.currentConversation.value ?: return

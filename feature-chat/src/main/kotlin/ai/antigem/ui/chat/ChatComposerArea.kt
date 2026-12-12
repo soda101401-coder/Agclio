@@ -436,7 +436,7 @@ internal fun ChatComposerArea(
                 } else null
                 SideEffect { onTurnStatusChanged(visibleRunSnapshot) }
 
-                val workspaceLabel = stringResource(R.string.project_sidebar_select_project)
+                val workspaceLabel = stringResource(R.string.workspace_picker_none)
                 val cloudLabel = stringResource(R.string.main_ui_cloud)
                 val bottomWorkspaceName = when {
                     currentConv?.isCloud == true -> ai.antigem.data.agent.agy.AgyCloud.projectName(currentConv.cloudProjectId) ?: cloudLabel

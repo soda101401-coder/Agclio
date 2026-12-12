@@ -523,6 +523,8 @@ class ClaudeChatBackend(
         }
     }
 
+    fun canChangeWorkspace(): Boolean = _messages.value.isEmpty()
+
     /** Sets the folder of the fresh chat that was just started (nothing sent yet), without changing the active project. */
     fun setWorkspaceOfNewChat(path: String) {
         val conv = store.currentConversation.value ?: return

@@ -205,7 +205,7 @@ fun ProjectPickerContent(
                     title = project.name.ifBlank { File(project.path).name.ifBlank { project.path } },
                     description = null, icon = DsRoundedIcons.Folder,
                     selected = !cloudSelected && activeProject?.path == project.path,
-                    index = index, count = listedProjects.size, enabled = editable,
+                    index = index, count = listedProjects.size, enabled = true,
                     onMoreClick = onOpenProjectInstructions?.let { open ->
                         {
                             onDismiss()
@@ -214,7 +214,8 @@ fun ProjectPickerContent(
                     },
                     moreContentDescription = projectInstructionsLabel
                 ) {
-                    if (onSelectProject(project)) onDismiss()
+                    onSelectProject(project)
+                    onDismiss()
                 }
             }
             if (cloudSection != null) {
@@ -226,9 +227,10 @@ fun ProjectPickerContent(
                     title = stringResource(R.string.workspace_picker_none),
                     description = null, icon = DsRoundedIcons.FolderOff,
                     selected = !cloudSelected && activeProject?.path.isNullOrBlank(), index = 0, count = 1,
-                    enabled = editable
+                    enabled = true
                 ) {
-                    if (onSelectProject(null)) onDismiss()
+                    onSelectProject(null)
+                    onDismiss()
                 }
             }
         }

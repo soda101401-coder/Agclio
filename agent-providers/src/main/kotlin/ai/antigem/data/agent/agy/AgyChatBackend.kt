@@ -1488,13 +1488,14 @@ class AgyChatBackend(
         }
     }
 
+    fun canChangeWorkspace(conversationId: String): Boolean =
+        conversationId.isBlank() || (!knownDaemonCascadeIds.contains(conversationId) && _messages.value.isEmpty())
+
     fun onProjectChanged(projectPath: String) {
         _bridgeStatusMessage.value = null
         val conv = _currentConversation.value
-        if (conv != null) {
-            val uri = if (projectPath.isNotBlank()) {
-                if (projectPath.startsWith("file://")) projectPath else "file://$projectPath"
-            } else ""
+        if (conv != null && canChangeWorkspace(conv.id)) {
+            val uri = ai.antigem.data.agent.appWorkspaceUri(application, projectPath)
             _currentConversation.value = conv.copy(workspaceUri = uri)
         }
         if (ai.antigem.data.local.LocalServerManager.ownsAgyHub() || RemoteServerManager.usesManagedRustAgy()) return

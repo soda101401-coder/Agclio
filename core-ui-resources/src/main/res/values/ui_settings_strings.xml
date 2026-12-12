@@ -607,7 +607,7 @@
     <string name="workspace_picker_git_repo">Git repository</string>
     <string name="workspace_picker_create_cloud">New cloud project</string>
     <string name="workspace_picker_manage">Manage workspaces</string>
-    <string name="workspace_picker_bound">This conversation has a bound workspace</string>
+    <string name="workspace_picker_bound">This chat\'s workspace is locked; choosing another starts a new chat</string>
     <string name="workspace_picker_none">No workspace</string>
     <string name="workspace_picker_none_description">Do not specify a project directory</string>
     <string name="workspace_picker_local">Local workspaces</string>

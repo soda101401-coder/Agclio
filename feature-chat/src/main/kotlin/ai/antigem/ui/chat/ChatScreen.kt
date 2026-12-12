@@ -1693,8 +1693,7 @@ private fun ChatSettingsOverlay(
             onInstallLocalTools = onInstallLocalTools,
             onOpenLocalTerminal = onNavigateToTerminal,
             onOpenProject = { project ->
-                IdeDaemonManager.setActiveProject(project)
-                viewModel.onProjectChanged(project.path)
+                viewModel.selectChatWorkspace(project)
             },
             onDismiss = onDismiss,
             onPredictiveDismiss = {

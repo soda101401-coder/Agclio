@@ -585,6 +585,8 @@ class DshChatBackend(
 
     fun nativeRuntimeId(conversationId: String): String? = service.nativeRuntimeId()
 
+    fun canChangeWorkspace(conversationId: String): Boolean = conversationId.isBlank()
+
     fun setWorkspaceOfNewChat(path: String) {
         val updated = service.setWorkspaceOfNewChat(path)
         val draft = store?.currentConversation?.value?.takeIf { it.agent == AgentKind.DSH && it.id.isBlank() }

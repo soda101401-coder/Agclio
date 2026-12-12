@@ -483,14 +483,16 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             initialSide = initialWorkspaceSide,
             onConfirmFolder = { folder ->
                 val selectedProj = ProjectItem(File(folder).name.ifBlank { folder }, folder)
-                if (viewModel.selectChatWorkspace(selectedProj)) onDismissWorkspaceFolderBrowser()
+                viewModel.selectChatWorkspace(selectedProj)
+                onDismissWorkspaceFolderBrowser()
             },
             onOpenedInIde = {
                 onDismissWorkspaceFolderBrowser()
                 onNavigateToIde()
             },
             onProjectCreated = { created ->
-                if (viewModel.selectChatWorkspace(created)) onDismissWorkspaceFolderBrowser()
+                viewModel.selectChatWorkspace(created)
+                onDismissWorkspaceFolderBrowser()
             },
             onDismiss = { onDismissWorkspaceFolderBrowser() }
         )
@@ -713,7 +715,8 @@ internal fun ChatWorkspacePicker(
     val acpSession = currentConv?.id?.let { id ->
         viewModel.acpBackend.sessions.collectAsState().value[id]
     }
-    val editable = !isAcp || (acpSession != null && viewModel.acpBackend.canUpdateWorkspace(currentConv!!.id))
+    val editable = viewModel.canChangeChatWorkspace(currentConv)
+    val allowNoWorkspace = !isAcp || acpSession?.transcript?.provider?.directory.isNullOrBlank()
     val onSelect: (ProjectItem?) -> Boolean = viewModel::selectChatWorkspace
     val createCloud = onOpenCloudCreate.takeIf { cloudAvailable }
     val manageCloud = onOpenCloudProjects.takeIf { cloudAvailable }
@@ -740,7 +743,7 @@ internal fun ChatWorkspacePicker(
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onOpenProjectInstructions = openProjectInstructions,
             cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
-            editable = editable, allowNoWorkspace = !isAcp,
+            editable = editable, allowNoWorkspace = allowNoWorkspace,
             workingDirectoryContent = workingDirectoryContent,
             onDismiss = onDismissProjectPicker, inline = true
         )
@@ -751,7 +754,7 @@ internal fun ChatWorkspacePicker(
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onOpenProjectInstructions = openProjectInstructions,
             cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
-            editable = editable, allowNoWorkspace = !isAcp,
+            editable = editable, allowNoWorkspace = allowNoWorkspace,
             workingDirectoryContent = workingDirectoryContent,
             onDismiss = onDismissProjectPicker
         )
