@@ -44,7 +44,6 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             DsSheetHeader(title = "会话变更审阅")
-            DsHintBanner(text = "来源：当前 Hub 原生轨迹。只读前后内容预览，不代表当前工作区全部改动，也不执行文件恢复。")
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -73,6 +72,7 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
                         )
                     }
                 }
+                DsSectionFooter(text = "来源：当前 Hub 原生轨迹。只读前后内容预览，不代表当前工作区全部改动，也不执行文件恢复。")
             }
         }
     }

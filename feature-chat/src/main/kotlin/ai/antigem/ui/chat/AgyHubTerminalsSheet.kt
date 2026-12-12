@@ -77,11 +77,13 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
                         ) {
                             SelectionContainer { Text(terminal.cwd, style = AgclioDesign.typography.rowSubtitle) }
                             Text(terminal.pid?.let { "PID: $it" } ?: "PID 未提供", style = AgclioDesign.typography.rowSubtitle)
-                            if (!validIdentity) DsHintBanner(text = "原生终端身份不完整，无法安全关闭。")
                             DsDangerRow(
                                 label = "关闭终端", detail = stringResource(R.string.choice_questionnaire_card_request_title),
                                 enabled = !busy && validIdentity, onClick = { selected = terminal }
                             )
+                        }
+                        if (expanded && !validIdentity) {
+                            DsSectionFooter(text = "原生终端身份不完整，无法安全关闭。")
                         }
                     }
                 }

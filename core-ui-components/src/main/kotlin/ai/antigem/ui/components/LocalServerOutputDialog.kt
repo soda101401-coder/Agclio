@@ -141,7 +141,7 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                         }
                     }
                 } else if (!local) {
-                    DsHintBanner(text = content)
+                    DsSectionFooter(text = content)
                 } else {
                     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
@@ -174,7 +174,7 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                                     trailing = { DsStatusPill(entry.phase.displayLabel(), entry.phase.toVisualStatus().tone) })
                             }
                         }
-                        DsHintBanner(text = "此处显示实际服务状态，不是 Agent 终端日志。")
+                        DsSectionFooter(text = "此处显示实际服务状态，不是 Agent 终端日志。")
                     }
                 }
         }
