@@ -47,7 +47,7 @@ fun DsAnchoredChoiceMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         maxMenuWidth = maxMenuWidth,
-        fitContent = true,
+        fitContent = errorText == null,
     ) {
         when {
             loading -> DsLoadingRow(loadingLabel)

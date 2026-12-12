@@ -142,8 +142,15 @@ fun DsPresetChip(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val fill by dsAnimatedSelectionFill(selected, unselectedColor = dsGroupedCardColor())
-    val content = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurface)
-    val iconTint = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurfaceVariant, 3f)
+    val baseContent = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurface)
+    val baseIconTint = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurfaceVariant, 3f)
+    val content = if (enabled) baseContent else baseContent.copy(alpha = AgclioDesign.alpha.disabled)
+    val iconTint = if (enabled) baseIconTint else baseIconTint.copy(alpha = AgclioDesign.alpha.disabled)
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.25f else 0.25f * AgclioDesign.alpha.disabled)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (enabled) 0.65f else 0.65f * AgclioDesign.alpha.disabled)
+    }
     Surface(
         onClick = onClick,
         enabled = enabled,
@@ -153,8 +160,7 @@ fun DsPresetChip(
         contentColor = content,
         border = BorderStroke(
             width = if (selected) AgclioDesign.borders.thin else AgclioDesign.borders.hairline,
-            color = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            color = borderColor
         ),
         modifier = modifier.semantics { this.selected = selected }.pressScaleFeedback(interaction)
     ) {

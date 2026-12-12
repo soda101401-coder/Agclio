@@ -329,6 +329,17 @@ fun DsAnchoredPopup(
     belowAnchor: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val layoutDirection = LocalLayoutDirection.current
+    val defaultOrigin = remember(belowAnchor, preferAbove, layoutDirection) {
+        val pivotX = when {
+            belowAnchor -> 0.5f
+            layoutDirection == LayoutDirection.Ltr -> 1f
+            else -> 0f
+        }
+        val pivotY = if (preferAbove && !belowAnchor) 1f else 0f
+        TransformOrigin(pivotX, pivotY)
+    }
+    var origin by remember(defaultOrigin) { mutableStateOf(defaultOrigin) }
     val transition = remember { MutableTransitionState(false) }
     transition.targetState = expanded
     val currentOnClosed by rememberUpdatedState(onClosed)
@@ -337,14 +348,16 @@ fun DsAnchoredPopup(
         if (expanded) wasOpened = true
         else if (wasOpened && transition.isIdle && !transition.currentState) {
             wasOpened = false
+            origin = defaultOrigin
             currentOnClosed?.invoke()
         }
     }
     val density = LocalDensity.current
     val padding = 18.dp
     val edge = with(density) { padding.roundToPx() }
-    var origin by remember { mutableStateOf(TransformOrigin.Center) }
-    val provider = remember(edge, preferAbove, belowAnchor) {
+    val topInset = WindowInsets.statusBars.getTop(density)
+    val bottomInset = WindowInsets.navigationBars.union(WindowInsets.ime).getBottom(density)
+    val provider = remember(edge, preferAbove, belowAnchor, topInset, bottomInset) {
         object : PopupPositionProvider {
             override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
                 layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
@@ -353,14 +366,18 @@ fun DsAnchoredPopup(
                 val x = (if (belowAnchor) anchorBounds.center.x - width / 2
                     else if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - width + edge
                     else anchorBounds.left - edge).coerceIn(0, (windowSize.width - width).coerceAtLeast(0))
+                val minY = (topInset - edge).coerceAtLeast(0)
+                val maxY = (windowSize.height - bottomInset - height + edge)
+                    .coerceAtMost(windowSize.height - height)
+                    .coerceAtLeast(minY)
                 val below = anchorBounds.top - edge
                 val above = anchorBounds.bottom - height + edge
                 val y = (if (belowAnchor) anchorBounds.bottom - edge
                 else if (preferAbove) {
                     val aboveAnchor = anchorBounds.top - height + edge
-                    if (aboveAnchor >= 0) aboveAnchor else anchorBounds.bottom - edge
-                } else if (below + height <= windowSize.height) below else above)
-                    .coerceIn(0, (windowSize.height - height).coerceAtLeast(0))
+                    if (aboveAnchor >= minY) aboveAnchor else anchorBounds.bottom - edge
+                } else if (below + height - edge <= windowSize.height - bottomInset) below else above)
+                    .coerceIn(minY, maxY)
                 // Anchor pivot is expressed in the animated layer's local bounds (including shadow headroom).
                 origin = TransformOrigin(
                     ((anchorBounds.center.x - x).toFloat() / width.coerceAtLeast(1)).coerceIn(0f, 1f),
@@ -378,7 +395,8 @@ fun DsAnchoredPopup(
                 DsAnchoredPopupMotion(visibleState = transition, origin = origin) {
                     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
                     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-                    val maxHeight = (screenHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(560.dp)
+                    val insetHeight = with(density) { (topInset + bottomInset).toDp() }
+                    val maxHeight = (screenHeight - insetHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(560.dp)
                     val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuWidth.coerceAtLeast(56.dp))
                     DsFloatingPopover(
                         modifier = if (fitContent) Modifier.widthIn(min = minOf(120.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max)

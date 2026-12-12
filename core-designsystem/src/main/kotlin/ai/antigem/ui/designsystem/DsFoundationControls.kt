@@ -1,83 +1,58 @@
 package ai.antigem.ui.designsystem
 
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.Alignment
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.foundation.selection.toggleable
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppMotion
+import ai.antigem.theme.LocalDarkWorkspaceUi
+import ai.antigem.theme.isAppInDarkTheme
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Box
-import ai.antigem.theme.AgclioDesign
-import ai.antigem.theme.AppMotion
-import ai.antigem.theme.isAppInDarkTheme
-import ai.antigem.theme.LocalDarkWorkspaceUi
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Surface
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldColors
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 
 /** M07 native-window bridge: preserve Android window focus, IME, dim and dismissal lifecycle. */
@@ -98,11 +73,12 @@ fun ApplyModalWindowMotion() {
 fun DsModalDialog(
     onDismissRequest: () -> Unit,
     properties: DialogProperties = DialogProperties(),
+    useModalWindowMotion: Boolean = true,
     content: @Composable () -> Unit
 ) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismissRequest, properties = properties) {
-        ApplyModalWindowMotion()
-        val modalSnackbarState = remember { androidx.compose.material3.SnackbarHostState() }
+        if (useModalWindowMotion) ApplyModalWindowMotion()
+        val modalSnackbarState = remember { SnackbarHostState() }
         val hostToken = remember { Any() }
         DsToastCollector(state = modalSnackbarState, hostToken = hostToken)
         Box {
@@ -130,12 +106,25 @@ fun DsFullScreenDialog(
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
-            dismissOnBackPress = dismissOnBackPress,
+            dismissOnBackPress = false,
             dismissOnClickOutside = false
         )
     ) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        SideEffect {
+            (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.apply {
+                setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+                setDimAmount(0f)
+            }
+        }
         ai.antigem.theme.ApplyDialogSystemBars(systemBarSurfaceColor)
-        content()
+        DsPredictiveBackOverlay(
+            enabled = dismissOnBackPress,
+            preset = DsPredictiveBackPreset.BOTTOM_TUCK,
+            onDismiss = onDismissRequest
+        ) {
+            content()
+        }
     }
 }
 
@@ -146,9 +135,14 @@ fun DsModalDialog(
     modifier: Modifier,
     properties: DialogProperties = DialogProperties(),
     border: BorderStroke? = null,
+    useModalWindowMotion: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    DsModalDialog(onDismissRequest = onDismissRequest, properties = properties) {
+    DsModalDialog(
+        onDismissRequest = onDismissRequest,
+        properties = properties,
+        useModalWindowMotion = useModalWindowMotion
+    ) {
         Surface(
             modifier = modifier,
             shape = RoundedCornerShape(AgclioDesign.radii.sheet),
@@ -160,44 +154,8 @@ fun DsModalDialog(
     }
 }
 
-/** Shared dialog shell for progress, custom forms and multi-action content.
- * Window policy remains with the caller (e.g. non-dismissible installation).
- */
-@Composable
-fun DsContentDialog(
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    properties: DialogProperties = DialogProperties(),
-    content: @Composable () -> Unit
-) {
-    DsModalDialog(onDismissRequest = onDismiss, properties = properties) {
-        DsCard(
-            modifier = modifier,
-            cornerRadius = AgclioDesign.radii.sheet,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
-        ) {
-            content()
-        }
-    }
-}
-
-/** Titled content dialogs share a fixed header and a single scrollable body. */
-@Composable
-fun DsContentDialog(
-    title: String,
-    closeLabel: String,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    properties: DialogProperties = DialogProperties(),
-    content: @Composable ColumnScope.() -> Unit
-) {
-    DsContentDialog(onDismiss = onDismiss, modifier = modifier, properties = properties) {
-        DsContentPanel(title, closeLabel, onDismiss, content = content)
-    }
-}
-
 /** Expanded reader sheet for long supplementary content. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DsContentSheet(
     title: String,
@@ -274,19 +232,34 @@ fun DsConfirmDialog(
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
+    val cardColor = dsGroupedCardColor()
+    val haptic = LocalHapticFeedback.current
+    val dialogSnackbarState = remember { SnackbarHostState() }
+    val hostToken = remember { Any() }
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = properties,
         shape = RoundedCornerShape(AgclioDesign.radii.sheet),
-        containerColor = dsGroupedCardColor(),
+        containerColor = cardColor,
         tonalElevation = AgclioDesign.elevation.flat,
         title = {
             ApplyModalWindowMotion()
+            ai.antigem.theme.ApplyDialogSystemBarContrast(cardColor)
+            DsToastCollector(state = dialogSnackbarState, hostToken = hostToken)
+            DsWindowNotificationOverlay(
+                state = dialogSnackbarState,
+                topOffsetDp = if (properties.usePlatformDefaultWidth) 12.dp else 64.dp,
+                useStatusBarsInset = !properties.usePlatformDefaultWidth,
+                backdrop = true
+            )
             Text(title, style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
         },
         text = if (message != null || content != null) {
             {
-                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+                ) {
                     if (message != null) Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     content?.invoke(this)
                 }
@@ -295,7 +268,11 @@ fun DsConfirmDialog(
         confirmButton = {
             DsActionPair(
                 secondaryLabel = dismissLabel, primaryLabel = confirmLabel,
-                onSecondary = onDismiss, onPrimary = onConfirm,
+                onSecondary = onDismiss,
+                onPrimary = {
+                    if (destructive) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onConfirm()
+                },
                 primaryEnabled = confirmEnabled, destructive = destructive
             )
         }
@@ -409,18 +386,38 @@ private fun DsFieldFrame(
         else -> colors.unfocusedTrailingIconColor
     }
     val colorSpec = AppMotion.standardTween<Color>(AppMotion.Durations.FAST, AgclioDesign.reducedMotion)
-    val animatedFill by animateColorAsState(targetValue = targetFill, animationSpec = colorSpec, label = "dsFieldFill")
-    val animatedBorder by animateColorAsState(targetValue = targetBorder, animationSpec = colorSpec, label = "dsFieldBorder")
+    val animatedFillState = animateColorAsState(targetValue = targetFill, animationSpec = colorSpec, label = "dsFieldFill")
+    val animatedBorderState = animateColorAsState(targetValue = targetBorder, animationSpec = colorSpec, label = "dsFieldBorder")
     val borderWidth = if (focused || isError) 1.5.dp else AgclioDesign.borders.hairline
-    val hasBorder = animatedBorder.alpha > 0.001f
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(shape)
-            .background(animatedFill)
-            .then(if (hasBorder) Modifier.border(borderWidth, animatedBorder, shape) else Modifier)
+            .drawBehind {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                drawOutline(outline = outline, color = animatedFillState.value)
+                val borderColor = animatedBorderState.value
+                if (borderColor.alpha > 0.001f) {
+                    val strokePx = borderWidth.toPx()
+                    val half = strokePx / 2f
+                    val insetSize = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f))
+                    val stroke = Stroke(width = strokePx)
+                    when (outline) {
+                        is Outline.Rounded -> {
+                            val rr = outline.roundRect
+                            val radius = CornerRadius(
+                                (rr.topLeftCornerRadius.x - half).coerceAtLeast(0f),
+                                (rr.topLeftCornerRadius.y - half).coerceAtLeast(0f)
+                            )
+                            drawRoundRect(borderColor, Offset(half, half), insetSize, radius, stroke)
+                        }
+                        is Outline.Rectangle -> drawRect(borderColor, Offset(half, half), insetSize, style = stroke)
+                        is Outline.Generic -> drawOutline(outline = outline, color = borderColor, style = stroke)
+                    }
+                }
+            }
             .padding(
                 start = if (leadingIcon != null) 12.dp else 14.dp,
                 end = if (trailingIcon != null) 2.dp else 14.dp
@@ -430,16 +427,13 @@ private fun DsFieldFrame(
     ) {
         if (leadingIcon != null) {
             CompositionLocalProvider(LocalContentColor provides leadingColor) {
-                Box(
-                    modifier = if (singleLine) Modifier else Modifier.padding(top = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) { leadingIcon() }
+                Box(if (singleLine) Modifier else Modifier.padding(top = 12.dp), contentAlignment = Alignment.Center) {
+                    leadingIcon()
+                }
             }
         }
         Box(
-            modifier = Modifier
-                .weight(1f)
-                .padding(vertical = if (singleLine) 10.dp else 12.dp),
+            modifier = Modifier.weight(1f).padding(vertical = if (singleLine) 10.dp else 12.dp),
             contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
         ) {
             if (isEmpty && !placeholder.isNullOrEmpty()) {
@@ -455,10 +449,9 @@ private fun DsFieldFrame(
         }
         if (trailingIcon != null) {
             CompositionLocalProvider(LocalContentColor provides trailingColor) {
-                Box(
-                    modifier = if (singleLine) Modifier else Modifier.padding(top = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) { trailingIcon() }
+                Box(if (singleLine) Modifier else Modifier.padding(top = 4.dp), contentAlignment = Alignment.Center) {
+                    trailingIcon()
+                }
             }
         }
     }
@@ -513,8 +506,7 @@ fun DsTextField(
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier
-                .fillMaxWidth()
+            modifier = Modifier.fillMaxWidth()
                 .then(if (label == null) Modifier else Modifier.semantics { contentDescription = label }),
             enabled = enabled,
             readOnly = readOnly,
@@ -529,18 +521,11 @@ fun DsTextField(
             cursorBrush = SolidColor(cursorColor),
             decorationBox = { innerTextField ->
                 DsFieldFrame(
-                    focused = focused,
-                    enabled = enabled,
-                    isError = isError,
-                    isEmpty = value.isEmpty(),
-                    singleLine = effectiveSingleLine,
-                    shape = shape,
-                    colors = colors,
-                    placeholder = placeholder,
-                    textStyle = inputStyle,
-                    leadingIcon = leadingIcon,
-                    trailingIcon = trailingIcon,
-                    innerTextField = innerTextField
+                    focused = focused, enabled = enabled, isError = isError,
+                    isEmpty = value.isEmpty(), singleLine = effectiveSingleLine,
+                    shape = shape, colors = colors, placeholder = placeholder,
+                    textStyle = inputStyle, leadingIcon = leadingIcon,
+                    trailingIcon = trailingIcon, innerTextField = innerTextField
                 )
             }
         )
@@ -590,18 +575,11 @@ fun DsTextField(
             cursorBrush = SolidColor(cursorColor),
             decorationBox = { innerTextField ->
                 DsFieldFrame(
-                    focused = focused,
-                    enabled = true,
-                    isError = isError,
-                    isEmpty = value.text.isEmpty(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(AgclioDesign.radii.md),
-                    colors = colors,
-                    placeholder = null,
-                    textStyle = inputStyle,
-                    leadingIcon = null,
-                    trailingIcon = null,
-                    innerTextField = innerTextField
+                    focused = focused, enabled = true, isError = isError,
+                    isEmpty = value.text.isEmpty(), singleLine = true,
+                    shape = RoundedCornerShape(AgclioDesign.radii.md), colors = colors,
+                    placeholder = null, textStyle = inputStyle,
+                    leadingIcon = null, trailingIcon = null, innerTextField = innerTextField
                 )
             }
         )
@@ -646,18 +624,11 @@ fun DsStateTextField(
         else androidx.compose.foundation.text.input.TextFieldLineLimits.MultiLine(maxHeightInLines = maxLines),
         decorator = { innerTextField ->
             DsFieldFrame(
-                focused = focused,
-                enabled = enabled,
-                isError = false,
-                isEmpty = state.text.isEmpty(),
-                singleLine = maxLines == 1,
-                shape = RoundedCornerShape(AgclioDesign.radii.md),
-                colors = colors,
-                placeholder = placeholder,
-                textStyle = resolvedStyle,
-                leadingIcon = null,
-                trailingIcon = null,
-                innerTextField = innerTextField
+                focused = focused, enabled = enabled, isError = false,
+                isEmpty = state.text.isEmpty(), singleLine = maxLines == 1,
+                shape = RoundedCornerShape(AgclioDesign.radii.md), colors = colors,
+                placeholder = placeholder, textStyle = resolvedStyle,
+                leadingIcon = null, trailingIcon = null, innerTextField = innerTextField
             )
         }
     )
@@ -731,7 +702,8 @@ fun DsPillSearchField(
         decorationBox = { input ->
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape)
-                    .background(fill).border(2.dp, focusBorder, CircleShape).padding(start = 12.dp, end = if (value.isBlank()) 12.dp else 2.dp),
+                    .background(fill).border(2.dp, focusBorder, CircleShape)
+                    .padding(start = 12.dp, end = if (value.isBlank()) 12.dp else 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -742,12 +714,9 @@ fun DsPillSearchField(
                 }
                 if (value.isNotEmpty()) {
                     DsIconButton(
-                        icon = DsRoundedIcons.Close,
-                        label = clearDescription,
-                        onClick = { onValueChange("") },
-                        modifier = Modifier.size(40.dp),
-                        tint = muted,
-                        iconSize = 16.dp
+                        icon = DsRoundedIcons.Close, label = clearDescription,
+                        onClick = { onValueChange("") }, modifier = Modifier.size(40.dp),
+                        tint = muted, iconSize = 16.dp
                     )
                 }
             }
@@ -770,7 +739,8 @@ fun DsCompactSearchField(
     textColor: Color = MaterialTheme.colorScheme.onSurface,
     mutedColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     cursorColor: Color = MaterialTheme.colorScheme.primary,
-    textStyle: TextStyle = MaterialTheme.typography.bodySmall
+    textStyle: TextStyle = MaterialTheme.typography.bodySmall,
+    onSearch: (() -> Unit)? = null
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -807,23 +777,20 @@ fun DsCompactSearchField(
             cursorBrush = SolidColor(readableCursor),
             modifier = Modifier.weight(1f).then(inputModifier),
             interactionSource = interaction,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
             decorationBox = { innerTextField ->
                 Box {
-                    if (value.isEmpty()) {
-                        Text(placeholder, style = textStyle, color = readableMuted, maxLines = 1)
-                    }
+                    if (value.isEmpty()) Text(placeholder, style = textStyle, color = readableMuted, maxLines = 1)
                     innerTextField()
                 }
             }
         )
         if (value.isNotEmpty()) {
             DsIconButton(
-                icon = DsRoundedIcons.Close,
-                label = clearDescription,
-                onClick = onClear,
-                modifier = Modifier.size(32.dp),
-                tint = readableMuted,
-                iconSize = 14.dp
+                icon = DsRoundedIcons.Close, label = clearDescription,
+                onClick = onClear, modifier = Modifier.size(32.dp),
+                tint = readableMuted, iconSize = 14.dp
             )
         }
     }
@@ -841,9 +808,14 @@ fun DsPasswordField(
     enabled: Boolean = true,
     isError: Boolean = false,
     supportingText: String? = null,
-    keyboardOptions: KeyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+    keyboardOptions: KeyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    imeAction: ImeAction = ImeAction.Done
 ) {
     var revealed by remember { mutableStateOf(false) }
+    val resolvedKeyboardOptions = if (keyboardOptions.imeAction == ImeAction.Unspecified || keyboardOptions.imeAction == ImeAction.Default) {
+        keyboardOptions.copy(imeAction = imeAction)
+    } else keyboardOptions
     DsTextField(
         value = value,
         onValueChange = onValueChange,
@@ -852,7 +824,8 @@ fun DsPasswordField(
         enabled = enabled,
         isError = isError,
         supportingText = supportingText,
-        keyboardOptions = keyboardOptions,
+        keyboardOptions = resolvedKeyboardOptions,
+        keyboardActions = keyboardActions,
         visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
             DsIconButton(
@@ -876,9 +849,15 @@ fun DsSwitch(
     enabled: Boolean = true
 ) {
     val colors = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
     Switch(
         checked = checked,
-        onCheckedChange = onCheckedChange,
+        onCheckedChange = onCheckedChange?.let { callback ->
+            { next ->
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                callback(next)
+            }
+        },
         modifier = modifier,
         enabled = enabled,
         colors = SwitchDefaults.colors(
@@ -898,13 +877,21 @@ fun DsCheckbox(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
+    val haptic = LocalHapticFeedback.current
     val interaction = if (onCheckedChange != null) Modifier.toggleable(
-        value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange
+        value = checked,
+        enabled = enabled,
+        role = Role.Checkbox,
+        onValueChange = { next ->
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onCheckedChange(next)
+        }
     ) else Modifier
     Box(
-        modifier.then(interaction).size(
-            if (onCheckedChange != null) AgclioDesign.sizes.touchTarget else AgclioDesign.iconSizes.md
-        ),
+        modifier
+            .size(if (onCheckedChange != null) AgclioDesign.sizes.touchTarget else AgclioDesign.iconSizes.md)
+            .clip(CircleShape)
+            .then(interaction),
         contentAlignment = Alignment.Center
     ) {
         DsAnimatedSelectionCheck(checked, enabled)
@@ -919,8 +906,17 @@ fun DsRadioButton(
     enabled: Boolean = true
 ) {
     val colors = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
     RadioButton(
-        selected = selected, onClick = onClick, modifier = modifier, enabled = enabled,
+        selected = selected,
+        onClick = onClick?.let { callback ->
+            {
+                if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                callback()
+            }
+        },
+        modifier = modifier,
+        enabled = enabled,
         colors = RadioButtonDefaults.colors(selectedColor = dsHighContrastFill(), unselectedColor = colors.outline)
     )
 }
@@ -954,7 +950,6 @@ fun DsSelectionCheck(enabled: Boolean = true) {
         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else AgclioDesign.alpha.disabled),
         modifier = Modifier.size(AgclioDesign.iconSizes.md))
 }
-
 
 /** Selection feedback uses the shared motion policy; the caller reserves the icon footprint. */
 @Composable

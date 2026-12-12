@@ -1,18 +1,11 @@
 package ai.antigem.ui.designsystem
 
 import androidx.compose.ui.semantics.semantics
-
 import androidx.compose.ui.semantics.progressBarRangeInfo
-
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
-
 import androidx.compose.ui.graphics.Color
-
 import androidx.compose.foundation.shape.CircleShape
-
 import androidx.compose.foundation.border
-
-
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.ChatToast
@@ -53,6 +46,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /** Floating app notices are distinct from inline hint banners and reuse the menu material. */
@@ -191,8 +185,9 @@ fun DsProgress(
     color: Color = if (tone == DsStatusTone.NEUTRAL) dsHighContrastFill() else dsStatusContentColor(tone),
     showPercent: Boolean = false
 ) {
-    val fill by dsAnimatedProgress(progress)
-    val percent = (dsProgressFraction(progress) * 100).toInt()
+    val fillState = dsAnimatedProgress(progress)
+    val clampedProgress = dsProgressFraction(progress)
+    val percent = (clampedProgress * 100).toInt()
     val trackColor = dsSoftSelectedFill()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
         if (label != null || showPercent) {
@@ -220,11 +215,26 @@ fun DsProgress(
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(trackHeight).clip(CircleShape)
-            .background(trackColor).semantics {
-                progressBarRangeInfo = ProgressBarRangeInfo(dsProgressFraction(progress), 0f..1f)
-            }) {
-            Box(Modifier.fillMaxWidth(fill).fillMaxHeight().clip(CircleShape).background(color))
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(trackHeight)
+                .semantics {
+                    progressBarRangeInfo = ProgressBarRangeInfo(clampedProgress, 0f..1f)
+                }
+        ) {
+            val radius = CornerRadius(size.height / 2f)
+            drawRoundRect(color = trackColor, cornerRadius = radius)
+            val fillWidth = (size.width * fillState.value).coerceIn(0f, size.width)
+            if (fillWidth > 0f) {
+                val fillLeft = if (layoutDirection == LayoutDirection.Rtl) size.width - fillWidth else 0f
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(fillLeft, 0f),
+                    size = Size(fillWidth, size.height),
+                    cornerRadius = radius
+                )
+            }
         }
     }
 }

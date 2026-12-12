@@ -1,7 +1,6 @@
 package ai.antigem.ui.designsystem
 
 import androidx.compose.animation.core.snap
-
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.CapsuleSelectorStyle
@@ -54,6 +53,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -74,6 +74,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
@@ -132,7 +133,7 @@ fun <T> DsSlidingSelector(
                 alpha = if (isAppInDarkTheme()) 0.075f else 0.065f
             )
             CapsuleSelectorStyle.SOFT_MIST -> if (isAppInDarkTheme()) {
-                Color.Black.copy(alpha = 0.24f)
+                MaterialTheme.colorScheme.scrim.copy(alpha = 0.24f)
             } else {
                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.065f)
             }
@@ -142,7 +143,7 @@ fun <T> DsSlidingSelector(
     indicatorColor: Color = when (style) {
         DsSlidingSelectorStyle.Surface,
         DsSlidingSelectorStyle.HighContrast -> when (ThemeManager.capsuleSelectorStyle) {
-            CapsuleSelectorStyle.MONOCHROME -> if (isAppInDarkTheme()) Color(0xFFF3F4F6) else Color(0xFF14161A)
+            CapsuleSelectorStyle.MONOCHROME -> dsHighContrastFill()
             CapsuleSelectorStyle.SOFT_MIST -> with(MaterialTheme.colorScheme) {
                 if (isAppInDarkTheme()) {
                     lerp(surfaceContainerHigh, onSurface, 0.11f)
@@ -157,7 +158,7 @@ fun <T> DsSlidingSelector(
     selectedContentColor: Color = when (style) {
         DsSlidingSelectorStyle.Surface,
         DsSlidingSelectorStyle.HighContrast -> when (ThemeManager.capsuleSelectorStyle) {
-            CapsuleSelectorStyle.MONOCHROME -> if (isAppInDarkTheme()) Color(0xFF111827) else Color.White
+            CapsuleSelectorStyle.MONOCHROME -> dsOnHighContrastFill()
             CapsuleSelectorStyle.SOFT_MIST -> MaterialTheme.colorScheme.onSurface
         }
         DsSlidingSelectorStyle.Soft -> MaterialTheme.colorScheme.onSurface
@@ -178,6 +179,7 @@ fun <T> DsSlidingSelector(
     onPreviewChange: ((T?) -> Unit)? = null,
     // Pending backend confirmation may temporarily lock gestures without dimming the control.
     interactionEnabled: Boolean = enabled,
+    dragToSelect: Boolean = true,
     itemContent: (@Composable (option: DsSegmentOption<T>, isHighlighted: Boolean, contentColor: Color) -> Unit)? = null
 ) {
     // Readers filter by currentOptions/selected, so never prune bounds asynchronously in a LaunchedEffect
@@ -296,7 +298,7 @@ fun <T> DsSlidingSelector(
             .then(if (border != null) Modifier.border(border, shape) else Modifier)
             .selectableGroup()
             .systemGestureExclusion()
-            .pointerInput(enabled, interactionEnabled, startInset) {
+            .pointerInput(enabled, interactionEnabled, startInset, dragToSelect) {
                 if (!enabled || !interactionEnabled) return@pointerInput
                 val startInsetPx = startInset.toPx()
                 awaitEachGesture {
@@ -383,6 +385,19 @@ fun <T> DsSlidingSelector(
                             }
                             if (!dragging) {
                                 val delta = change.position - down.position
+                                if (!dragToSelect) {
+                                    if (delta.getDistance() > touchSlop) {
+                                        tapAllowed = false
+                                        break
+                                    }
+                                    val observed = awaitPointerEvent(PointerEventPass.Final).changes
+                                        .firstOrNull { it.id == down.id } ?: break
+                                    if (observed.isConsumed) {
+                                        tapAllowed = false
+                                        break
+                                    }
+                                    continue
+                                }
                                 val dx = abs(delta.x)
                                 val dy = abs(delta.y)
                                 val yieldToVertical = if (pressedIndicator) {
@@ -546,19 +561,29 @@ fun <T> DsSlidingSelector(
                     if (itemContent != null) {
                         itemContent(option, isHighlighted, resolvedColor)
                     } else {
-                        Text(
-                            text = option.label,
-                            style = textStyle.copy(
-                                fontWeight = if (isHighlighted) {
-                                    FontWeight.SemiBold
-                                } else {
-                                    FontWeight.Medium
-                                }
-                            ),
-                            color = resolvedColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            // Reserve SemiBold width so fontWeight transitions never shift bounds mid-spring.
+                            Text(
+                                text = option.label,
+                                style = textStyle.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.alpha(0f).clearAndSetSemantics { }
+                            )
+                            Text(
+                                text = option.label,
+                                style = textStyle.copy(
+                                    fontWeight = if (isHighlighted) {
+                                        FontWeight.SemiBold
+                                    } else {
+                                        FontWeight.Medium
+                                    }
+                                ),
+                                color = resolvedColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -585,8 +610,9 @@ fun <T> DsAdaptiveSlidingSelector(
     val spacing = AgclioDesign.spacing
     val equalPadding = spacing.sm
     val naturalPadding = spacing.md
+    val measureStyle = textStyle.copy(fontWeight = FontWeight.SemiBold)
     val longest = options.maxOfOrNull { option ->
-        measurer.measure(option.label, style = textStyle, maxLines = 1, softWrap = false).size.width
+        measurer.measure(option.label, style = measureStyle, maxLines = 1, softWrap = false).size.width
     } ?: 0
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val equalWidth = dsEqualSegmentsWidth(
@@ -607,7 +633,8 @@ fun <T> DsAdaptiveSlidingSelector(
             size = size,
             itemSpacing = spacing.xxs,
             itemContentPadding = PaddingValues(horizontal = if (equalWidth) equalPadding else naturalPadding, vertical = size.verticalPadding),
-            textStyle = textStyle
+            textStyle = textStyle,
+            dragToSelect = equalWidth
         )
     }
 }

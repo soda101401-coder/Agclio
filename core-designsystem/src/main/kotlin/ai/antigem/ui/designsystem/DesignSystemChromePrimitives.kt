@@ -320,10 +320,12 @@ private fun DsTopBarLayout(
 private fun Modifier.dsSoftPopoverShadow(
     elevation: Dp,
     cornerRadius: Dp,
-    isDark: Boolean
+    isDark: Boolean,
+    alphaScale: Float = 1f
 ): Modifier = drawWithCache {
+    val clampedScale = alphaScale.coerceIn(0f, 1f)
     val elevationPx = elevation.toPx()
-    if (elevationPx <= 0f || size.width <= 0f || size.height <= 0f) {
+    if (elevationPx <= 0f || clampedScale <= 0.001f || size.width <= 0f || size.height <= 0f) {
         onDrawBehind {}
     } else {
         val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
@@ -336,12 +338,12 @@ private fun Modifier.dsSoftPopoverShadow(
         }
         val keyPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             style = android.graphics.Paint.Style.FILL
-            color = Color.Black.copy(alpha = if (isDark) 0.36f else 0.12f).toArgb()
+            color = Color.Black.copy(alpha = (if (isDark) 0.36f else 0.12f) * clampedScale).toArgb()
             maskFilter = android.graphics.BlurMaskFilter(keyBlur, android.graphics.BlurMaskFilter.Blur.NORMAL)
         }
         val ambientPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             style = android.graphics.Paint.Style.FILL
-            color = Color.Black.copy(alpha = if (isDark) 0.20f else 0.06f).toArgb()
+            color = Color.Black.copy(alpha = (if (isDark) 0.20f else 0.06f) * clampedScale).toArgb()
             maskFilter = android.graphics.BlurMaskFilter(ambientBlur, android.graphics.BlurMaskFilter.Blur.NORMAL)
         }
         onDrawBehind {
@@ -376,11 +378,13 @@ fun DsFloatingPopover(
     val glass = !fixedDark && backdrop && dsMaterialHasBackdrop() && base.alpha > 0f
     val materialColor = if (fixedDark) base.copy(alpha = 1f) else dsMaterialCardColor(base)
     val resolvedShadow = shadowElevation ?: if (isDark) 14.dp else 16.dp
-    val shadowMod = if (resolvedShadow > 0.dp && (glass || materialColor.alpha >= 0.85f)) {
+    val shadowAlphaScale = if (glass) 1f else materialColor.alpha.coerceIn(0f, 1f)
+    val shadowMod = if (resolvedShadow > 0.dp && shadowAlphaScale > 0.001f) {
         Modifier.dsSoftPopoverShadow(
             elevation = resolvedShadow,
             cornerRadius = cornerRadius,
-            isDark = isDark
+            isDark = isDark,
+            alphaScale = shadowAlphaScale
         )
     } else Modifier
     val surfaceModifier = if (glass) {

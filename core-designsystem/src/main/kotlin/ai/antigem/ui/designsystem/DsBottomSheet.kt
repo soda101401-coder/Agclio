@@ -1,33 +1,40 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
-import androidx.compose.foundation.layout.ColumnScope
+import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.contentColorFor
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -35,36 +42,50 @@ fun DsBottomSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     skipPartiallyExpanded: Boolean = false,
-    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded),
+    sheetState: SheetState? = null,
     sheetMaxWidth: Dp = 640.dp,
     containerColor: Color = MaterialTheme.colorScheme.background,
     contentColor: Color = contentColorFor(containerColor),
     shape: Shape = RoundedCornerShape(topStart = AgclioDesign.radii.sheet, topEnd = AgclioDesign.radii.sheet),
-    contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.windowInsets },
+    contentWindowInsets: (@Composable () -> WindowInsets)? = null,
     imePadding: Boolean = true,
+    dismissible: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val currentDismissible by rememberUpdatedState(dismissible)
+    val resolvedSheetState = sheetState ?: rememberModalBottomSheetState(
+        skipPartiallyExpanded = skipPartiallyExpanded,
+        confirmValueChange = { value -> currentDismissible || value != SheetValue.Hidden }
+    )
+    val resolvedInsets: @Composable () -> WindowInsets = contentWindowInsets ?: {
+        if (imePadding) BottomSheetDefaults.windowInsets.union(WindowInsets.ime)
+        else BottomSheetDefaults.windowInsets
+    }
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = if (dismissible) onDismiss else {},
         modifier = modifier,
-        sheetState = sheetState,
+        sheetState = resolvedSheetState,
         sheetMaxWidth = sheetMaxWidth,
         shape = shape,
         containerColor = containerColor,
         contentColor = contentColor,
-        contentWindowInsets = contentWindowInsets,
+        dragHandle = if (dismissible) {
+            { BottomSheetDefaults.DragHandle() }
+        } else null,
+        contentWindowInsets = resolvedInsets,
         tonalElevation = AgclioDesign.elevation.flat,
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = dismissible,
+            isAppearanceLightStatusBars = !isAppInDarkTheme(),
+            isAppearanceLightNavigationBars = containerColor.luminance() > 0.179f
+        ),
         content = {
             // Material owns the sheet insets and drag/IME behaviour; adapt only the system handle contrast.
             ai.antigem.theme.ApplyDialogSystemBarContrast(containerColor)
             val sheetSnackbarState = androidx.compose.runtime.remember { androidx.compose.material3.SnackbarHostState() }
             val hostToken = androidx.compose.runtime.remember { Any() }
             DsToastCollector(state = sheetSnackbarState, hostToken = hostToken)
-            if (imePadding) {
-                Column(modifier = Modifier.fillMaxWidth().imePadding(), content = content)
-            } else {
-                content()
-            }
+            content()
             DsWindowNotificationOverlay(
                 state = sheetSnackbarState,
                 topOffsetDp = 64.dp,
