@@ -197,6 +197,98 @@ SEMANTIC_REVIEW_PATTERN = re.compile(
 CANONICAL_STATUS_FILES = {"RuntimeStatusPresentation.kt", "AgentExecutionGroup.kt"}
 
 
+
+SETTINGS_CONTENT_DIALOG_PATTERN = re.compile(r"\bDsContentDialog\s*\(")
+ROW_START_PATTERN = re.compile(r"\bRow\s*(?:\(|\{)")
+DS_BUTTON_PATTERN = re.compile(r"\bDsButton\s*\(")
+SHEET_START_PATTERN = re.compile(r"\b(?:DsBottomSheet|SettingsSheet)\s*\(")
+CLOSE_BUTTON_PATTERN = re.compile(r"""(?:text\s*=\s*"关闭"|R\.string\.accounts_ui_close)""")
+
+
+def settings_layout_findings(path: str, source: str) -> list[tuple[str, str, int]]:
+    """Enforce settings overlay & button-budget guardrails (diff-gated for new violations)."""
+    if not path.endswith(".kt") or path.startswith("core-designsystem/"):
+        return []
+    lines = source.splitlines()
+    hits: list[tuple[str, str, int]] = []
+    is_settings = path.startswith("feature-settings/") and "/ui/" in path
+
+    # 1. Forbid new raw DsContentDialog in feature-settings (use SettingsSubPage / SettingsSheet / DsConfirmDialog).
+    if is_settings:
+        prev = ""
+        for lineno, line in enumerate(lines, 1):
+            stripped = line.strip()
+            native = bool(NATIVE_REASON.search(line) or (prev.strip().startswith("//") and NATIVE_REASON.search(prev)))
+            prev = line
+            if not stripped or stripped.startswith(("//", "*", "/*", "import ")) or native:
+                continue
+            code = re.sub(r'"(?:\\.|[^"\\])*"', '""', line).split("//", 1)[0]
+            if SETTINGS_CONTENT_DIALOG_PATTERN.search(code):
+                hits.append(("settings:content-dialog", stripped, lineno))
+
+    # 2. Forbid piling 2+ DsButton calls inside a single Row in feature-settings.
+    if is_settings:
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            prev = lines[i - 1] if i > 0 else ""
+            native = bool(NATIVE_REASON.search(line) or (prev.strip().startswith("//") and NATIVE_REASON.search(prev)))
+            stripped = line.strip()
+            if not stripped.startswith(("//", "*", "import ")) and not native and ROW_START_PATTERN.search(stripped):
+                depth = 0
+                started = False
+                btn_lines: list[tuple[int, str]] = []
+                j = i
+                while j < len(lines) and j - i < 80:
+                    cur = lines[j].split("//", 1)[0]
+                    for ch in cur:
+                        if ch == "{":
+                            depth += 1
+                            started = True
+                        elif ch == "}":
+                            depth -= 1
+                    if DS_BUTTON_PATTERN.search(cur):
+                        btn_lines.append((j + 1, lines[j].strip()))
+                    if started and depth <= 0:
+                        break
+                    j += 1
+                if len(btn_lines) >= 2:
+                    hits.append(("settings:button-pile", btn_lines[1][1], btn_lines[1][0]))
+                    i = j + 1
+                    continue
+            i += 1
+
+    # 3. Forbid redundant Close DsButton directly inside DsBottomSheet / SettingsSheet.
+    if "/ui/" in path:
+        i = 0
+        while i < len(lines):
+            stripped = lines[i].strip()
+            if not stripped.startswith(("//", "*", "import ")) and SHEET_START_PATTERN.search(stripped):
+                depth = 0
+                started = False
+                j = i
+                while j < len(lines) and j - i < 120:
+                    cur = lines[j]
+                    for ch in cur.split("//", 1)[0]:
+                        if ch == "{":
+                            depth += 1
+                            started = True
+                        elif ch == "}":
+                            depth -= 1
+                    if DS_BUTTON_PATTERN.search(cur):
+                        window = "\n".join(lines[j:min(len(lines), j + 6)])
+                        if CLOSE_BUTTON_PATTERN.search(window):
+                            hits.append(("sheet:close-button", cur.strip(), j + 1))
+                    if started and depth <= 0:
+                        break
+                    j += 1
+                i = j + 1
+                continue
+            i += 1
+
+    return hits
+
+
 def source_kind(path: str) -> str | None:
     if "/src/main/" not in path:
         return None
@@ -238,6 +330,7 @@ def findings(path: str, source: str) -> list[tuple[str, str, int]]:
         if EMOJI_PATTERN.search(line) and not LOG_PATTERN.search(line) and not native:
             if kind == "resource" or (kind in ("ui", "backend") and '"' in line):
                 result.append(("emoji:" + kind, stripped, number))
+    result.extend(settings_layout_findings(path, source))
     result.extend(motion_findings(path, source))
     return result
 
