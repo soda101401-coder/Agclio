@@ -697,7 +697,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         record?.provider?.id == "agy" && !runtime.supportsStdio ->
             "AGY ACP 需要当前运行环境支持 Rust 执行引擎，请检查 Rust 组件和 CLI 安装。"
         record?.provider?.id != "agy" && !runtime.supportsStdio -> "当前运行环境不支持 ACP 所需的独立标准输入输出及进程清理。"
-        record != null && (record.runtimeId ?: RuntimeEnvironments.appRuntime(app).id) != runtime.id ->
+        record != null && !ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(
+            record.runtimeId ?: RuntimeEnvironments.appRuntime(app).id,
+            runtime.id,
+        ) ->
             "此 ACP 会话属于其他运行环境，请切换回原环境后重试。"
         else -> null
     }
@@ -706,6 +709,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         executors[id]?.runtime?.let { return it }
         val record = stateOrNull(id)?.transcript ?: return null
         val owner = record.runtimeId ?: return RuntimeEnvironments.appRuntime(app)
+        val current = RuntimeEnvironments.current(app)
+        if (current.isInstalled &&
+            ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(owner, current.id)) {
+            return current
+        }
         return RuntimeEnvironments.byId(app, owner)
     }
 
@@ -1130,7 +1138,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val runtime = RuntimeEnvironments.current(app)
         val provider = checkNotNull(AcpPreferences.builtIn(AgentKind.AGY))
         val existingIds = sessions.value.values.filter {
-            it.transcript.provider.id == "agy" && it.transcript.runtimeId == runtimeId
+            it.transcript.provider.id == "agy" &&
+                ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(it.transcript.runtimeId, runtimeId)
         }.map { it.transcript.conversation.sessionId }.toSet()
         val imported = linkedMapOf<String, SessionState>()
         var existing = 0

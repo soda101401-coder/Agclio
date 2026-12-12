@@ -157,9 +157,23 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         if (id == null || AuthPreferences.isRemoteEndpoint()) null else sessionEnvironments?.getString(id, null)
 
     internal fun rememberSessionRuntime(id: String, runtimeId: String?) {
-        if (runtimeId != null && !AuthPreferences.isRemoteEndpoint() && sessionRuntimeId(id) == null) {
+        if (runtimeId == null || AuthPreferences.isRemoteEndpoint()) return
+        val prior = sessionRuntimeId(id)
+        if (prior == null || (prior != runtimeId &&
+                ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(prior, runtimeId))) {
             sessionEnvironments?.edit()?.putString(id, runtimeId)?.apply()
         }
+    }
+
+    private suspend fun resolveTargetRuntimeId(context: Context, recordedId: String, sessionId: String? = null): String {
+        if (RustOpenCodeRuntime.activeConnection(context, recordedId) != null) return recordedId
+        val currentId = ai.antigem.data.local.RuntimeEnvironments.current(context).id
+        if (recordedId != currentId &&
+            ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(recordedId, currentId)) {
+            if (sessionId != null) rememberSessionRuntime(sessionId, currentId)
+            return currentId
+        }
+        return recordedId
     }
 
     internal suspend fun activeLocations(): List<McpLocation> =
@@ -322,8 +336,11 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         check(!native || sessionId == null || runtimeId != null) {
             "OpenCode 会话所属运行环境尚未确认，请刷新原生会话列表后重试。"
         }
+        val targetRuntimeId = if (context != null && runtimeId != null) {
+            resolveTargetRuntimeId(context, runtimeId, sessionId)
+        } else runtimeId
         val connection = context?.let {
-            if (runtimeId != null) RustOpenCodeRuntime.bindForRuntime(it, runtimeId)
+            if (targetRuntimeId != null) RustOpenCodeRuntime.bindForRuntime(it, targetRuntimeId)
             else RustOpenCodeRuntime.activeConnection(it)
         }
         McpLocation(directory, connection?.host?.baseUrl ?: AuthPreferences.currentBridgeHttpUrl.trimEnd('/'), native,
@@ -342,10 +359,17 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             val context = nativeContext()
             val owner = sessionRuntimeId(sessionId)
             check(sessionId == null || owner != null) { "OpenCode 会话所属运行环境尚未确认。" }
-            check(owner == null || expectedRuntimeId == null || owner == expectedRuntimeId) {
+            check(owner == null || expectedRuntimeId == null ||
+                ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(owner, expectedRuntimeId)) {
                 "OpenCode 会话所属运行环境已变化。"
             }
-            val id = owner ?: expectedRuntimeId ?: ai.antigem.data.local.RuntimeEnvironments.current(context).id
+            val id = when {
+                expectedRuntimeId != null -> expectedRuntimeId.also {
+                    if (sessionId != null && owner != null && owner != it) rememberSessionRuntime(sessionId, it)
+                }
+                owner != null -> resolveTargetRuntimeId(context, owner, sessionId)
+                else -> ai.antigem.data.local.RuntimeEnvironments.current(context).id
+            }
             val binding = RustOpenCodeRuntime.bindForRuntime(context, id)
             McpLocation(null, binding.host.baseUrl, true, binding.runtimeId, binding)
         }
@@ -411,16 +435,21 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             (location != null && method == "GET")) {
             "OpenCode 会话所属运行环境尚未确认，请刷新原生会话列表后重试。"
         }
-        check(runtimeId == null || location == null || location.runtimeId == runtimeId) {
+        check(runtimeId == null || location == null ||
+            ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(runtimeId, location.runtimeId)) {
             "OpenCode 会话所属的运行环境与请求绑定不一致。"
         }
+        if (sessionId != null && location?.runtimeId != null) rememberSessionRuntime(sessionId, location.runtimeId)
         val binding = when {
             !native -> null
             location?.connection != null -> location.connection
             method == "POST" && path == "/session" -> RustOpenCodeRuntime.bindForNewSession(nativeContext()).also {
                 check(location == null || location.connection == it) { "OpenCode 服务已变化，请刷新后重试。" }
             }
-            runtimeId != null -> RustOpenCodeRuntime.bindForRuntime(nativeContext(), runtimeId)
+            runtimeId != null -> RustOpenCodeRuntime.bindForRuntime(
+                nativeContext(),
+                resolveTargetRuntimeId(nativeContext(), runtimeId, sessionId),
+            )
             else -> nativeSession()
         }
         val request = Request.Builder().url(target).method(method, rb).apply {

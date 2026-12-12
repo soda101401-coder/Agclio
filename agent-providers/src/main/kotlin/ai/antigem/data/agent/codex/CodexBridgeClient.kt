@@ -141,8 +141,11 @@ class CodexBridgeClient(
 
     internal fun rememberThreadBinding(threadId: String, binding: RustCodexRuntime.Binding?) {
         if (binding == null || AuthPreferences.isRemoteEndpoint()) return
-        if (runtimeIdForThread(threadId) == null) {
-            threadEnvironments?.edit()?.putString(threadId, binding.runtime.identity.id)?.apply()
+        val targetId = binding.runtime.identity.id
+        val prior = runtimeIdForThread(threadId)
+        if (prior == null || (prior != targetId && draftEnvironments[threadId] == null &&
+                ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(prior, targetId))) {
+            threadEnvironments?.edit()?.putString(threadId, targetId)?.apply()
         }
     }
 
@@ -170,11 +173,15 @@ class CodexBridgeClient(
             } catch (_: Exception) { null }
             if (current != null && contains(current)) matches.add(current)
         }
-        val match = matches.singleOrNull() ?: error(if (matches.isEmpty())
+        val match = matches.singleOrNull() ?: if (matches.size > 1 &&
+            matches.all { ai.antigem.data.local.AgentPersistentStorage.isIndependentLinuxRuntimeId(it.runtime.id) }) {
+            matches.firstOrNull { it.runtime.id == selected } ?: matches.first()
+        } else error(if (matches.isEmpty())
             "未在当前及已连接的 Codex 环境中找到此会话，请打开原运行环境后重试。"
             else "多个 Codex 环境包含相同会话，无法确认唯一归属。")
         rememberThreadBinding(threadId, match)
-        check(runtimeIdForThread(threadId) == match.runtime.id) { "Codex 会话归属已变化。" }
+        check(ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(
+            runtimeIdForThread(threadId), match.runtime.id)) { "Codex 会话归属已变化。" }
         return match
     }
 
@@ -182,8 +189,18 @@ class CodexBridgeClient(
         if (!usesRustRuntime()) return null
         if (threadId == null) return directOrRequireInstalled()
         if (threadId.startsWith("codex-new-")) return bindForNewSession(threadId)
+        val app = checkNotNull(context)
         val runtimeId = runtimeIdForThread(threadId) ?: return discoverThreadBinding(threadId)
-        return checkNotNull(RustCodexRuntime.bindForRuntime(checkNotNull(context), runtimeId)) {
+        val currentId = ai.antigem.data.local.RuntimeEnvironments.current(app).id
+        val adoptable = runtimeId != currentId &&
+            ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(runtimeId, currentId)
+        if (adoptable && RustCodexRuntime.activeBindings(app).none { it.runtime.id == runtimeId }) {
+            RustCodexRuntime.bindForRuntime(app, currentId)?.let { adopted ->
+                rememberThreadBinding(threadId, adopted)
+                return adopted
+            }
+        }
+        return checkNotNull(RustCodexRuntime.bindForRuntime(app, runtimeId)) {
             "此会话所属的 Codex 环境不可用：$runtimeId"
         }
     }
@@ -252,9 +269,11 @@ class CodexBridgeClient(
         binding: RustCodexRuntime.Binding? = null): Result<RpcEnvelope> = runCatching {
         val threadId = params.obj().str("threadId")
         val runtimeId = runtimeIdForThread(threadId)
-        check(runtimeId == null || binding == null || binding.runtime.identity.id == runtimeId) {
+        check(runtimeId == null || binding == null ||
+            ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(runtimeId, binding.runtime.identity.id)) {
             "Codex 会话所属的运行环境与请求绑定不一致。"
         }
+        if (threadId != null && binding != null) rememberThreadBinding(threadId, binding)
         val route = binding ?: when {
             threadId != null -> captureLocalBinding(threadId)
             method == "thread/start" -> bindForNewSession()
@@ -437,9 +456,11 @@ class CodexBridgeClient(
     /** Each turn's model, effort, token use and duration (read by the bridge from the thread's record on disk). */
     suspend fun turnsMeta(threadId: String, binding: RustCodexRuntime.Binding? = null): Result<Map<String, CodexTurnMeta>> = runCatching {
         val pinned = binding ?: captureLocalBinding(threadId)
-        check(pinned == null || runtimeIdForThread(threadId) == pinned.runtime.identity.id) {
+        check(pinned == null || ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(
+            runtimeIdForThread(threadId), pinned.runtime.identity.id)) {
             "Codex 会话所属的运行环境与请求绑定不一致。"
         }
+        if (pinned != null) rememberThreadBinding(threadId, pinned)
         val o = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/turns-meta?thread=" + java.net.URLEncoder.encode(threadId, "UTF-8"))).get().build(),
             binding = pinned)).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "no turn data")

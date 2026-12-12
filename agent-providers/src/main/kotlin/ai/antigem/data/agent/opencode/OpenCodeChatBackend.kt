@@ -3312,7 +3312,10 @@ class OpenCodeChatBackend(
         val environments = ai.antigem.data.local.RuntimeEnvironments
         val runtimeId = client.sessionRuntimeId(conv.id)
         if (runtimeId == null) return environments.projectPathForCurrent(application, path)
-        val runtime = checkNotNull(environments.byId(application, runtimeId)) { "OpenCode 会话所属的运行环境不可用。" }
+        val current = environments.current(application)
+        val runtime = environments.byId(application, runtimeId)
+            ?: current.takeIf { ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(runtimeId, it.id) }
+            ?: error("OpenCode 会话所属的运行环境不可用。")
         return environments.projectPathForRuntime(application, runtime, path)
     }
 

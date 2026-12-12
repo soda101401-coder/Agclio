@@ -179,7 +179,15 @@ object LocalServerManager {
         val owner = if (cloud) CLOUD_CASCADE else rpc.runtimeId
         val prefs = cascadeOwners()
         val prior = prefs.getString(cascadeId, null)
-        if (prior != null) return prior == owner
+        if (prior != null) {
+            if (prior == owner) return true
+            if (!cloud && prior != CLOUD_CASCADE &&
+                AgentPersistentStorage.canAdoptHistoricalSession(prior, owner)) {
+                prefs.edit().putString(cascadeId, owner).apply()
+                return true
+            }
+            return false
+        }
         prefs.edit().putString(cascadeId, owner).apply()
         return true
     }
@@ -191,8 +199,13 @@ object LocalServerManager {
         val prefs = cascadeOwners()
         val prior = prefs.getString(cascadeId, null)
         if (createCloud == null) {
-            check(prior == rpc.runtimeId || prior == CLOUD_CASCADE) {
-                "AGY 会话所属运行环境无法确认或未连接，请切回原环境并刷新会话。"
+            if (prior != null && prior != CLOUD_CASCADE && prior != rpc.runtimeId &&
+                AgentPersistentStorage.canAdoptHistoricalSession(prior, rpc.runtimeId)) {
+                prefs.edit().putString(cascadeId, rpc.runtimeId).apply()
+            } else {
+                check(prior == rpc.runtimeId || prior == CLOUD_CASCADE) {
+                    "AGY 会话所属运行环境无法确认或未连接，请切回原环境并刷新会话。"
+                }
             }
         } else {
             val owner = if (createCloud) CLOUD_CASCADE else rpc.runtimeId

@@ -84,6 +84,23 @@ object AgentPersistentStorage {
     private val completedMigrations = ConcurrentHashMap<String, Boolean>()
     private val completedRuntimeMigrations = ConcurrentHashMap<String, Boolean>()
 
+    /**
+     * All Independent Linux distros share the same app-owned `/opt/agclio/agent-data`
+     * persistent storage profile, so an idle historical session recorded under one
+     * `app:linux:<distro>` runtime can be adopted by another active `app:linux:<distro>`
+     * runtime without cross-adopting Termux or Android-native runtimes.
+     */
+    fun isIndependentLinuxRuntimeId(runtimeId: String?): Boolean =
+        runtimeId != null && runtimeId.startsWith("app:linux:")
+
+    fun canAdoptHistoricalSession(recordedRuntimeId: String?, targetRuntimeId: String?): Boolean {
+        if (targetRuntimeId.isNullOrBlank()) return false
+        if (recordedRuntimeId.isNullOrBlank()) return true
+        if (recordedRuntimeId == targetRuntimeId) return true
+        return isIndependentLinuxRuntimeId(recordedRuntimeId) &&
+            isIndependentLinuxRuntimeId(targetRuntimeId)
+    }
+
     fun normalizeProfile(profile: String?): String {
         val candidate = profile?.trim()?.lowercase().orEmpty()
         if (candidate.isEmpty()) return DEFAULT_PROFILE

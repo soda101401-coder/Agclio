@@ -1430,7 +1430,12 @@ class CodexChatBackend(
     private fun executionDirectory(conversation: Conversation, pinnedRuntime: ai.antigem.data.local.RuntimeEnvironment? = null): String? {
         val project = workspacePath(conversation)
         val runtimeId = client.runtimeIdForThread(conversation.id)
-        val runtime = pinnedRuntime ?: RustCodexRuntime.runtimeForPaths(application, runtimeId)
+        val currentRuntime = ai.antigem.data.local.RuntimeEnvironments.current(application)
+        val runtime = pinnedRuntime
+            ?: RustCodexRuntime.runtimeForPaths(application, runtimeId)
+            ?: if (runtimeId != null && ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(runtimeId, currentRuntime.id)) {
+                RustCodexRuntime.runtimeForPaths(application, currentRuntime.id) ?: currentRuntime
+            } else null
         val requested = conversation.workingDirectory?.takeIf { it.isNotBlank() } ?: project
         if (runtime != null) {
             return RustCodexRuntime.workingDirectory(application, runtime, requested)
@@ -1668,7 +1673,9 @@ class CodexChatBackend(
                 RustCodexRuntime.isActiveBinding(application, binding)
             } else !RustCodexRuntime.managesLocal(application) && AuthPreferences.currentBridgeHttpUrl == expectedHost
             if (expectedLocal != (binding != null) ||
-                (runtimeId != null && binding?.runtime?.id != runtimeId) || !sameService()) {
+                (runtimeId != null && binding != null &&
+                    !ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(runtimeId, binding.runtime.id)) ||
+                !sameService()) {
                 restoreBeforeSend("Codex 服务已切换，消息未发送。")
                 return@launch
             }

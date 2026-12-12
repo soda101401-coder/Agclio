@@ -264,19 +264,30 @@ class AgyChatBackend(
         ai.antigem.data.local.LocalServerManager.agyHubCascadeRuntimeId(application, id)
     private fun localCascadeMatches(id: String, cloud: Boolean = false): Boolean {
         if (cloud || !ai.antigem.data.local.LocalServerManager.ownsAgyHub()) return true
+        val manager = ai.antigem.data.local.LocalServerManager
         val owner = nativeRuntimeId(id) ?: return false
-        return ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding(owner) != null
+        if (manager.currentAgyHubRpcBinding(owner) != null) return true
+        val active = manager.currentAgyHubRpcBinding() ?: return false
+        if (ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(owner, active.runtimeId)) {
+            return runCatching { manager.observeAgyHubCascade(active, id, cloud = false) }.getOrDefault(false)
+        }
+        return false
     }
-    private fun targetRuntime(conv: Conversation): String? =
-        if (conv.isCloud || !ai.antigem.data.local.LocalServerManager.ownsAgyHub()) null
-        else nativeRuntimeId(conv.id) ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
+    private fun targetRuntime(conv: Conversation): String? {
+        if (conv.isCloud || !ai.antigem.data.local.LocalServerManager.ownsAgyHub()) return null
+        val owner = nativeRuntimeId(conv.id)
+        val currentId = ai.antigem.data.local.RuntimeEnvironments.current(application).id
+        if (owner == null) return currentId
+        if (ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding(owner) != null) return owner
+        return if (ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(owner, currentId)) currentId else owner
+    }
 
     private fun checkCascadeOwner(conv: Conversation, newAllowed: Boolean, runtimeId: String? = targetRuntime(conv)) {
         if (conv.isCloud || !ai.antigem.data.local.LocalServerManager.ownsAgyHub()) return
         val owner = nativeRuntimeId(conv.id)
         check(runtimeId != null &&
             ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding(runtimeId) != null &&
-            (if (owner != null) owner == runtimeId else newAllowed)) {
+            (if (owner != null) ai.antigem.data.local.AgentPersistentStorage.canAdoptHistoricalSession(owner, runtimeId) else newAllowed)) {
             "AGY 会话所属环境尚未连接或无法确认，请恢复原环境。"
         }
     }
@@ -1591,7 +1602,7 @@ class AgyChatBackend(
                 ?: _availableModels.value.firstOrNull { it.isDefault }?.id.orEmpty()
             // Reuse the recorded owner rather than the currently selected environment.
             if (!conv.isCloud && ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
-                val owner = nativeRuntimeId(id)
+                val owner = targetRuntime(conv)
                 if (owner != null) {
                     val manager = ai.antigem.data.local.LocalServerManager
                     // A verified binding is already usable; do not queue behind startup or
