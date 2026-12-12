@@ -323,6 +323,7 @@ class MainActivity : ComponentActivity() {
                                     ChatScreen(
                                         viewModel = chatViewModel,
                                         isVisible = isChatVisible,
+                                        isTopBarVisible = isChatVisible || previewMode == AppViewMode.CHAT,
                                         onNavigateToIde = {
                                             navigateToRoute(AppRoute.Ide)
                                         },

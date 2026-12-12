@@ -1986,7 +1986,8 @@ fun ChatScreen(
     onNavigateToIde: () -> Unit = {},
     onNavigateToTerminal: () -> Unit = {},
     onNavigateToFiles: (() -> Unit)? = null,
-    isVisible: Boolean = true
+    isVisible: Boolean = true,
+    isTopBarVisible: Boolean = isVisible
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -2673,76 +2674,77 @@ fun ChatScreen(
                     Scaffold(
                         snackbarHost = {},
                         topBar = {
-                            Box {
-                                Box(Modifier.matchParentSize().dsTopEdgeMaterial(
-                                    base = if (isGestureSwipeNav && !overlayHeader) Color.Transparent else MaterialTheme.colorScheme.background,
-                                    backdrop = isVisible && overlayHeader,
-                                    solidFraction = if (overlayHeader) 0.94f else 0.72f
-                                ))
-                                if (ambientGlow != null && overlayHeader) {
-                                    Canvas(
-                                        Modifier.matchParentSize()
-                                    ) {
-                                        val cx = size.width * 0.5f + smoothTopCapsuleDragPx * 0.65f
-                                        ambientGlow.draw(
-                                            scope = this,
-                                            glowColor = topAmbientGlowColor,
-                                            lumaGain = topAmbientGlowGain,
-                                            isDarkTheme = isDarkTheme,
-                                            cx = cx,
-                                            glowHeightPx = 320.dp.toPx(),
-                                            fadeHeaderEdge = true
-                                        )
+                            if (isTopBarVisible) {
+                                Box {
+                                    Box(Modifier.matchParentSize().dsTopEdgeMaterial(
+                                        base = if (isGestureSwipeNav && !overlayHeader) Color.Transparent else MaterialTheme.colorScheme.background,
+                                        backdrop = isVisible && overlayHeader
+                                    ))
+                                    if (ambientGlow != null && overlayHeader) {
+                                        Canvas(
+                                            Modifier.matchParentSize()
+                                        ) {
+                                            val cx = size.width * 0.5f + smoothTopCapsuleDragPx * 0.65f
+                                            ambientGlow.draw(
+                                                scope = this,
+                                                glowColor = topAmbientGlowColor,
+                                                lumaGain = topAmbientGlowGain,
+                                                isDarkTheme = isDarkTheme,
+                                                cx = cx,
+                                                glowHeightPx = 320.dp.toPx(),
+                                                fadeHeaderEdge = true
+                                            )
+                                        }
                                     }
+                                    ChatTopBar(
+                                        viewModel = viewModel,
+                                        drawerState = drawerState,
+                                        currentConv = currentConv,
+                                        conversations = conversations,
+                                        messages = messages,
+                                        isPaseoChat = mode.isPaseo,
+                                        paseoDraft = paseoDraft,
+                                        boundPaseoWorkspace = boundPaseoWorkspace,
+                                        defaultPaseoWorkspace = defaultPaseoWorkspace,
+                                        conversationDirectory = conversationDirectory,
+                                        usesAppProject = usesAppProject,
+                                        cloudProjects = cloudProjects,
+                                        agentEntries = statuses.agentEntries,
+                                        systemConnectionState = systemConnectionState,
+                                        isLocalToolsInstalled = isLocalToolsInstalled,
+                                        onSaveCurrentScroll = saveCurrentScroll,
+                                        conversationBackStack = conversationBackStack,
+                                        onClearConversationBackStack = { conversationBackStack.clear() },
+                                        onNavigateBackConversation = navigateBackConversation,
+                                        onOpenProjectPicker = { showProjectPickerDialog = true },
+                                        onOpenPaseoWorkspaceDialog = { showPaseoWorkspaceDialog = true },
+                                        onOpenChatTelemetry = {
+                                            telemetryFocusMessage = null
+                                            showSessionStats = true
+                                        },
+                                        sessionStatsOpen = showSessionStats,
+                                        onDismissSessionStats = {
+                                            showSessionStats = false
+                                            telemetryFocusMessage = null
+                                        },
+                                        focusTelemetryMessage = telemetryFocusMessage,
+                                        onViewRawPayload = { showRawPayloadDialog = it },
+                                        showTopContext = showTopContext,
+                                        longPressOpensModel = capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL && !isReadOnlyChat,
+                                        onOpenModelPicker = { showModelSelector = true },
+                                        contextState = activeContextState,
+                                        sessionUsage = activeSessionUsage,
+                                        reportedUsage = activeReportedUsage,
+                                        onOpenNativeReview = reviewConversationId?.let { { nativeReviewOpen = true } },
+                                        onOpenNativeTerminals = reviewConversationId?.let { { nativeTerminalsOpen = true } },
+                                        onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
+                                        enabledAgents = statuses.enabledAgents,
+                                        newChatAgent = newChatAgent,
+                                        onPickAgent = viewModel::setNewChatAgent,
+                                        onOpenAcpSettings = { settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
+                                        onCapsuleDragOffsetChange = { topCapsuleDragPx = it }
+                                    )
                                 }
-                                ChatTopBar(
-                                    viewModel = viewModel,
-                                    drawerState = drawerState,
-                                    currentConv = currentConv,
-                                    conversations = conversations,
-                                    messages = messages,
-                                    isPaseoChat = mode.isPaseo,
-                                    paseoDraft = paseoDraft,
-                                    boundPaseoWorkspace = boundPaseoWorkspace,
-                                    defaultPaseoWorkspace = defaultPaseoWorkspace,
-                                    conversationDirectory = conversationDirectory,
-                                    usesAppProject = usesAppProject,
-                                    cloudProjects = cloudProjects,
-                                    agentEntries = statuses.agentEntries,
-                                    systemConnectionState = systemConnectionState,
-                                    isLocalToolsInstalled = isLocalToolsInstalled,
-                                    onSaveCurrentScroll = saveCurrentScroll,
-                                    conversationBackStack = conversationBackStack,
-                                    onClearConversationBackStack = { conversationBackStack.clear() },
-                                    onNavigateBackConversation = navigateBackConversation,
-                                    onOpenProjectPicker = { showProjectPickerDialog = true },
-                                    onOpenPaseoWorkspaceDialog = { showPaseoWorkspaceDialog = true },
-                                    onOpenChatTelemetry = {
-                                        telemetryFocusMessage = null
-                                        showSessionStats = true
-                                    },
-                                    sessionStatsOpen = showSessionStats,
-                                    onDismissSessionStats = {
-                                        showSessionStats = false
-                                        telemetryFocusMessage = null
-                                    },
-                                    focusTelemetryMessage = telemetryFocusMessage,
-                                    onViewRawPayload = { showRawPayloadDialog = it },
-                                    showTopContext = showTopContext,
-                                    longPressOpensModel = capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL && !isReadOnlyChat,
-                                    onOpenModelPicker = { showModelSelector = true },
-                                    contextState = activeContextState,
-                                    sessionUsage = activeSessionUsage,
-                                    reportedUsage = activeReportedUsage,
-                                    onOpenNativeReview = reviewConversationId?.let { { nativeReviewOpen = true } },
-                                    onOpenNativeTerminals = reviewConversationId?.let { { nativeTerminalsOpen = true } },
-                                    onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
-                                    enabledAgents = statuses.enabledAgents,
-                                    newChatAgent = newChatAgent,
-                                    onPickAgent = viewModel::setNewChatAgent,
-                                    onOpenAcpSettings = { settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
-                                    onCapsuleDragOffsetChange = { topCapsuleDragPx = it }
-                                )
                             }
                         },
                         containerColor = Color.Transparent,
