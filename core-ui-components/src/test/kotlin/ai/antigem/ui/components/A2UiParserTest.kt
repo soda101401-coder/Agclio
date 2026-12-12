@@ -369,6 +369,20 @@ class A2UiParserTest {
         assertEquals("剩余一项", progress.items.single().displayText)
     }
 
+    @Test fun gaugeSupportsCustomMinMaxAndDisplayText() {
+        assertEquals(0.64f, gaugeFraction(3.2, min = 0.0, max = 5.0), 0.0001f)
+        assertEquals(0.5f, gaugeFraction(150.0, min = 100.0, max = 200.0), 0.0001f)
+        val doc = parseA2UiDocument("""{"blocks":[
+          {"type":"gauge","value":3.2,"min":0,"max":5,"display":"3.2/5","label":"评分","tone":"success"}
+        ]}""")!!
+        val gauge = doc.blocks.single() as A2UiNode.Gauge
+        assertEquals(3.2, gauge.value, 0.0001)
+        assertEquals(0.0, gauge.min, 0.0001)
+        assertEquals(5.0, gauge.max, 0.0001)
+        assertEquals("3.2/5", gauge.display)
+        assertEquals(A2UiTone.SUCCESS, gauge.tone)
+    }
+
     @Test
     fun parsesRichTableNewChartTypesCompareToneAndLabeledHeatmap() {
         val raw = """

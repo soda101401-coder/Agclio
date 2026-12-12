@@ -233,12 +233,15 @@ sealed class A2UiNode {
         val title: String? = null,
     ) : A2UiNode()
 
-    /** One headline percentage in a ring, with the figure's meaning beside it. */
+    /** One headline value in a ring (defaults to 0–100%), with the figure's meaning beside it. */
     data class Gauge(
         val value: Double,
         val label: String,
         val caption: String? = null,
         val tone: A2UiTone = A2UiTone.DEFAULT,
+        val min: Double = 0.0,
+        val max: Double = 100.0,
+        val display: String? = null,
     ) : A2UiNode()
 
     /** Ordered stages (修改 → 检查 → 提交 → 推送) with done/current/pending state. */
@@ -802,11 +805,17 @@ private fun parseCompactNode(obj: JsonObject, dataModel: JsonObject): A2UiNode? 
         }
         "gauge", "ring" -> {
             val value = resolveDouble(obj["value"] ?: obj["percent"], dataModel) ?: return null
+            val rawMin = resolveDouble(obj["min"], dataModel) ?: 0.0
+            val rawMax = resolveDouble(obj["max"], dataModel) ?: 100.0
+            val (minVal, maxVal) = if (rawMax > rawMin) rawMin to rawMax else 0.0 to 100.0
             A2UiNode.Gauge(
                 value = value,
                 label = resolveString(obj["label"] ?: obj["title"], dataModel) ?: "进度",
                 caption = resolveString(obj["caption"] ?: obj["detail"], dataModel),
                 tone = A2UiTone.parse(obj.str("tone") ?: obj.str("status")),
+                min = minVal,
+                max = maxVal,
+                display = resolveString(obj["display"] ?: obj["displayText"] ?: obj["display_text"], dataModel),
             )
         }
         "steps", "stepper", "stage_track" -> {
@@ -3548,12 +3557,21 @@ private fun A2UiTimelineView(node: A2UiNode.Timeline) {
     }
 }
 
-internal fun gaugeFraction(percent: Double): Float = (percent.coerceIn(0.0, 100.0) / 100.0).toFloat()
+internal fun gaugeFraction(value: Double, min: Double = 0.0, max: Double = 100.0): Float {
+    val span = max - min
+    if (!value.isFinite() || !span.isFinite() || span <= 0.0) return 0f
+    return ((value.coerceIn(min, max) - min) / span).toFloat()
+}
 
 @Composable
 private fun A2UiGaugeView(node: A2UiNode.Gauge) {
     val scheme = MaterialTheme.colorScheme
-    val fraction = gaugeFraction(node.value)
+    val fraction = gaugeFraction(node.value, node.min, node.max)
+    val centerText = node.display ?: if (node.min == 0.0 && node.max == 100.0) {
+        "${(fraction * 100).roundToInt()}%"
+    } else {
+        formatNumber(node.value)
+    }
     val tint = when (node.tone) {
         A2UiTone.SUCCESS -> AppColors.success
         A2UiTone.WARNING -> AppColors.warning
@@ -3585,9 +3603,12 @@ private fun A2UiGaugeView(node: A2UiNode.Gauge) {
                 )
             }
             Text(
-                text = "${(fraction * 100).roundToInt()}%",
-                style = MaterialTheme.typography.titleMedium,
+                text = centerText,
+                style = if (centerText.length > 5) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 6.dp),
             )
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
