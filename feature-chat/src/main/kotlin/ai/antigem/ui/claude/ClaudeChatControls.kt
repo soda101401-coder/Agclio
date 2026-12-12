@@ -165,7 +165,7 @@ fun ClaudeModelSheet(
             if (shown.isNotEmpty()) {
                 val firstGroup = first
                 first = false
-                item("group:${group?.id.orEmpty()}") {
+                item("group:$i:${group?.id.orEmpty()}") {
                     ModelChoiceGroupLabel(title, shown.size, firstGroup, group?.headerWindows.orEmpty())
                 }
                 itemsIndexed(shown, key = { _, model -> "native:${model.first}" }, contentType = { _, _ -> "model" }) { index, (value, name, desc) ->
@@ -249,14 +249,31 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend,
     val selected by backend.selectedModelId.collectAsState()
     // usage and cost are shown for Claude's own models only (a provider's cost from the CLI is a guess)
     if (ClaudeChatBackend.providerOf(selected).isNotEmpty()) {
-        DsConfirmDialog(
-            title = stringResource(R.string.claude_chat_controls_usage),
-            message = stringResource(R.string.claude_chat_controls_custom_provider_usage_note, backend.modelLabel(selected)),
-            confirmLabel = stringResource(R.string.accounts_ui_close),
-            dismissLabel = stringResource(R.string.accounts_ui_close),
-            onConfirm = onDismiss,
-            onDismiss = onDismiss
-        )
+        DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgclioDesign.spacing.xl)
+                    .padding(bottom = AgclioDesign.spacing.xl),
+                verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
+            ) {
+                Text(
+                    text = stringResource(R.string.claude_chat_controls_usage),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.claude_chat_controls_custom_provider_usage_note, backend.modelLabel(selected)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                DsButton(
+                    text = stringResource(R.string.accounts_ui_close),
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
         return
     }
     var loading by remember { mutableStateOf(true) }

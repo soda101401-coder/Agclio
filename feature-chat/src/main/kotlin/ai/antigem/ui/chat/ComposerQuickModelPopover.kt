@@ -13,6 +13,7 @@ import ai.antigem.ui.designsystem.DsGestureMenuActionItem
 import ai.antigem.ui.designsystem.DsAnimatedSelectionCheck
 import ai.antigem.ui.designsystem.dsGestureMenuHighlight
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -120,6 +121,9 @@ internal fun ComposerQuickModelPopover(
     onSelect: (QuickModelEntry) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var closing by remember { mutableStateOf(false) }
+    var pendingSelection by remember { mutableStateOf<QuickModelEntry?>(null) }
+    BackHandler(enabled = !closing && !drag.pointerHeld) { closing = true }
     val haptic = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
@@ -141,11 +145,15 @@ internal fun ComposerQuickModelPopover(
     DsButtonAnchoredPopup(
         anchor = anchor,
         focusable = !drag.pointerHeld,
-        onDismissRequest = { if (!drag.pointerHeld) onDismiss() }
+        onDismissRequest = { if (!drag.pointerHeld && !closing) closing = true }
     ) {
         DsCompactPopoverMotion(
-            closing = false,
-            onClosed = onDismiss,
+            closing = closing,
+            onClosed = {
+                val picked = pendingSelection
+                pendingSelection = null
+                if (picked != null) onSelect(picked) else onDismiss()
+            },
             modifier = Modifier.width(composerWidth),
             contentAlignment = Alignment.Center
         ) {
@@ -213,7 +221,12 @@ internal fun ComposerQuickModelPopover(
                                                 }
                                             }
                                         },
-                                        onClick = { onSelect(entry) }
+                                        onClick = {
+                                            if (!closing) {
+                                                pendingSelection = entry
+                                                closing = true
+                                            }
+                                        }
                                     )
                                 }
                             }

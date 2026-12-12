@@ -350,7 +350,7 @@ internal fun ChatHistoryItemRow(
         }
 
         if (showRename && claudeActions != null) {
-            var newTitle by remember { mutableStateOf(conv.title) }
+            var newTitle by remember(conv.id, showRename) { mutableStateOf(conv.title) }
             DsConfirmDialog(
                 title = stringResource(R.string.chat_history_drawer_rename_chat),
                 confirmLabel = stringResource(R.string.claude_providers_page_save),

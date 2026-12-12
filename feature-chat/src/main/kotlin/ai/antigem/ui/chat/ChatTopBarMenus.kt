@@ -96,71 +96,80 @@ internal fun ChatTopBarFloatingTitle(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .combinedClickable(
-                        role = Role.Button,
-                        onLongClickLabel = stringResource(if (longPressOpensModel) R.string.agclio_capsule_action_model else R.string.agclio_context_long_press),
-                        onLongClick = {
-                            if (longPressOpensModel) {
-                                onDismissSessionStats()
-                                onOpenModelPicker()
-                            } else onOpenChatTelemetry()
-                        },
-                        onDoubleClick = if (longPressOpensModel) onOpenChatTelemetry else null,
-                        onClick = {
-                            if (orderedAgents.isNotEmpty()) {
-                                onShowAgentDropdownChange(true)
-                            } else if (showStatusDot) {
-                                onStatusMenuOpenChange(true)
+            Box {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .combinedClickable(
+                            role = Role.Button,
+                            onLongClickLabel = stringResource(if (longPressOpensModel) R.string.agclio_capsule_action_model else R.string.agclio_context_long_press),
+                            onLongClick = {
+                                if (longPressOpensModel) {
+                                    onDismissSessionStats()
+                                    onOpenModelPicker()
+                                } else onOpenChatTelemetry()
+                            },
+                            onDoubleClick = if (longPressOpensModel) onOpenChatTelemetry else null,
+                            onClick = {
+                                if (orderedAgents.isNotEmpty()) {
+                                    onShowAgentDropdownChange(true)
+                                } else if (showStatusDot) {
+                                    onStatusMenuOpenChange(true)
+                                }
                             }
-                        }
+                        )
+                        .padding(horizontal = 8.dp, vertical = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (activeCustomAcp != null) {
+                        ai.antigem.ui.components.AcpAgentIcon(
+                            registryId = activeCustomAcp.registryId,
+                            name = activeCustomAcp.name,
+                            iconUrl = activeCustomAcp.iconUrl,
+                            containerSize = ai.antigem.ui.components.BrandLogoSizes.Title,
+                            iconSize = 15.dp
+                        )
+                        Spacer(Modifier.width(6.dp))
+                    } else if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
+                        ai.antigem.ui.components.AgentBrandLogo(
+                            agent = activeAgent,
+                            size = ai.antigem.ui.components.BrandLogoSizes.Title,
+                            tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
+                        )
+                        Spacer(Modifier.width(6.dp))
+                    } else {
+                        ai.antigem.ui.components.BrandLogo(
+                            spec = ai.antigem.ui.components.BrandMarks.PASEO,
+                            size = ai.antigem.ui.components.BrandLogoSizes.Title,
+                            tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
+                        )
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = activeAgentLabel,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    .padding(horizontal = 8.dp, vertical = 1.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (activeCustomAcp != null) {
-                    ai.antigem.ui.components.AcpAgentIcon(
-                        registryId = activeCustomAcp.registryId,
-                        name = activeCustomAcp.name,
-                        iconUrl = activeCustomAcp.iconUrl,
-                        containerSize = ai.antigem.ui.components.BrandLogoSizes.Title,
-                        iconSize = 15.dp
-                    )
-                    Spacer(Modifier.width(6.dp))
-                } else if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
-                    ai.antigem.ui.components.AgentBrandLogo(
-                        agent = activeAgent,
-                        size = ai.antigem.ui.components.BrandLogoSizes.Title,
-                        tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
-                    )
-                    Spacer(Modifier.width(6.dp))
-                } else {
-                    ai.antigem.ui.components.BrandLogo(
-                        spec = ai.antigem.ui.components.BrandMarks.PASEO,
-                        size = ai.antigem.ui.components.BrandLogoSizes.Title,
-                        tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
-                    )
-                    Spacer(Modifier.width(6.dp))
+                    if (orderedAgents.isNotEmpty()) {
+                        Spacer(Modifier.width(2.dp))
+                        Icon(
+                            imageVector = DsRoundedIcons.Down,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
                 }
-                Text(
-                    text = activeAgentLabel,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                ai.antigem.ui.agents.AgentStatusMenu(
+                    entries = agentEntries,
+                    expanded = statusMenuOpen,
+                    onDismiss = { onStatusMenuOpenChange(false) },
+                    onOpenServerLogs = { onOpenLocalServerOutput() },
+                    onRestartServer = { ai.antigem.data.local.LocalServerManager.restartServer(context) }
                 )
-                if (orderedAgents.isNotEmpty()) {
-                    Spacer(Modifier.width(2.dp))
-                    Icon(
-                        imageVector = DsRoundedIcons.Down,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
             }
             Box {
                 Row(
@@ -207,21 +216,12 @@ internal fun ChatTopBarFloatingTitle(
                     workspaces = recentWorkspaces,
                     selectedPath = currentWorkspacePath,
                     onSelectPath = { path ->
-                        if (!viewModel.selectChatWorkspace(ProjectItem(name = File(path).name.ifBlank { path }, path = path))) {
-                            onShowWorkspaceDropdownChange(true)
-                        }
+                        viewModel.selectChatWorkspace(ProjectItem(name = File(path).name.ifBlank { path }, path = path))
                     },
                     onOpenFullPicker = {
                         if (isPaseoChat && !paseoDraft) onOpenPaseoWorkspaceDialog() else onOpenProjectPicker()
                     },
                     onDismiss = { onShowWorkspaceDropdownChange(false) }
-                )
-                ai.antigem.ui.agents.AgentStatusMenu(
-                    entries = agentEntries,
-                    expanded = statusMenuOpen,
-                    onDismiss = { onStatusMenuOpenChange(false) },
-                    onOpenServerLogs = { onOpenLocalServerOutput() },
-                    onRestartServer = { ai.antigem.data.local.LocalServerManager.restartServer(context) }
                 )
             }
         }
@@ -434,30 +434,24 @@ internal fun TopBarAgentDropdownPopover(
                 )
             }
             if (acpExpanded) {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 260.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    customAcpProviders.forEach { provider ->
-                        val isSelected = provider.id == selectedCustomAcpId
-                        DsActionItem(
-                            text = { Text(provider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            onClick = { closeWithAction { onSelectCustomAcp(provider) } },
-                            enabled = interactive,
-                            selected = isSelected,
-                            leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                            leadingIcon = {
-                                ai.antigem.ui.components.AcpAgentIcon(
-                                    registryId = provider.registryId,
-                                    name = provider.name,
-                                    iconUrl = provider.iconUrl,
-                                    containerSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                                    iconSize = 13.dp,
-                                )
-                            }
-                        )
-                    }
+                customAcpProviders.forEach { provider ->
+                    val isSelected = provider.id == selectedCustomAcpId
+                    DsActionItem(
+                        text = { Text(provider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        onClick = { closeWithAction { onSelectCustomAcp(provider) } },
+                        enabled = interactive,
+                        selected = isSelected,
+                        leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                        leadingIcon = {
+                            ai.antigem.ui.components.AcpAgentIcon(
+                                registryId = provider.registryId,
+                                name = provider.name,
+                                iconUrl = provider.iconUrl,
+                                containerSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                                iconSize = 13.dp,
+                            )
+                        }
+                    )
                 }
             } else {
                 val activeProvider = customAcpProviders.firstOrNull { it.id == selectedCustomAcpId }

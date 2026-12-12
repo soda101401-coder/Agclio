@@ -48,7 +48,7 @@ internal fun AgyHubReviewDialog(conversationId: String, onDismiss: () -> Unit) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {

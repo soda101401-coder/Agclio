@@ -56,10 +56,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -468,7 +470,9 @@ internal fun LazyListScope.chatHistoryTeamsSection(
 internal fun ChatHistoryDrawerStatusView(
     state: String,
     searchQuery: String,
-    showArchived: Boolean
+    showArchived: Boolean,
+    errorMessage: String? = null,
+    onRetry: (() -> Unit)? = null
 ) {
     when (state) {
         "engine_warming" -> {
@@ -477,6 +481,15 @@ internal fun ChatHistoryDrawerStatusView(
 
         "loading" -> {
             SidebarChatListSkeleton()
+        }
+
+        "error" -> {
+            DsEmptyState(
+                icon = DsRoundedIcons.Warning,
+                title = errorMessage.orEmpty().ifBlank { stringResource(R.string.chat_history_drawer_no_recent_chats) },
+                actionLabel = if (onRetry != null) stringResource(R.string.agclio_connection_retry) else null,
+                onAction = onRetry
+            )
         }
 
         "empty" -> {
@@ -638,11 +651,14 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         else -> 0f
     }
     val reducedMotion = AgclioDesign.reducedMotion
-    val animatedOffsetPx by animateFloatAsState(
+    val latestSwipedKey by rememberUpdatedState(swipedWorkspaceKey)
+    val latestOnSwipedKeyChange by rememberUpdatedState(onSwipedWorkspaceKeyChange)
+    val animatedOffsetPxState = animateFloatAsState(
         targetValue = targetOffsetPx,
         animationSpec = AppMotion.Springs.gentle(isDragging || reducedMotion),
         label = "ws_swipe_offset"
     )
+    val showSwipeActions by remember { derivedStateOf { animatedOffsetPxState.value < -2f } }
     Box(
         modifier = dsObjectItemMotion()
             .fillMaxWidth()
@@ -655,7 +671,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
             ))
             .background(card)
     ) {
-        if (canSwipe && animatedOffsetPx < -2f) {
+        if (canSwipe && showSwipeActions) {
             Row(
                 modifier = Modifier
                     .matchParentSize()
@@ -706,7 +722,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(animatedOffsetPx.roundToInt(), 0) }
+                .offset { IntOffset(animatedOffsetPxState.value.roundToInt(), 0) }
                 .background(card)
                 .then(
                     if (canSwipe) {
@@ -714,14 +730,17 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                             detectHorizontalDragGestures(
                                 onDragStart = {
                                     isDragging = true
-                                    dragOffsetPx = if (swipedWorkspaceKey == groupName) -revealWidthPx else 0f
+                                    dragOffsetPx = if (latestSwipedKey == groupName) -revealWidthPx else 0f
                                 },
-                                onHorizontalDrag = { _, dragAmount ->
-                                    dragOffsetPx = (dragOffsetPx + dragAmount).coerceIn(-revealWidthPx * 1.1f, 0f)
+                                onHorizontalDrag = { change, dragAmount ->
+                                    if (dragAmount < 0f || dragOffsetPx < 0f) {
+                                        change.consume()
+                                        dragOffsetPx = (dragOffsetPx + dragAmount).coerceIn(-revealWidthPx * 1.1f, 0f)
+                                    }
                                 },
                                 onDragEnd = {
                                     isDragging = false
-                                    onSwipedWorkspaceKeyChange(if (dragOffsetPx < -revealWidthPx * 0.42f) groupName else null)
+                                    latestOnSwipedKeyChange(if (dragOffsetPx < -revealWidthPx * 0.42f) groupName else null)
                                     dragOffsetPx = 0f
                                 },
                                 onDragCancel = {

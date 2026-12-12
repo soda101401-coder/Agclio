@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -254,12 +255,13 @@ fun SearchChatsDialog(
     var selectedTimeFilter by remember { mutableStateOf("All") }
     var selectedWorkspaceFilter by remember { mutableStateOf("All") }
 
+    val fallbackWorkspaceName = "工作区"
     val workspaces = remember(conversations) {
         val list = mutableListOf("All")
         conversations.forEach { conv ->
             if (conv.workspaceUri.isNotBlank()) {
                 val clean = conv.workspaceUri.removePrefix("file://").trimEnd('/')
-                val name = java.io.File(clean).name.ifBlank { "工作区" }
+                val name = java.io.File(clean).name.ifBlank { fallbackWorkspaceName }
                 if (!list.contains(name)) list.add(name)
             }
         }
@@ -280,7 +282,7 @@ fun SearchChatsDialog(
                 "All" -> true
                 else -> {
                     val clean = conv.workspaceUri.removePrefix("file://").trimEnd('/')
-                    val name = java.io.File(clean).name.ifBlank { "Workspace" }
+                    val name = java.io.File(clean).name.ifBlank { fallbackWorkspaceName }
                     name.equals(selectedWorkspaceFilter, ignoreCase = true)
                 }
             }
@@ -302,6 +304,7 @@ fun SearchChatsDialog(
     ) {
         Surface(
             modifier = Modifier
+                .imePadding()
                 .fillMaxWidth(0.92f)
                 .fillMaxHeight(0.82f),
             shape = RoundedCornerShape(20.dp),
@@ -538,13 +541,15 @@ fun SearchChatsDialog(
                                     Spacer(modifier = Modifier.height(6.dp))
 
                                     Row(
+                                        modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         if (conv.workspaceUri.isNotBlank()) {
                                             val clean = conv.workspaceUri.removePrefix("file://").trimEnd('/')
-                                            val name = java.io.File(clean).name.ifBlank { "Workspace" }
+                                            val name = java.io.File(clean).name.ifBlank { fallbackWorkspaceName }
                                             Surface(
+                                                modifier = Modifier.weight(1f, fill = false),
                                                 shape = RoundedCornerShape(4.dp),
                                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                                             ) {
@@ -562,7 +567,9 @@ fun SearchChatsDialog(
                                                     Text(
                                                         text = name,
                                                         fontSize = 10.5.sp,
-                                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
                                             }
@@ -570,6 +577,7 @@ fun SearchChatsDialog(
 
                                         if (conv.modelId.isNotBlank()) {
                                             Surface(
+                                                modifier = Modifier.weight(1f, fill = false),
                                                 shape = RoundedCornerShape(4.dp),
                                                 color = MaterialTheme.colorScheme.surfaceVariant
                                             ) {
@@ -578,6 +586,8 @@ fun SearchChatsDialog(
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Medium,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                                 )
                                             }
@@ -587,7 +597,8 @@ fun SearchChatsDialog(
                                             Text(
                                                 text = stringResource(R.string.chat_history_drawer_turns, conv.stepCount.toString()),
                                                 fontSize = 10.5.sp,
-                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                                                maxLines = 1
                                             )
                                         }
                                     }

@@ -9,7 +9,9 @@ import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.DsMaterialHost
+import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.ui.designsystem.dsTopEdgeMaterial
 import ai.antigem.ui.designsystem.rememberDsAmbientGlow
@@ -32,6 +34,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -219,7 +222,7 @@ internal fun ChatScreenScaffold(
                     }
                 },
                 containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets.statusBars
+                contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
             ) { paddingValues ->
                 val layoutDirection = LocalLayoutDirection.current
                 val hasPaseoError = mode.isPaseo && !conversationError.isNullOrBlank()
@@ -266,39 +269,55 @@ internal fun ChatScreenScaffold(
                             bottomOverlayPadding = overlayPadding,
                             topOverlayPadding = if (hasPaseoError) 0.dp else paddingValues.calculateTopPadding()
                         )
-                        Column(
+                        Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
+                                .zIndex(1f)
                                 .onSizeChanged { bottomDockHeight = it.height }
-                                .navigationBarsPadding()
-                                .imePadding()
                         ) {
-                            ChatComposerArea(
-                                viewModel = viewModel,
-                                inputState = draftState.inputState,
-                                chatInputFocusRequester = scrollState.chatInputFocusRequester,
-                                fileLinkHandler = linkHandlers.fileLinkHandler,
-                                state = composerUiState,
-                                callbacks = composerCallbacks,
-                                composerWidthPx = composerWidthPx,
-                                onComposerWidthChanged = onComposerWidthChanged,
-                                onAttachmentAnchorChanged = { dialogs.attachmentAnchor = it },
-                                onDockedQuestionChanged = onDockedQuestionChanged,
-                                onTurnStatusChanged = onTurnStatusChanged,
-                                workspacePicker = { close ->
-                                    ChatWorkspacePicker(
-                                        viewModel, currentConv, conversations, mode.isAgy, mode.isPaseo, cloudEnabled,
-                                        cloudProjects, usedProjects, close,
-                                        onOpenWorkspaceFolderBrowser = { dialogs.showWorkspaceFolderBrowserDialog = true },
-                                        onOpenGitClone = { dialogs.showGitCloneDialog = true },
-                                        onOpenCloudCreate = { dialogs.showCloudCreate = true },
-                                        onOpenCloudProjects = { dialogs.showCloudProjects = true },
-                                        onOpenProjectInstructions = { dialogs.projectContextWorkspace = it },
-                                        inline = true
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .dsEdgeMaterial(
+                                        base = MaterialTheme.colorScheme.background,
+                                        edge = DsEdge.Bottom,
+                                        backdrop = isVisible && hasFeedItems,
+                                        solidFraction = 0.72f
                                     )
-                                }
                             )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .imePadding()
+                            ) {
+                                ChatComposerArea(
+                                    viewModel = viewModel,
+                                    inputState = draftState.inputState,
+                                    chatInputFocusRequester = scrollState.chatInputFocusRequester,
+                                    fileLinkHandler = linkHandlers.fileLinkHandler,
+                                    state = composerUiState,
+                                    callbacks = composerCallbacks,
+                                    composerWidthPx = composerWidthPx,
+                                    onComposerWidthChanged = onComposerWidthChanged,
+                                    onAttachmentAnchorChanged = { dialogs.attachmentAnchor = it },
+                                    onDockedQuestionChanged = onDockedQuestionChanged,
+                                    onTurnStatusChanged = onTurnStatusChanged,
+                                    workspacePicker = { close ->
+                                        ChatWorkspacePicker(
+                                            viewModel, currentConv, conversations, mode.isAgy, mode.isPaseo, cloudEnabled,
+                                            cloudProjects, usedProjects, close,
+                                            onOpenWorkspaceFolderBrowser = { dialogs.showWorkspaceFolderBrowserDialog = true },
+                                            onOpenGitClone = { dialogs.showGitCloneDialog = true },
+                                            onOpenCloudCreate = { dialogs.showCloudCreate = true },
+                                            onOpenCloudProjects = { dialogs.showCloudProjects = true },
+                                            onOpenProjectInstructions = { dialogs.projectContextWorkspace = it },
+                                            inline = true
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
                 }

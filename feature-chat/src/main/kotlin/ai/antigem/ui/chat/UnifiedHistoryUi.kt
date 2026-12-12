@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 
 internal fun unifiedEngineDisplayName(raw: String): String {
     val key = raw.trim().lowercase()
@@ -140,7 +142,7 @@ internal fun PendingThreadContextStrip(
                         } else {
                             MaterialTheme.colorScheme.onSecondaryContainer
                         },
-                        modifier = Modifier.padding(end = 2.dp),
+                        modifier = Modifier.widthIn(max = 180.dp).padding(end = 2.dp),
                     )
                     DsIconButton(
                         icon = DsRoundedIcons.Close,
@@ -175,6 +177,7 @@ internal fun UnifiedThreadReferenceDialog(
     var unifiedThreads by remember { mutableStateOf<List<UnifiedConversationStore.UnifiedThreadSummary>>(emptyList()) }
 
     LaunchedEffect(query, dshBackend) {
+        if (query.isNotEmpty()) delay(200)
         loading = true
         val trimmed = query.trim()
         coroutineScope {
@@ -383,6 +386,7 @@ internal fun UnifiedHistoryBrowserDialog(
     var loadingDetail by remember { mutableStateOf(false) }
 
     LaunchedEffect(query) {
+        if (query.isNotEmpty()) delay(200)
         loading = true
         threads = UnifiedConversationStore.list(query = query.trim(), limit = 80).getOrElse { emptyList() }
         loading = false
@@ -525,9 +529,10 @@ internal fun UnifiedHistoryBrowserDialog(
                                             color = MaterialTheme.colorScheme.primary,
                                         )
                                     }
-                                    if (thread.preview.isNotBlank()) {
+                                    val cleanedPreview = cleanThreadPreview(thread.preview)
+                                    if (cleanedPreview.isNotBlank()) {
                                         Text(
-                                            thread.preview,
+                                            cleanedPreview,
                                             fontSize = 11.5.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 2,

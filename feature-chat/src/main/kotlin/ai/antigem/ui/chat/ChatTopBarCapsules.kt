@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -46,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -207,8 +209,8 @@ internal fun ChatTopBarCollapsibleCapsule(
                     targetState = capsuleExpanded && canExpandCapsule,
                     transitionSpec = {
                         val contentTransition = AppMotion.Transitions.capsuleContent(reducedMotion)
-                        contentTransition using SizeTransform(clip = false) { _, _ ->
-                            AppMotion.Springs.snappy(reducedMotion)
+                        contentTransition using SizeTransform(clip = true) { _, _ ->
+                            AppMotion.Springs.disclosureSize(reducedMotion)
                         }
                     },
                     label = "nav_capsule_expand"
@@ -248,6 +250,7 @@ internal fun ChatTopBarCollapsibleCapsule(
                         val interaction = remember { MutableInteractionSource() }
                         Row(
                             modifier = Modifier
+                                .heightIn(min = 40.dp)
                                 .pressScaleFeedback(interaction)
                                 .then(if (showTopContext) Modifier.capsuleContextProgress(contextState) else Modifier)
                                 .clip(CircleShape)
@@ -415,16 +418,18 @@ internal fun ChatTopBarGestureSwipeCapsule(
         animationSpec = AppMotion.Springs.snappy(isDragging || reducedMotion),
         label = "swipe_capsule_offset"
     )
-    val leftPeekProgress by animateFloatAsState(
+    val leftPeekProgress = animateFloatAsState(
         targetValue = if (hasLeftPeek) 1f else 0f,
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "swipe_capsule_left_peek"
     )
-    val rightPeekProgress by animateFloatAsState(
+    val rightPeekProgress = animateFloatAsState(
         targetValue = if (hasRightPeek) 1f else 0f,
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "swipe_capsule_right_peek"
     )
+    val showLeftPeek by remember { derivedStateOf { leftPeekProgress.value > 0.01f } }
+    val showRightPeek by remember { derivedStateOf { rightPeekProgress.value > 0.01f } }
 
     val peekFill = dsMaterialCardColor(topControlBase).copy(alpha = if (isDark) 0.52f else 0.62f)
     val peekBorder = BorderStroke(
@@ -432,35 +437,39 @@ internal fun ChatTopBarGestureSwipeCapsule(
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.30f)
     )
 
+    val latestOrderedAgents by rememberUpdatedState(orderedAgents)
+    val latestActiveAgent by rememberUpdatedState(activeAgent)
     val latestPickAgent by rememberUpdatedState(onPickAgent)
     val latestDragCallback by rememberUpdatedState(onCapsuleDragOffsetChange)
     val interaction = remember { MutableInteractionSource() }
 
     Box(contentAlignment = Alignment.Center) {
         Box(contentAlignment = Alignment.Center) {
-            if (leftPeekProgress > 0.01f) {
+            if (showLeftPeek) {
                 DsTopBarCapsuleSurface(
                     color = peekFill,
                     border = peekBorder,
                     modifier = Modifier
                         .matchParentSize()
                         .graphicsLayer {
-                            translationX = -peekOffsetPx * leftPeekProgress + displayOffsetPx * 0.16f + nudgeOffsetPx.value * 0.18f
+                            val progress = leftPeekProgress.value
+                            translationX = -peekOffsetPx * progress + displayOffsetPx * 0.16f + nudgeOffsetPx.value * 0.18f
                             scaleY = 0.80f
-                            alpha = leftPeekProgress
+                            alpha = progress
                         }
                 ) {}
             }
-            if (rightPeekProgress > 0.01f) {
+            if (showRightPeek) {
                 DsTopBarCapsuleSurface(
                     color = peekFill,
                     border = peekBorder,
                     modifier = Modifier
                         .matchParentSize()
                         .graphicsLayer {
-                            translationX = peekOffsetPx * rightPeekProgress + displayOffsetPx * 0.16f + nudgeOffsetPx.value * 0.18f
+                            val progress = rightPeekProgress.value
+                            translationX = peekOffsetPx * progress + displayOffsetPx * 0.16f + nudgeOffsetPx.value * 0.18f
                             scaleY = 0.80f
-                            alpha = rightPeekProgress
+                            alpha = progress
                         }
                 ) {}
             }
@@ -478,51 +487,61 @@ internal fun ChatTopBarGestureSwipeCapsule(
                     }
                     .then(
                         if (canSwipe) {
-                            Modifier.pointerInput(orderedAgents, activeAgent) {
-                                detectHorizontalDragGestures(
-                                    onDragStart = {
-                                        isDragging = true
-                                        rawDragPx = 0f
-                                        crossedThreshold = false
-                                    },
-                                    onDragCancel = {
-                                        isDragging = false
-                                        rawDragPx = 0f
-                                        crossedThreshold = false
-                                        latestDragCallback(0f)
-                                    },
-                                    onDragEnd = {
-                                        val finalDrag = rawDragPx
-                                        val idx = orderedAgents.indexOf(activeAgent).coerceAtLeast(0)
-                                        if (finalDrag <= -switchThresholdPx) {
-                                            lastSwipeDir = 1
-                                            val next = orderedAgents[(idx + 1) % orderedAgents.size]
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            latestPickAgent(next)
-                                        } else if (finalDrag >= switchThresholdPx) {
-                                            lastSwipeDir = -1
-                                            val prev = orderedAgents[(idx - 1 + orderedAgents.size) % orderedAgents.size]
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            latestPickAgent(prev)
+                            Modifier.pointerInput(canSwipe) {
+                                try {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = {
+                                            isDragging = true
+                                            rawDragPx = 0f
+                                            crossedThreshold = false
+                                        },
+                                        onDragCancel = {
+                                            isDragging = false
+                                            rawDragPx = 0f
+                                            crossedThreshold = false
+                                            latestDragCallback(0f)
+                                        },
+                                        onDragEnd = {
+                                            val finalDrag = rawDragPx
+                                            val agents = latestOrderedAgents
+                                            if (agents.size > 1) {
+                                                val idx = agents.indexOf(latestActiveAgent).coerceAtLeast(0)
+                                                if (finalDrag <= -switchThresholdPx) {
+                                                    lastSwipeDir = 1
+                                                    val next = agents[(idx + 1) % agents.size]
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    latestPickAgent(next)
+                                                } else if (finalDrag >= switchThresholdPx) {
+                                                    lastSwipeDir = -1
+                                                    val prev = agents[(idx - 1 + agents.size) % agents.size]
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    latestPickAgent(prev)
+                                                }
+                                            }
+                                            isDragging = false
+                                            rawDragPx = 0f
+                                            crossedThreshold = false
+                                            latestDragCallback(0f)
+                                        },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            val nextOffset = (rawDragPx + dragAmount * 0.68f)
+                                                .coerceIn(-maxDragPx, maxDragPx)
+                                            rawDragPx = nextOffset
+                                            latestDragCallback(nextOffset)
+                                            val nowCrossed = abs(nextOffset) >= switchThresholdPx
+                                            if (nowCrossed && !crossedThreshold) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                            crossedThreshold = nowCrossed
                                         }
-                                        isDragging = false
-                                        rawDragPx = 0f
-                                        crossedThreshold = false
-                                        latestDragCallback(0f)
-                                    },
-                                    onHorizontalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        val nextOffset = (rawDragPx + dragAmount * 0.68f)
-                                            .coerceIn(-maxDragPx, maxDragPx)
-                                        rawDragPx = nextOffset
-                                        latestDragCallback(nextOffset)
-                                        val nowCrossed = abs(nextOffset) >= switchThresholdPx
-                                        if (nowCrossed && !crossedThreshold) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
-                                        crossedThreshold = nowCrossed
-                                    }
-                                )
+                                    )
+                                } finally {
+                                    isDragging = false
+                                    rawDragPx = 0f
+                                    crossedThreshold = false
+                                    latestDragCallback(0f)
+                                }
                             }
                         } else {
                             Modifier

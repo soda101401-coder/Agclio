@@ -5,8 +5,6 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.Conversation
-import ai.antigem.navigation.appPredictiveBackForeground
-import ai.antigem.navigation.rememberAppPredictiveBackProgress
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.designsystem.DsCircleIconButton
@@ -34,6 +32,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -45,7 +44,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DrawerDefaults
 import androidx.compose.material3.DrawerState
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -57,7 +55,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +66,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 
 /** Group key of the pinned chats when grouping by workspace (can't clash with a folder name). */
 internal const val PINNED_GROUP = "\u0000pinned"
@@ -226,13 +222,19 @@ fun ChatHistoryDrawer(
     val searchFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val dismissKeyboard: () -> Unit = {
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
+    }
     LaunchedEffect(isOpen) {
         if (!isOpen) {
-            if (searchFocused) {
-                focusManager.clearFocus(force = true)
-                keyboard?.hide()
-            }
+            dismissKeyboard()
             searchActive = false
+            if (searchQuery.isNotEmpty()) {
+                searchQuery = ""
+                onSearchQueryChange("")
+            }
+            advancedQuery = null
         }
     }
     var instanceToTerminate by remember {
@@ -406,6 +408,7 @@ fun ChatHistoryDrawer(
                 }
             } else null,
             onSelectConversation = {
+                dismissKeyboard()
                 onSelectConversation(conv.id)
             },
             onForkConversation = onForkConversation,
@@ -424,10 +427,9 @@ fun ChatHistoryDrawer(
     }
 
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
 
     LaunchedEffect(isOpen, searchQuery, agentFilter, teamsOnly, showArchived, groupByWorkspace) {
-        if (isOpen && listState.firstVisibleItemIndex > 0) listState.scrollToItem(1)
+        if (isOpen && listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
     }
     LaunchedEffect(workspaceHistory) {
         if (workspaceHistory != null) {
@@ -476,20 +478,12 @@ fun ChatHistoryDrawer(
     BackHandler(enabled = isOpen && !searchActive && !teamsOnly && workspaceHistory != null) {
         workspaceHistory = null
     }
-    val drawerBackProgress = rememberAppPredictiveBackProgress(
-        enabled = isOpen && !searchActive && !teamsOnly && workspaceHistory == null,
-        holdOffscreenAfterCommit = true
-    ) { previewed ->
-        scope.launch {
-            if (previewed) drawerState.snapTo(DrawerValue.Closed) else drawerState.close()
-        }
-    }
-
     val colors = MaterialTheme.colorScheme
     val canvas = dsGroupedCanvasColor()
     val card = dsGroupedCardColor()
     ModalDrawerSheet(
-        modifier = modifier.fillMaxWidth().appPredictiveBackForeground(drawerBackProgress),
+        drawerState = drawerState,
+        modifier = modifier.fillMaxWidth(),
         drawerShape = RectangleShape,
         drawerContainerColor = canvas,
         drawerContentColor = colors.onBackground,
@@ -517,6 +511,7 @@ fun ChatHistoryDrawer(
                     val state = when {
                         isEngineConnecting -> "engine_warming"
                         showSkeleton -> "loading"
+                        !errorMessage.isNullOrBlank() && filtered.isEmpty() -> "error"
                         filtered.isEmpty() -> "empty"
                         else -> "content"
                     }
@@ -554,24 +549,43 @@ fun ChatHistoryDrawer(
                                     searchActive = false
                                 },
                                 onOpenSearch = { if (isOpen) searchActive = true },
-                                onAccounts = onAccounts,
-                                onClose = onClose,
+                                onAccounts = {
+                                    dismissKeyboard()
+                                    onAccounts()
+                                },
+                                onClose = {
+                                    dismissKeyboard()
+                                    onClose()
+                                },
                                 onProjects = {
-                                    focusManager.clearFocus(force = true)
-                                    keyboard?.hide()
+                                    dismissKeyboard()
                                     searchActive = false
                                     onProjects()
                                 },
                                 onToggleTeams = {
+                                    dismissKeyboard()
                                     agentFilter = null
                                     teamsOnly = !teamsOnly
                                     selectedTeamId = null
                                     if (teamsOnly) onRefreshTeams()
                                     if (showArchived) onToggleShowArchived(false)
                                 },
-                                onTerminal = onTerminal,
-                                onFiles = onFiles,
-                                onOpenUnifiedHistory = onOpenUnifiedHistory,
+                                onTerminal = {
+                                    dismissKeyboard()
+                                    onTerminal()
+                                },
+                                onFiles = onFiles?.let { openFiles ->
+                                    {
+                                        dismissKeyboard()
+                                        openFiles()
+                                    }
+                                },
+                                onOpenUnifiedHistory = onOpenUnifiedHistory?.let { openUnified ->
+                                    {
+                                        dismissKeyboard()
+                                        openUnified()
+                                    }
+                                },
                                 onRequestKeyboardShow = { keyboard?.show() }
                             )
                         }
@@ -620,9 +634,18 @@ fun ChatHistoryDrawer(
                                 selectedTeam = selectedTeam,
                                 searchQuery = searchQuery,
                                 colors = colors,
-                                onOpenPaseoSettings = onOpenPaseoSettings,
-                                onNewTeamChat = onNewTeamChat,
-                                onSelectConversation = onSelectConversation,
+                                onOpenPaseoSettings = {
+                                    dismissKeyboard()
+                                    onOpenPaseoSettings()
+                                },
+                                onNewTeamChat = {
+                                    dismissKeyboard()
+                                    onNewTeamChat()
+                                },
+                                onSelectConversation = { id ->
+                                    dismissKeyboard()
+                                    onSelectConversation(id)
+                                },
                                 onSelectTeam = { selectedTeamId = it }
                             )
                         } else if (state != "content") {
@@ -630,7 +653,9 @@ fun ChatHistoryDrawer(
                                 ChatHistoryDrawerStatusView(
                                     state = state,
                                     searchQuery = searchQuery,
-                                    showArchived = showArchived
+                                    showArchived = showArchived,
+                                    errorMessage = errorMessage,
+                                    onRetry = onRetry
                                 )
                             }
                         } else {
@@ -721,12 +746,18 @@ fun ChatHistoryDrawer(
                         containerColor = card,
                         separatedSurface = true,
                         contentColor = colors.onSurface,
-                        onClick = onOpenSettings,
+                        onClick = {
+                            dismissKeyboard()
+                            onOpenSettings()
+                        },
                         modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 10.dp)
                     )
                     val newChatInteraction = remember { MutableInteractionSource() }
                     Surface(
-                        onClick = onNewChat,
+                        onClick = {
+                            dismissKeyboard()
+                            onNewChat()
+                        },
                         interactionSource = newChatInteraction,
                         shape = CircleShape,
                         color = dsHighContrastFill(),
@@ -734,7 +765,7 @@ fun ChatHistoryDrawer(
                         modifier = Modifier.align(Alignment.BottomEnd)
                             .padding(end = 16.dp, bottom = 10.dp)
                             .pressScaleFeedback(newChatInteraction)
-                            .height(AgclioDesign.sizes.topBarCircleButton)
+                            .heightIn(min = AgclioDesign.sizes.topBarCircleButton)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 18.dp),
@@ -759,7 +790,10 @@ fun ChatHistoryDrawer(
                             conversations = scopedConversations,
                             currentConversationId = currentConversationId,
                             initialQuery = query,
-                            onSelectConversation = onSelectConversation,
+                            onSelectConversation = { id ->
+                                dismissKeyboard()
+                                onSelectConversation(id)
+                            },
                             onDismiss = { advancedQuery = null }
                         )
                     }

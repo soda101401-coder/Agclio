@@ -380,6 +380,12 @@ private fun DshJobsDialog(
     var killingId by remember { mutableStateOf<String?>(null) }
     var confirmKillJob by remember { mutableStateOf<DshBackgroundJob?>(null) }
 
+    LaunchedEffect(jobs) {
+        if (selectedJobId == null || jobs.none { it.id == selectedJobId }) {
+            selectedJobId = jobs.firstOrNull { it.isLive }?.id ?: jobs.firstOrNull()?.id
+        }
+    }
+
     val selectedJob = jobs.firstOrNull { it.id == selectedJobId }
 
     LaunchedEffect(selectedJobId) {

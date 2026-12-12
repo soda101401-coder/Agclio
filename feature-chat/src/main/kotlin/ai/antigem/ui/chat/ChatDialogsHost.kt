@@ -453,38 +453,36 @@ internal fun BoxScope.ChatUtilityDialogsHost(
                 ) { onDismissArtifactsDrawer() }
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = AgclioDesign.spacing.screenHorizontal, vertical = AgclioDesign.spacing.xxl),
             contentAlignment = Alignment.Center
         ) {
-            AnimatedVisibility(
-                visible = showArtifactsDrawer,
-                enter = AppMotion.Transitions.modalEnter(LocalReducedMotion.current),
-                exit = AppMotion.Transitions.modalExit(LocalReducedMotion.current),
+            Surface(
                 modifier = Modifier
+                    .animateEnterExit(
+                        enter = AppMotion.Transitions.modalEnter(LocalReducedMotion.current),
+                        exit = AppMotion.Transitions.modalExit(LocalReducedMotion.current)
+                    )
                     .fillMaxWidth()
                     .widthIn(max = 460.dp)
                     .heightIn(max = 580.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
-                    ) { /* Absorb clicks */ }
+                    ) { /* Absorb clicks */ },
+                shape = RoundedCornerShape(AgclioDesign.radii.sheet),
+                color = ai.antigem.ui.designsystem.dsGroupedCanvasColor(),
+                border = BorderStroke(
+                    AgclioDesign.borders.hairline,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                ),
+                shadowElevation = AgclioDesign.elevation.modal,
+                tonalElevation = AgclioDesign.elevation.flat
             ) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(AgclioDesign.radii.sheet),
-                    color = ai.antigem.ui.designsystem.dsGroupedCanvasColor(),
-                    border = BorderStroke(
-                        AgclioDesign.borders.hairline,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                    ),
-                    shadowElevation = AgclioDesign.elevation.modal,
-                    tonalElevation = AgclioDesign.elevation.flat
-                ) {
-                    ArtifactsDrawerContent(
-                        artifacts = artifacts,
-                        onClose = { onDismissArtifactsDrawer() }
-                    )
-                }
+                ArtifactsDrawerContent(
+                    artifacts = artifacts,
+                    onClose = { onDismissArtifactsDrawer() }
+                )
             }
         }
     }

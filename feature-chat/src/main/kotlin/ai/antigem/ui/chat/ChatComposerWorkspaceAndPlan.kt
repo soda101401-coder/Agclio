@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -362,8 +363,11 @@ private fun ExecutionPlanCapsule(
             Box(
                 modifier = Modifier
                     .size(7.dp)
+                    .graphicsLayer {
+                        alpha = pulseAlpha?.value ?: 1f
+                    }
                     .background(
-                        dotColor.copy(alpha = pulseAlpha?.value ?: dotColor.alpha),
+                        dotColor,
                         androidx.compose.foundation.shape.CircleShape
                     )
             )

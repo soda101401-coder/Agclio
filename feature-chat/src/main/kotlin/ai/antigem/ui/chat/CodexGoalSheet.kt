@@ -61,7 +61,8 @@ private fun formatTokensCompact(count: Long): String = when {
 internal fun CodexGoalCardContent(
     backend: CodexChatBackend,
     conversationId: String,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onRequestClear: () -> Unit = {}
 ) {
     val snapshot by backend.goal.collectAsState()
     val busy by backend.goalBusy.collectAsState()
@@ -72,7 +73,6 @@ internal fun CodexGoalCardContent(
     var objective by remember(conversationId, goal?.objective) { mutableStateOf(goal?.objective.orEmpty()) }
     var budget by remember(conversationId, goal?.tokenBudget) { mutableStateOf(goal?.tokenBudget?.toString().orEmpty()) }
     var editing by remember(conversationId, goal == null) { mutableStateOf(goal == null) }
-    var confirmClear by remember(conversationId) { mutableStateOf(false) }
 
     val parsedBudget = budget.trim().toLongOrNull()
     val validBudget = budget.isBlank() || (parsedBudget != null && parsedBudget > 0)
@@ -105,7 +105,7 @@ internal fun CodexGoalCardContent(
                         text = "取消",
                         kind = DsButtonKind.TEXT,
                         size = ai.antigem.ui.designsystem.DsButtonSize.COMPACT,
-                        onClick = { editing = false; confirmClear = false }
+                        onClick = { editing = false }
                     )
                 }
             }
@@ -214,11 +214,9 @@ internal fun CodexGoalCardContent(
                 secondaryEnabled = loaded && !busy,
                 primaryEnabled = loaded && !busy,
                 onSecondary = {
-                    confirmClear = false
                     editing = true
                 },
                 onPrimary = {
-                    confirmClear = false
                     backend.goalAction(if (goal.status == "active") "pause" else "resume")
                 }
             )
@@ -229,7 +227,6 @@ internal fun CodexGoalCardContent(
                 enabled = loaded && !busy,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
-                    confirmClear = false
                     editing = true
                 }
             )
@@ -239,29 +236,35 @@ internal fun CodexGoalCardContent(
             detail = "需确认",
             icon = DsRoundedIcons.Delete,
             enabled = loaded && !busy,
-            onClick = { confirmClear = true }
+            onClick = onRequestClear
         )
-        if (confirmClear) {
-            DsConfirmDialog(
-                title = "清除当前目标？",
-                message = "清除后将不再持续对齐此目标。",
-                confirmLabel = "清除",
-                dismissLabel = "取消",
-                destructive = true,
-                onDismiss = { confirmClear = false },
-                onConfirm = {
-                    confirmClear = false
-                    backend.goalAction("clear")
-                }
-            )
-        }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CodexGoalSheet(backend: CodexChatBackend, conversationId: String, onDismiss: () -> Unit) {
+    var confirmClear by remember(conversationId) { mutableStateOf(false) }
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
-        CodexGoalCardContent(backend = backend, conversationId = conversationId, onDismiss = onDismiss)
+        CodexGoalCardContent(
+            backend = backend,
+            conversationId = conversationId,
+            onDismiss = onDismiss,
+            onRequestClear = { confirmClear = true }
+        )
+    }
+    if (confirmClear) {
+        DsConfirmDialog(
+            title = "清除当前目标？",
+            message = "清除后将不再持续对齐此目标。",
+            confirmLabel = "清除",
+            dismissLabel = "取消",
+            destructive = true,
+            onDismiss = { confirmClear = false },
+            onConfirm = {
+                confirmClear = false
+                backend.goalAction("clear")
+            }
+        )
     }
 }

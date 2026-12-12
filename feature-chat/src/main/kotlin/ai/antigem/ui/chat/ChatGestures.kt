@@ -560,34 +560,44 @@ internal fun SwipeQuoteContent(text: String, onQuote: (String) -> Unit, content:
     val label = stringResource(R.string.agclio_gesture_quote)
     var drag by remember { mutableFloatStateOf(0f) }
     var held by remember { mutableStateOf(false) }
-    val offset by animateFloatAsState(drag,
+    val offsetState = animateFloatAsState(drag,
         animationSpec = AppMotion.Springs.snappy(held || reduced), label = "quote_return")
+    val showReplyIcon by remember { derivedStateOf { offsetState.value > 1f } }
     Box(Modifier.fillMaxWidth().semantics {
         customActions = listOf(CustomAccessibilityAction(label) { latestQuote(latestText); true })
     }) {
-        if (offset > 1f) {
+        if (showReplyIcon) {
             Icon(DsRoundedIcons.Reply, contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterStart).size(20.dp))
         }
-        Box(Modifier.fillMaxWidth().graphicsLayer { translationX = offset }
+        Box(Modifier.fillMaxWidth().graphicsLayer { translationX = offsetState.value }
             .pointerInput(Unit) {
                 val threshold = 64.dp.toPx()
                 val cap = 84.dp.toPx()
+                val leftEdgeExclusion = 32.dp.toPx()
+                var ignoreEdgeDrag = false
                 detectHorizontalDragGestures(
-                    onDragStart = { held = true; drag = 0f },
+                    onDragStart = { startOffset ->
+                        ignoreEdgeDrag = startOffset.x < leftEdgeExclusion
+                        held = !ignoreEdgeDrag
+                        drag = 0f
+                    },
                     onHorizontalDrag = { change, amount ->
-                        change.consume()
-                        val before = drag
-                        drag = (drag + amount).coerceIn(0f, cap)
-                        if (before < threshold && drag >= threshold)
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (ignoreEdgeDrag) return@detectHorizontalDragGestures
+                        if (amount > 0f || drag > 0f) {
+                            change.consume()
+                            val before = drag
+                            drag = (drag + amount).coerceIn(0f, cap)
+                            if (before < threshold && drag >= threshold)
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
                     },
                     onDragEnd = {
-                        if (drag >= threshold) latestQuote(latestText)
-                        held = false; drag = 0f
+                        if (!ignoreEdgeDrag && drag >= threshold) latestQuote(latestText)
+                        held = false; drag = 0f; ignoreEdgeDrag = false
                     },
-                    onDragCancel = { held = false; drag = 0f }
+                    onDragCancel = { held = false; drag = 0f; ignoreEdgeDrag = false }
                 )
             }) { content() }
     }

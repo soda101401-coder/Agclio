@@ -90,7 +90,6 @@ internal fun DshTrajectoryDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.78f)
                 .padding(horizontal = AgclioDesign.spacing.lg)
                 .padding(bottom = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
@@ -123,7 +122,7 @@ internal fun DshTrajectoryDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .padding(vertical = AgclioDesign.spacing.xl),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -136,7 +135,7 @@ internal fun DshTrajectoryDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
+                        .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
                 ) {
