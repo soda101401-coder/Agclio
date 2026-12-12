@@ -10,6 +10,10 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -272,7 +276,12 @@ internal fun EntryTile(
             .clip(tileShape)
             .background(if (selected) dsSoftSelectedFill() else dsGroupedCardColor())
             .border(tileBorderWidth, tileBorderColor, tileShape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                role = if (selecting) Role.Checkbox else null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .then(if (selecting) Modifier.semantics { toggleableState = ToggleableState(selected) } else Modifier)
             .alpha(if (dimmed || cut) 0.45f else if (entry.hidden) 0.5f else 1f)
     ) {
         Box(Modifier.fillMaxWidth()) {
