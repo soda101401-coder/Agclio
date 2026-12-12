@@ -190,7 +190,6 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         }
         SystemSection.PACKAGES -> {
             val apt = LinuxSystemManagement.family(distro) == LinuxSystemManagement.PackageFamily.APT
-            Hint(stringResource(R.string.linux_system_package_boundary))
             if (apt) DsTextField(value = term, onValueChange = { term = it.take(128) },
                 label = stringResource(R.string.linux_system_package_name), singleLine = true,
                     placeholder = "例如 git curl htop")
@@ -240,7 +239,6 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             }
         }
         SystemSection.PROCESSES -> {
-            Hint(stringResource(R.string.linux_system_observation_boundary))
             action(stringResource(R.string.linux_system_guest_ps)) { perform { ports = null; currentQuery = null; result = LinuxSystemManagement.processes(context, distro, policy) } }
             action(stringResource(R.string.linux_system_ports)) { perform { result = null; currentQuery = null; ports = LinuxSystemManagement.ports(context, distro, policy) } }
             ports?.let { report ->
@@ -300,7 +298,6 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             }
         }
         SystemSection.PATHS -> {
-            Hint(stringResource(R.string.linux_system_paths_boundary))
             val paths = LinuxSystemManagement.systemPaths(distro)
             if (paths.isNotEmpty()) DsSettingsGroup(paths.size, containerColor = cardBg) { index ->
                 val path = paths[index]
@@ -349,6 +346,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                     }
                 }
             }
+            SettingsSectionFooter(stringResource(R.string.linux_system_paths_boundary))
         }
     }
     if (busy) {
@@ -371,6 +369,11 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 icon = if (destructive) DsRoundedIcons.Delete else DsRoundedIcons.Settings,
                 destructive = destructive, enabled = item.second, onClick = item.third)
         }
+    }
+    when (section) {
+        SystemSection.PACKAGES -> SettingsSectionFooter(stringResource(R.string.linux_system_package_boundary))
+        SystemSection.PROCESSES -> SettingsSectionFooter(stringResource(R.string.linux_system_observation_boundary))
+        else -> Unit
     }
     result?.let { observed ->
         Text("exit=" + observed.exitCode, style = AgclioDesign.typography.rowSubtitle)

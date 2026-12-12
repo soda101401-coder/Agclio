@@ -57,7 +57,6 @@ internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
             }
         }
     ) {
-        DsHintBanner(text = "读取当前 Hub 返回的模板。只读浏览，不会自动安装、运行命令或写入配置。")
         DsTextField(value = query, onValueChange = { query = it }, label = "搜索模板", singleLine = true, placeholder = "输入关键词搜索模板")
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (error) DsHintBanner(text = "无法读取原生模板；当前版本或连接可能不支持。", tone = DsStatusTone.WARNING)
@@ -105,6 +104,7 @@ internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
                     if (result.omitted > 0) DsHintBanner(text = "另有 "+result.omitted+" 项超限或身份不明确。", tone = DsStatusTone.WARNING)
                 }
             }
+        SettingsSectionFooter("读取当前 Hub 返回的模板。只读浏览，不会自动安装、运行命令或写入配置。")
     }
 }
 

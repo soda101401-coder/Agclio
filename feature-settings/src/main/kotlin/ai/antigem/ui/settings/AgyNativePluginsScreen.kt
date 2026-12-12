@@ -324,17 +324,20 @@ internal fun AgyNativePluginsScreen() {
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
             ) {
-            DsHintBanner(text = "使用 AGY 官方插件管理。插件中的自定义 Agent 可能增加额度消耗；建议优先使用内置 Agent、Rules 和 Skills。")
-            DsSettingsGroup(1) {
-                DsSettingsRow(
-                    title = "安装原生反馈插件",
-                    subtitle = "仅观察本应用启动的 AGY 会话 · 不添加 Agent 或 MCP",
-                    icon = DsRoundedIcons.Add,
-                    enabled = !busy && snapshot != null &&
-                        runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.TERMUX &&
-                        snapshot?.plugins?.none { it.name == ai.antigem.data.local.AgyNativeFeedbackLease.PLUGIN_NAME } == true,
-                    onClick = { installFeedback = true }
-                )
+            SettingsSection(
+                footer = "使用 AGY 官方插件管理。插件中的自定义 Agent 可能增加额度消耗；建议优先使用内置 Agent、Rules 和 Skills。"
+            ) {
+                DsSettingsGroup(1) {
+                    DsSettingsRow(
+                        title = "安装原生反馈插件",
+                        subtitle = "仅观察本应用启动的 AGY 会话 · 不添加 Agent 或 MCP",
+                        icon = DsRoundedIcons.Add,
+                        enabled = !busy && snapshot != null &&
+                            runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.TERMUX &&
+                            snapshot?.plugins?.none { it.name == ai.antigem.data.local.AgyNativeFeedbackLease.PLUGIN_NAME } == true,
+                        onClick = { installFeedback = true }
+                    )
+                }
             }
             snapshot?.plugins?.let { plugins ->
                 if (!busy && plugins.isEmpty()) DsEmptyState(
@@ -393,7 +396,7 @@ internal fun AgyNativePluginsScreen() {
                     )
                 }
             }
-            DsHintBanner(text = "本页管理 CLI 已安装插件。独立 Skills、Rules、Hooks 在扩展管理另一页编辑；实际加载和任务面板仍由 AGY CLI 确认。")
+            SettingsSectionFooter("本页管理 CLI 已安装插件。独立 Skills、Rules、Hooks 在扩展管理另一页编辑；实际加载和任务面板仍由 AGY CLI 确认。")
             }
         }
     }

@@ -8,7 +8,6 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
@@ -85,15 +84,17 @@ fun NativeInstructionsSection(agent: AgentKind, workspace: String?) {
     val global = visible.filter { it.scope == NativeInstructions.Scope.GLOBAL }
     val projectSources = visible.filter { it.scope == NativeInstructions.Scope.PROJECT }
     if (global.isNotEmpty()) {
-        DsSectionHeader(title = "全局指令", subtitle = "由该引擎直接读取，其他引擎读不到")
-        DsSettingsGroup(global.size) { index ->
-            SourceRow(global[index], states) { editing = it }
+        SettingsSection(title = "全局指令", footer = "由该引擎直接读取，其他引擎读不到") {
+            DsSettingsGroup(global.size) { index ->
+                SourceRow(global[index], states) { editing = it }
+            }
         }
     }
     if (projectSources.isNotEmpty()) {
-        DsSectionHeader(title = "项目指令", subtitle = project ?: "当前没有打开的工作区")
-        DsSettingsGroup(projectSources.size) { index ->
-            SourceRow(projectSources[index], states) { editing = it }
+        SettingsSection(title = "项目指令", footer = project ?: "当前没有打开的工作区") {
+            DsSettingsGroup(projectSources.size) { index ->
+                SourceRow(projectSources[index], states) { editing = it }
+            }
         }
     }
 

@@ -154,12 +154,6 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
     }
 
     SettingsPageBody(verticalSpacing = 0.dp) {
-        DsHintBanner(
-            text = "旧版对话历史自动同步已停用，以下仅展示已保留的历史记录，可供查看、编辑或后续迁移。",
-            tone = DsStatusTone.NEUTRAL
-        )
-
-        Spacer(Modifier.height(14.dp))
         DsJoinedActionPair(
             first = DsAction(
                 label = stringResource(R.string.agclio_history_archive_import),
@@ -197,6 +191,10 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
                 }
             ),
             modifier = Modifier.fillMaxWidth()
+        )
+        SettingsSectionFooter(
+            text = "旧版对话历史自动同步已停用，以下仅展示已保留的历史记录，可供查看、编辑或后续迁移。",
+            modifier = Modifier.padding(top = AgclioDesign.spacing.xs)
         )
         if (archiveBusy) DsLoadingRow(stringResource(R.string.bridge_ui_checking))
         archiveError?.let { HistoryErrorText(it) }

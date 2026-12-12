@@ -123,7 +123,6 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
         onBack = { if (!busy) { if (dirty) discard = true else onDismiss() } },
         canSave = !busy && canEdit && dirty && (selected?.flag != true || draft in listOf("true", "false")),
         onSave = { write(draft) }) {
-        DsHintBanner(text = "直接读写 Codex 用户配置。仅影响 CLI 实际支持的配置；项目、管理策略及已建立会话可能保留其他值。模型默认提示词正文和服务端系统指令并非此配置接口返回的内容。")
         snapshot?.let { state ->
             DsSectionHeader("Codex 配置", subtitle = state.configFile)
             DsSettingsGroup(state.fields.size) { index ->
@@ -143,6 +142,7 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                     subtitle = value, showChevron = true, enabled = !busy && !dirty,
                     onClick = { select(field) })
             }
+            SettingsSectionFooter("直接读写 Codex 用户配置。仅影响 CLI 实际支持的配置；项目、管理策略及已建立会话可能保留其他值。模型默认提示词正文和服务端系统指令并非此配置接口返回的内容。")
         }
         selected?.let { field ->
             SettingsContentCard {
@@ -161,7 +161,6 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                         onSelect = { if (!busy) draft = it }
                     ) else Text("此版本未声明原生状态，暂不提供开关。", style = AgclioDesign.typography.rowSubtitle)
                 } else {
-                    if (field.key.endsWith("_file")) DsHintBanner(text = "填写当前 CLI 环境中的原生文件路径。基础提示词覆盖可能改变模型行为；默认建议保留原生指令。")
                     DsTextField(value = draft, onValueChange = { draft = it }, enabled = !busy,
                         placeholder = "未设置", singleLine = field.key.endsWith("_file"),
                         minLines = if (field.key.endsWith("_file")) 1 else 5,
@@ -181,18 +180,23 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+            if (!field.flag && field.key.endsWith("_file")) {
+                SettingsSectionFooter("填写当前 CLI 环境中的原生文件路径。基础提示词覆盖可能改变模型行为；默认建议保留原生指令。")
+            }
         }
-        ai.antigem.ui.settings.SettingsSection(title = "内置指令（只读）") {
+        ai.antigem.ui.settings.SettingsSection(
+            title = "内置指令（只读）",
+            footer = if (builtIn != null) {
+                "Codex 的基础指令编译在 CLI 二进制里，配置层读不到；上方直接渲染模型实际收到的提示词。保存编辑后会写入 ~/.codex/agclio-model-instructions.md，并以 model_instructions_file 替换官方基础提示词；技能、多 Agent 等其余段落不受影响。"
+            } else {
+                "Codex 的基础指令编译在 CLI 二进制里，配置层读不到；点击读取直接渲染模型实际收到的提示词。修改内置内容不在支持范围内，如需覆盖请用上方 developer_instructions。"
+            }
+        ) {
             DsGroupedCard {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        "Codex 的基础指令编译在 CLI 二进制里，配置层读不到；下面直接渲染模型实际收到的提示词。修改内置内容不在支持范围内，如需覆盖请用上方 developer_instructions。",
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     DsButton(
                         text = if (builtIn == null) "读取内置指令" else "重新读取",
                         kind = DsButtonKind.SECONDARY,
@@ -205,11 +209,6 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                     builtInError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
                     if (builtIn != null) {
                         DsHairlineDivider()
-                        Text(
-                            "编辑内置指令：保存后会写入 ~/.codex/agclio-model-instructions.md，并以 model_instructions_file 替换官方基础提示词；技能、多 Agent 等其余段落不受影响。",
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                         val current = instructionDraft
                             ?: builtIn!!.firstOrNull()?.text.orEmpty()
                         DsTextField(

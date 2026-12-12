@@ -87,14 +87,10 @@ internal fun NativeMemoryReviewContent(state: NativeMemoryReviewState) {
                         ).joinToString(" · ")
                     )
                 }
-                if (state.copies.size > 20) {
-                    ai.antigem.ui.designsystem.DsHairlineDivider()
-                    DsHintBanner(
-                        text = "其余 ${state.copies.size - 20} 条请在公共记忆中查看。",
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
-                }
             }
         }
+    }
+    if (expanded && state.copies.size > 20) {
+        SettingsSectionFooter("其余 ${state.copies.size - 20} 条请在公共记忆中查看。")
     }
 }

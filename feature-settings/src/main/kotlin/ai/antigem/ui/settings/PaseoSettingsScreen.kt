@@ -313,19 +313,18 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             DsHintBanner(text = it, tone = DsStatusTone.DANGER)
         }
 
-        DsSectionHeader(stringResource(R.string.agclio_paseo_startup_policy))
-        SettingsContentCard {
-            SettingsSegments(
-                listOf(PaseoStartupPolicy.DISCOVERY_ONLY to stringResource(R.string.agclio_paseo_on_demand), PaseoStartupPolicy.MANAGED to stringResource(R.string.agclio_paseo_managed)),
-                saved.startupPolicy, backend::setStartupPolicy
-            )
-            Text(
-                if (saved.startupPolicy == PaseoStartupPolicy.MANAGED)
-                    stringResource(R.string.agclio_paseo_startup_managed)
-                else stringResource(R.string.agclio_paseo_startup_demand),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        SettingsSection(
+            title = stringResource(R.string.agclio_paseo_startup_policy),
+            footer = if (saved.startupPolicy == PaseoStartupPolicy.MANAGED)
+                stringResource(R.string.agclio_paseo_startup_managed)
+            else stringResource(R.string.agclio_paseo_startup_demand)
+        ) {
+            SettingsContentCard {
+                SettingsSegments(
+                    listOf(PaseoStartupPolicy.DISCOVERY_ONLY to stringResource(R.string.agclio_paseo_on_demand), PaseoStartupPolicy.MANAGED to stringResource(R.string.agclio_paseo_managed)),
+                    saved.startupPolicy, backend::setStartupPolicy
+                )
+            }
         }
         val paseoContext = androidx.compose.ui.platform.LocalContext.current
         val paseoSandboxEnabled by remember(paseoContext) {

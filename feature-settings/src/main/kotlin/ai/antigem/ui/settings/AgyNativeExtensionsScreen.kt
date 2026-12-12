@@ -90,9 +90,8 @@ private fun AgyNativeCustomizationsScreen() {
                     selected = workspaceScope, onSelect = { if (!it || projectPath != null) workspaceScope = it },
                     equalWidth = true, modifier = Modifier.fillMaxWidth()
                 )
-                if (workspace != null) Text(workspace, style = MaterialTheme.typography.bodySmall)
-                else if (projectPath == null) DsHintBanner(text = "未选择工作区")
-                DsHintBanner(text = "仅展示官方标准目录内的直接文件。内置组件、插件、父目录和额外发现清单的实际加载结果由 AGY 决定。可在原生终端使用 /skills 和 /hooks 核查。")
+                if (workspace != null) SettingsSectionFooter(workspace)
+                else if (projectPath == null) SettingsSectionFooter("未选择工作区")
                 if (busy) DsLoadingRow(label = "正在读取原生目录…")
                 for (kind in namedKinds) {
                     DsSectionHeader(kind.title)
@@ -108,11 +107,15 @@ private fun AgyNativeCustomizationsScreen() {
                         }
                     }
                 }
-                DsSectionHeader("原生配置文件")
-                DsSettingsGroup(fixedKinds.size) { index ->
-                    val kind = fixedKinds[index]
-                    DsSettingsRow(title = kind.title, showChevron = true,
-                        onClick = { selected = AgyNativeConfigTarget(kind, workspace = workspace) })
+                SettingsSection(
+                    title = "原生配置文件",
+                    footer = "仅展示官方标准目录内的直接文件。内置组件、插件、父目录和额外发现清单的实际加载结果由 AGY 决定。可在原生终端使用 /skills 和 /hooks 核查。"
+                ) {
+                    DsSettingsGroup(fixedKinds.size) { index ->
+                        val kind = fixedKinds[index]
+                        DsSettingsRow(title = kind.title, showChevron = true,
+                            onClick = { selected = AgyNativeConfigTarget(kind, workspace = workspace) })
+                    }
                 }
             }
         }
@@ -168,7 +171,6 @@ private fun AgyNativeAgentDefinitionsScreen() {
                 selected = workspaceScope, onSelect = { if (!it || projectPath != null) workspaceScope = it },
                 equalWidth = true, modifier = Modifier.fillMaxWidth()
             )
-            DsHintBanner(text = "由官方 agy agents 命令返回可用 Agent 定义。不调用模型，不启动自定义 Agent；运行中的子 Agent 由当前会话事件和原生 /agents 面板管理。")
             if (busy) DsLoadingRow(label = "正在读取 AGY CLI…")
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             output?.let { value ->
@@ -179,6 +181,7 @@ private fun AgyNativeAgentDefinitionsScreen() {
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
+            SettingsSectionFooter("由官方 agy agents 命令返回可用 Agent 定义。不调用模型，不启动自定义 Agent；运行中的子 Agent 由当前会话事件和原生 /agents 面板管理。")
         }
     }
 }

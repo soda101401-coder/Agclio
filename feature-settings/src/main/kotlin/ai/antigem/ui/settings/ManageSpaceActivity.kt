@@ -299,7 +299,7 @@ internal fun ManageSpaceScreen(
                 }
             }
             if (!hasScanned && !isCalculating) {
-                Hint("点击上方「开始扫描存储空间」后才会统计磁盘占用；清理单项后会自动更新数值，不再重复全盘扫描。")
+                SettingsSectionFooter("点击上方「开始扫描存储空间」后才会统计磁盘占用；清理单项后会自动更新数值，不再重复全盘扫描。")
             }
 
             val sizeText: (Long) -> String? = { bytes ->
@@ -431,7 +431,7 @@ internal fun ManageSpaceScreen(
                     )
                 }
             }
-            Hint("一键安全清理绝不会删除你的登录凭证、API 配置、项目代码、聊天历史或正在使用的模型工具。")
+            SettingsSectionFooter("一键安全清理绝不会删除你的登录凭证、API 配置、项目代码、聊天历史或正在使用的模型工具。")
 
             // ================================================================
             // Layer 3: Redundant Tools & Unused Environments
@@ -544,7 +544,7 @@ internal fun ManageSpaceScreen(
                     )
                 }
             }
-            Hint("历史记录清理仅针对各模型的会话与日志子目录，严格保留登录态、API 密钥、配置文件与共享记忆。")
+            SettingsSectionFooter("历史记录清理仅针对各模型的会话与日志子目录，严格保留登录态、API 密钥、配置文件与共享记忆。")
 
             // ================================================================
             // Danger Zone: Factory Reset
@@ -559,7 +559,7 @@ internal fun ManageSpaceScreen(
                     showResetConfirmation = true
                 }
             )
-            Hint(stringResource(R.string.manage_space_activity_performs_a_complete_wipe_of_all_app))
+            SettingsSectionFooter(stringResource(R.string.manage_space_activity_performs_a_complete_wipe_of_all_app))
         }
     }
 
