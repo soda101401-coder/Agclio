@@ -18,8 +18,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.ui.designsystem.DsModalDialog
-import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.local.NativeServiceInventory
@@ -29,6 +27,7 @@ import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.theme.*
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocalServerOutputDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -46,7 +45,7 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
     val sshState by RemoteServerManager.sshState.collectAsState()
     val connection = LocalServerManager.rustHostConnection()
     var inventory by remember(local, connection.generation) { mutableStateOf<NativeServiceInventory?>(null) }
-    var confirmStop by remember(local, connection.generation) { mutableStateOf(false) }
+    var confirmStop by remember(local, remote, connection.generation) { mutableStateOf(false) }
     LaunchedEffect(remote, local, bridgeUrl, hubUrl, hostStatus, connection.generation) {
         while (true) {
             if (remote) RemoteServerManager.refreshLog(context)
@@ -83,14 +82,17 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
         appendLine()
         appendLine("以上为实际服务状态，不是 Agent 终端日志。")
     }
-    DsModalDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.85f),
-            shape = RoundedCornerShape(AgclioDesign.radii.sheet),
-            color = dsGroupedCardColor(),
-            border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant)
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true,
+        containerColor = dsGroupedCardColor()
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.85f)
+                .padding(horizontal = AgclioDesign.spacing.md, vertical = AgclioDesign.spacing.sm)
         ) {
-            Column(Modifier.fillMaxSize().padding(AgclioDesign.spacing.md)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val tone = status.toDsStatusTone()
                     Column(Modifier.weight(1f)) {
@@ -109,8 +111,11 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                     if ((local || remote) && (status is LocalServerStatus.Running || status is LocalServerStatus.Starting)) {
                         DsIconButton(icon = DsRoundedIcons.Stop,
                             label = stringResource(R.string.local_server_output_dialog_stop_server),
-                            onClick = { if (remote && AuthPreferences.currentRemoteMode) LocalServerManager.stopServer()
-                                else if (local && !AuthPreferences.isRemoteEndpoint()) confirmStop = true },
+                            onClick = {
+                                if ((remote && AuthPreferences.currentRemoteMode) || (local && !AuthPreferences.isRemoteEndpoint())) {
+                                    confirmStop = true
+                                }
+                            },
                             modifier = Modifier.size(AgclioDesign.sizes.touchTarget), tint = AppColors.danger)
                     } else if (local || remote) {
                         DsIconButton(icon = DsRoundedIcons.Play,
@@ -172,18 +177,36 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                         DsHintBanner(text = "此处显示实际服务状态，不是 Agent 终端日志。")
                     }
                 }
-            }
         }
     }
-    if (confirmStop && local) DsConfirmDialog(title = "停止本地运行服务",
-        message = "停止 Rust 宿主及其受管服务可能中断正在运行的任务，请先结束任务。",
-        confirmLabel = "停止", dismissLabel = "取消", destructive = true,
-        confirmEnabled = status is LocalServerStatus.Running || status is LocalServerStatus.Starting,
-        onDismiss = { confirmStop = false }, onConfirm = {
-            confirmStop = false
-            if (!AuthPreferences.isRemoteEndpoint() && connection.generation == LocalServerManager.rustHostConnection().generation &&
-                (status is LocalServerStatus.Running || status is LocalServerStatus.Starting)) LocalServerManager.stopRustHost()
-        })
+    if (confirmStop && (local || remote)) {
+        DsConfirmDialog(
+            title = if (remote) "停止远程服务" else "停止本地运行服务",
+            message = if (remote) {
+                "停止远程服务可能中断正在运行的任务，请先结束任务。"
+            } else {
+                "停止 Rust 宿主及其受管服务可能中断正在运行的任务，请先结束任务。"
+            },
+            confirmLabel = "停止",
+            dismissLabel = "取消",
+            destructive = true,
+            confirmEnabled = status is LocalServerStatus.Running || status is LocalServerStatus.Starting,
+            onDismiss = { confirmStop = false },
+            onConfirm = {
+                confirmStop = false
+                if (remote && AuthPreferences.currentRemoteMode) {
+                    if (status is LocalServerStatus.Running || status is LocalServerStatus.Starting) {
+                        LocalServerManager.stopServer()
+                    }
+                } else if (local && !AuthPreferences.isRemoteEndpoint() &&
+                    connection.generation == LocalServerManager.rustHostConnection().generation &&
+                    (status is LocalServerStatus.Running || status is LocalServerStatus.Starting)
+                ) {
+                    LocalServerManager.stopRustHost()
+                }
+            }
+        )
+    }
 }
 
 private fun NativeServicePhase.displayLabel(): String = when (this) {

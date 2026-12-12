@@ -16,7 +16,6 @@ import android.net.Uri
 import android.util.Base64
 import android.util.Log
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -259,7 +258,7 @@ fun ChatAudioPlayer(
                         val reducedMotion = AgclioDesign.reducedMotion
                         AnimatedContent(
                             targetState = isPlaying,
-                            transitionSpec = { AppMotion.Transitions.selectionEnter(reducedMotion) togetherWith AppMotion.Transitions.selectionExit(reducedMotion) },
+                            transitionSpec = { AppMotion.Transitions.selectionSwap(reducedMotion) },
                             label = "playPauseIcon"
                         ) { playing ->
                             Icon(

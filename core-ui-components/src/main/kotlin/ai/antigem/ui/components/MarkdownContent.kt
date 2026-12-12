@@ -569,7 +569,7 @@ fun AgentErrorCard(
         if (canRecover) {
             DsButton(text = stringResource(R.string.markdown_content_reconnect_in_settings),
                 onClick = { ai.antigem.ui.opencode.OpenCodeUiEvents.requestProviders() },
-                kind = DsButtonKind.OUTLINE)
+                kind = DsButtonKind.SECONDARY)
         }
     }
 }

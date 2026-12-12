@@ -17,8 +17,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -45,7 +49,7 @@ internal fun AgentWorkingGlyph(
     val color = workingForeground(active, runPhase)
     val reducedMotion = AgclioDesign.reducedMotion
     val animate = active && !reducedMotion
-    val progress = AppMotion.repeatingPhase(animate, 1900, "agent_breath_dot")
+    val progress = AppMotion.repeatingPhase(animate, AppMotion.Durations.AGENT_BREATH_DOT_CYCLE, "agent_breath_dot")
     Canvas(modifier.size(AgclioDesign.sizes.agentExecutionIcon)) {
         val phase = progress?.value ?: 0f
         val baseRadius = size.minDimension * 0.22f
@@ -94,28 +98,33 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
         else -> snapshot.phase.defaultLabel()
     }
     val foreground = workingForeground(active, snapshot?.phase)
-    val shimmerPhase = AppMotion.repeatingPhase(isAnimating, 2100, "agent_label_shimmer")
-    val textStyle = if (isAnimating && shimmerPhase != null) {
-        val shift = (shimmerPhase.value * 2.4f - 0.7f) * 260f
-        TextStyle(
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    foreground.copy(alpha = 0.46f),
-                    foreground.copy(alpha = 0.98f),
-                    foreground.copy(alpha = 0.46f)
-                ),
-                start = Offset(shift - 120f, 0f),
-                end = Offset(shift + 120f, 0f)
-            )
-        )
+    val shimmerPhase = AppMotion.repeatingPhase(isAnimating, AppMotion.Durations.AGENT_LABEL_SHIMMER_CYCLE, "agent_label_shimmer")
+    val textStyle = TextStyle(
+        fontSize = 12.5.sp,
+        fontWeight = FontWeight.Medium,
+        color = foreground
+    )
+    val shimmerModifier = if (isAnimating && shimmerPhase != null) {
+        Modifier
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .drawWithContent {
+                drawContent()
+                val shift = (shimmerPhase.value * 2.4f - 0.7f) * 260f
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            foreground.copy(alpha = 0.46f),
+                            foreground.copy(alpha = 0.98f),
+                            foreground.copy(alpha = 0.46f)
+                        ),
+                        start = Offset(shift - 120f, 0f),
+                        end = Offset(shift + 120f, 0f)
+                    ),
+                    blendMode = BlendMode.SrcAtop
+                )
+            }
     } else {
-        TextStyle(
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = foreground
-        )
+        Modifier
     }
     Row(
         modifier = modifier
@@ -132,7 +141,7 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
             style = textStyle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f).then(shimmerModifier)
         )
     }
 }

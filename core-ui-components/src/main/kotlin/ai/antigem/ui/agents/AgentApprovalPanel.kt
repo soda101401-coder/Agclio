@@ -11,7 +11,6 @@ import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -131,7 +130,7 @@ fun AgentApprovalPanel(
     AnimatedContent(
         targetState = item,
         contentKey = { it.key },
-        transitionSpec = { AppMotion.Transitions.selectionEnter(reducedMotion) togetherWith AppMotion.Transitions.selectionExit(reducedMotion) },
+        transitionSpec = { AppMotion.Transitions.selectionSwap(reducedMotion) },
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp)

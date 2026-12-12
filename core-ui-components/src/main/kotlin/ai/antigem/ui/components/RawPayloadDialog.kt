@@ -3,7 +3,9 @@ package ai.antigem.ui.components
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
-import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsPresetChip
 import androidx.compose.ui.res.stringResource
@@ -24,10 +26,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import ai.antigem.ui.designsystem.DsModalDialog
 import org.json.JSONArray
 import org.json.JSONObject
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RawPayloadDialog(
     payloadJson: String,
@@ -54,18 +56,15 @@ fun RawPayloadDialog(
     val verticalScroll = rememberScrollState()
     val horizontalScroll = rememberScrollState()
 
-    DsModalDialog(
-        onDismissRequest = onDismiss,
-        border = BorderStroke(AgclioDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-            .fillMaxWidth(0.98f)
-            .fillMaxHeight(0.86f)
-            .padding(AgclioDesign.spacing.sm)
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(AgclioDesign.spacing.lg)
+                .fillMaxWidth()
+                .fillMaxHeight(0.85f)
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm)
         ) {
             // Header
             Row(
@@ -143,15 +142,15 @@ fun RawPayloadDialog(
 
             Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
 
-            DsActionPair(
-                secondaryLabel = stringResource(R.string.accounts_ui_close),
-                primaryLabel = stringResource(R.string.raw_payload_dialog_copy_json),
-                onSecondary = onDismiss,
-                onPrimary = {
+            DsButton(
+                text = stringResource(R.string.raw_payload_dialog_copy_json),
+                onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("Raw Payload JSON", prettyJson))
                     AppToastHelper.showToast("格式化 JSON 已复制到剪贴板", ChatToastType.SUCCESS)
-                }
+                },
+                kind = DsButtonKind.PRIMARY,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }

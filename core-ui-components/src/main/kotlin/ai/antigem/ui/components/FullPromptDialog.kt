@@ -3,7 +3,9 @@ package ai.antigem.ui.components
 import ai.antigem.ui.designsystem.DsInsetBlock
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
-import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.ui.res.stringResource
@@ -27,12 +29,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -45,8 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.ui.designsystem.DsModalDialog
-import androidx.compose.ui.window.DialogProperties
 import ai.antigem.domain.model.ChatMessage
 
 /**
@@ -62,6 +59,7 @@ private val HIDDEN_TAG = Regex("</?(antigem-expansion|attached-files)\\b[^>]*>")
  * A user message exactly as it went to the agent, nothing hidden: the app's hidden parts (global context, Agent memory,
  * slash-command and plugin expansions, the attached-files list) are shown with their tags highlighted. For debugging.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -85,12 +83,16 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
         if (prompt.contains("<attached-files>")) append(" · file list")
     }
 
-    DsModalDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 720.dp).fillMaxHeight(0.88f)
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true
     ) {
-        Column(Modifier.padding(AgclioDesign.spacing.lg)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.85f)
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.full_prompt_dialog_full_prompt), style = MaterialTheme.typography.titleLarge)
@@ -121,16 +123,17 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
                     )
                 }
             }
-            DsActionPair(
-                modifier = Modifier.padding(top = AgclioDesign.spacing.sm),
-                secondaryLabel = stringResource(R.string.accounts_ui_close),
-                primaryLabel = stringResource(R.string.full_prompt_dialog_copy_all),
-                onSecondary = onDismiss,
-                onPrimary = {
+            DsButton(
+                text = stringResource(R.string.full_prompt_dialog_copy_all),
+                onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("Full prompt", prompt))
                     AppToastHelper.showToast("完整提示已复制", ChatToastType.SUCCESS)
-                }
+                },
+                kind = DsButtonKind.PRIMARY,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = AgclioDesign.spacing.sm)
             )
         }
     }

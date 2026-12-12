@@ -10,6 +10,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -403,21 +404,13 @@ private fun VideoOverlay(
                 Spacer(Modifier.height(6.dp))
                 Text(c.error ?: stringResource(R.string.video_player_ui_video_could_not_be_loaded), color = Color.White, fontSize = 12.5.sp, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DsButton(
-                        text = stringResource(R.string.chat_screen_retry),
-                        onClick = { c.retry() },
-                        kind = DsButtonKind.OUTLINE,
-                        contentColor = Color.White,
-                        minHeight = 36.dp
-                    )
-                    DsButton(
-                        text = stringResource(R.string.video_player_ui_open_in_another_app),
-                        onClick = { c.openElsewhere() },
-                        kind = DsButtonKind.PRIMARY,
-                        minHeight = 36.dp
-                    )
-                }
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.chat_screen_retry),
+                    primaryLabel = stringResource(R.string.video_player_ui_open_in_another_app),
+                    onSecondary = { c.retry() },
+                    onPrimary = { c.openElsewhere() },
+                    modifier = Modifier.widthIn(max = 320.dp)
+                )
             }
             if (fullscreen) TopBar(title, onBack = onToggleFullscreen, pad = pad, menu = {})
         }

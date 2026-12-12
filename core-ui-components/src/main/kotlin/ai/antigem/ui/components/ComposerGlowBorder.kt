@@ -2,18 +2,12 @@ package ai.antigem.ui.components
 
 import ai.antigem.theme.AppMotion
 
-import ai.antigem.theme.LocalReducedMotion
-
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.SweepGradient
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -46,7 +40,6 @@ fun Modifier.composerActiveBorderGlow(
 ): Modifier {
     if (!active || !config.isEnabled) return this
     return composed {
-        val animationsEnabled = !LocalReducedMotion.current
         // Build a luminous travelling-beam stop array (soft dim tail -> bright crest -> soft fade)
         val argbStops = remember(config, isDark) {
             val base = config.resolvedArgbColors().map { Color(it) }
@@ -66,27 +59,23 @@ fun Modifier.composerActiveBorderGlow(
         }
         if (argbStops.size < 2) return@composed Modifier
 
-        val transition = if (animationsEnabled) {
-            rememberInfiniteTransition(label = "composer_active_glow")
-        } else null
-
-        val angleState = transition?.animateFloat(
+        val angleState = AppMotion.repeatingFloat(
+            active = true,
+            durationMs = AppMotion.Durations.COMPOSER_GLOW_ROTATION_CYCLE,
+            label = "composer_glow_angle",
             initialValue = 0f,
             targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = AppMotion.Durations.COMPOSER_GLOW_ROTATION_CYCLE, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "composer_glow_angle"
+            easing = LinearEasing,
+            repeatMode = RepeatMode.Restart
         )
-        val breathState = transition?.animateFloat(
+        val breathState = AppMotion.repeatingFloat(
+            active = true,
+            durationMs = AppMotion.Durations.COMPOSER_GLOW_BREATH_HALF_CYCLE,
+            label = "composer_glow_breath",
             initialValue = 0.78f,
             targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = AppMotion.Durations.COMPOSER_GLOW_BREATH_HALF_CYCLE, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "composer_glow_breath"
+            easing = FastOutSlowInEasing,
+            repeatMode = RepeatMode.Reverse
         )
 
         val matrix = remember { Matrix() }

@@ -254,7 +254,7 @@ fun FloatingVideoPlayerOverlay(
                                     val newPos = (activeState.positionMs - 10000L).coerceAtLeast(0L)
                                     YouTubeMediaSessionManager.seekTo(newPos)
                                 },
-                                kind = DsButtonKind.OUTLINE,
+                                kind = DsButtonKind.SECONDARY,
                                 minHeight = 32.dp
                             )
 
@@ -287,7 +287,7 @@ fun FloatingVideoPlayerOverlay(
                                     val newPos = (activeState.positionMs + 10000L).coerceAtMost(activeState.durationMs.coerceAtLeast(0L))
                                     YouTubeMediaSessionManager.seekTo(newPos)
                                 },
-                                kind = DsButtonKind.OUTLINE,
+                                kind = DsButtonKind.SECONDARY,
                                 minHeight = 32.dp
                             )
                         }

@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsModalDialog
 import androidx.compose.ui.window.DialogProperties
 
@@ -46,13 +47,9 @@ fun SharedChatViewerModal(
     data: SharedConversationData,
     onDismiss: () -> Unit
 ) {
-    DsModalDialog(
+    DsFullScreenDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnBackPress = true,
-            dismissOnClickOutside = false
-        )
+        systemBarSurfaceColor = MaterialTheme.colorScheme.background
     ) {
         DsPageFrame(
             containerColor = MaterialTheme.colorScheme.background,
