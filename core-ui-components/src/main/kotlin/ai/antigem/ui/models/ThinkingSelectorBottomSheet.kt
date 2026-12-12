@@ -56,7 +56,6 @@ fun ThinkingSelectorBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = AgclioDesign.spacing.lg)
                 .padding(bottom = AgclioDesign.spacing.lg)
         ) {

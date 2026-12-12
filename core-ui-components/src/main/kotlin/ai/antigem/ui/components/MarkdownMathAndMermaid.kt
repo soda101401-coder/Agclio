@@ -3,6 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
@@ -305,7 +306,7 @@ fun MermaidDiagramView(
                 )
             }
 
-            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
 
             // Body: Visual Diagram vs Raw Code
             if (selectedTab == 0) {
@@ -485,7 +486,7 @@ fun MermaidFullscreenDialog(
                     )
                 }
 
-                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
 
                 // Fullscreen Content
                 if (selectedTab == 0) {

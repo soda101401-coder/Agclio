@@ -319,7 +319,7 @@ fun CodeBlock(
             }
         }
 
-        HorizontalDivider(thickness = 0.7.dp, color = AppColors.codeText.copy(alpha = 0.08f))
+        DsHairlineDivider(color = AppColors.codeText.copy(alpha = 0.08f))
 
         // Body Content
         if (selectedTab == 1 && isPreviewable) {
@@ -397,7 +397,7 @@ fun CodeBlock(
 
             // Subtle Expand/Collapse footer for long code blocks
             if (isLongCode) {
-                HorizontalDivider(thickness = 0.5.dp, color = AppColors.codeText.copy(alpha = 0.05f))
+                DsHairlineDivider(color = AppColors.codeText.copy(alpha = 0.05f))
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()

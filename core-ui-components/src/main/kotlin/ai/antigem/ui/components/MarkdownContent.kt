@@ -3,6 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsButton
@@ -212,9 +213,8 @@ fun MarkdownBlockView(
                     FormattedInlineText(text = block.text, style = headerTextStyle)
                 }
                 if (chatStyle?.headingUnderline == true && block.level <= 2) {
-                    HorizontalDivider(
+                    DsHairlineDivider(
                         modifier = Modifier.padding(top = 4.dp),
-                        thickness = AgclioDesign.borders.hairline,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
                     )
                 }
@@ -333,9 +333,8 @@ fun MarkdownBlockView(
             }
         }
         is MarkdownBlock.HorizontalRule -> {
-            HorizontalDivider(
+            DsHairlineDivider(
                 modifier = modifier.padding(vertical = 8.dp),
-                thickness = 1.dp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
             )
         }

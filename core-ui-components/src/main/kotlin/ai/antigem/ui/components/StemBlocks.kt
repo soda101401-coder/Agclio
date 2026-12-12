@@ -3,6 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.theme.chatContentColors
 
 import ai.antigem.ui.designsystem.DsActivityIndicator
+import ai.antigem.ui.designsystem.DsHairlineDivider
 
 import ai.antigem.ui.designsystem.DsIconButton
 
@@ -137,7 +138,7 @@ fun StemBlockView(kind: StemKind, code: String, modifier: Modifier = Modifier) {
                 StemIconButton(if (isCopied) DsRoundedIcons.Check else DsRoundedIcons.Copy, "复制", if (isCopied) QuotaGreen else null) { copy() }
                 StemIconButton(DsRoundedIcons.Fullscreen, "展开") { isFullscreen = true }
             }
-            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
             if (selectedTab == 0) {
                 if (kind == StemKind.TIKZ) {
                     TikzBody(code = code, isDark = isDark, onSvg = { tikzSvg = it })
@@ -626,7 +627,7 @@ private fun StemFullscreenDialog(kind: StemKind, code: String, html: String?, on
                     if (selectedTab == 0) StemIconButton(DsRoundedIcons.Refresh, "重新加载") { restartKey++ }
                     StemIconButton(DsRoundedIcons.Copy, "复制") { onCopy() }
                 }
-                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                 if (selectedTab == 0) {
                     if (html != null) {
                         StemWebView(html = html, reloadKey = restartKey, interactive = kind.interactive, fill = true)

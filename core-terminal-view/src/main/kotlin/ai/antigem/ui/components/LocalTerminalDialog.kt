@@ -6,8 +6,8 @@ import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeHostClient
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AppColors
-import ai.antigem.theme.ApplyDialogSystemBars
 import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsStatusTone
 import android.view.KeyEvent
 import androidx.compose.foundation.background
@@ -21,8 +21,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.termux.terminal.KeyHandler
 import com.termux.view.TerminalView
 import kotlinx.coroutines.launch
@@ -54,14 +52,10 @@ fun LocalTerminalDialog(
     onDismiss: () -> Unit
 ) {
     // ui-native: full-screen local Termux terminal modal window
-    Dialog(
+    DsFullScreenDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+        systemBarSurfaceColor = AppColors.terminalBg
     ) {
-        ApplyDialogSystemBars(AppColors.terminalBg)
         LocalTerminalContent(onClose = onDismiss)
     }
 }

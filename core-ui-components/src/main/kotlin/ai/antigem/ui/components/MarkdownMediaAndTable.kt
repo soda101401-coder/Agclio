@@ -5,6 +5,7 @@ import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
@@ -657,7 +658,7 @@ fun MarkdownTableView(
                         }
                     }
 
-                    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
+                    DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
                 }
 
                 // Table Data Rows
@@ -712,7 +713,7 @@ fun MarkdownTableView(
                     }
 
                     if (rowIdx < cachedRows.size - 1) {
-                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                     }
                 }
             }
