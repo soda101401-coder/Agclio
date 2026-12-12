@@ -20,6 +20,8 @@ import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsPillSearchField
 import ai.antigem.ui.designsystem.DsRollingText
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsTopBarActionCapsule
+import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
@@ -178,22 +180,24 @@ internal fun ChatHistoryDrawerIntro(
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.app_name), Modifier.weight(1f),
                         style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    DsCircleIconButton(
-                        icon = DsRoundedIcons.Search,
-                        contentDescription = stringResource(R.string.browser_screen_search),
+                    DsTopBarActionCapsule(
+                        actions = listOf(
+                            DsTopBarCapsuleAction(
+                                icon = DsRoundedIcons.Search,
+                                contentDescription = stringResource(R.string.browser_screen_search),
+                                tint = if (searchQuery.isNotBlank()) colors.primary else colors.onSurface,
+                                onClick = onOpenSearch,
+                            ),
+                            DsTopBarCapsuleAction(
+                                icon = DsRoundedIcons.SidebarCollapsed,
+                                contentDescription = stringResource(R.string.chat_history_drawer_back_to_conversation),
+                                tint = colors.onSurface,
+                                onClick = onClose,
+                            ),
+                        ),
+                        height = AgclioDesign.sizes.topBarCircleButton,
                         containerColor = card,
-                        separatedSurface = true,
-                        contentColor = if (searchQuery.isNotBlank()) colors.primary else colors.onSurface,
-                        onClick = onOpenSearch
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    DsCircleIconButton(
-                        icon = DsRoundedIcons.SidebarCollapsed,
-                        contentDescription = stringResource(R.string.chat_history_drawer_back_to_conversation),
-                        containerColor = card,
-                        separatedSurface = true,
-                        contentColor = colors.onSurface,
-                        onClick = onClose
+                        backdropBase = null,
                     )
                 }
             }

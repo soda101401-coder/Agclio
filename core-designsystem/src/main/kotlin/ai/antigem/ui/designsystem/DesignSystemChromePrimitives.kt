@@ -214,6 +214,7 @@ data class DsTopBarCapsuleAction(
     val onClick: () -> Unit,
     val enabled: Boolean = true,
     val tint: Color? = null,
+    val menuContent: (@Composable () -> Unit)? = null,
 )
 
 /**
@@ -276,6 +277,7 @@ fun DsTopBarActionCapsule(
                         tint = resolvedTint,
                         modifier = Modifier.size(AgclioDesign.iconSizes.md),
                     )
+                    action.menuContent?.invoke()
                 }
             }
         }

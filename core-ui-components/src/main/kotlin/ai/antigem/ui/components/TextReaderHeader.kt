@@ -12,6 +12,8 @@ import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsTopBarActionCapsule
+import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -223,12 +225,18 @@ private fun TextReaderTopRow(
                 )
             }
         }
-        if (onSearch != null) {
-            DsCircleIconButton(DsRoundedIcons.Search, stringResource(R.string.browser_screen_search), onSearch)
-        }
-        DsCircleIconButton(DsRoundedIcons.Copy, copyLabel, onCopy)
-        if (onEdit != null) {
-            DsCircleIconButton(DsRoundedIcons.Edit, stringResource(R.string.file_link_handler_edit_in_ide), onEdit)
-        }
+        val searchDesc = stringResource(R.string.browser_screen_search)
+        val editDesc = stringResource(R.string.file_link_handler_edit_in_ide)
+        DsTopBarActionCapsule(
+            actions = buildList {
+                if (onSearch != null) {
+                    add(DsTopBarCapsuleAction(DsRoundedIcons.Search, searchDesc, onSearch))
+                }
+                add(DsTopBarCapsuleAction(DsRoundedIcons.Copy, copyLabel, onCopy))
+                if (onEdit != null) {
+                    add(DsTopBarCapsuleAction(DsRoundedIcons.Edit, editDesc, onEdit))
+                }
+            }
+        )
     }
 }

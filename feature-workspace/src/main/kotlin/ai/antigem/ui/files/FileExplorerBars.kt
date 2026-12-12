@@ -215,51 +215,60 @@ internal fun FileExplorerTopBar(
                         titleHorizontalPadding = if (!state.showFloatingBottomDock) 104.dp else 96.dp,
                         applyEdgeMaterial = false
                     ) {
-                        if (!state.showFloatingBottomDock) {
-                            FileExplorerTopBarCircleButton(
-                                icon = DsRoundedIcons.Search,
-                                contentDescription = stringResource(R.string.browser_screen_search),
-                                onClick = { state.searching = true }
-                            )
-                        }
-                        Box {
-                            FileExplorerTopBarCircleButton(
-                                icon = DsRoundedIcons.Add,
-                                contentDescription = stringResource(R.string.workspace_folder_browser_dialog_create),
-                                onClick = { state.menuOpen = false; createMenuOpen = true }
-                            )
-                            DsAnchoredPopup(
-                                expanded = createMenuOpen,
-                                onDismissRequest = { createMenuOpen = false },
-                                fitContent = true
-                            ) {
-                                DsActionItem(
-                                    text = { Text(stringResource(R.string.file_explorer_new_folder)) },
-                                    leadingIcon = { Icon(DsRoundedIcons.FolderAdd, null) },
-                                    onClick = { createMenuOpen = false; state.newIsDir = true }
-                                )
-                                DsActionItem(
-                                    text = { Text(stringResource(R.string.file_explorer_new_file)) },
-                                    leadingIcon = { Icon(DsRoundedIcons.Add, null) },
-                                    onClick = { createMenuOpen = false; state.newIsDir = false }
-                                )
-                                if (state.onProjectCreated != null && state.side == ExplorerSide.BRIDGE) {
-                                    DsHairlineDivider()
-                                    DsActionItem(
-                                        text = { Text(stringResource(R.string.explorer_dialogs_project_from_template)) },
-                                        leadingIcon = { Icon(DsRoundedIcons.Rocket, null) },
-                                        onClick = { createMenuOpen = false; state.newProjectOpen = true }
+                        val searchDesc = stringResource(R.string.browser_screen_search)
+                        val createDesc = stringResource(R.string.workspace_folder_browser_dialog_create)
+                        val moreDesc = stringResource(R.string.text_selection_more)
+                        DsTopBarActionCapsule(
+                            actions = buildList {
+                                if (!state.showFloatingBottomDock) {
+                                    add(
+                                        DsTopBarCapsuleAction(
+                                            icon = DsRoundedIcons.Search,
+                                            contentDescription = searchDesc,
+                                            onClick = { state.searching = true },
+                                        )
                                     )
                                 }
-                            }
-                        }
-                        Box {
-                            FileExplorerTopBarCircleButton(
-                                icon = DsRoundedIcons.More,
-                                contentDescription = stringResource(R.string.text_selection_more),
-                                onClick = { createMenuOpen = false; state.viewOptionsOpen = false; state.menuOpen = true }
-                            )
-                            DsAnchoredPopup(
+                                add(
+                                    DsTopBarCapsuleAction(
+                                        icon = DsRoundedIcons.Add,
+                                        contentDescription = createDesc,
+                                        onClick = { state.menuOpen = false; createMenuOpen = true },
+                                        menuContent = {
+                                            DsAnchoredPopup(
+                                                expanded = createMenuOpen,
+                                                onDismissRequest = { createMenuOpen = false },
+                                                fitContent = true
+                                            ) {
+                                                DsActionItem(
+                                                    text = { Text(stringResource(R.string.file_explorer_new_folder)) },
+                                                    leadingIcon = { Icon(DsRoundedIcons.FolderAdd, null) },
+                                                    onClick = { createMenuOpen = false; state.newIsDir = true }
+                                                )
+                                                DsActionItem(
+                                                    text = { Text(stringResource(R.string.file_explorer_new_file)) },
+                                                    leadingIcon = { Icon(DsRoundedIcons.Add, null) },
+                                                    onClick = { createMenuOpen = false; state.newIsDir = false }
+                                                )
+                                                if (state.onProjectCreated != null && state.side == ExplorerSide.BRIDGE) {
+                                                    DsHairlineDivider()
+                                                    DsActionItem(
+                                                        text = { Text(stringResource(R.string.explorer_dialogs_project_from_template)) },
+                                                        leadingIcon = { Icon(DsRoundedIcons.Rocket, null) },
+                                                        onClick = { createMenuOpen = false; state.newProjectOpen = true }
+                                                    )
+                                                }
+                                            }
+                                        },
+                                    )
+                                )
+                                add(
+                                    DsTopBarCapsuleAction(
+                                        icon = DsRoundedIcons.More,
+                                        contentDescription = moreDesc,
+                                        onClick = { createMenuOpen = false; state.viewOptionsOpen = false; state.menuOpen = true },
+                                        menuContent = {
+                                            DsAnchoredPopup(
                                 expanded = state.menuOpen,
                                 onDismissRequest = { state.menuOpen = false; state.viewOptionsOpen = false },
                                 fitContent = true
@@ -333,7 +342,11 @@ internal fun FileExplorerTopBar(
                                     }
                                 }
                             }
-                        }
+                                        },
+                                    )
+                                )
+                            }
+                        )
                     }
                 }
                 }

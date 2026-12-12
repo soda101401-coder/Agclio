@@ -1,6 +1,10 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsTopBarActionCapsule
+import ai.antigem.ui.designsystem.DsTopBarCapsuleAction
+import androidx.compose.foundation.BorderStroke
 
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AppColors
@@ -191,42 +195,44 @@ fun FullScreenImageDialog(
                     modifier = Modifier.weight(1f)
                 )
 
-                if (scale != 1f) {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Refresh,
-                        label = stringResource(R.string.full_screen_image_dialog_reset_zoom),
-                        onClick = {
-                            scale = 1f
-                            offset = Offset.Zero
-                        },
-                        tint = Color.White,
-                        iconSize = 18.dp,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.12f))
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-
-                DsIconButton(
-                    icon = DsIconKind.Download.vector,
-                    label = stringResource(R.string.full_screen_image_dialog_download),
-                    onClick = {
-                        ImageDownloadHelper.downloadImage(
-                            context = context,
-                            imageSource = finalUri,
-                            title = title,
-                            coroutineScope = coroutineScope,
-                            snackbarHostState = dialogSnackbarHostState
+                val resetDesc = stringResource(R.string.full_screen_image_dialog_reset_zoom)
+                val downloadDesc = stringResource(R.string.full_screen_image_dialog_download)
+                DsTopBarActionCapsule(
+                    actions = buildList {
+                        if (scale != 1f) {
+                            add(
+                                DsTopBarCapsuleAction(
+                                    icon = DsRoundedIcons.Refresh,
+                                    contentDescription = resetDesc,
+                                    tint = Color.White,
+                                    onClick = {
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                    },
+                                )
+                            )
+                        }
+                        add(
+                            DsTopBarCapsuleAction(
+                                icon = DsIconKind.Download.vector,
+                                contentDescription = downloadDesc,
+                                tint = Color.White,
+                                onClick = {
+                                    ImageDownloadHelper.downloadImage(
+                                        context = context,
+                                        imageSource = finalUri,
+                                        title = title,
+                                        coroutineScope = coroutineScope,
+                                        snackbarHostState = dialogSnackbarHostState
+                                    )
+                                },
+                            )
                         )
                     },
-                    tint = Color.White,
-                    iconSize = 18.dp,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.15f))
+                    height = 38.dp,
+                    containerColor = Color.White.copy(alpha = 0.15f),
+                    backdropBase = null,
+                    border = BorderStroke(AgclioDesign.borders.hairline, Color.White.copy(alpha = 0.22f)),
                 )
             }
 
