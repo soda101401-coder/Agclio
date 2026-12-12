@@ -61,6 +61,22 @@
       {
         "file": "0005-fix-rename-boundary-tar-hardlink-proc-and-probe.patch",
         "sha256": "7e6fbf75fa6bde0ccd94c2d39916550d53fea760b0f7b94f8041fd7705e7f683"
+      },
+      {
+        "file": "0006-harden-link-counts-and-fd-identity.patch",
+        "sha256": "f119dcbeb063f0058ded23ab724001e91fd23d2f15abbfb6111c58fc02687681"
+      },
+      {
+        "file": "0007-reuse-open-resolution-and-fast-path-bindings.patch",
+        "sha256": "c4f7a50a34573cb6ee557821293447daef3efc4501cc575bb4a1b503e3efff98"
+      },
+      {
+        "file": "0008-track-removed-shm-mapping-lifetime.patch",
+        "sha256": "9a57bb5a0f96e69910f9abe2bb4bcf9502ba1567586da8a5d9f041d5546f3ce9"
+      },
+      {
+        "file": "0009-guard-runtime-syscall-results.patch",
+        "sha256": "353e14fb75800e6118baf6beb2104c536334248a9e9cdd3b977d3eb1f4886eea"
       }
     ]
   },

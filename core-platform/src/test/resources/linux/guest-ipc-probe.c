@@ -28,7 +28,7 @@
 #include <unistd.h>
 
 static void report(const char *name, int ok) {
-    printf("%s=%s\n", name, ok ? "available" : "unavailable");
+    printf("%s=%s\n", name, ok < 0 ? "fail" : ok ? "available" : "unavailable");
     fflush(stdout);
 }
 
@@ -143,11 +143,23 @@ static int sysv_reattach_probe(void) {
     }
     int ok = child_ok(child) && *p == 42;
     if (shmctl(id, IPC_RMID, NULL) < 0) ok = 0;
-    if (shmdt((void *)p) < 0) ok = 0;
+    /* Linux permits another attachment after RMID while p is still live. */
     struct shmid_ds info;
+    if (shmctl(id, IPC_STAT, &info) < 0) ok = 0;
+    void *late = shmat(id, NULL, SHM_RDONLY);
+    if (late == (void *)-1) ok = 0;
+    if (shmdt((void *)p) < 0) ok = 0;
+    if (late != (void *)-1) {
+        if (*(volatile int *)late != 42 || shmctl(id, IPC_STAT, &info) < 0) ok = 0;
+        if (shmdt(late) < 0) ok = 0;
+    }
     errno = 0;
     if (shmctl(id, IPC_STAT, &info) != -1 || (errno != EINVAL && errno != EIDRM)) ok = 0;
-    return ok;
+    late = shmat(id, NULL, 0);
+    if (late != (void *)-1) { shmdt(late); ok = 0; }
+    else if (errno != EINVAL && errno != EIDRM) ok = 0;
+    /* The segment was created and attached, so a lifecycle failure is real. */
+    return ok ? 1 : -1;
 }
 
 /* Bounded cross-process futex handshake: a wake without a waiter is not enough. */

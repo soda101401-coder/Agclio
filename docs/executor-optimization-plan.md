@@ -8,7 +8,7 @@
 
 | 目标执行器 | 补丁/优化领域 | 解决的具体问题 | 对应验证探针 |
 | --- | --- | --- | --- |
-| Crest & Burrow | `openat2` 解析标志与 `O_TMPFILE` 处理 | 补齐 `RESOLVE_BENEATH`、`RESOLVE_IN_ROOT`、`RESOLVE_NO_SYMLINKS`、`RESOLVE_NO_MAGICLINKS`、扩展 `open_how` 校验（尾部零填充放行、非零返回 `E2BIG`）以及 `O_TMPFILE` 语义/明确 `EOPNOTSUPP` 语义，避免包管理器与现代工具链误判 | `guest-compat-extra.c` (`compat.openat2`, `compat.openat2-tmpfile`) |
+| Crest & Burrow | `openat2` 解析标志与 `O_TMPFILE` 处理 | 验证 `RESOLVE_BENEATH`、`RESOLVE_IN_ROOT`、`RESOLVE_NO_SYMLINKS`、`RESOLVE_NO_MAGICLINKS`、扩展 `open_how` 校验（尾部零填充放行、非零返回 `E2BIG`）以及 `O_TMPFILE` 语义/明确 `EOPNOTSUPP` 语义，Burrow 对带 resolve 标志的请求仍返回 ENOSYS，单独记录兼容性限制 | `guest-compat-extra.c` (`compat.openat2`, `compat.openat2-tmpfile`) |
 | Crest & Burrow | 只读挂载（RO bind/mount）强制语义 | 拦截对只读目录的 `open(O_WRONLY|O_CREAT)`、`unlink`、`chmod`、`rename` 并返回 `EROFS`，同时确保对既有文件的 `open(O_RDONLY)` 与 `open(O_RDONLY|O_CREAT)` 正常放行 | `guest-compat-extra.c` (`compat.ro-mount`) |
 | Crest & Burrow | SysV 信号量与跨进程 IPC | 验证 `semget`/`semctl(SETVAL/IPC_RMID)` 与跨 `fork()` 的 `semop` 同步，配合已有 POSIX/SysV SHM、futex、memfd、Unix Socket 探针覆盖完整 IPC 矩阵 | `guest-compat-extra.c` (`compat.sysv-sem`) + `guest-ipc-probe.c` |
 | Crest & Burrow | Android 16 KB 页大小与内存映射几何 | 除 `AT_PAGESZ` / `dlopen` / TLS 外，补充验证 `mremap(MREMAP_MAYMOVE)`、`madvise(MADV_DONTNEED)` 匿名页清零与 `mmap` 非整页尾部零填充，确保 16 KB 设备与 Android 17 无对齐异常 | `guest-compat-extra.c` (`compat.page-16k-extra`) + `guest-page-probe.c` |
@@ -74,6 +74,12 @@ sh /tmp/agclio-probes/guest-executor-suite.sh \
 常用可选参数：
 - `--skip-bench`：仅跑兼容性探针，跳过 64 MB 顺序 I/O 与循环压测（快速回归用）。
 - `--direct-dns-approved`：仅在确认当前设备无 VPN / Private DNS 拦截且允许直连 DNS 时追加，启用 `guest-network-probe.sh`。
+
+### 项目挂载目录测速
+
+传入 `--bind-dir` 时，统一套件使用同一份 C 探针分别测 rootfs 与可写绑定。独立运行可用 `sh /tmp/agclio-probes/guest-bench.sh --bind-dir /workspace`。只使用专用空目录，另测与实际项目路径层级一致的绑定。探针可执行文件放在 rootfs，进入绑定下的临时子目录后执行相对路径操作，结束时清理。未安装 C 编译器时绑定测速记为 missing。
+
+保留原有七项，增加 `fstat_10k_ms` 及 `bind_stat_10k_ms`、`bind_fstat_10k_ms`、`bind_open_read_close_5k_ms`、`bind_tree_walk_ms`。检查 `bench.bind` 和 `bench.execution`，失败时不要采用残缺数据。按同一脚本、同一设备、同一挂载位置交错测新旧执行器至少三轮，分项比较中位数。调优时可另用上游 `-s` 配合 `tools/stats.py` 采样，正式计时关闭统计。
 
 ### 结果解读与对比标准
 

@@ -379,7 +379,11 @@ fi
 
 # 10. Deterministic speed benchmark
 if [ "$SKIP_BENCH" -eq 0 ] && [ -f "$SCRIPT_DIR/guest-bench.sh" ]; then
-    sh "$SCRIPT_DIR/guest-bench.sh" >"$LOG_DIR/bench.log" 2>&1
+    set --
+    if [ -n "$BIND_DIR" ]; then set -- --bind-dir "$BIND_DIR"; fi
+    sh "$SCRIPT_DIR/guest-bench.sh" "$@" >"$LOG_DIR/bench.log" 2>&1
+    bench_rc=$?
+    bind_metrics=0
     while IFS= read -r line; do
         case "$line" in
             agclio-bench:*=*:*)
@@ -388,10 +392,22 @@ if [ "$SKIP_BENCH" -eq 0 ] && [ -f "$SCRIPT_DIR/guest-bench.sh" ]; then
                 rest=${body#*=}
                 val=${rest%%:*}
                 unit=${rest#*:}
+                case "$metric" in bind_*) bind_metrics=$((bind_metrics + 1)) ;; esac
                 emit_bench_line "$metric" "$val" "$unit"
                 ;;
         esac
     done <"$LOG_DIR/bench.log"
+    if [ "$bench_rc" -ne 0 ]; then
+        emit_check "bench" "execution" "fail"
+    elif [ -n "$BIND_DIR" ]; then
+        if [ "$HAS_CC" -ne 1 ]; then
+            emit_check "bench" "bind" "missing"
+        elif [ "$bind_metrics" -eq 4 ]; then
+            emit_check "bench" "bind" "pass"
+        else
+            emit_check "bench" "bind" "fail"
+        fi
+    fi
 fi
 
 # 11. Optional JSON summary output

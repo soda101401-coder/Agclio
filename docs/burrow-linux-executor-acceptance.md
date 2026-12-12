@@ -11,12 +11,25 @@
 
 Burrow `src/l2s.c` 和锁定 PRoot 都使用 `.l2s.` 中间链与四位计数后缀，但它们不是仅凭名称就可登记为同一格式：
 
-- Burrow 使用 rootfs `/.l2s`，失败时在源文件目录旁回退；PRoot 还支持由 `PROOT_L2S_DIR` 指定的 host backing directory，并用已打开的目录 fd 保护后续操作。
-- Burrow 的空闲 suffix 搜索上限为 999；锁定 PRoot 的链、计数增长和冲突处理范围不同。
+- Agclio 的 Burrow 在 rootfs 的 `/.l2s` 中创建新链。外部绑定只尝试原生硬链接，拒绝时不在绑定内创建模拟链；PRoot 还支持由 `PROOT_L2S_DIR` 指定的 host backing directory，并用已打开的目录 fd 保护后续操作。
+- Agclio 的 Burrow 后缀和计数上限为 9999；锁定 PRoot 的链、计数增长和冲突处理范围不同。
 - Burrow 使用 seccomp/SIGSYS 处理 guest syscall；PRoot 的 `link2symlink` 在 supervisor 中翻译 syscall。两者需要真实运行夹具验证 `stat/readlink`、rename/unlink、成员 link 和并发计数更新。
 - Agclio 的 scoped hardlink patch 仍是未接受候选，Burrow 不得读取或写入该候选的外部 managed backing。
 
 生产选择器只允许 Burrow 启动 `CLEAR` 或自己拥有的 `BURROW` rootfs，不直接消费 PRoot/Crest 的非空 metadata，也不将其登记为 PRoot。用户可明确确认并停止目标环境后，复用既有 PRoot/Crest 硬链接中性化转换再选择 Burrow；转换支持 PRoot 的两级中间链接，先验证所有引用的 backing，再原子替换为普通文件。禁止迁移 managed/unknown metadata；非空 Burrow metadata 的反向切换和 PRoot/Burrow 的无转换双向兼容仍需隔离设备验收。
+
+## 增量补丁验收
+
+在锁定版本上按清单顺序应用补丁。下列检查需使用新 APK 的 `assets/burrow/source.txt` 确认补丁哈希，旧版本结果仅供对照。
+
+| 补丁 | 重点 | 验收方法 |
+| --- | --- | --- |
+| 0006 | 硬链接更新、描述符身份 | 在创建链接前打开文件，随后用 dup、dup2、F_DUPFD_CLOEXEC 和 AT_EMPTY_PATH 检查计数。验证无效 unlink、同组 rename、NOREPLACE 和 EXCHANGE 后内容和计数。高位 FD 需可分配 256 及以上的描述符。 |
+| 0007 | 绑定路径与只读语义 | 同时测顶层绑定与多级绑定，覆盖相对路径、目录 FD、嵌套只读目录、符号链接和 `..`。检查打开已存在的只读文件不会在文件被并发删除后重建它。 |
+| 0008 | SysV 共享内存 | 在 IPC_RMID 后仍有映射时重新附加，最后一次分离后 IPC_STAT 与 shmat 必须拒绝旧 ID。再验证 fork、异常退出和超过 60 秒仍有映射时的清理。 |
+| 0009 | 运行时错误处理 | 用不可扩展的统计文件确认统计初始化失败时 guest 仍可运行。核对套接字地址截断和信号量超时。 |
+
+0006 使用实际描述符路径识别可能的模拟硬链接，普通单链接文件的 fstat 也可能增加一次读取。验收时单列 fstat 成本。模拟链更新仍是多次文件操作，需在隔离环境注入空间不足、锁不可用和异常终止，检查悬空成员、孤立 backing 和计数。0008 依赖 Linux 映射持有打开文件描述及其共享锁，沿用延迟回收，未实现精确的 shm_nattch 统计。
 
 ## 隔离夹具
 
@@ -38,7 +51,7 @@ core-platform/src/test/resources/linux/guest-hardlink-boundary /tmp/agclio-burro
 
 ## 持久化绑定目录的 `.l2s` 不变式
 
-`.l2s` 位于 rootfs 内，是可替换层；`projects`、`/workspace` 和 Agent 持久数据则是跨 rootfs 变更保留的 bind 源。执行器对 bind 目录里的硬链接同样做 link2symlink 模拟，因此必须保证：
+`.l2s` 位于 rootfs 内，是可替换层；`projects`、`/workspace` 和 Agent 持久数据则是跨 rootfs 变更保留的 bind 源。旧环境和其他执行器可能已经在 bind 目录中留下指向 rootfs 的模拟链接，仍须维护以下约束。
 
 - rootfs 备份、恢复、更新、重置、卸载和执行器切换前，先把持久化目录中的 `.l2s` 链接按 backing 还原为普通文件；backing 已消失的成员保持原样并在环境检查中报告为损坏，不静默改写。
 - `/workspace` 可以是任意 host 目录，无法从固定路径推断。每次启动把本次 bind 的 host 源登记到 `filesDir/linux-executors/<environment>.binds`，rootfs 变更前的还原扫描使用该登记表；登记失败只降级为固定目录，不阻断启动。

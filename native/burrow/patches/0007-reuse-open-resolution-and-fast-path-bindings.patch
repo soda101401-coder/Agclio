@@ -1,0 +1,202 @@
+diff --git a/src/burrow.h b/src/burrow.h
+--- a/src/burrow.h
++++ b/src/burrow.h
+@@ -277,10 +277,10 @@
+  * is then the file, opened O_PATH (to be closed), else -1 and @host is to be
+  * used. ENOENT is final: no directory is checked for a file to create. */
+ long host_fd(long dirfd, const char* path, int follow, char* host, long* fd);
+-/* openat() in one walk, when the kernel resolves the path as we would: a
+- * plain path and no symlink. -ELOOP, -EINVAL (openat2() is stricter) and
+- * -EACCES (the fake root's permissions) mean taking to_host()'s way. */
+-long open_direct(long dirfd, const char* path, long flags, long mode);
++/* On success use *fd if nonnegative, otherwise apply policy to resolved
++ * and open host. Neither path is retained beyond this request. */
++long prepare_open(long dirfd, const char* path, long flags, long mode,
++                  char* host, char* resolved, long* fd);
+
+ /* trap.c */
+ void install_handler(void);
+@@ -307,6 +307,7 @@
+ void netlink_name(char* addr, uint32_t length, int self); /* our socket's name as a netlink address */
+
+ /* procfs.c: the files of /proc that Android refuses, made up. */
++int is_proc_candidate(const char* in);
+ int proc_file(const char* host); /* its index, -1 if none */
+ long proc_open(int which, long flags);
+ void proc_rewind(long fd); /* lseek(fd, 0, SEEK_SET): a made-up file's content made again */
+diff --git a/src/path.c b/src/path.c
+--- a/src/path.c
++++ b/src/path.c
+@@ -214,10 +214,10 @@
+
+ /* openat2() of @host, -ELOOP (walk it) where the kernel or Android lacks it. */
+ static long open_how_host(const char* host, struct open_how* how) {
+-    if (no_openat2) return -ELOOP;
++    if (__atomic_load_n(&no_openat2, __ATOMIC_RELAXED)) return -ELOOP;
+     long r = sys(NR_openat2, AT_FDCWD, host, how, sizeof(*how));
+     if (r != -ENOSYS) return r;
+-    no_openat2 = 1;
++    __atomic_store_n(&no_openat2, 1, __ATOMIC_RELAXED);
+     return -ELOOP;
+ }
+
+@@ -235,9 +235,23 @@
+  * -ELOOP if not. */
+ static long probe(const char* guest, int follow, char* host, char* resolved) {
+     long n = length_of(guest);
+-    const struct bind* b = plain(guest) ? binding_of(guest, n) : 0;
+-    if (!plain(guest) || (b != 0 && !b->walked)) return -ELOOP;
+-    long h = host_of(guest, n, host);
++    if (!plain(guest)) return -ELOOP;
++    const struct bind* b = binding_of(guest, n);
++    if (b && !b->walked) {
++        /* The first component is already the mount point. This is walk()'s
++         * host-resolved suffix case without constructing each prefix. Keep
++         * ancestors, nested binds and special proc paths on the full walk. */
++        if (b->guest_length <= 1 || starts_with(guest, "/proc/")) return -ELOOP;
++        for (long i = 1; i < b->guest_length; ++i)
++            if (b->guest[i] == '/') return -ELOOP;
++        if (binds_below(b->guest, b->guest_length)) return -ELOOP;
++        long h = join(host, b->host, b->host_length, guest + b->guest_length);
++        if (h < 0) return h;
++        memcpy(resolved, guest, n + 1);
++        return 0;
++    }
++    long h = b ? join(host, b->host, b->host_length, guest + b->guest_length)
++               : join(host, cfg.root, cfg.root_length, n == 1 ? "" : guest);
+     if (h < 0) return h;
+     long r = no_symlinks(host, follow, 0);
+     if (r == -ENOENT) {
+@@ -267,7 +281,7 @@
+  * the binding's. */
+ static long in_root(const char* guest, int follow, char* host, char* resolved) {
+     long n = length_of(guest);
+-    if (no_openat2 || n < 2 || guest[n - 1] == '/' || binding_of(guest, n) != 0) return -ELOOP;
++    if (__atomic_load_n(&no_openat2, __ATOMIC_RELAXED) || n < 2 || guest[n - 1] == '/' || binding_of(guest, n) != 0) return -ELOOP;
+     long root = sys(NR_openat, AT_FDCWD, cfg.root, O_PATH | O_DIRECTORY | O_CLOEXEC, 0);
+     if (root < 0) return -ELOOP;
+     struct open_how how = {O_PATH | O_CLOEXEC | (follow ? 0 : O_NOFOLLOW), 0, RESOLVE_IN_ROOT};
+@@ -565,7 +579,7 @@
+     if (outside) return copy(host, PATH_MAX, guest) < 0 ? -ENAMETOOLONG : 0;
+     if (!direct(guest)) return to_host(guest, follow, host, 0);
+     uint64_t start = stats_start();
+-    r = host_of(guest, length_of(guest), host);
++    r = join(host, cfg.root, cfg.root_length, guest[1] ? guest : "");
+     if (r < 0) return r;
+     struct open_how how = {O_PATH | O_CLOEXEC | (follow ? 0 : O_NOFOLLOW), 0, RESOLVE_NO_SYMLINKS};
+     r = open_how_host(host, &how);
+@@ -580,21 +594,36 @@
+     return r;
+ }
+
+-long open_direct(long dirfd, const char* path, long flags, long mode) {
+-    char guest[PATH_MAX], host[PATH_MAX];
++/* Resolve relative names once. Otherwise every bind open reads cwd or
++ * /proc/self/fd twice and can observe two different working directories. */
++long prepare_open(long dirfd, const char* path, long flags, long mode,
++                  char* host, char* resolved, long* fd) {
++    char guest[PATH_MAX];
++    *fd = -1;
+     if (path == 0) return -EFAULT;
+     if (path[0] == 0) return -ENOENT;
+     int outside;
+     long r = absolute(dirfd, path, guest, &outside);
+     if (r < 0) return r;
+-    if (outside || !direct(guest)) return -ELOOP; /* host_path() then */
+-    uint64_t start = stats_start();
+-    r = host_of(guest, length_of(guest), host);
+-    if (r < 0) return r;
+-    struct open_how how = {(uint64_t) flags, flags & O_CREAT ? (uint64_t) mode & 07777 : 0, RESOLVE_NO_SYMLINKS};
+-    r = open_how_host(host, &how);
+-    stats_step(STATS_OPEN, start);
+-    return r;
++    if (outside) {
++        resolved[0] = 0;
++        return copy(host, PATH_MAX, guest) < 0 ? -ENAMETOOLONG : 0;
++    }
++    if (direct(guest) && !__atomic_load_n(&no_openat2, __ATOMIC_RELAXED)) {
++        uint64_t start = stats_start();
++        r = join(host, cfg.root, cfg.root_length, guest[1] ? guest : "");
++        if (r < 0) return r;
++        struct open_how how = {(uint64_t) flags, flags & O_CREAT ? (uint64_t) mode & 07777 : 0, RESOLVE_NO_SYMLINKS};
++        r = open_how_host(host, &how);
++        stats_step(STATS_OPEN, start);
++        if (r >= 0) {
++            *fd = r;
++            return 0;
++        }
++        if (r != -ELOOP && r != -EINVAL && r != -EACCES) return r;
++    }
++    int follow = !(flags & O_NOFOLLOW) && (flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
++    return to_host(guest, follow, host, resolved);
+ }
+
+ int guest_mount_id(const char* guest) {
+diff --git a/src/procfs.c b/src/procfs.c
+--- a/src/procfs.c
++++ b/src/procfs.c
+@@ -290,7 +290,7 @@
+ };
+
+ /* Fast 2-ns check: returns 1 only if the first real component of @in is "proc/". */
+-static int is_proc_candidate(const char* in) {
++int is_proc_candidate(const char* in) {
+     if (in == 0 || in[0] != '/') return 0;
+     const char* p = in;
+     for (;;) {
+diff --git a/src/trap.c b/src/trap.c
+--- a/src/trap.c
++++ b/src/trap.c
+@@ -976,10 +976,12 @@
+  * refused a file of the app's, it gets the permission it lacks for the time
+  * of the open, as proot lends u+rw. */
+ static long open_as_root(long nr, const char* host, long flags, long a, long b) {
+-    if (!(flags & O_PATH) && proc_maps(host)) return proc_maps_open(host, flags);
+-    if (!(flags & O_PATH) && proc_status(host)) return proc_status_open(host, flags);
+-    if (!(flags & O_PATH) && proc_mounts(host)) return proc_mounts_open(host, flags);
+-    if (!(flags & O_PATH) && proc_auxv(host)) return proc_auxv_open(host, flags);
++    if (!(flags & O_PATH) && is_proc_candidate(host)) {
++        if (proc_maps(host)) return proc_maps_open(host, flags);
++        if (proc_status(host)) return proc_status_open(host, flags);
++        if (proc_mounts(host)) return proc_mounts_open(host, flags);
++        if (proc_auxv(host)) return proc_auxv_open(host, flags);
++    }
+     long r = sys(nr, AT_FDCWD, host, a, b);
+     if (r == -ELOOP && (flags & O_NOFOLLOW) && !(flags & O_PATH)) {
+         /* A faked hard link is its file, also unfollowed (ostree's checkouts). */
+@@ -1270,15 +1272,15 @@
+          * refuses: say it is unsupported, so programs (Qt's QTemporaryFile,
+          * glibc's tmpfile()) fall back to a named file. */
+         if (flags & 020000000 /* __O_TMPFILE */) return -95 /* EOPNOTSUPP */;
+-        long r = open_direct(dirfd, path, flags, (long) x[3]);
+-        if (r != -ELOOP && r != -EINVAL && r != -EACCES) {
+-            return l2s_path_fd(r, flags);
+-        }
+-        int follow = !(flags & O_NOFOLLOW) && (flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
+         char host[PATH_MAX], resolved[PATH_MAX];
+-        r = host_path_resolved(dirfd, path, follow, host, resolved);
++        long fd;
++        long r = prepare_open(dirfd, path, flags, (long) x[3], host, resolved, &fd);
+         if (r < 0) return r;
++        if (fd >= 0) return l2s_path_fd(fd, flags);
+         if ((r = check_ro_open(resolved, host, flags)) < 0) return r;
++        /* A concurrent deletion after the read-only existence check must
++         * never turn an allowed read into a create. */
++        if ((flags & O_CREAT) && is_readonly_guest(resolved)) flags &= ~O_CREAT;
+         return l2s_path_fd(open_as_root(NR_openat, host, flags, flags, (long) x[3]), flags);
+     }
+     case NR_openat2: {
+@@ -1294,6 +1296,13 @@
+         long r = host_path_resolved(dirfd, path, follow, host, resolved);
+         if (r < 0) return r;
+         if ((r = check_ro_open(resolved, host, (long) how->flags)) < 0) return r;
++        if ((how->flags & O_CREAT) && is_readonly_guest(resolved)) {
++            if (x[3] != sizeof(*how)) return -ENOSYS;
++            struct open_how read = *how;
++            read.flags &= ~O_CREAT;
++            read.mode = 0;
++            return l2s_path_fd(open_as_root(NR_openat2, host, read.flags, (long) &read, sizeof(read)), read.flags);
++        }
+         return l2s_path_fd(open_as_root(NR_openat2, host, (long) how->flags, (long) how, (long) x[3]),
+                            (long) how->flags);
+     }

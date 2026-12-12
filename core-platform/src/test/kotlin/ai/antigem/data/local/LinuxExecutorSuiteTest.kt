@@ -165,6 +165,8 @@ class LinuxExecutorSuiteTest {
         val bench = readLinuxResource("guest-bench.sh")
         assertTrue(bench.contains("exec_true_ms"))
         assertTrue(bench.contains("stat_10k_ms"))
+        assertTrue(bench.contains("fstat_10k_ms"))
+        assertTrue(bench.contains("--bind-dir"))
         assertTrue(bench.contains("open_read_close_5k_ms"))
         assertTrue(bench.contains("fork_pipe_200_ms"))
         assertTrue(bench.contains("tree_walk_ms"))
@@ -188,6 +190,7 @@ class LinuxExecutorSuiteTest {
             agclio-suite:network.direct-dns=skipped
             agclio-bench:exec_true_ms=420.50:ms
             agclio-bench:stat_10k_ms=95.25:ms
+            agclio-bench:bind_fstat_10k_ms=90.00:ms
             agclio-bench:seq_io_mbps=310.00:MB/s
             agclio-suite:complete
         """.trimIndent()
@@ -201,6 +204,7 @@ class LinuxExecutorSuiteTest {
         assertEquals(SuiteCheckStatus.SKIPPED, report.checks["network.direct-dns"])
         assertEquals(420.50, report.benchmarks["exec_true_ms"]!!.value, 0.001)
         assertEquals("ms", report.benchmarks["exec_true_ms"]!!.unit)
+        assertEquals(90.00, report.benchmarks["bind_fstat_10k_ms"]!!.value, 0.001)
         assertEquals(310.00, report.benchmarks["seq_io_mbps"]!!.value, 0.001)
         assertEquals("MB/s", report.benchmarks["seq_io_mbps"]!!.unit)
     }

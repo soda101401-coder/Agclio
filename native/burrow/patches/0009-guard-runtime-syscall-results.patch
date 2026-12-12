@@ -1,0 +1,63 @@
+diff --git a/src/sysv.c b/src/sysv.c
+--- a/src/sysv.c
++++ b/src/sysv.c
+@@ -520,7 +520,8 @@
+ /* The CLOCK_MONOTONIC time @timeout from now, in @deadline. */
+ static long deadline_of(const struct ktimespec* timeout, struct ktimespec* deadline) {
+     if (timeout->sec < 0 || timeout->nsec < 0 || timeout->nsec >= 1000000000) return -EINVAL;
+-    sys(NR_clock_gettime, 1 /* CLOCK_MONOTONIC */, deadline, 0, 0);
++    long r = sys(NR_clock_gettime, 1 /* CLOCK_MONOTONIC */, deadline, 0, 0);
++    if (r < 0) return r;
+     deadline->sec += timeout->sec;
+     deadline->nsec += timeout->nsec;
+     if (deadline->nsec >= 1000000000) deadline->sec++, deadline->nsec -= 1000000000;
+@@ -547,7 +548,7 @@
+  * leaves it taken; keep undo lists per process if a program needs them. */
+ static long sem_op(long id, const struct sembuf* guest_ops, long n, const struct ktimespec* timeout) {
+     struct sembuf ops[SEMOPM];
+-    struct ktimespec deadline;
++    struct ktimespec deadline = {0};
+     if (n <= 0) return -EINVAL;
+     if (n > SEMOPM) return -E2BIG;
+     if (guest_ops == 0) return -EFAULT;
+diff --git a/src/trap.c b/src/trap.c
+--- a/src/trap.c
++++ b/src/trap.c
+@@ -728,7 +728,7 @@
+
+ /* getsockname(), getpeername(): a Unix socket's host path becomes the guest's. */
+ static long do_sockname(long nr, long fd, char* addr, uint32_t* length) {
+-    char a[129];
++    char a[129] = {0};
+     uint32_t n = sizeof(a) - 1;
+     long r = sys(nr, fd, a, &n, 0);
+     if (r < 0) return r;
+@@ -743,7 +743,9 @@
+     }
+     netlink_name(a, n, nr == NR_getsockname);
+     if (length == 0) return -EFAULT;
+-    memcpy(addr, a, *length < n ? *length : n);
++    /* The kernel reports the full address length even on truncation. */
++    uint32_t available = n < sizeof(a) ? n : sizeof(a) - 1;
++    memcpy(addr, a, *length < available ? *length : available);
+     *length = n;
+     return 0;
+ }
+@@ -1550,11 +1552,14 @@
+     long fd = sys(NR_openat, AT_FDCWD, cfg.stats, 2 /* O_RDWR */ | O_CREAT | O_CLOEXEC, 0600);
+     if (fd < 0) return;
+     struct kstat st;
+-    if (sys(NR_fstat, fd, &st, 0, 0) == 0 && st.size < (int64_t) sizeof(struct stats))
+-        sys(46 /* NR_ftruncate */, fd, sizeof(struct stats), 0, 0);
++    if (sys(NR_fstat, fd, &st, 0, 0) < 0 || (st.mode & S_IFMT) != S_IFREG ||
++        (st.size < (int64_t) sizeof(struct stats) && sys(46 /* NR_ftruncate */, fd, sizeof(struct stats), 0, 0) < 0)) {
++        sys(NR_close, fd, 0, 0, 0);
++        return;
++    }
+     long p = sys6(NR_mmap, 0, sizeof(struct stats), PROT_READ | PROT_WRITE, 1 /* MAP_SHARED */, fd, 0);
+     sys(NR_close, fd, 0, 0, 0);
+-    if (p < 0 && p > -4096) return;
++    if (p <= 0) return;
+     stats = (struct stats*) p;
+     if (stats->magic != STATS_MAGIC) {
+         uint64_t frequency;

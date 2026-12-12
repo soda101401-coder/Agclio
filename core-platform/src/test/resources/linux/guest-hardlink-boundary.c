@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/fs.h>
 #include <linux/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,7 +55,49 @@ int main(int argc, char **argv) {
     CHECK(renameat(bind, "bind-source", root, "cross-bind") == -1 && errno == EXDEV);
     CHECK(contents(root, "root-source", 'R') && contents(bind, "bind-source", 'B'));
 
+    /* Link an already open file, then copy the descriptor across the old
+     * 256-bit tracker boundary. Reusing the number must not reuse the count. */
+    int before = openat(root, "root-source", O_RDONLY);
+    CHECK(before >= 0);
     CHECK(linkat(root, "root-source", root, "root-alias", 0) == 0);
+    int alias_fd = openat(root, "root-alias", O_RDONLY);
+    CHECK(alias_fd >= 0);
+    int copy = dup(alias_fd);
+    CHECK(copy >= 0);
+    int high = fcntl(copy, F_DUPFD_CLOEXEC, 256);
+    CHECK(high >= 256 || (high == -1 && errno == EINVAL));
+    if (high < 0) puts("high FD check skipped: descriptor limit below 257");
+    int descriptors[] = {before, alias_fd, copy, high};
+    for (unsigned i = 0; i < sizeof(descriptors) / sizeof(descriptors[0]); ++i) {
+        int fd = descriptors[i];
+        if (fd < 0) continue;
+        struct stat st;
+        CHECK(fstat(fd, &st) == 0 && st.st_nlink == 2);
+        CHECK(fstatat(fd, "", &st, AT_EMPTY_PATH) == 0 && st.st_nlink == 2);
+#ifdef SYS_statx
+        struct statx by_fd = {0};
+        CHECK(syscall(SYS_statx, fd, "", AT_EMPTY_PATH, STATX_BASIC_STATS, &by_fd) == 0);
+        CHECK((by_fd.stx_mask & STATX_NLINK) && by_fd.stx_nlink == 2);
+#endif
+    }
+    int ordinary = openat(bind, "bind-source", O_RDONLY);
+    struct stat reused;
+    CHECK(ordinary >= 0 && dup2(ordinary, copy) == copy);
+    CHECK(fstat(copy, &reused) == 0 && reused.st_nlink == 1);
+    CHECK(close(ordinary) == 0);
+    CHECK(close(copy) == 0 && close(alias_fd) == 0);
+    if (high >= 0) CHECK(close(high) == 0);
+
+    /* Renaming one member onto another is a no-op. Failed mutations must
+     * leave both names and the count intact. */
+    CHECK(renameat(root, "root-source", root, "root-alias") == 0);
+    CHECK(unlinkat(root, "root-alias", 0x40000000) == -1 && errno == EINVAL);
+    CHECK(create(root, "replacement", 'N'));
+    CHECK(syscall(SYS_renameat2, root, "replacement", root, "root-alias", RENAME_NOREPLACE) == -1 && errno == EEXIST);
+    CHECK(syscall(SYS_renameat2, root, "replacement", root, "root-alias", RENAME_EXCHANGE) == 0);
+    CHECK(contents(root, "root-alias", 'N') && contents(root, "replacement", 'R'));
+    CHECK(syscall(SYS_renameat2, root, "replacement", root, "root-alias", RENAME_EXCHANGE) == 0);
+    CHECK(unlinkat(root, "replacement", 0) == 0);
     struct stat a, b;
     CHECK(fstatat(root, "root-source", &a, AT_SYMLINK_NOFOLLOW) == 0);
     CHECK(fstatat(root, "root-alias", &b, AT_SYMLINK_NOFOLLOW) == 0);
@@ -76,6 +119,8 @@ int main(int argc, char **argv) {
     CHECK(close(alias) == 0 && contents(root, "root-source", 'X'));
     CHECK(unlinkat(root, "root-source", 0) == 0 && contents(root, "root-alias", 'X'));
     CHECK(fstatat(root, "root-alias", &a, AT_SYMLINK_NOFOLLOW) == 0 && a.st_nlink == 1);
+    CHECK(fstat(before, &a) == 0 && a.st_nlink == 1);
+    CHECK(close(before) == 0);
 
     /* Same host binding: either real link or real denial, never conversion.
      * Android-side lstat of both paths remains a mandatory independent check. */

@@ -1,0 +1,364 @@
+diff --git a/src/burrow.h b/src/burrow.h
+--- a/src/burrow.h
++++ b/src/burrow.h
+@@ -326,15 +326,13 @@
+ /* l2s.c */
+ int l2s_stat(const char* host, struct kstat* st);
+ int l2s_statx(const char* host, long flags, long mask, struct kstatx* stx);
+-void l2s_fd_track(long fd, const char* host);
+ void l2s_fstat(long fd, struct kstat* st);
+ void l2s_fstatx(long fd, struct kstatx* stx);
+ void l2s_stat_final(const char* host, struct kstat* st);
+ void l2s_statx_final(const char* host, struct kstatx* stx);
+ long l2s_link(const char* old, const char* new);
+-long l2s_unlinked(const char* host);
+-int l2s_resolve(const char* host, char* intermediate);
+-long l2s_release(const char* intermediate);
++long l2s_unlink(const char* host, long flags);
++long l2s_rename(const char* from, const char* to, long flags);
+ int l2s_target(const char* t); /* whether the symlink content @t names a faked hard link */
+ int l2s_file(const char* host, char* final); /* the file of the faked hard link @host, if it is one */
+ long l2s_dirents(long dirfd, char* buf, long size); /* getdents64() entries of faked hard links as files */
+diff --git a/src/l2s.c b/src/l2s.c
+--- a/src/l2s.c
++++ b/src/l2s.c
+@@ -28,7 +28,7 @@
+ static long l2s_lock(void) {
+     char path[PATH_MAX];
+     long dir_len = cfg.root_length + (long) sizeof("/" STORE) - 1;
+-    if (dir_len + (long) sizeof("/.lock") >= PATH_MAX) return -1;
++    if (dir_len + (long) sizeof("/.lock") >= PATH_MAX) return -ENAMETOOLONG;
+     memcpy(path, cfg.root, cfg.root_length);
+     memcpy(path + cfg.root_length, "/" STORE "/.lock", sizeof("/" STORE "/.lock"));
+     long fd = sys(NR_openat, AT_FDCWD, path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+@@ -38,9 +38,14 @@
+         path[dir_len] = '/';
+         fd = sys(NR_openat, AT_FDCWD, path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+     }
+-    if (fd >= 0) {
+-        while (sys(NR_flock, fd, LOCK_EX, 0, 0) == -EINTR)
+-            ;
++    if (fd < 0) return fd;
++    long r;
++    do {
++        r = sys(NR_flock, fd, LOCK_EX, 0, 0);
++    } while (r == -EINTR);
++    if (r < 0) {
++        sys(NR_close, fd, 0, 0, 0);
++        return r;
+     }
+     return fd;
+ }
+@@ -51,7 +56,9 @@
+     sys(NR_close, fd, 0, 0, 0);
+ }
+
+-static long replace_symlink(const char* intermediate, const char* target) {
++/* Stage the new pointer before changing the backing name. A full directory
++ * must not leave the entire group pointing at a missing file. */
++static long change_count(const char* intermediate, const char* final, const char* target) {
+     char tmp[PATH_MAX];
+     long n = length_of(intermediate);
+     if (n + 30 >= PATH_MAX) return -ENAMETOOLONG;
+@@ -61,7 +68,11 @@
+     sys(NR_unlinkat, AT_FDCWD, tmp, 0, 0);
+     long r = sys(NR_symlinkat, target, AT_FDCWD, tmp, 0);
+     if (r < 0) return r;
+-    r = sys(NR_renameat, AT_FDCWD, tmp, AT_FDCWD, intermediate);
++    r = sys6(NR_renameat2, AT_FDCWD, (long) final, AT_FDCWD, (long) target, 1 /* NOREPLACE */, 0);
++    if (r == 0) {
++        r = sys(NR_renameat, AT_FDCWD, tmp, AT_FDCWD, intermediate);
++        if (r < 0 && sys(NR_renameat, AT_FDCWD, target, AT_FDCWD, final) < 0) return -EIO;
++    }
+     if (r < 0) sys(NR_unlinkat, AT_FDCWD, tmp, 0, 0);
+     return r;
+ }
+@@ -187,8 +198,7 @@
+
+ static long l2s_final_nlink(const char* host) {
+     long n = length_of(host);
+-    if (n <= 5 || host[n - 5] != '.' || !starts_with(base_name(host), PREFIX)) return 0;
+-    if (n >= PATH_MAX) return 0;
++    if (n <= 5 || n >= PATH_MAX || host[n - 5] != '.' || !starts_with(base_name(host), PREFIX)) return 0;
+     char intermediate[PATH_MAX], final[PATH_MAX];
+     memcpy(intermediate, host, n - 5);
+     intermediate[n - 5] = 0;
+@@ -209,35 +219,10 @@
+     if (count > 0) stx->nlink = (uint32_t) count;
+ }
+
+-/* Fast-path bitmap of fds opened on .l2s backing files so normal fstat() pays zero syscalls. */
+-static uint64_t l2s_fd_bits[4];
+-static uint32_t l2s_fd_any;
+-static uint32_t l2s_fd_high;
+-
+-void l2s_fd_track(long fd, const char* host) {
+-    if (fd < 0) return;
+-    int is_l2s = host != 0 && starts_with(base_name(host), PREFIX);
+-    if (!is_l2s) {
+-        if (!__atomic_load_n(&l2s_fd_any, __ATOMIC_RELAXED)) return;
+-        if (fd < 256)
+-            __atomic_fetch_and(&l2s_fd_bits[fd >> 6], ~(1ULL << (fd & 63)), __ATOMIC_RELAXED);
+-        return;
+-    }
+-    if (fd < 256)
+-        __atomic_fetch_or(&l2s_fd_bits[fd >> 6], 1ULL << (fd & 63), __ATOMIC_RELAXED);
+-    else
+-        __atomic_store_n(&l2s_fd_high, 1, __ATOMIC_RELAXED);
+-    __atomic_store_n(&l2s_fd_any, 1, __ATOMIC_RELEASE);
+-}
+-
+-static int l2s_fd_maybe(long fd) {
+-    if (fd < 0 || !__atomic_load_n(&l2s_fd_any, __ATOMIC_ACQUIRE)) return 0;
+-    if (fd < 256) return (__atomic_load_n(&l2s_fd_bits[fd >> 6], __ATOMIC_RELAXED) >> (fd & 63)) & 1;
+-    return __atomic_load_n(&l2s_fd_high, __ATOMIC_RELAXED) != 0;
+-}
+-
++/* FD numbers are not identities. A file may enter the store after open,
++ * and dup, SCM_RIGHTS and exec can all supply an untracked descriptor.
++ * Only query regular files for which a translated count is possible. */
+ void l2s_fstat(long fd, struct kstat* st) {
+-    if (!l2s_fd_maybe(fd)) return;
+     if ((st->mode & S_IFMT) != S_IFREG || st->nlink != 1) return;
+     char host[PATH_MAX];
+     if (fd_path(fd, host, PATH_MAX) <= 0) return;
+@@ -246,15 +231,15 @@
+ }
+
+ void l2s_fstatx(long fd, struct kstatx* stx) {
+-    if (!l2s_fd_maybe(fd)) return;
+-    if (((stx->mask & 1 /* STATX_TYPE */) && (stx->mode & S_IFMT) != S_IFREG) || stx->nlink != 1) return;
++    if (!(stx->mask & 4 /* STATX_NLINK */) || stx->nlink != 1) return;
++    if ((stx->mask & 1 /* STATX_TYPE */) && (stx->mode & S_IFMT) != S_IFREG) return;
+     char host[PATH_MAX];
+     if (fd_path(fd, host, PATH_MAX) <= 0) return;
+     long count = l2s_final_nlink(host);
+     if (count > 0) stx->nlink = (uint32_t) count;
+ }
+
+-int l2s_resolve(const char* host, char* intermediate) {
++static int l2s_resolve(const char* host, char* intermediate) {
+     char final[PATH_MAX];
+     struct kstat st;
+     if (sys(NR_newfstatat, AT_FDCWD, host, &st, AT_SYMLINK_NOFOLLOW) < 0 || (st.mode & S_IFMT) != S_IFLNK) return 0;
+@@ -269,25 +254,49 @@
+     long r;
+     if (count > 0) {
+         with_count(final, count, next);
+-        if ((r = sys(NR_renameat, AT_FDCWD, final, AT_FDCWD, next)) < 0) return r;
+-        return replace_symlink(intermediate, next);
+-    }
+-    sys(NR_unlinkat, AT_FDCWD, intermediate, 0, 0);
+-    return sys(NR_unlinkat, AT_FDCWD, final, 0, 0);
+-}
+-
+-long l2s_release(const char* intermediate) {
++        return change_count(intermediate, final, next);
++    }
++    r = sys(NR_unlinkat, AT_FDCWD, final, 0, 0);
++    if (r < 0) return r;
++    return sys(NR_unlinkat, AT_FDCWD, intermediate, 0, 0);
++}
++
++/* Only mutate the chain after a successful directory operation. Recheck
++ * the destination under the same lock as link() and count changes. */
++long l2s_unlink(const char* host, long flags) {
++    char intermediate[PATH_MAX];
++    if (flags || !l2s_resolve(host, intermediate))
++        return sys(NR_unlinkat, AT_FDCWD, host, flags, 0);
+     long lock = l2s_lock();
+-    long r = l2s_release_locked(intermediate);
++    if (lock < 0) return lock;
++    int member = l2s_resolve(host, intermediate);
++    long r = sys(NR_unlinkat, AT_FDCWD, host, flags, 0);
++    /* Do not trigger the caller's permission retry after unlink succeeded. */
++    if (r == 0 && member && l2s_release_locked(intermediate) < 0) r = -EIO;
+     l2s_unlock(lock);
+     return r;
+ }
+
+-long l2s_unlinked(const char* host) {
+-    char intermediate[PATH_MAX];
+-    if (!l2s_resolve(host, intermediate)) return 0;
++static long move_name(const char* from, const char* to, long flags) {
++    return sys6(NR_renameat2, AT_FDCWD, (long) from, AT_FDCWD, (long) to, flags, 0);
++}
++
++long l2s_rename(const char* from, const char* to, long flags) {
++    char dst[PATH_MAX], src[PATH_MAX];
++    /* NOREPLACE cannot remove a destination, EXCHANGE keeps both names. */
++    if ((flags & 3) || same(from, to) || !l2s_resolve(to, dst))
++        return move_name(from, to, flags);
+     long lock = l2s_lock();
+-    long r = l2s_resolve(host, intermediate) ? l2s_release_locked(intermediate) : 0;
++    if (lock < 0) return lock;
++    int member = l2s_resolve(to, dst);
++    long r;
++    if (!flags && member && l2s_resolve(from, src) && same(src, dst)) {
++        /* Two names in one group have distinct host symlink inodes. */
++        r = 0;
++    } else {
++        r = move_name(from, to, flags);
++        if (r == 0 && member) r = l2s_release_locked(dst);
++    }
+     l2s_unlock(lock);
+     return r;
+ }
+@@ -301,23 +310,31 @@
+     memcpy(intermediate, dir, dir_length);
+     memcpy(intermediate + dir_length, PREFIX, sizeof(PREFIX) - 1);
+     memcpy(intermediate + dir_length + sizeof(PREFIX) - 1, name, length_of(name));
+-    /* The first free suffix; a dangling intermediate counts as free. */
++    /* Never claim a dangling intermediate or overwrite an orphan backing. */
++    struct kstat st;
+     for (long suffix = 1;; suffix++) {
+         if (suffix > MAX_L2S_LINKS) return -EMLINK;
+         memcpy(intermediate + n, "0000", 5);
+         with_count(intermediate, suffix, intermediate);
+-        if (sys(NR_faccessat, AT_FDCWD, (long) intermediate, 0, 0) == -ENOENT) break;
+-    }
+-    memcpy(final, intermediate, n + 4);
+-    memcpy(final + n + 4, ".0002", 6);
+-    return sys(NR_renameat, AT_FDCWD, (long) old, AT_FDCWD, (long) final);
++        long r = sys(NR_newfstatat, AT_FDCWD, intermediate, &st, AT_SYMLINK_NOFOLLOW);
++        if (r == 0) continue;
++        if (r != -ENOENT) return r;
++        memcpy(final, intermediate, n + 4);
++        memcpy(final + n + 4, ".0002", 6);
++        r = move_name(old, final, 1 /* NOREPLACE */);
++        if (r != -17 /* EEXIST */) return r;
++    }
+ }
+
+ long l2s_link(const char* old, const char* new) {
+     char intermediate[PATH_MAX], final[PATH_MAX], next[PATH_MAX];
+     struct kstat st;
+     long lock = l2s_lock();
+-    long r = sys(NR_newfstatat, AT_FDCWD, old, &st, AT_SYMLINK_NOFOLLOW);
++    if (lock < 0) return lock;
++    long r = sys(NR_newfstatat, AT_FDCWD, new, &st, AT_SYMLINK_NOFOLLOW);
++    if (r == 0) r = -17 /* EEXIST */;
++    if (r != -ENOENT) goto out;
++    r = sys(NR_newfstatat, AT_FDCWD, old, &st, AT_SYMLINK_NOFOLLOW);
+     if (r < 0) goto out;
+     if ((st.mode & S_IFMT) == S_IFDIR) {
+         r = -EPERM;
+@@ -331,8 +348,7 @@
+             goto out;
+         }
+         with_count(final, next_count, next);
+-        if ((r = sys(NR_renameat, AT_FDCWD, final, AT_FDCWD, next)) < 0) goto out;
+-        if ((r = replace_symlink(intermediate, next)) < 0) goto out;
++        if ((r = change_count(intermediate, final, next)) < 0) goto out;
+     } else {
+         if (!in_rootfs_host(old)) {
+             r = -EXDEV;
+@@ -351,15 +367,18 @@
+         if (r == -ENOENT && sys(NR_mkdirat, AT_FDCWD, store, 0700, 0) == 0)
+             r = new_chain(old, store, n, ino, intermediate, final);
+         if (r < 0) goto out;
+-        if ((r = sys(NR_symlinkat, final, AT_FDCWD, intermediate, 0)) < 0 ||
+-            (r = sys(NR_symlinkat, intermediate, AT_FDCWD, old, 0)) < 0) {
+-            sys(NR_unlinkat, AT_FDCWD, intermediate, 0, 0);
+-            sys(NR_renameat, AT_FDCWD, final, AT_FDCWD, old);
++        r = sys(NR_symlinkat, final, AT_FDCWD, intermediate, 0);
++        if (r == 0) {
++            r = sys(NR_symlinkat, intermediate, AT_FDCWD, old, 0);
++            if (r < 0) sys(NR_unlinkat, AT_FDCWD, intermediate, 0, 0);
++        }
++        if (r < 0) {
++            if (move_name(final, old, 1 /* NOREPLACE */) < 0) r = -EIO;
+             goto out;
+         }
+     }
+     r = sys(NR_symlinkat, intermediate, AT_FDCWD, new, 0);
+-    if (r < 0) l2s_release_locked(intermediate);
++    if (r < 0 && l2s_release_locked(intermediate) < 0) r = -EIO;
+ out:
+     l2s_unlock(lock);
+     return r;
+diff --git a/src/trap.c b/src/trap.c
+--- a/src/trap.c
++++ b/src/trap.c
+@@ -981,10 +981,6 @@
+     if (!(flags & O_PATH) && proc_mounts(host)) return proc_mounts_open(host, flags);
+     if (!(flags & O_PATH) && proc_auxv(host)) return proc_auxv_open(host, flags);
+     long r = sys(nr, AT_FDCWD, host, a, b);
+-    if (r >= 0) {
+-        l2s_fd_track(r, host);
+-        return r;
+-    }
+     if (r == -ELOOP && (flags & O_NOFOLLOW) && !(flags & O_PATH)) {
+         /* A faked hard link is its file, also unfollowed (ostree's checkouts). */
+         char final[PATH_MAX];
+@@ -1000,7 +996,6 @@
+     if (sys(NR_fchmodat, AT_FDCWD, host, (st.mode & 07777) | need, 0) < 0) return r;
+     r = sys(nr, AT_FDCWD, host, a, b);
+     sys(NR_fchmodat, AT_FDCWD, host, st.mode & 07777, 0);
+-    if (r >= 0) l2s_fd_track(r, host);
+     return r;
+ }
+
+@@ -1016,7 +1011,6 @@
+     long r = sys(NR_openat, AT_FDCWD, final, flags, 0);
+     if (r < 0) return fd;
+     sys(NR_close, fd, 0, 0, 0);
+-    l2s_fd_track(r, final);
+     return r;
+ }
+
+@@ -1278,7 +1272,6 @@
+         if (flags & 020000000 /* __O_TMPFILE */) return -95 /* EOPNOTSUPP */;
+         long r = open_direct(dirfd, path, flags, (long) x[3]);
+         if (r != -ELOOP && r != -EINVAL && r != -EACCES) {
+-            if (r >= 0) l2s_fd_track(r, 0);
+             return l2s_path_fd(r, flags);
+         }
+         int follow = !(flags & O_NOFOLLOW) && (flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
+@@ -1342,8 +1335,7 @@
+         long r = host_path_resolved(dirfd, path, 0, host, resolved);
+         if (r < 0) return r;
+         if (is_readonly_guest(resolved)) return -EROFS;
+-        if (!(x[2] & 0x200 /* AT_REMOVEDIR */) && (r = l2s_unlinked(host)) < 0) return r;
+-        r = sys(NR_unlinkat, AT_FDCWD, host, x[2], 0);
++        r = l2s_unlink(host, x[2]);
+         if (r != -EACCES || id(FSUID) != 0) return r;
+         /* Root removes from read-only directories too (rm -rf of Go's module cache). */
+         long slash = length_of(host);
+@@ -1355,7 +1347,7 @@
+             sys(NR_fchmodat, AT_FDCWD, host, (st.mode & 07777) | 0300, 0) < 0)
+             return r;
+         host[slash] = '/';
+-        r = sys(NR_unlinkat, AT_FDCWD, host, x[2], 0);
++        r = l2s_unlink(host, x[2]);
+         host[slash] = 0;
+         sys(NR_fchmodat, AT_FDCWD, host, st.mode & 07777, 0);
+         return r;
+@@ -1391,7 +1383,7 @@
+     }
+     case NR_renameat:
+     case NR_renameat2: {
+-        char from[PATH_MAX], to[PATH_MAX], from_guest[PATH_MAX], to_guest[PATH_MAX], to_inter[PATH_MAX];
++        char from[PATH_MAX], to[PATH_MAX], from_guest[PATH_MAX], to_guest[PATH_MAX];
+         long flags = nr == NR_renameat ? 0 : (long) x[4];
+         long r = host_path_resolved(dirfd, path, 0, from, from_guest);
+         if (r < 0) return r;
+@@ -1399,17 +1391,7 @@
+         if (r < 0) return r;
+         if (is_readonly_guest(from_guest) || is_readonly_guest(to_guest)) return -EROFS;
+         if (guest_mount_id(from_guest) != guest_mount_id(to_guest)) return -EXDEV;
+-        int had_l2s = 0;
+-        if (!(flags & 2 /* RENAME_EXCHANGE */) && !same(from, to)) {
+-            struct kstat st_from, st_to;
+-            int same_file = sys(NR_newfstatat, AT_FDCWD, from, &st_from, AT_SYMLINK_NOFOLLOW) == 0 &&
+-                            sys(NR_newfstatat, AT_FDCWD, to, &st_to, AT_SYMLINK_NOFOLLOW) == 0 &&
+-                            st_from.dev == st_to.dev && st_from.ino == st_to.ino;
+-            if (!same_file) had_l2s = l2s_resolve(to, to_inter);
+-        }
+-        r = sys6(NR_renameat2, AT_FDCWD, (long) from, AT_FDCWD, (long) to, flags, 0);
+-        if (r == 0 && had_l2s) l2s_release(to_inter);
+-        return r;
++        return l2s_rename(from, to, flags);
+     }
+     case NR_fchmodat: ON_HOST_RW(1, sys(NR_fchmodat, AT_FDCWD, host, x[2], 0));
+     case NR_fchmodat2:

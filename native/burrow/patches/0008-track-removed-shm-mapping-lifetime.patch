@@ -1,0 +1,101 @@
+diff --git a/src/sysv.c b/src/sysv.c
+--- a/src/sysv.c
++++ b/src/sysv.c
+@@ -5,10 +5,10 @@
+  *
+  * Shared memory segments (shmget/shmat/shmdt/shmctl): shmat() maps the file.
+  *
+- * IPC_RMID renames the file to r<id>: attaching it stays possible for a while
+- * (X clients mark segments removed before the server attaches them), and
+- * shmget() deletes the removed files older than a minute. Mappings outlive
+- * the file anyway.
++ * IPC_RMID renames the file to r<id>. Each mapping holds a shared flock
++ * on its open file description, including after close and across fork.
++ * Removed segments remain attachable while mapped (X clients depend on it).
++ * Physical collection is deferred, but a stale id stops working immediately.
+  *
+  * Semaphore sets and message queues (s<id>, q<id>): the file is mapped shared
+  * for each call; a futex guards it, and waiters sleep on its change counter.
+@@ -30,6 +30,10 @@
+ #define SHM_EXEC 0100000
+ #define O_RDWR 2
+ #define MAP_SHARED 0x01
++#define EAGAIN 11
++#define LOCK_SH 1
++#define LOCK_EX 2
++#define LOCK_NB 4
+ #define REMOVED_LIFETIME 60 /* seconds */
+
+ struct ipc64_perm {
+@@ -59,6 +63,28 @@
+     memcpy(end, prefix, p);
+     format_unsigned(end + p, (unsigned long) id);
+     return 0;
++}
++
++/* A new open file description conflicts with a mapping even in the same
++ * process. Never wait for a mapping to go away from a syscall handler. */
++static long segment_lock(long fd, long mode) {
++    long r;
++    do {
++        r = sys(NR_flock, fd, mode | LOCK_NB, 0, 0);
++    } while (r == -EINTR);
++    return r;
++}
++
++static void collect_segment(const char* path) {
++    long fd = sys(NR_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW, 0);
++    if (fd < 0) return;
++    struct kstat held, current;
++    if (segment_lock(fd, LOCK_EX) == 0 &&
++        sys(NR_fstat, fd, &held, 0, 0) == 0 &&
++        sys(NR_newfstatat, AT_FDCWD, path, &current, AT_SYMLINK_NOFOLLOW) == 0 &&
++        held.dev == current.dev && held.ino == current.ino)
++        sys(NR_unlinkat, AT_FDCWD, path, 0, 0);
++    sys(NR_close, fd, 0, 0, 0);
+ }
+
+ /* Deletes the removed segments older than REMOVED_LIFETIME. */
+@@ -81,8 +107,10 @@
+             struct kstat st;
+             ipc_path(path, name[0] == 'r' ? "r" : "t", id);
+             if (sys6(NR_newfstatat, AT_FDCWD, (long) path, (long) &st, AT_SYMLINK_NOFOLLOW, 0, 0) == 0 &&
+-                st.times[4] + REMOVED_LIFETIME < now[0])
+-                sys(NR_unlinkat, AT_FDCWD, path, 0, 0);
++                st.times[4] + REMOVED_LIFETIME < now[0]) {
++                if (name[0] == 'r') collect_segment(path);
++                else sys(NR_unlinkat, AT_FDCWD, path, 0, 0);
++            }
+         }
+     }
+     sys(NR_close, dir, 0, 0, 0);
+@@ -142,14 +170,19 @@
+     if (fd != -ENOENT) return fd;
+     ipc_path(path, "r", id);
+     fd = sys(NR_openat, AT_FDCWD, path, flags | O_CLOEXEC | O_NOFOLLOW, 0);
+-    return fd == -ENOENT ? -EINVAL : fd;
++    if (fd < 0) return fd == -ENOENT ? -EINVAL : fd;
++    long r = segment_lock(fd, LOCK_EX);
++    if (r == -EAGAIN) return fd; /* A live attachment owns the shared lock. */
++    sys(NR_close, fd, 0, 0, 0);
++    return r < 0 ? r : -EINVAL;
+ }
+
+ static long shm_at(long id, uintptr_t addr, long flags) {
+     long fd = shm_open(id, flags & SHM_RDONLY ? O_RDONLY : O_RDWR);
+     if (fd < 0) return fd;
+     struct kstat st;
+-    long r = sys(NR_fstat, fd, &st, 0, 0);
++    long r = segment_lock(fd, LOCK_SH);
++    if (r == 0) r = sys(NR_fstat, fd, &st, 0, 0);
+     if (r >= 0) {
+         if (flags & SHM_RND) addr &= ~(uintptr_t) (host_page_size - 1);
+         long prot = PROT_READ | (flags & SHM_RDONLY ? 0 : PROT_WRITE) | (flags & SHM_EXEC ? PROT_EXEC : 0);
+@@ -260,7 +293,6 @@
+ #define RENAME_NOREPLACE 1
+ #define IPC_NOWAIT 04000
+ #define IPC_INFO 3
+-#define EAGAIN 11
+ #define EEXIST 17
+ #define EFBIG 27
+ #define ENOMSG 42
