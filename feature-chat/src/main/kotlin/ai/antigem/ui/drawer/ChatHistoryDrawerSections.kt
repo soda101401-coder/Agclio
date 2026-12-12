@@ -70,6 +70,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -273,8 +274,15 @@ internal fun ChatHistoryDrawerStickyHeader(
     onSelectAgentFilter: (AgentKind?) -> Unit,
     onToggleAllWorkspaces: (Boolean) -> Unit
 ) {
+    val stickyScrim = remember(canvas) {
+        Brush.verticalGradient(
+            0f to canvas,
+            0.84f to canvas.copy(alpha = 0.94f),
+            1f to Color.Transparent
+        )
+    }
     Column(
-        Modifier.fillMaxWidth().background(canvas).padding(top = 2.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().background(stickyScrim).padding(top = 2.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Row(

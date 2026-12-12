@@ -14,6 +14,7 @@ import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsEdgeMaterial
+import ai.antigem.ui.designsystem.dsFloatingChromeEdgeScrim
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
@@ -494,11 +495,8 @@ fun ChatHistoryDrawer(
             DsMaterialHost {
                 Box(Modifier.fillMaxSize().imePadding()) {
                     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-                    val topEdgeHeight = statusBarTop + 18.dp
-                    val topSolidFraction = if (statusBarTop > 0.dp) {
-                        (statusBarTop / topEdgeHeight).coerceIn(0.4f, 0.85f)
-                    } else 0f
-                    val bottomFadeHeight = 144.dp
+                    val topEdgeHeight = statusBarTop + 10.dp
+                    val bottomFadeHeight = 84.dp
                     val isEngineConnecting = agyEnabled && (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.STARTING ||
                             systemConnectionState.status == ai.antigem.data.remote.SystemStatus.ACQUIRING_CSRF ||
                             (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.OFFLINE && isInitialGracePeriod)) && conversations.isEmpty()
@@ -717,7 +715,7 @@ fun ChatHistoryDrawer(
                             }
                         }
                     }
-                    // Top & bottom edge materials share the unified DsMaterial settings-driven blur/fade.
+                    // Top status-bar progressive blur ends above the intro row; bottom floating capsules use a light veil.
                     Box(
                         Modifier.align(Alignment.TopCenter)
                             .fillMaxWidth()
@@ -726,18 +724,16 @@ fun ChatHistoryDrawer(
                                 base = canvas,
                                 edge = DsEdge.Top,
                                 backdrop = isOpen,
-                                solidFraction = topSolidFraction
+                                solidFraction = 0f
                             )
                     )
                     Box(
                         Modifier.align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .height(bottomFadeHeight)
-                            .dsEdgeMaterial(
+                            .dsFloatingChromeEdgeScrim(
                                 base = canvas,
-                                edge = DsEdge.Bottom,
-                                backdrop = isOpen,
-                                solidFraction = 0.28f
+                                edge = DsEdge.Bottom
                             )
                     )
                     DsCircleIconButton(
