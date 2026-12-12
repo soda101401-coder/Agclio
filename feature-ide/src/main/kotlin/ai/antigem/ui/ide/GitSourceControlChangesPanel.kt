@@ -1,0 +1,605 @@
+package ai.antigem.ui.ide
+
+import ai.antigem.core.resources.R
+import ai.antigem.data.daemon.GitApiClient
+import ai.antigem.data.daemon.GitCommitDetails
+import ai.antigem.data.daemon.GitCommitLog
+import ai.antigem.data.daemon.GitFileStatus
+import ai.antigem.data.daemon.GitStatusResponse
+import ai.antigem.data.daemon.IdeDaemonManager
+import ai.antigem.data.daemon.ProjectItem
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsActivityIndicator
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import java.io.File
+
+@Composable
+internal fun ColumnScope.GitSourceControlChangesPanel(
+    activeProject: ProjectItem?,
+    status: GitStatusResponse?,
+    commitLogs: List<GitCommitLog>,
+    isOperating: Boolean,
+    commitMessage: String,
+    onCommitMessageChange: (String) -> Unit,
+    onCommitClick: () -> Unit,
+    onOpenFileDiff: (filePath: String, isStaged: Boolean) -> Unit,
+    onRefreshGitData: () -> Unit,
+    onCommitLogsLoaded: (List<GitCommitLog>) -> Unit,
+    onRequestUnstageAll: () -> Unit,
+    onRequestDiscardAll: () -> Unit,
+    onRequestDiscardAllUntracked: () -> Unit,
+    onRequestDiscardFile: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+
+    var commitDetailsCache by remember { mutableStateOf<Map<String, GitCommitDetails>>(emptyMap()) }
+    var expandedCommitHash by remember { mutableStateOf<String?>(null) }
+    var loadingCommitHash by remember { mutableStateOf<String?>(null) }
+
+    var stagedExpanded by remember { mutableStateOf(true) }
+    var changesExpanded by remember { mutableStateOf(true) }
+    var untrackedExpanded by remember { mutableStateOf(true) }
+    var historyExpanded by remember { mutableStateOf(true) }
+
+    // --- 2. Commit Message Box ---
+    DsTextField(
+        value = commitMessage,
+        onValueChange = onCommitMessageChange,
+        placeholder = stringResource(R.string.git_source_control_view_commit_message),
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = false,
+        minLines = 2,
+        maxLines = 4
+    )
+
+    Spacer(modifier = Modifier.height(6.dp))
+
+    // Commit Button
+    DsButton(
+        text = stringResource(R.string.git_source_control_view_commit),
+        onClick = onCommitClick,
+        enabled = !isOperating && (status?.hasChanges == true || commitMessage.isNotBlank()),
+        loading = isOperating,
+        leadingIcon = DsRoundedIcons.Check,
+        minHeight = 38.dp,
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    // --- 3. Changes / Staged Lists & History (Scrollable) ---
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f)
+    ) {
+        // STAGED CHANGES SECTION
+        val staged = status?.stagedFiles ?: emptyList()
+        if (staged.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = stringResource(R.string.workspace_git_staged_changes),
+                    count = staged.size,
+                    isExpanded = stagedExpanded,
+                    onToggle = { stagedExpanded = !stagedExpanded },
+                    actions = {
+                        DsIconButton(
+                            icon = DsRoundedIcons.Remove,
+                            label = stringResource(R.string.git_source_control_view_unstage_all),
+                            onClick = onRequestUnstageAll,
+                            modifier = Modifier.size(32.dp),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            iconSize = DsRoundedIcons.fileTreeSize
+                        )
+                    }
+                )
+            }
+
+            if (stagedExpanded) {
+                items(staged) { file ->
+                    GitFileRow(
+                        file = file,
+                        onClick = { onOpenFileDiff(file.path, true) },
+                        onAction = {
+                            val projPath = activeProject?.path ?: return@GitFileRow
+                            scope.launch {
+                                GitApiClient.unstage(projPath, listOf(file.path))
+                                onRefreshGitData()
+                            }
+                        },
+                        actionIcon = DsRoundedIcons.Remove,
+                        actionDesc = "Unstage"
+                    )
+                }
+            }
+        }
+
+        // UNSTAGED CHANGES SECTION
+        val unstaged = status?.unstagedFiles ?: emptyList()
+        if (unstaged.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = stringResource(R.string.workspace_git_changes),
+                    count = unstaged.size,
+                    isExpanded = changesExpanded,
+                    onToggle = { changesExpanded = !changesExpanded },
+                    actions = {
+                        Row {
+                            DsIconButton(
+                                icon = DsRoundedIcons.Undo,
+                                label = stringResource(R.string.git_source_control_view_discard_all),
+                                onClick = onRequestDiscardAll,
+                                modifier = Modifier.size(32.dp),
+                                tint = ai.antigem.theme.AppColors.danger,
+                                iconSize = DsRoundedIcons.fileTreeSize
+                            )
+                            DsIconButton(
+                                icon = DsRoundedIcons.Add,
+                                label = stringResource(R.string.git_source_control_view_stage_all),
+                                onClick = {
+                                    val projPath = activeProject?.path ?: return@DsIconButton
+                                    scope.launch {
+                                        GitApiClient.stage(projPath, emptyList())
+                                        onRefreshGitData()
+                                    }
+                                },
+                                modifier = Modifier.size(32.dp),
+                                tint = ai.antigem.theme.AppColors.success,
+                                iconSize = DsRoundedIcons.fileTreeSize
+                            )
+                        }
+                    }
+                )
+            }
+
+            if (changesExpanded) {
+                items(unstaged) { file ->
+                    GitFileRow(
+                        file = file,
+                        onClick = { onOpenFileDiff(file.path, false) },
+                        onAction = {
+                            val projPath = activeProject?.path ?: return@GitFileRow
+                            scope.launch {
+                                GitApiClient.stage(projPath, listOf(file.path))
+                                onRefreshGitData()
+                            }
+                        },
+                        actionIcon = DsRoundedIcons.Add,
+                        actionDesc = "Stage",
+                        onDiscard = {
+                            onRequestDiscardFile(file.path)
+                        }
+                    )
+                }
+            }
+        }
+
+        // UNTRACKED FILES SECTION
+        val untracked = status?.untrackedFiles ?: emptyList()
+        if (untracked.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = stringResource(R.string.workspace_git_untracked),
+                    count = untracked.size,
+                    isExpanded = untrackedExpanded,
+                    onToggle = { untrackedExpanded = !untrackedExpanded },
+                    actions = {
+                        Row {
+                            DsIconButton(
+                                icon = DsRoundedIcons.Undo,
+                                label = stringResource(R.string.git_source_control_view_discard_all_untracked),
+                                onClick = onRequestDiscardAllUntracked,
+                                modifier = Modifier.size(32.dp),
+                                tint = ai.antigem.theme.AppColors.danger,
+                                iconSize = DsRoundedIcons.fileTreeSize
+                            )
+                            DsIconButton(
+                                icon = DsRoundedIcons.Add,
+                                label = stringResource(R.string.git_source_control_view_stage_all_untracked),
+                                onClick = {
+                                    val projPath = activeProject?.path ?: return@DsIconButton
+                                    scope.launch {
+                                        GitApiClient.stage(projPath, untracked.map { it.path })
+                                        onRefreshGitData()
+                                    }
+                                },
+                                modifier = Modifier.size(32.dp),
+                                tint = ai.antigem.theme.AppColors.success,
+                                iconSize = DsRoundedIcons.fileTreeSize
+                            )
+                        }
+                    }
+                )
+            }
+
+            if (untrackedExpanded) {
+                items(untracked) { file ->
+                    GitFileRow(
+                        file = file,
+                        onClick = { onOpenFileDiff(file.path, false) },
+                        onAction = {
+                            val projPath = activeProject?.path ?: return@GitFileRow
+                            scope.launch {
+                                GitApiClient.stage(projPath, listOf(file.path))
+                                onRefreshGitData()
+                            }
+                        },
+                        actionIcon = DsRoundedIcons.Add,
+                        actionDesc = "Stage",
+                        onDiscard = {
+                            onRequestDiscardFile(file.path)
+                        }
+                    )
+                }
+            }
+        }
+
+        // Empty state if no changes
+        if (status != null && status.hasChanges == false) {
+            item {
+                DsEmptyState(
+                    icon = DsRoundedIcons.Success,
+                    title = stringResource(R.string.git_source_control_view_working_tree_is_clean)
+                )
+            }
+        }
+
+        // COMMIT HISTORY SECTION
+        item {
+            Spacer(modifier = Modifier.height(12.dp))
+            SectionHeader(
+                title = stringResource(R.string.workspace_git_commit_history),
+                count = commitLogs.size,
+                isExpanded = historyExpanded,
+                onToggle = {
+                    historyExpanded = !historyExpanded
+                    if (historyExpanded && commitLogs.isEmpty()) {
+                        val projPath = activeProject?.path ?: return@SectionHeader
+                        scope.launch { onCommitLogsLoaded(GitApiClient.getLog(projPath, 20)) }
+                    }
+                }
+            )
+        }
+
+        if (historyExpanded) {
+            items(commitLogs) { commit ->
+                val isExpanded = expandedCommitHash == commit.hash
+                val details = commitDetailsCache[commit.hash]
+                val isLoadingDetails = loadingCommitHash == commit.hash
+
+                CommitLogRow(
+                    commit = commit,
+                    isExpanded = isExpanded,
+                    details = details,
+                    isLoadingDetails = isLoadingDetails,
+                    onToggle = {
+                        if (isExpanded) {
+                            expandedCommitHash = null
+                        } else {
+                            expandedCommitHash = commit.hash
+                            if (details == null && activeProject != null) {
+                                loadingCommitHash = commit.hash
+                                scope.launch {
+                                    val d = GitApiClient.getCommitDetails(activeProject.path, commit.hash)
+                                    if (d != null) {
+                                        commitDetailsCache = commitDetailsCache + (commit.hash to d)
+                                    }
+                                    loadingCommitHash = null
+                                }
+                            }
+                        }
+                    },
+                    onOpenFileDiff = { filePath ->
+                        val projPath = activeProject?.path ?: return@CommitLogRow
+                        scope.launch {
+                            val diffText = GitApiClient.getCommitFileDiff(projPath, commit.hash, filePath) ?: ""
+                            IdeDaemonManager.openDiffTab(filePath, diffText, false, commit.hash)
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(
+    title: String,
+    count: Int,
+    isExpanded: Boolean,
+    onToggle: () -> Unit,
+    actions: @Composable (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        DsDisclosureHeader(
+            title = title,
+            expanded = isExpanded,
+            onToggle = onToggle,
+            summary = count.toString(),
+            compact = true,
+            modifier = Modifier.weight(1f)
+        )
+        actions?.invoke()
+    }
+}
+
+@Composable
+private fun GitFileRow(
+    file: GitFileStatus,
+    onClick: () -> Unit,
+    onAction: () -> Unit,
+    actionIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    actionDesc: String,
+    onDiscard: (() -> Unit)? = null
+) {
+    val fileName = remember(file.path) { File(file.path).name }
+    val parentDir = remember(file.path) { File(file.path).parent ?: "" }
+
+    val (statusBg, statusFg) = when (file.status) {
+        "M" -> Pair(ai.antigem.theme.AppColors.warningContainer, ai.antigem.theme.AppColors.warning)
+        "A", "U" -> Pair(ai.antigem.theme.AppColors.successContainer, ai.antigem.theme.AppColors.success)
+        "D" -> Pair(ai.antigem.theme.AppColors.dangerContainer, ai.antigem.theme.AppColors.danger)
+        "R" -> Pair(ai.antigem.theme.AppColors.infoContainer, ai.antigem.theme.AppColors.info)
+        else -> Pair(ai.antigem.theme.AppColors.fill, ai.antigem.theme.AppColors.textSecondary)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Status badge (M, A, D, U)
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(3.dp))
+                .background(statusBg)
+        ) {
+            Text(
+                text = file.status,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = statusFg,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(6.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = fileName,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (parentDir.isNotBlank()) {
+                Text(
+                    text = parentDir,
+                    fontSize = 10.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (onDiscard != null) {
+            DsIconButton(
+                icon = DsRoundedIcons.Undo,
+                label = stringResource(R.string.git_source_control_view_discard),
+                onClick = onDiscard,
+                modifier = Modifier.size(32.dp),
+                tint = ai.antigem.theme.AppColors.danger,
+                iconSize = DsRoundedIcons.fileTreeSize
+            )
+        }
+
+        DsIconButton(
+            icon = actionIcon,
+            label = actionDesc,
+            onClick = onAction,
+            modifier = Modifier.size(32.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            iconSize = DsRoundedIcons.fileTreeSize
+        )
+    }
+}
+
+@Composable
+private fun CommitLogRow(
+    commit: GitCommitLog,
+    isExpanded: Boolean = false,
+    details: GitCommitDetails? = null,
+    isLoadingDetails: Boolean = false,
+    onToggle: () -> Unit = {},
+    onOpenFileDiff: (filePath: String) -> Unit = {}
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .clip(RoundedCornerShape(AgclioDesign.radii.sm))
+            .background(if (isExpanded) dsSoftSelectedFill() else Color.Transparent)
+            .clickable { onToggle() }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Text(
+                        text = commit.shortHash,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AppColors.primary,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                    )
+                }
+                if (commit.isUnpushed) {
+                    Spacer(modifier = Modifier.width(4.dp))
+                    DsStatusPill(
+                        label = stringResource(R.string.git_source_control_view_not_pushed),
+                        tone = DsStatusTone.WARNING,
+                        icon = DsRoundedIcons.Disconnected
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = commit.author,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = commit.date,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = if (isExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                )
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = commit.message,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = if (isExpanded) 4 else 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            // Expanded Commit Details
+            DsExpandableContent(expanded = isExpanded) {
+                Column {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    DsHairlineDivider()
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    if (isLoadingDetails) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+                            DsActivityIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        }
+                    } else if (details != null) {
+                        if (details.body.isNotBlank()) {
+                            Text(
+                                text = details.body,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        }
+
+                        if (details.changedFiles.isNotEmpty()) {
+                            Text(
+                                text = stringResource(R.string.git_source_control_view_changed_files, details.changedFiles.size.toString()),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                            )
+
+                            details.changedFiles.forEach { fileChange ->
+                                val (badgeBg, badgeFg) = when (fileChange.status) {
+                                    "M" -> Pair(ai.antigem.theme.AppColors.warningContainer, ai.antigem.theme.AppColors.warning)
+                                    "A" -> Pair(ai.antigem.theme.AppColors.successContainer, ai.antigem.theme.AppColors.success)
+                                    "D" -> Pair(ai.antigem.theme.AppColors.dangerContainer, ai.antigem.theme.AppColors.danger)
+                                    else -> Pair(ai.antigem.theme.AppColors.fill, ai.antigem.theme.AppColors.textSecondary)
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .clickable { onOpenFileDiff(fileChange.path) }
+                                        .padding(vertical = 3.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(Modifier.clip(RoundedCornerShape(3.dp)).background(badgeBg)) {
+                                        Text(
+                                            text = fileChange.status,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = badgeFg,
+                                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = fileChange.path,
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = stringResource(R.string.git_source_control_view_no_changed_files_in_this_commit),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            DsHairlineDivider(modifier = Modifier.padding(top = 4.dp))
+        }
+    }
+}
