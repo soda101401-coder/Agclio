@@ -53,10 +53,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -599,40 +601,69 @@ internal fun Modifier.topBarPullDownContextHud(
     if (!enabled) return@composed this
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val reducedMotion = AgclioDesign.reducedMotion
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val pullOffsetPx = remember { androidx.compose.animation.core.Animatable(0f) }
     val thresholdPx = with(density) { 26.dp.toPx() }
+    val maxPullPx = with(density) { 28.dp.toPx() }
     val latestOnReveal by rememberUpdatedState(onReveal)
-    pointerInput(enabled, thresholdPx) {
-        var accumulatedY = 0f
-        var armed = false
-        detectVerticalDragGestures(
-            onDragStart = {
-                accumulatedY = 0f
-                armed = false
-            },
-            onDragCancel = {
-                accumulatedY = 0f
-                armed = false
-            },
-            onDragEnd = {
-                if (armed) {
-                    latestOnReveal()
-                }
-                accumulatedY = 0f
-                armed = false
-            },
-            onVerticalDrag = { change, dragAmount ->
-                if (dragAmount > 0f || accumulatedY > 0f) {
-                    change.consume()
-                    accumulatedY = (accumulatedY + dragAmount).coerceAtLeast(0f)
-                    val nowArmed = accumulatedY >= thresholdPx
-                    if (nowArmed && !armed) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    this
+        .graphicsLayer {
+            val dy = pullOffsetPx.value
+            if (dy > 0.1f) {
+                val progress = (dy / maxPullPx).coerceIn(0f, 1f)
+                translationY = dy
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                scaleY = 1f + progress * 0.055f
+                scaleX = 1f - progress * 0.02f
+            }
+        }
+        .pointerInput(enabled, thresholdPx, maxPullPx, reducedMotion) {
+            var accumulatedY = 0f
+            var armed = false
+            detectVerticalDragGestures(
+                onDragStart = {
+                    accumulatedY = 0f
+                    armed = false
+                    scope.launch { pullOffsetPx.stop() }
+                },
+                onDragCancel = {
+                    accumulatedY = 0f
+                    armed = false
+                    scope.launch {
+                        pullOffsetPx.animateTo(0f, AppMotion.Springs.snappy(reducedMotion))
                     }
-                    armed = nowArmed
-                }
-            },
-        )
-    }
+                },
+                onDragEnd = {
+                    val shouldReveal = armed
+                    accumulatedY = 0f
+                    armed = false
+                    scope.launch {
+                        pullOffsetPx.animateTo(0f, AppMotion.Springs.snappy(reducedMotion))
+                    }
+                    if (shouldReveal) {
+                        latestOnReveal()
+                    }
+                },
+                onVerticalDrag = { change, dragAmount ->
+                    if (dragAmount > 0f || accumulatedY > 0f) {
+                        change.consume()
+                        accumulatedY = (accumulatedY + dragAmount).coerceAtLeast(0f)
+                        val damped = if (reducedMotion) {
+                            accumulatedY.coerceAtMost(maxPullPx * 0.45f)
+                        } else {
+                            (maxPullPx * (1.0 - kotlin.math.exp((-accumulatedY / maxPullPx).toDouble()))).toFloat()
+                        }
+                        scope.launch { pullOffsetPx.snapTo(damped) }
+                        val nowArmed = accumulatedY >= thresholdPx
+                        if (nowArmed && !armed) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        armed = nowArmed
+                    }
+                },
+            )
+        }
 }
 
 /** Compact glass Context HUD anchored below the top-bar center capsule, showing only live session data. */
