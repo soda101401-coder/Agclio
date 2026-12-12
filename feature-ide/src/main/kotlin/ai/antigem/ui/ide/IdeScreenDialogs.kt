@@ -141,6 +141,7 @@ internal fun IdeScreenDialogs(
             message = stringResource(R.string.ide_screen_the_file_has_been_modified_on_disk, conflictingTarget.name.toString()),
             confirmLabel = stringResource(R.string.ide_screen_overwrite_disk_keep_mine),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
             onConfirm = {
                 val target = conflictDialogTab
                 onConflictDialogTabChange(null)

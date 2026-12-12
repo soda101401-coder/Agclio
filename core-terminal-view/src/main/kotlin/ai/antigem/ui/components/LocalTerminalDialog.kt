@@ -5,6 +5,8 @@ import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.RuntimeHostClient
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.theme.AppColors
+import ai.antigem.theme.ApplyDialogSystemBars
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsStatusTone
 import android.view.KeyEvent
@@ -59,6 +61,7 @@ fun LocalTerminalDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        ApplyDialogSystemBars(AppColors.terminalBg)
         LocalTerminalContent(onClose = onDismiss)
     }
 }
@@ -139,17 +142,10 @@ fun LocalTerminalContent(
 
     val view = androidx.compose.ui.platform.LocalView.current
 
-    val isDialog = (view.parent as? androidx.compose.ui.window.DialogWindowProvider) != null
     DisposableEffect(Unit) {
         val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
             ?: (view.context as? android.app.Activity)?.window
-        if (window != null) {
-            if (isDialog) {
-                androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
-                androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = false
-            }
-            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        }
+        window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         onDispose {}
     }
 

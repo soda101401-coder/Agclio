@@ -12,7 +12,7 @@ import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsInsetBlock
-import ai.antigem.ui.designsystem.DsModalDialog
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -210,6 +211,7 @@ internal fun GitConfigDialog(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GitExecutionOutputDialog(
     remoteJob: Job?,
@@ -224,12 +226,16 @@ internal fun GitExecutionOutputDialog(
     LaunchedEffect(remoteLog, running) {
         if (running) outputScroll.scrollTo(outputScroll.maxValue)
     }
-    DsModalDialog(
-        onDismissRequest = { if (!running) onDismissError() },
-        modifier = Modifier.fillMaxWidth()
+    DsBottomSheet(
+        onDismiss = { if (!running) onDismissError() },
+        skipPartiallyExpanded = true
     ) {
         Column(
-            modifier = Modifier.padding(22.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = AgclioDesign.spacing.lg)
+                .padding(bottom = AgclioDesign.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -260,12 +266,14 @@ internal fun GitExecutionOutputDialog(
                         .verticalScroll(outputScroll)
                 )
             }
-            DsButton(
-                text = stringResource(if (running) R.string.accounts_ui_cancel else R.string.browser_screen_dismiss),
-                onClick = { if (running) onCancelRemote() else onDismissError() },
-                kind = DsButtonKind.SECONDARY,
-                modifier = Modifier.align(Alignment.End)
-            )
+            if (running) {
+                DsButton(
+                    text = stringResource(R.string.accounts_ui_cancel),
+                    onClick = onCancelRemote,
+                    kind = DsButtonKind.SECONDARY,
+                    modifier = Modifier.align(Alignment.End)
+                )
+            }
         }
     }
 }

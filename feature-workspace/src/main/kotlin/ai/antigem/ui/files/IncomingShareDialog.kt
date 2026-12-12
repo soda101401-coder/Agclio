@@ -23,10 +23,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
 import ai.antigem.data.files.*
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -50,6 +50,7 @@ private sealed class ShareStep {
  * Shown when another app shares or opens files with AntiGem: open in the code editor, preview Markdown, or save into
  * any folder (streamed through the IDE bridge, so it also works for a Linux distro or a remote server).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IncomingShareDialog(
     items: List<IncomingItem>,
@@ -137,23 +138,30 @@ fun IncomingShareDialog(
             )
         }
 
-        is ShareStep.Saving -> ai.antigem.ui.designsystem.DsContentDialog(
+        is ShareStep.Saving -> DsBottomSheet(
             onDismiss = {},
-            properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = false)
+            skipPartiallyExpanded = true
         ) {
-                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        if (s.total > 1) stringResource(R.string.incoming_share_dialog_saving_of, (s.index + 1).toString(), s.total.toString()) else stringResource(R.string.incoming_share_dialog_saving),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    val p = s.progress
-                    if (p != null) {
-                        DsProgress(progress = p, label = s.name)
-                    } else {
-                        DsLoadingRow(label = s.name)
-                    }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = AgclioDesign.spacing.lg)
+                    .padding(bottom = AgclioDesign.spacing.xl),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    if (s.total > 1) stringResource(R.string.incoming_share_dialog_saving_of, (s.index + 1).toString(), s.total.toString()) else stringResource(R.string.incoming_share_dialog_saving),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                val p = s.progress
+                if (p != null) {
+                    DsProgress(progress = p, label = s.name)
+                } else {
+                    DsLoadingRow(label = s.name)
                 }
+            }
         }
 
         is ShareStep.Saved -> {
@@ -194,19 +202,24 @@ fun IncomingShareDialog(
                     DsButton(
                         text = stringResource(R.string.incoming_share_dialog_show_in_files),
                         onClick = { onShowInFiles(s.folder); onDismiss() },
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
         }
 
-        ShareStep.Choose -> ai.antigem.ui.designsystem.DsContentDialog(
+        ShareStep.Choose -> DsBottomSheet(
             onDismiss = onDismiss,
-            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(0.92f),
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+            skipPartiallyExpanded = true
         ) {
-                Column(Modifier.padding(20.dp)) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = AgclioDesign.spacing.lg)
+                        .padding(bottom = AgclioDesign.spacing.xl)
+                ) {
                     Text(
                         if (single != null) stringResource(R.string.incoming_share_dialog_file_received) else stringResource(R.string.incoming_share_dialog_files_received, items.size.toString()),
                         fontSize = 21.sp, fontWeight = FontWeight.SemiBold

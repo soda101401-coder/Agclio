@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +22,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.core.view.doOnPreDraw
 import kotlinx.coroutines.launch
 import ai.antigem.theme.GeminiTheme
+import ai.antigem.theme.applyAgclioWindowEdgeToEdge
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.data.agent.ChatRunNotification
@@ -83,7 +85,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val createStartMs = android.os.SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
+        applyAgclioWindowEdgeToEdge(window)
         instanceRef = java.lang.ref.WeakReference(this)
         skipInitialResumeRefresh = true
         runStartupStep("GlobalContext") { ai.antigem.data.context.GlobalContext.init(this) }
@@ -239,7 +251,7 @@ class MainActivity : ComponentActivity() {
             GeminiTheme(
                 darkTheme = useDarkTheme,
                 terminalSystemBars = currentViewMode == AppViewMode.TERMINAL && !settingsOpen && !showFullScreenInstaller,
-                groupedSystemBars = settingsOpen
+                groupedSystemBars = settingsOpen || showFullScreenInstaller || currentViewMode == AppViewMode.RUN
             ) {
                 DsMaterialHost {
                 ai.antigem.ui.components.AppNotificationHost {

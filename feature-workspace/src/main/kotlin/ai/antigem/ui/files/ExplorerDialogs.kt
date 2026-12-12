@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.files.*
 import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -668,20 +669,12 @@ internal fun ArchiveSheet(entry: ExplorerEntry, onExtractHere: () -> Unit, onExt
             Spacer(Modifier.height(12.dp))
             if (FileKinds.isExtractable(entry.name) &&
                 (side != ExplorerSide.PHONE || entry.name.endsWith(".zip", ignoreCase = true))) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DsButton(
-                        text = stringResource(R.string.explorer_dialogs_extract_here),
-                        onClick = onExtractHere,
-                        leadingIcon = DsRoundedIcons.Unarchive,
-                        modifier = Modifier.weight(1f)
-                    )
-                    DsButton(
-                        text = stringResource(R.string.explorer_dialogs_extract_to),
-                        onClick = onExtractTo,
-                        kind = DsButtonKind.OUTLINE,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.explorer_dialogs_extract_to),
+                    primaryLabel = stringResource(R.string.explorer_dialogs_extract_here),
+                    onSecondary = onExtractTo,
+                    onPrimary = onExtractHere
+                )
             }
             Spacer(Modifier.height(8.dp))
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {

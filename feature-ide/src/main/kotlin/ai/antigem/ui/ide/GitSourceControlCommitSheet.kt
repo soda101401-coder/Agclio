@@ -581,15 +581,14 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
             }
 
             // Pinned Footer
-            DsHairlineDivider()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                if (details != null) {
+            if (details != null) {
+                DsHairlineDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     DsButton(
                         text = "复制完整 SHA",
                         onClick = { copyHash(details!!.hash, "已复制完整 SHA") },
@@ -597,15 +596,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                         leadingIcon = DsRoundedIcons.Copy,
                         size = DsButtonSize.COMPACT
                     )
-                } else {
-                    Spacer(modifier = Modifier.width(1.dp))
                 }
-                DsButton(
-                    text = "关闭",
-                    onClick = onDismiss,
-                    kind = DsButtonKind.SECONDARY,
-                    size = DsButtonSize.COMPACT
-                )
             }
         }
     }

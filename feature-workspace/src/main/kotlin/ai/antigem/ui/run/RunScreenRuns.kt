@@ -35,6 +35,7 @@ import ai.antigem.data.run.RunStatus
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsActivityIndicator
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -56,6 +57,7 @@ internal fun RunsView(
     onBackToCommands: () -> Unit
 ) {
     val context = LocalContext.current
+    var runToStopAndClose by remember { mutableStateOf<RunEntry?>(null) }
     if (selected == null) {
         Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.Center) {
             DsEmptyState(
@@ -102,7 +104,7 @@ internal fun RunsView(
                         DsIconButton(
                             icon = DsRoundedIcons.Close,
                             label = if (run.status == RunStatus.RUNNING) stringResource(R.string.run_screen_stop_and_close) else stringResource(R.string.accounts_ui_close),
-                            onClick = { RunManager.remove(run.id) },
+                            onClick = { if (run.status == RunStatus.RUNNING) runToStopAndClose = run else RunManager.remove(run.id) },
                             modifier = Modifier.size(30.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             iconSize = 15.dp
@@ -186,6 +188,20 @@ internal fun RunsView(
                 )
             }
         }
+    }
+    runToStopAndClose?.let { target ->
+        DsConfirmDialog(
+            title = stringResource(R.string.run_screen_stop_and_close),
+            message = "「${target.name}」仍在运行中，关闭标签页将停止该命令。",
+            confirmLabel = stringResource(R.string.run_screen_stop_and_close),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = {
+                runToStopAndClose = null
+                RunManager.remove(target.id)
+            },
+            onDismiss = { runToStopAndClose = null }
+        )
     }
 }
 

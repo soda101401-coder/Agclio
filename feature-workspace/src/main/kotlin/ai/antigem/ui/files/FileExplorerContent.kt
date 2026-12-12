@@ -136,7 +136,7 @@ internal fun FileExplorerContent(
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(108.dp),
                         state = gridState,
-                        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 120.dp),
+                        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 100.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
                         modifier = Modifier.fillMaxSize().bounceWhenNotScrollable(!gridCanScroll, listBounce),
                         userScrollEnabled = gridCanScroll,
                         overscrollEffect = listBounce
@@ -158,7 +158,7 @@ internal fun FileExplorerContent(
                     LazyColumn(
                         Modifier.fillMaxSize().bounceWhenNotScrollable(!rowsCanScroll, listBounce),
                         state = rowsState,
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
                         userScrollEnabled = rowsCanScroll,
                         overscrollEffect = listBounce
                     ) {

@@ -8,6 +8,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.GeminiTheme
+import ai.antigem.theme.applyAgclioWindowEdgeToEdge
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsButton
@@ -28,6 +29,7 @@ import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -87,15 +89,25 @@ import kotlin.math.sin
 class CrashActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
         super.onCreate(savedInstanceState)
+        applyAgclioWindowEdgeToEdge(window)
         val report = runCatching { CrashHandler.reportFile(this).readText() }.getOrNull()
             ?.takeIf { it.isNotBlank() } ?: getString(R.string.crash_report_missing)
         // The error line (like "java.lang.OutOfMemoryError: …") is the first line after the header block.
         val errorLine = report.substringAfter("\n\n", report).lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
         setContent {
             val dark = isSystemInDarkTheme()
-            GeminiTheme(darkTheme = dark) {
+            GeminiTheme(darkTheme = dark, groupedSystemBars = true) {
                 DsPageFrame {
                     CrashScreen(
                         errorLine = errorLine,

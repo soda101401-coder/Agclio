@@ -10,6 +10,7 @@ import ai.antigem.data.ide.RunConfigManager
 import ai.antigem.data.ide.RunConfiguration
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.domain.model.Conversation
+import ai.antigem.theme.AppColors
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.background
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -357,9 +359,9 @@ fun IdeScreen(
                     coroutineScope = coroutineScope
                 )
             },
-            containerColor = MaterialTheme.colorScheme.background,
-            // Navigation bars too, so the editor, viewers and run terminal never sit under 3-button navigation
-            contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars)
+            containerColor = AppColors.editorBg,
+            // Navigation bars + IME, so the dark editor extends behind the gesture pill and the soft keyboard doesn't cover it
+            contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars).union(WindowInsets.ime)
         ) { paddingValues ->
             Box(
                 modifier = Modifier

@@ -3,12 +3,14 @@ package ai.antigem
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.GeminiTheme
+import ai.antigem.theme.applyAgclioWindowEdgeToEdge
 import ai.antigem.theme.isSystemInDarkThemeRobust
 import ai.antigem.ui.components.LocalTerminalDialog
 
@@ -18,7 +20,17 @@ class TerminalActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
+        applyAgclioWindowEdgeToEdge(window)
         ai.antigem.data.service.AgclioService.start(this)
 
         setContent {
@@ -31,7 +43,7 @@ class TerminalActivity : ComponentActivity() {
                 else -> isSystemDark
             }
 
-            GeminiTheme(darkTheme = useDarkTheme) {
+            GeminiTheme(darkTheme = useDarkTheme, terminalSystemBars = true) {
                 LocalTerminalDialog(
                     onDismiss = { finish() }
                 )

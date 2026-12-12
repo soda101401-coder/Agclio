@@ -11,6 +11,7 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
@@ -264,11 +265,7 @@ internal fun FileExplorerBottomBar(
 ) {
     val context = state.context
     Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
-        AnimatedVisibility(
-            state.busy != null,
-            enter = AppMotion.Transitions.expand(AgclioDesign.reducedMotion),
-            exit = AppMotion.Transitions.collapse(AgclioDesign.reducedMotion)
-        ) {
+        DsExpandableContent(expanded = state.busy != null) {
             Box(
                 modifier = Modifier
                     .padding(horizontal = 16.dp, vertical = 6.dp)

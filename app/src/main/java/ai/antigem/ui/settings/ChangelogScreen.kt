@@ -7,17 +7,8 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,7 +41,6 @@ import ai.antigem.data.changelog.Changelog
 import ai.antigem.data.changelog.ChangelogVersion
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
-import ai.antigem.ui.designsystem.DsCard
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -124,7 +114,7 @@ fun ChangelogScreen(cardBg: Color, cardBorder: BorderStroke) {
 @Composable
 private fun HeroCard(releases: Int, changes: Int, since: String?, latest: ChangelogVersion?) {
     val upToDate = latest == null || latest.versionCode <= BuildConfig.VERSION_CODE
-    DsCard {
+    DsGroupedCard(contentPadding = PaddingValues(AgclioDesign.spacing.cardPadding)) {
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -208,13 +198,22 @@ private fun TimelineDot(version: ChangelogVersion, modifier: Modifier) {
     val primary = MaterialTheme.colorScheme.primary
     val surface = MaterialTheme.colorScheme.surface
     Box(modifier.size(16.dp), contentAlignment = Alignment.Center) {
-        if (version.isLatest && !AgclioDesign.reducedMotion) {
-            val pulse = rememberInfiniteTransition(label = "latestPulse")
-            val scale by pulse.animateFloat(1f, 2.1f, infiniteRepeatable(tween(AppMotion.Durations.RELEASE_MARKER_CYCLE, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "scale")
-            val alpha by pulse.animateFloat(0.45f, 0f, infiniteRepeatable(tween(AppMotion.Durations.RELEASE_MARKER_CYCLE, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "alpha")
+        val pulse = AppMotion.repeatingFloat(
+            active = version.isLatest,
+            durationMs = AppMotion.Durations.RELEASE_MARKER_CYCLE,
+            label = "latestPulse",
+            easing = FastOutSlowInEasing,
+            repeatMode = RepeatMode.Restart
+        )
+        if (pulse != null) {
             Box(
-                Modifier.size(16.dp).graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
-                    .clip(CircleShape).background(primary)
+                Modifier.size(16.dp).graphicsLayer {
+                    val p = pulse.value
+                    val scale = 1f + 1.1f * p
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = 0.45f * (1f - p)
+                }.clip(CircleShape).background(primary)
             )
         }
         when {
