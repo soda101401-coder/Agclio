@@ -234,6 +234,7 @@ class CodexChatBackend(
     internal var turnStartedAt = 0L
     internal var loopJob: Job? = null
     internal var eventsJob: Job? = null
+    internal val foregroundReconnectRevision = MutableStateFlow(0L)
     internal val messagePublisher = AgentCoalescingTask(backendScope, worker, 80, ::emitNow)
     internal val historyPublisher = AgentCoalescingTask(backendScope, kotlin.coroutines.EmptyCoroutineContext, 700) { refreshThreads() }
     // reasoning efforts per model id, and each model's default

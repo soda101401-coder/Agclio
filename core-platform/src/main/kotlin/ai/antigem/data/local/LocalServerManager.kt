@@ -274,6 +274,8 @@ object LocalServerManager {
     @Synchronized
     fun autoStartOnAppLaunch(context: Context) = autoStartOnAppLaunchImpl(context)
 
+    fun onAppForegrounded(context: Context) = onAppForegroundedImpl(context)
+
     /** Environment installation does not own the public Rust host lifecycle. */
     fun onLocalEnvironmentReady(context: Context) = onLocalEnvironmentReadyImpl(context)
 

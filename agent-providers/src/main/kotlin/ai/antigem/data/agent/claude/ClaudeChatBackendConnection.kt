@@ -197,7 +197,9 @@ internal fun ClaudeChatBackend.onAppForegroundedImpl() {
     backendScope.launch { refreshSessions() }
     backendScope.launch(worker) {
         val id = attachedId ?: return@launch
-        if (socketJob?.isActive != true && isOnDisk(id)) loadAndAttach(id)
+        if (socketJob?.isActive != true) {
+            if (isOnDisk(id)) loadAndAttach(id) else ensureConnected(id)
+        }
     }
 }
 

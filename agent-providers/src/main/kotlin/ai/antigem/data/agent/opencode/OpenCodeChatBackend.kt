@@ -304,6 +304,7 @@ class OpenCodeChatBackend(
     internal val conversationCatalog = NativeConversationCatalog(_conversations, store, running, projectLocalRunning = false)
     internal var loopJob: Job? = null
     internal var eventsJob: Job? = null
+    internal val foregroundReconnectRevision = MutableStateFlow(0L)
     internal val messagePublisher = AgentCoalescingTask(backendScope, worker, 80, { emitNow() })
     internal val historyPublisher = AgentCoalescingTask(backendScope, kotlin.coroutines.EmptyCoroutineContext, 700) { refreshSessions() }
     internal var connected = false

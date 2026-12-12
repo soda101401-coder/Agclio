@@ -254,10 +254,17 @@ object RustLocalBridge {
         }
     }
 
-    private val hostClient by lazy {
+    private val hostClientDelegate = lazy {
         OkHttpClient.Builder().proxy(Proxy.NO_PROXY).retryOnConnectionFailure(false)
             .followRedirects(false).followSslRedirects(false)
             .callTimeout(65, TimeUnit.SECONDS).build()
+    }
+    private val hostClient by hostClientDelegate
+
+    internal fun evictIdleConnections() {
+        if (hostClientDelegate.isInitialized()) {
+            hostClientDelegate.value.connectionPool.evictAll()
+        }
     }
 
     // Health probes must not inherit the long app-server RPC timeout.

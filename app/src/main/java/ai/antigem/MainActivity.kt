@@ -519,11 +519,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             ai.antigem.data.local.AppStoragePermissionManager.refreshStorageMappings(applicationContext)
         }
-        val hostStatus = ai.antigem.data.local.LocalServerManager.rustHostStatus.value
-        if (hostStatus !is ai.antigem.data.local.LocalServerStatus.Running &&
-            hostStatus !is ai.antigem.data.local.LocalServerStatus.Starting) {
-            startLocalServices()
-        }
+        runStartupStep("AgclioService") { ai.antigem.data.service.AgclioService.start(this) }
+        ai.antigem.data.local.LocalServerManager.onAppForegrounded(applicationContext)
     }
 
     override fun onNewIntent(intent: Intent) {

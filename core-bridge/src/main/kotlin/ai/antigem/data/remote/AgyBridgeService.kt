@@ -134,6 +134,14 @@ class AgyBridgeService(
     internal val boundWsClient: OkHttpClient
         get() = if (AuthPreferences.isRemoteEndpoint()) remoteBoundWsClient else localBoundWsClient
 
+    /** Drops idle keep-alive sockets after Android backgrounding or network switches. */
+    fun evictIdleConnections() {
+        BridgeHttpClient.evictIdleConnections()
+        client.connectionPool.evictAll()
+        localFastClient.connectionPool.evictAll()
+        localWsClient.connectionPool.evictAll()
+    }
+
     internal val _systemConnectionState = MutableStateFlow<SystemConnectionState>(SystemConnectionState.Offline)
     val systemConnectionState: StateFlow<SystemConnectionState> = _systemConnectionState.asStateFlow()
 

@@ -140,10 +140,22 @@ internal fun CodexChatBackend.startImpl() {
             val jobs = mutableMapOf<RustCodexRuntime.Binding?, Job>()
             val auth = AuthPreferences.getInstance(application)
             var remoteScope: String? = null
-            combine(RustCodexRuntime.bindingRevision,
+            var handledReconnectRev = foregroundReconnectRevision.value
+            val trigger = combine(
+                RustCodexRuntime.bindingRevision,
                 LocalServerManager.rustHostStatus,
                 auth.observeRemoteMode(), auth.agyBridgeHttpUrl,
-                RuntimeEnvironments.observeCurrent(application)) { _, _, _, _, _ -> Unit }.collect {
+                RuntimeEnvironments.observeCurrent(application)
+            ) { _, _, _, _, _ -> Unit }
+            combine(trigger, foregroundReconnectRevision) { _, reconnectRev -> reconnectRev }.collect { reconnectRev ->
+                val forceReconnect = reconnectRev != handledReconnectRev
+                if (forceReconnect) {
+                    handledReconnectRev = reconnectRev
+                    // Drop potentially half-open/sleeping WebSockets while preserving each EventStream's lastSeq.
+                    for (binding in jobs.keys.toList()) {
+                        jobs.remove(binding)?.cancel()
+                    }
+                }
                 val selectedRemote = defaultAccountScope().takeIf { AuthPreferences.isRemoteEndpoint() }
                 if (remoteScope != selectedRemote) {
                     jobs.remove(null)?.cancel()
@@ -163,8 +175,7 @@ internal fun CodexChatBackend.startImpl() {
                 }
                 for (binding in bindings) {
                     if (jobs[binding]?.isActive == true) continue
-                    val stream = EventStream(binding)
-                    eventStreams[binding] = stream
+                    val stream = eventStreams.getOrPut(binding) { EventStream(binding) }
                     jobs[binding] = launch { followEvents(stream) }
                 }
                 publishLogin()
@@ -264,7 +275,18 @@ internal fun CodexChatBackend.retryConnectionsImpl() {
 
 internal fun CodexChatBackend.onAppForegroundedImpl() {
     backendScope.launch {
-        if (!client.usesRustRuntime() || RustCodexRuntime.existingBinding(application) != null) refreshStatus()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            client.evictIdleConnections()
+        }
+        foregroundReconnectRevision.value += 1
+        val focused = isFocusedNativeChat()
+        val shouldCheckStatus = !client.usesRustRuntime() ||
+            isFocusedDefaultChat() ||
+            RustCodexRuntime.existingBinding(application) != null
+        if (shouldCheckStatus) refreshStatus()
+        if (_availableModels.value.isEmpty() && (!client.usesRustRuntime() || focused)) {
+            refreshModels()
+        }
         refreshThreads()
         backendScope.launch(worker) { attachedId?.takeIf { it in created }?.let { reload(it) } }
     }

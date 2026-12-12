@@ -18,5 +18,7 @@ object RuntimeBridgeHooks {
     @Volatile var remoteDisconnect: () -> Unit = {}
     @Volatile var remoteRestart: (Context) -> Unit = {}
     @Volatile var remoteStopCompletely: suspend () -> Unit = {}
+    @Volatile var onAppForegroundedRemote: (Context) -> Unit = {}
+    @Volatile var evictHttpConnections: () -> Unit = {}
     @Volatile var friendlyError: (Throwable) -> String = { it.message ?: it.javaClass.simpleName }
 }

@@ -293,6 +293,60 @@ internal fun LocalServerManager.autoStartOnAppLaunchImpl(context: Context) {
     startServer(context, forceRestart = false)
 }
 
+/**
+ * Verifies live host/daemon connectivity when the user returns to the app from background.
+ * Evicts stale keep-alive sockets, checks remote SSH/bridge health in remote mode, and in
+ * local mode validates Rust host responsiveness, missed network switches, and dead daemons.
+ */
+internal fun LocalServerManager.onAppForegroundedImpl(context: Context) {
+    val app = context.applicationContext
+    if (AuthPreferences.currentRemoteMode) {
+        if (ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)) {
+            hasInitialAutoStarted = true
+            RuntimeBridgeHooks.onAppForegroundedRemote(app)
+        }
+        return
+    }
+    managerScope.launch {
+        RustLocalBridge.evictIdleConnections()
+        RuntimeBridgeHooks.evictHttpConnections()
+        if (rustHostPaused) return@launch
+        if (!RuntimeEnvironments.current(app).isInstalled ||
+            !rustHostAvailable(app) ||
+            !ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)
+        ) return@launch
+        if (activeJob?.isActive == true) return@launch
+        val host = activeRustHost()
+        if (host == null) {
+            hasInitialAutoStarted = true
+            startServer(app, forceRestart = false)
+            return@launch
+        }
+        val healthy = runCatching { host.healthyVersion() != null }.getOrDefault(false)
+        if (!healthy) {
+            Log.w(TAG, "[ServerManager] Rust host unresponsive on foreground resume; restarting")
+            startRustHost(app, restart = true)
+            return@launch
+        }
+        val currentNet = LocalNetworkSignature.capture(app)
+        val netChanged = synchronized(networkObserverLock) {
+            val prev = lastNetworkSignature
+            if (currentNet != null && prev != null && LocalNetworkSignature.requiresDaemonRefresh(prev, currentNet)) {
+                lastNetworkSignature = currentNet
+                true
+            } else {
+                if (prev == null && currentNet != null) lastNetworkSignature = currentNet
+                false
+            }
+        }
+        if (netChanged) {
+            refreshLocalServicesForNetworkChange(app)
+            return@launch
+        }
+        reconcileDeadLocalDaemons(app)
+    }
+}
+
 internal fun LocalServerManager.onLocalEnvironmentReadyImpl(context: Context) {
     if (AuthPreferences.currentRemoteMode) return
     // Wait for the first Agent choice before starting the selected local services.
@@ -443,22 +497,59 @@ private fun LocalServerManager.reconcileDeadLocalDaemons(app: Context) {
     if (AuthPreferences.isRemoteEndpoint() || !ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)) return
     val runtime = RuntimeEnvironments.current(app)
     if (!runtime.isInstalled || !runtime.supportsStdio) return
-    if (runtime !is RuntimeEnvironment.Termux && runtime !is RuntimeEnvironment.IndependentLinux) return
-    if (!DshLocalRuntime.isAgentEnabled(app) || DshLocalRuntime.usesRemoteEndpoint(app)) return
-    if (DshLocalRuntime.wasExplicitlyStopped()) return
-    val phase = DshLocalRuntime.status.value.phase
-    if (DshLocalRuntime.currentSession() != null ||
-        phase == DshLocalRuntime.Phase.STARTING ||
-        phase == DshLocalRuntime.Phase.INSTALLING ||
-        phase == DshLocalRuntime.Phase.RUNNING
-    ) return
-    managerScope.launch {
-        try {
-            DshLocalRuntime.prewarmIfInstalled(app, restart = false)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            Log.w(TAG, "DSH background recovery failed in ${runtime.id}", failure)
+    if (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux) {
+        val focusedAgent = ai.antigem.data.agent.AgentPreferences.lastFocusedAgentSync(app)
+        if (focusedAgent == ai.antigem.domain.model.AgentKind.CODEX &&
+            RustCodexRuntime.managesLocal(app) &&
+            RustCodexRuntime.isAgentEnabled(app) &&
+            RustCodexRuntime.existingBinding(app, runtime.id) == null
+        ) {
+            managerScope.launch {
+                try {
+                    RustCodexRuntime.bind(app, restart = false, runtimeId = runtime.id, preparedRuntime = runtime)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (missing: RustCodexRuntime.CliNotInstalled) {
+                    Log.d(TAG, "Codex is not installed in ${runtime.id}")
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Codex foreground recovery failed in ${runtime.id}", failure)
+                }
+            }
+        }
+        if (focusedAgent == ai.antigem.domain.model.AgentKind.OPENCODE &&
+            RustOpenCodeRuntime.isAgentEnabled(app) &&
+            RustOpenCodeRuntime.activeConnections(app).none { it.runtimeId == runtime.id }
+        ) {
+            managerScope.launch {
+                try {
+                    RustOpenCodeRuntime.bind(app, restart = false, runtimeId = runtime.id, preparedRuntime = runtime)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w(TAG, "OpenCode foreground recovery failed in ${runtime.id}", failure)
+                }
+            }
+        }
+        if (DshLocalRuntime.isAgentEnabled(app) &&
+            !DshLocalRuntime.usesRemoteEndpoint(app) &&
+            !DshLocalRuntime.wasExplicitlyStopped()
+        ) {
+            val phase = DshLocalRuntime.status.value.phase
+            if (DshLocalRuntime.currentSession() == null &&
+                phase != DshLocalRuntime.Phase.STARTING &&
+                phase != DshLocalRuntime.Phase.INSTALLING &&
+                phase != DshLocalRuntime.Phase.RUNNING
+            ) {
+                managerScope.launch {
+                    try {
+                        DshLocalRuntime.prewarmIfInstalled(app, restart = false)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        Log.w(TAG, "DSH background recovery failed in ${runtime.id}", failure)
+                    }
+                }
+            }
         }
     }
 }

@@ -84,9 +84,17 @@ internal fun OpenCodeChatBackend.startImpl() {
         kotlinx.coroutines.coroutineScope {
             val jobs = mutableMapOf<OpenCodeBridgeClient.McpLocation, Job>()
             val auth = AuthPreferences.getInstance(application)
+            var handledReconnectRev = foregroundReconnectRevision.value
             combine(ai.antigem.data.local.RustOpenCodeRuntime.bindingRevision,
                 ai.antigem.data.local.LocalServerManager.rustHostStatus,
-                auth.observeRemoteMode(), auth.agyBridgeHttpUrl) { _, _, _, _ -> Unit }.collect {
+                auth.observeRemoteMode(), auth.agyBridgeHttpUrl,
+                foregroundReconnectRevision) { _, _, _, _, reconnectRev -> reconnectRev }.collect { reconnectRev ->
+                if (reconnectRev != handledReconnectRev) {
+                    handledReconnectRev = reconnectRev
+                    for (scope in jobs.keys.toList()) {
+                        jobs.remove(scope)?.cancel()
+                    }
+                }
                 val desired = client.activeLocations()
                 // Locations are freshly allocated on each inventory read. Retain
                 // an event stream while its server generation is unchanged.
@@ -97,7 +105,6 @@ internal fun OpenCodeChatBackend.startImpl() {
                 for (scope in desired) {
                     if (jobs.keys.none { client.sameServer(it, scope) }) {
                         jobs[scope] = launch { followEvents(scope) }
-
                     }
                 }
             }
@@ -287,8 +294,9 @@ internal fun OpenCodeChatBackend.retryConnectionsImpl() {
 }
 
 internal fun OpenCodeChatBackend.onAppForegroundedImpl() {
+    foregroundReconnectRevision.value += 1
     backendScope.launch {
-        if (_state.value != OpenCodeState.READY &&
+        if ((!connected || _state.value != OpenCodeState.READY) &&
             (!client.usesRustRuntime() || isFocusedNativeChat())) refreshStatus()
         refreshSessions()
         backendScope.launch(worker) { attachedId?.takeIf { it in created }?.let { reload(it) } }

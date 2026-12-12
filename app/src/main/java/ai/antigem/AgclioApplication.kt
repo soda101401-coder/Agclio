@@ -77,6 +77,8 @@ class AgclioApplication : Application(), coil.ImageLoaderFactory {
             remoteDisconnect = { ai.antigem.data.remote.RemoteServerManager.disconnect() }
             remoteRestart = { ctx -> ai.antigem.data.remote.RemoteServerManager.restart(ctx) }
             remoteStopCompletely = { ai.antigem.data.remote.RemoteServerManager.stopCompletely() }
+            onAppForegroundedRemote = { ctx -> ai.antigem.data.remote.RemoteServerManager.onAppForegrounded(ctx) }
+            evictHttpConnections = { ai.antigem.data.remote.AgyBridgeService.instance.evictIdleConnections() }
             friendlyError = { err -> ai.antigem.data.remote.RemoteServerManager.friendly(err) }
         }
         // loads the saved server addresses, Remote mode and the SSH key into memory before anything connects

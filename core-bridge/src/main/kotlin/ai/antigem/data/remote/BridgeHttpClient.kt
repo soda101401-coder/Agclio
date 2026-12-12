@@ -9,10 +9,17 @@ import java.util.concurrent.TimeUnit
 /** Application transport, independent of Agent instances and their lifecycle.
  * Short RPC clients share transport resources; long transfers and streams keep their own budgets. */
 internal object BridgeHttpClient {
-    private val transport by lazy {
+    private val transportDelegate = lazy {
         OkHttpClient.Builder()
             .retryOnConnectionFailure(true)
             .build()
+    }
+    private val transport by transportDelegate
+
+    fun evictIdleConnections() {
+        if (transportDelegate.isInitialized()) {
+            transportDelegate.value.connectionPool.evictAll()
+        }
     }
 
     private val localClient: OkHttpClient by lazy { buildClient(publicOnly = true, remote = false) }

@@ -97,12 +97,25 @@ class CodexBridgeClient(
     private fun url(path: String) = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/codex" + path
 
     /** A cold app-server start can take a while on a phone (the bridge waits up to 45 s). */
-    private val client by lazy { bridge.client.newBuilder().readTimeout(150, TimeUnit.SECONDS).build() }
+    private val clientDelegate = lazy { bridge.client.newBuilder().readTimeout(150, TimeUnit.SECONDS).build() }
+    private val client by clientDelegate
 
-    private val directClient by lazy {
+    private val directClientDelegate = lazy {
         OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY)
             .retryOnConnectionFailure(false).readTimeout(150, TimeUnit.SECONDS)
             .pingInterval(15, TimeUnit.SECONDS).build()
+    }
+    private val directClient by directClientDelegate
+
+    /** Drops idle keep-alive sockets after backgrounding or network switches so the next RPC uses a fresh connection. */
+    fun evictIdleConnections() {
+        bridge.evictIdleConnections()
+        if (directClientDelegate.isInitialized()) {
+            directClientDelegate.value.connectionPool.evictAll()
+        }
+        if (clientDelegate.isInitialized()) {
+            clientDelegate.value.connectionPool.evictAll()
+        }
     }
 
     internal suspend fun usesRustRuntime(): Boolean = !AuthPreferences.isRemoteEndpoint()
