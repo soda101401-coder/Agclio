@@ -989,4 +989,3 @@ internal fun buildRichAnnotatedString(
 
     return FormattedInlineResult(builder.toAnnotatedString(), inlineContentMap)
 }
-
