@@ -10,6 +10,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.data.agent.agy.AgyNativePluginManager
 import ai.antigem.ui.settings.AgentCatalogText
 import ai.antigem.ui.settings.AgyPluginLogo
@@ -337,28 +338,29 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                 }
                 else -> {
                     item(key = "add") {
-                        SettingsContentCard {
-                            SectionTitle(stringResource(R.string.claude_settings_screen_add_a_marketplace))
-                            Hint(stringResource(R.string.claude_settings_screen_github_owner_repo_a_git_url_or))
-                            lastFailed?.let { failed ->
-                                ai.antigem.ui.settings.SetupWithAiLink(AppColors.primary) { aiSetup = failed }
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                DsTextField(value = marketSource, onValueChange = { marketSource = it.trim() }, placeholder = "owner/repo", modifier = Modifier.weight(1f))
-                                Spacer(Modifier.width(8.dp))
-                                val adding = addingMarket != null
-                                DsButton(
-                                    text = stringResource(R.string.browser_screen_add),
-                                    kind = DsButtonKind.PRIMARY,
-                                    enabled = marketSource.isNotBlank() && !adding,
-                                    loading = adding,
-                                    onClick = {
-                                        namesBeforeAdd = d.marketplaces.map { it.name }.toSet()
-                                        addingMarket = marketSource
-                                        deps.config.pluginAction("marketplace-add", ClaudePluginAction(source = marketSource))
-                                    }
-                                )
+                        SettingsSection(footer = stringResource(R.string.claude_settings_screen_github_owner_repo_a_git_url_or)) {
+                            SettingsContentCard {
+                                SectionTitle(stringResource(R.string.claude_settings_screen_add_a_marketplace))
+                                lastFailed?.let { failed ->
+                                    ai.antigem.ui.settings.SetupWithAiLink(AppColors.primary) { aiSetup = failed }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    DsTextField(value = marketSource, onValueChange = { marketSource = it.trim() }, placeholder = "owner/repo", modifier = Modifier.weight(1f))
+                                    Spacer(Modifier.width(8.dp))
+                                    val adding = addingMarket != null
+                                    DsButton(
+                                        text = stringResource(R.string.browser_screen_add),
+                                        kind = DsButtonKind.PRIMARY,
+                                        enabled = marketSource.isNotBlank() && !adding,
+                                        loading = adding,
+                                        onClick = {
+                                            namesBeforeAdd = d.marketplaces.map { it.name }.toSet()
+                                            addingMarket = marketSource
+                                            deps.config.pluginAction("marketplace-add", ClaudePluginAction(source = marketSource))
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

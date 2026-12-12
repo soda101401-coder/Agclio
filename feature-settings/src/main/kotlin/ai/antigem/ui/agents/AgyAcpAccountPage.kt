@@ -16,6 +16,7 @@ import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.designsystem.*
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.ComponentTransferProgress
+import ai.antigem.ui.settings.SettingsSectionFooter
 import ai.antigem.ui.settings.SettingsSubPage
 import ai.antigem.ui.cloud.OnAppResume
 import ai.antigem.ui.settings.AutoOpenAgentSignIn
@@ -359,7 +360,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 onClick = { confirmLogout = true },
             )
         }
-        DsHintBanner(text = "使用官方 AGY CLI 认证，凭据由 AGY 管理。登录状态查询不会创建会话。")
+        SettingsSectionFooter("使用官方 AGY CLI 认证，凭据由 AGY 管理。登录状态查询不会创建会话。")
     }
     if (embedded) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), content = accountContent)

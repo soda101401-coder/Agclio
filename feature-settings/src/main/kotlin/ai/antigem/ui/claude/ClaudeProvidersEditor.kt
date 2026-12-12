@@ -27,6 +27,7 @@ import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.SettingsSectionFooter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -482,7 +483,7 @@ internal fun ProviderEditor(
                         )
                         Text(stringResource(R.string.claude_providers_page_these_win_over_everything_above_so_they), style = AgclioDesign.typography.rowSubtitle, color = muted)
                     }
-                    Text(stringResource(R.string.claude_providers_page_changes_apply_the_next_time_a_chat), style = AgclioDesign.typography.rowSubtitle, color = muted)
+                    SettingsSectionFooter(stringResource(R.string.claude_providers_page_changes_apply_the_next_time_a_chat))
     }
 
     editingModel?.let { m ->
@@ -527,10 +528,9 @@ internal fun ProviderEditor(
 
 @Composable
 private fun EditorSection(title: String, subtitle: String, content: @Composable () -> Unit) {
-    SettingsSection(title = title) {
+    SettingsSection(title = title, footer = subtitle) {
         SettingsContentCard {
-            Text(subtitle, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
         }
     }
 }

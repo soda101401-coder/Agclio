@@ -13,6 +13,8 @@ import ai.antigem.ui.designsystem.DsSectionHeader
 
 import ai.antigem.ui.settings.SettingsSegments
 import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.SettingsSectionFooter
 import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.designsystem.DsEmptyState
 
@@ -148,12 +150,12 @@ fun AgyCloudSettingsCard(modifier: Modifier = Modifier) {
     }
     dialogTab?.let { CloudProjectsDialog(initialTab = it, onStartChatIn = null, onDismiss = { dialogTab = null }) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)) {
-        DsSettingsGroup(1) {
-            DsSettingsRow(title = stringResource(R.string.agy_cloud_ui_cloud_agents),
-                icon = DsRoundedIcons.Cloud, trailing = { DsSwitch(enabled, { AgyCloud.setEnabled(it) }) })
+        SettingsSection(footer = stringResource(R.string.agclio_agent_cloud_scope)) {
+            DsSettingsGroup(1) {
+                DsSettingsRow(title = stringResource(R.string.agy_cloud_ui_cloud_agents),
+                    icon = DsRoundedIcons.Cloud, trailing = { DsSwitch(enabled, { AgyCloud.setEnabled(it) }) })
+            }
         }
-        Text(stringResource(R.string.agclio_agent_cloud_scope),
-            style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (enabled) {
             DsSettingsGroup(2) { index ->
                 if (index == 0) {
@@ -594,10 +596,6 @@ private fun ConnectionsTab(modifier: Modifier) {
         }.onFailure { error = "无法读取原生云端插件连接。" }
     }
     Column(modifier) {
-        Text(
-            stringResource(R.string.agy_cloud_ui_connect_opens_antigravity_s_page_for_it),
-            style = AgclioDesign.typography.rowSubtitle, color = subtle()
-        )
         if (error != null) DsHintBanner(text = error!!, tone = DsStatusTone.DANGER)
         if (plugins == null && error == null) DsLoadingRow(label = "正在读取连接…")
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
@@ -638,6 +636,9 @@ private fun ConnectionsTab(modifier: Modifier) {
                             })
                     }
                 }
+            }
+            item(key = "connections_footer") {
+                SettingsSectionFooter(stringResource(R.string.agy_cloud_ui_connect_opens_antigravity_s_page_for_it))
             }
         }
     }

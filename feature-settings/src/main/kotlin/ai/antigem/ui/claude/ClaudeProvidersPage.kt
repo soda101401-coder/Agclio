@@ -26,6 +26,7 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsInsetBlock
+import ai.antigem.ui.settings.SettingsSectionFooter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -115,26 +116,6 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     LaunchedEffect(Unit) { backend.refreshProviders() }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
-    Text(stringResource(R.string.claude_providers_page_other_anthropic_compatible_apis), style = AgclioDesign.typography.rowTitle)
-    Text(
-        "OpenRouter、Kimi、DeepSeek、Z.ai…… 它们的模型会出现在聊天的模型选择器里，排在 Claude 自家模型之后。" +
-            "用它们的聊天会用自己的密钥、请求头和额度限制；你的 Claude 登录和其他聊天都不受影响。",
-        style = AgclioDesign.typography.rowSubtitle, color = muted
-    )
-    // Claude Code speaks only Anthropic's API: other providers work better in OpenCode
-    DsGroupedCard {
-        Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.claude_providers_page_third_party_models_work_better_in_opencode), style = AgclioDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
-            Text(
-                "Claude Code 只支持 Anthropic 的 API，因此这里的提供商必须提供兼容 Anthropic 的端点，工具调用和" +
-                    "思考过程可能在中途出错。OpenCode 则按各家自己的格式通信：200+ 内置提供商、任何 " +
-                    "兼容 OpenAI 的 API（Ollama、LM Studio、NVIDIA NIM、Groq……）以及免费模型。可在“设置 → 智能体”中开启。" +
-                    "Anthropic 及兼容 Anthropic 的 API 仍可继续在此页面配置。",
-                style = AgclioDesign.typography.rowSubtitle, color = muted
-            )
-        }
-    }
-
     settingsEndpoint?.let { endpoint ->
         DsGroupedCard {
             Column(Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -161,9 +142,8 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
         }
     }
     if (conflicts.isNotEmpty() && providers.isNotEmpty()) {
-        Text(
-            stringResource(R.string.claude_providers_page_settings_json_sets_provider_chats_override_these, (conflicts.joinToString(", ")).toString()),
-            style = AgclioDesign.typography.rowSubtitle, color = muted
+        SettingsSectionFooter(
+            stringResource(R.string.claude_providers_page_settings_json_sets_provider_chats_override_these, (conflicts.joinToString(", ")).toString())
         )
     }
 
@@ -223,6 +203,18 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
             }
         )
     }
+
+    SettingsSectionFooter(
+        "OpenRouter、Kimi、DeepSeek、Z.ai…… 它们的模型会出现在聊天的模型选择器里，排在 Claude 自家模型之后。" +
+            "用它们的聊天会用自己的密钥、请求头和额度限制；你的 Claude 登录和其他聊天都不受影响。
+
+" +
+            stringResource(R.string.claude_providers_page_third_party_models_work_better_in_opencode) + "：" +
+            "Claude Code 只支持 Anthropic 的 API，因此这里的提供商必须提供兼容 Anthropic 的端点，工具调用和" +
+            "思考过程可能在中途出错。OpenCode 则按各家自己的格式通信：200+ 内置提供商、任何 " +
+            "兼容 OpenAI 的 API（Ollama、LM Studio、NVIDIA NIM、Groq……）以及免费模型。可在“设置 → 智能体”中开启。" +
+            "Anthropic 及兼容 Anthropic 的 API 仍可继续在此页面配置。"
+    )
 
     editing?.let { p ->
         val preset = PRESETS.firstOrNull { it.provider === p }

@@ -14,6 +14,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.agents.agentStatusColor
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsSection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -292,11 +293,13 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
         )
     }.collectAsState()
     if (!AuthPreferences.currentRemoteMode) {
-        ai.antigem.ui.designsystem.DsSettingsGroup(1) {
-            DsSettingsRow(
-                title = "本地终端沙箱",
-                subtitle = "默认关闭（避免 PRoot/容器环境下 bubblewrap 报错）；开启后允许本地 Claude 使用原生沙盒，新建或重连会话生效",
-                onClick = {
+        SettingsSection(
+            footer = "默认关闭（避免 PRoot/容器环境下 bubblewrap 报错）；开启后允许本地 Claude 使用原生沙盒，新建或重连会话生效"
+        ) {
+            ai.antigem.ui.designsystem.DsSettingsGroup(1) {
+                DsSettingsRow(
+                    title = "本地终端沙箱",
+                    onClick = {
                     ai.antigem.data.local.LocalCliSandboxPrefs.setEnabled(
                         context,
                         ai.antigem.data.local.LocalCliSandboxAgent.CLAUDE,
@@ -316,6 +319,7 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
                     )
                 }
             )
+            }
         }
     }
     if (AuthPreferences.currentRemoteMode || localSandboxEnabled) {
@@ -352,27 +356,27 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
             showChevron = true, onClick = { addRuleExpanded = !addRuleExpanded })
     }
     DsExpandableContent(expanded = addRuleExpanded) {
-    SettingsContentCard {
-        Hint(stringResource(R.string.claude_settings_screen_rules_use_the_cli_syntax_bash_npm))
-        Spacer(Modifier.height(6.dp))
-        DsTextField(
-            value = newRule,
-            onValueChange = { newRule = it },
-            placeholder = stringResource(R.string.claude_settings_screen_bash_npm_run_test),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(6.dp))
-        ai.antigem.ui.settings.SettingsSegments(listOf("allow" to "允许", "ask" to "询问", "deny" to "拒绝"), behavior, { behavior = it })
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            DsButton(
-                text = stringResource(R.string.browser_screen_add),
-                onClick = {
-                    deps.config.addRule(behavior, newRule)
-                    newRule = ""
-                },
-                kind = DsButtonKind.PRIMARY,
-                enabled = newRule.isNotBlank()
+    SettingsSection(footer = stringResource(R.string.claude_settings_screen_rules_use_the_cli_syntax_bash_npm)) {
+        SettingsContentCard {
+            DsTextField(
+                value = newRule,
+                onValueChange = { newRule = it },
+                placeholder = stringResource(R.string.claude_settings_screen_bash_npm_run_test),
+                modifier = Modifier.fillMaxWidth()
             )
+            Spacer(Modifier.height(6.dp))
+            ai.antigem.ui.settings.SettingsSegments(listOf("allow" to "允许", "ask" to "询问", "deny" to "拒绝"), behavior, { behavior = it })
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                DsButton(
+                    text = stringResource(R.string.browser_screen_add),
+                    onClick = {
+                        deps.config.addRule(behavior, newRule)
+                        newRule = ""
+                    },
+                    kind = DsButtonKind.PRIMARY,
+                    enabled = newRule.isNotBlank()
+                )
+            }
         }
     }
     }

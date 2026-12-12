@@ -30,6 +30,7 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.settings.ComponentTransferProgress
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsSwitch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -335,7 +336,12 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     }
 
     // Slot 1: Top status overview (zero piled buttons)
-    SettingsContentCard {
+    SettingsSection(
+        footer = if (runtimeReady && isMusl) {
+            "当前为 Alpine (musl) 环境，仅支持 glibc 的二进制智能体将自动标灰；切换到 Ubuntu / Debian 可解锁全部 45 个 ARM64 智能体。"
+        } else null
+    ) {
+        SettingsContentCard {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -398,17 +404,11 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                         processingLabel = if (uvToolState.extracting) stringResource(R.string.component_transfer_unpacking) else null,
                     )
                 }
-                if (runtimeReady && isMusl) {
-                    Text(
-                        text = "当前为 Alpine (musl) 环境，仅支持 glibc 的二进制智能体将自动标灰；切换到 Ubuntu / Debian 可解锁全部 45 个 ARM64 智能体。",
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
             status?.let { msg ->
                 DsHintBanner(text = msg, tone = DsStatusTone.NEUTRAL)
             }
+        }
         }
     }
 

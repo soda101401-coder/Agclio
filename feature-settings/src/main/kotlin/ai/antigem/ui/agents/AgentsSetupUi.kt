@@ -25,6 +25,8 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.settings.GroupedSettingsSurface
 import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.SettingsSectionFooter
 import ai.antigem.ui.designsystem.SettingsRowGroup
 import ai.antigem.ui.designsystem.SettingsRowItem
 import androidx.compose.foundation.BorderStroke
@@ -129,12 +131,7 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
             }
         }
         if (selected.size > 1) {
-            Text(
-                stringResource(R.string.agents_setup_ui_with_several_agents_on_pick_the_agent),
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
+            SettingsSectionFooter(stringResource(R.string.agents_setup_ui_with_several_agents_on_pick_the_agent))
         }
     }
 }
@@ -190,7 +187,16 @@ fun AgentHubControlCard(
     val cardBg = dsGroupedCardColor()
     val stateColor = if (actual) QuotaGreen else colors.onSurfaceVariant.copy(alpha = 0.6f)
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    SettingsSection(
+        footer = if (!actual) {
+            if (requiresRestart) {
+                "当前智能体未启用。开启上方开关并重启应用后，即可配置账号、CLI 与模型。"
+            } else {
+                "当前智能体未启用。开启上方开关后，即可配置账号、CLI 与模型。"
+            }
+        } else null,
+        modifier = modifier
+    ) {
         DsSettingsGroup(count = 1, containerColor = cardBg) {
             Column(Modifier.fillMaxWidth()) {
                 Row(
@@ -242,16 +248,6 @@ fun AgentHubControlCard(
                     AgentTransportModeSection(agent)
                 }
             }
-        }
-        if (!actual) {
-            ai.antigem.ui.designsystem.DsHintBanner(
-                text = if (requiresRestart) {
-                    "当前智能体未启用。开启上方开关并重启应用后，即可配置账号、CLI 与模型。"
-                } else {
-                    "当前智能体未启用。开启上方开关后，即可配置账号、CLI 与模型。"
-                },
-                tone = ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
-            )
         }
     }
 

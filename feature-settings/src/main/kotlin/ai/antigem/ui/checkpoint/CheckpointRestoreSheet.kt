@@ -49,6 +49,7 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.settings.SettingsSectionFooter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
@@ -303,8 +304,7 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
-        Text(stringResource(R.string.checkpoint_restore_sheet_tap_a_file_to_see_exactly_what), fontSize = 11.5.sp, color = muted)
+        SettingsSectionFooter(stringResource(R.string.checkpoint_restore_sheet_tap_a_file_to_see_exactly_what))
     }
     val shown = pv.warnings.filter { it.kind != "outside" }
     if (shown.isNotEmpty()) {

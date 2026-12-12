@@ -9,6 +9,7 @@ import ai.antigem.ui.settings.GroupedSettingsSurface
 import ai.antigem.ui.settings.SettingsGroupCard
 import ai.antigem.ui.settings.SettingsDetailRow
 import ai.antigem.ui.settings.SettingsRadioGroup
+import ai.antigem.ui.settings.SettingsSectionFooter
 import ai.antigem.ui.settings.SettingsSectionTitle
 import ai.antigem.ui.settings.SettingsSegments
 import ai.antigem.ui.settings.SettingsTopBar
@@ -199,9 +200,8 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
                     ) { (value) ->
                         if (value != mode) scope.launch { ProjectCheckpoints.updateSettings(mode = value, storage = storage).onFailure(::toastError) }
                     }
-                    Text(
-                        stringResource(R.string.project_checkpoints_screen_checkpoints_work_in_git_projects_only_a),
-                        style = MaterialTheme.typography.bodyMedium, color = muted, modifier = Modifier.padding(top = 12.dp)
+                    SettingsSectionFooter(
+                        stringResource(R.string.project_checkpoints_screen_checkpoints_work_in_git_projects_only_a)
                     )
                 }
                 if (settingsLoading && !managing) DsLoadingRow("正在读取检查点设置…")
@@ -274,24 +274,16 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
                     }
 
                 if (!managing && !storageLimits) {
-                    SectionLabel(stringResource(R.string.workspace_checkpoint_good_to_know))
-                    SettingsGroupCard {
-                        Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(
-                                "只还原项目内的文件。智能体安装的软件包、项目外的文件、它启动的服务或发送的内容都不会被撤销。",
-                                "被 .gitignore 忽略的文件（以及 node_modules、.gradle、缓存）不会保存，还原时也从不会改动它们。",
-                                "还原前会保存文件当前的状态；撤销点成功创建后可用于撤销还原。",
-                                "在对话中回退（编辑）只会改变对话。文件只能通过还原点回退。",
-                                "这些副本保存在与桥接服务同一台机器上（~/.antigem_bridge/checkpoints），也就是项目所在的机器。"
-                            ).forEach { t ->
-                                Row(verticalAlignment = Alignment.Top) {
-                                    Icon(DsRoundedIcons.About, null, tint = muted, modifier = Modifier.size(14.dp).padding(top = 2.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(t, fontSize = 12.sp, lineHeight = 16.sp)
-                                }
-                            }
-                        }
-                    }
+                    SettingsSectionFooter(
+                        listOf(
+                            "只还原项目内的文件。智能体安装的软件包、项目外的文件、它启动的服务或发送的内容都不会被撤销。",
+                            "被 .gitignore 忽略的文件（以及 node_modules、.gradle、缓存）不会保存，还原时也从不会改动它们。",
+                            "还原前会保存文件当前的状态；撤销点成功创建后可用于撤销还原。",
+                            "在对话中回退（编辑）只会改变对话。文件只能通过还原点回退。",
+                            "这些副本保存在与桥接服务同一台机器上（~/.antigem_bridge/checkpoints），也就是项目所在的机器。"
+                        ).joinToString("
+") { "• $it" }
+                    )
                 }
                 Spacer(Modifier.height(24.dp))
             }
