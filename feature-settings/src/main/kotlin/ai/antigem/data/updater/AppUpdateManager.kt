@@ -325,11 +325,6 @@ class AppUpdateManager(private val context: Context) {
         }
     }
 
-    /**
-     * Launches the system Package Installer using FileProvider.
-     */
-    fun installApk(apkFile: File): Boolean = requestApkInstall(apkFile) == ApkInstallRequest.LAUNCHED
-
     internal enum class ApkInstallRequest { LAUNCHED, PERMISSION_REQUIRED, FAILED }
 
     internal fun requestApkInstall(apkFile: File): ApkInstallRequest {

@@ -46,7 +46,6 @@ import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -222,7 +221,7 @@ internal fun DataProtectionSubScreen(
                     showChevron = true, onClick = ::openAppInfo)
             }
         }
-        if (Build.VERSION.SDK_INT >= 33 && !isAdminActive) DsGroupedCard(containerColor = cardBg) {
+        if (!isAdminActive) DsGroupedCard(containerColor = cardBg) {
             DsDisclosureHeader(title = stringResource(R.string.agclio_protection_help), expanded = showHelp, onToggle = { showHelp = !showHelp })
             DsExpandableContent(expanded = showHelp) {
                 Box(Modifier.padding(SettingsDesign.PageGutter)) {

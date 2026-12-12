@@ -454,15 +454,6 @@ internal fun ChatViewModel.forkConversationImpl(id: String) {
     backendRegistry.backendOf(target.agent).forkConversation(id)
 }
 
-internal fun ChatViewModel.draftProtocolChoicesImpl(agent: AgentKind) = buildList {
-    add(ai.antigem.data.agent.AgentControlChoice("", "原生协议"))
-    if (ai.antigem.data.agent.acp.AcpPreferences.builtIn(agent) != null) add(ai.antigem.data.agent.AgentControlChoice("acp", "ACP"))
-    for (provider in acpProviders.value.filter { it.enabled }) {
-        add(ai.antigem.data.agent.AgentControlChoice(provider.id, provider.name))
-    }
-}
-
-
 internal fun ChatViewModel.reconnectChatControlsImpl() {
     store.currentConversation.value?.let { backendRegistry.controlBackend(it)?.connect(it.id) }
 }

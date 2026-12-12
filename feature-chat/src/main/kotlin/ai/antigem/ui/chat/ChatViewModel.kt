@@ -404,13 +404,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val agyAuthInfo = agyBackend.agyAuthInfo
     val isAuthBusy = agyBackend.isAuthBusy
     val authFeedbackMessage = agyBackend.authFeedbackMessage
-    val pendingLoginUrl = agyBackend.pendingLoginUrl
-    val agyLoginIssue = agyBackend.agyLoginIssue
     fun onDrawerOpened() = agyBackend.onDrawerOpened()
-    fun cancelAgyLogin() = agyBackend.cancelAgyLogin()
     fun checkAgyAuthStatus(userInitiated: Boolean = false) = agyBackend.checkAgyAuthStatus(userInitiated)
     fun loginToAgyHub() = agyBackend.loginToAgyHub()
-    fun logoutFromAgyHub() = agyBackend.logoutFromAgyHub()
     val activeInstances = agyBackend.activeInstances
     /**
      * Keeps the screen on while an agent is running.
@@ -501,14 +497,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun startPersistentStream(conversationId: String) = startPersistentStreamImpl(conversationId)
     fun deleteConversation(id: String) = deleteConversationImpl(id)
     fun forkConversation(id: String) = forkConversationImpl(id)
-    fun draftProtocolChoices(agent: AgentKind) = draftProtocolChoicesImpl(agent)
     fun reconnectChatControls() = reconnectChatControlsImpl()
     fun selectChatOption(optionId: String, choiceId: String) = selectChatOption(optionId, choiceId, null)
     internal fun selectChatOption(optionId: String, choiceId: String, expectedConversationId: String?) = selectChatOptionImpl(optionId, choiceId, expectedConversationId)
     fun answerChatApproval(requestId: String, choiceId: String?) =
         answerChatApproval(store.currentConversation.value?.id, requestId, choiceId)
     internal fun answerChatApproval(conversationId: String?, requestId: String, choiceId: String?) = answerChatApprovalImpl(conversationId, requestId, choiceId)
-    fun selectModel(modelId: String) = backendRegistry.selectModel(store.currentConversation.value, modelId)
     internal fun selectModelForConversation(conversationId: String?, modelId: String) = selectModelForConversationImpl(conversationId, modelId)
     internal var nativeTerminalOpen = false
     internal var terminalBoundary = 0L
@@ -700,19 +694,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     val chatFontScale = authPreferences.chatFontScale
-    val themeMode: StateFlow<String> = authPreferences.themeMode
-        .stateIn(viewModelScope, SharingStarted.Eagerly, authPreferences.getThemeModeSync())
     val agyHubUrl = authPreferences.agyHubUrl
 
-    val useSshTerminal = authPreferences.useSshTerminal
-    val isLocalToolsEnabled = authPreferences.isLocalToolsEnabled
     val isLocalToolsInstalled = RuntimeEnvironments.observeInstalled(getApplication())
 
     val groupChatsByWorkspace: StateFlow<Boolean> = authPreferences.groupChatsByWorkspace
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     fun forwardLoginCallback(url: String, onResult: (Result<String>) -> Unit) = forwardLoginCallbackImpl(url, onResult)
-    fun setLocalToolsEnabled(enabled: Boolean) = setLocalToolsEnabledImpl(enabled)
     internal val _isNetworkConnectedState = MutableStateFlow(isNetworkConnected())
     val isNetworkConnectedState: StateFlow<Boolean> = _isNetworkConnectedState.asStateFlow()
 
@@ -736,9 +725,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     // Lightweight in-memory per-conversation drafts (not persisted to disk).
     internal val draftStore = ChatDraftStore()
     internal val _conversationAttachments = java.util.concurrent.ConcurrentHashMap<String, List<ChatAttachment>>()
-
-    private val _searchQuery = MutableStateFlow("")
-    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
     init { initRuntimeAndAgentLifecycle() }
 
@@ -769,16 +755,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun restoreFailedDraft(conversationId: String, text: String, liveDraft: androidx.compose.ui.text.input.TextFieldValue?) =
         draftStore.restoreFailedSubmission(conversationId, text, liveDraft)
 
-    fun searchConversations(query: String) {
-        _searchQuery.value = query
-    }
-
     fun addAttachment(attachment: ChatAttachment) {
         _attachments.value = _attachments.value + attachment
     }
 
-    fun login() = loginImpl()
-    fun logout() = logoutImpl()
     internal var sharedConversationLoadJob: Job? = null
     fun loadSharedConversationFromUri(context: Context, uri: Uri) = loadSharedConversationFromUriImpl(context, uri)
     fun cancelSharedConversationLoading() = cancelSharedConversationLoadingImpl()

@@ -279,13 +279,6 @@ internal fun ChatViewModel.forwardLoginCallbackImpl(url: String, onResult: (Resu
 }
 
 
-internal fun ChatViewModel.setLocalToolsEnabledImpl(enabled: Boolean) {
-    viewModelScope.launch {
-        authPreferences.setLocalToolsEnabled(enabled)
-    }
-}
-
-
 internal fun ChatViewModel.isNetworkConnectedImpl(): Boolean {
     return try {
         val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -492,21 +485,6 @@ internal fun ChatViewModel.initRuntimeAndAgentLifecycle() {
     }
 
 }
-
-internal fun ChatViewModel.loginImpl() {
-    loginToAgyHub()
-}
-
-
-internal fun ChatViewModel.logoutImpl() {
-    logoutFromAgyHub()
-    viewModelScope.launch {
-        authPreferences.clearAuth()
-    }
-    _userEmail.value = null
-    agyBackend.resetQuotaState()
-}
-
 
 
 internal fun ChatViewModel.loadSharedConversationFromUriImpl(context: Context, uri: Uri) {

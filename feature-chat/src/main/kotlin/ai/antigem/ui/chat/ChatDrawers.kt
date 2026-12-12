@@ -329,9 +329,6 @@ internal fun ChatHistoryDrawerHost(
                 onTerminateInstance = { id ->
                     viewModel.terminateInstance(id)
                 },
-                onSearchQueryChange = { query ->
-                    viewModel.searchConversations(query)
-                },
                 onClose = { scope.launch { drawerState.close() } },
                 onAccounts = { onOpenAccounts() },
                 // The project picker is a modal over the drawer, not a chat navigation action.

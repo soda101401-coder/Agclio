@@ -144,7 +144,7 @@ fun FullScreenLocalToolsInstaller(
                                 is RuntimeEnvironmentHealth.Unavailable -> error(health.reason)
                             }
                             authPreferences.setEnvironmentType(RuntimeEnvironments.independentSelection(distro))
-                            authPreferences.applyLocalRuntimeUrls(chroot = false)
+                            authPreferences.applyLocalRuntimeUrls()
                             AcpPreferences.get(context).selectIfUnset(AgentKind.AGY, "acp")
                         }
                         onComplete()

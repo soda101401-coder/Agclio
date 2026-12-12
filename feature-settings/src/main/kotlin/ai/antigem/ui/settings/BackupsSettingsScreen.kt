@@ -21,10 +21,7 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
-import android.Manifest
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,7 +38,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -104,17 +100,9 @@ internal fun BackupsSettingsScreen(
     }
 
     val requestStoragePermission = { onGranted: () -> Unit ->
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (!AppStoragePermissionManager.hasStoragePermission(context)) {
-                AppStoragePermissionManager.requestStoragePermission(context)
-            } else {
-                onGranted()
-            }
+        if (!AppStoragePermissionManager.hasStoragePermission(context)) {
+            AppStoragePermissionManager.requestStoragePermission(context)
         } else {
-            val permission = ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            if (permission != PackageManager.PERMISSION_GRANTED) {
-                AppToastHelper.showToast(context.getString(R.string.settings_storage_needed))
-            }
             onGranted()
         }
     }

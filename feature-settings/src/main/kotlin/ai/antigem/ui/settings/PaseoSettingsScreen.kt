@@ -204,7 +204,6 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
 
     var page by rememberSaveable { mutableStateOf<PaseoSettingsPage?>(null) }
     LaunchedEffect(saved.enabled) { if (!saved.enabled) page = null }
-    var expandedHosts by remember { mutableStateOf(emptySet<String>()) }
     var diagnosticsExpanded by remember { mutableStateOf(false) }
     val connectionUnavailable = !connected && (startupPhase == PaseoStartupPhase.IDLE || startupPhase == PaseoStartupPhase.FAILED || startupPhase == PaseoStartupPhase.READY)
     val paseoScreenContext = androidx.compose.ui.platform.LocalContext.current

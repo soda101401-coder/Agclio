@@ -525,14 +525,6 @@ object ChatFeedCache {
         return result
     }
 
-    /** Evicts cached feed items belonging to a specific conversation to bound memory across sessions. */
-    fun evictConversation(conversationId: String) {
-        if (conversationId.isBlank()) return
-        synchronized(lock) {
-            lruCache.keys.removeAll { it.conversationId == conversationId }
-        }
-    }
-
     fun clear() {
         synchronized(lock) {
             lruCache.clear()
@@ -583,9 +575,5 @@ object ConversationScrollCache {
 
     fun clear(convId: String) {
         scrollPositions.remove(convId)
-    }
-
-    fun clearAll() {
-        scrollPositions.clear()
     }
 }

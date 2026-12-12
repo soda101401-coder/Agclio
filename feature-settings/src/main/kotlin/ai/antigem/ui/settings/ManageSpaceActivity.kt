@@ -30,7 +30,6 @@ import android.app.usage.StorageStatsManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.os.storage.StorageManager
@@ -196,21 +195,19 @@ internal fun ManageSpaceScreen(
             var total = 0L
             var calculatedViaStats = false
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                try {
-                    val storageStatsManager = context.getSystemService(Context.STORAGE_STATS_SERVICE) as? StorageStatsManager
-                    if (storageStatsManager != null) {
-                        val stats = storageStatsManager.queryStatsForPackage(
-                            StorageManager.UUID_DEFAULT,
-                            context.packageName,
-                            Process.myUserHandle()
-                        )
-                        total = stats.dataBytes + stats.appBytes
-                        calculatedViaStats = true
-                    }
-                } catch (e: Exception) {
-                    android.util.Log.w("ManageSpaceActivity", "StorageStatsManager query failed: ${e.message}")
+            try {
+                val storageStatsManager = context.getSystemService(Context.STORAGE_STATS_SERVICE) as? StorageStatsManager
+                if (storageStatsManager != null) {
+                    val stats = storageStatsManager.queryStatsForPackage(
+                        StorageManager.UUID_DEFAULT,
+                        context.packageName,
+                        Process.myUserHandle()
+                    )
+                    total = stats.dataBytes + stats.appBytes
+                    calculatedViaStats = true
                 }
+            } catch (e: Exception) {
+                android.util.Log.w("ManageSpaceActivity", "StorageStatsManager query failed: ${e.message}")
             }
 
             if (!calculatedViaStats) {

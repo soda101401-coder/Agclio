@@ -245,15 +245,3 @@ private val RenderComponent.zhTitleRes: Int
         RenderComponent.TIKZ -> R.string.review_ui_stem_tikz_title
         RenderComponent.MERMAID -> R.string.review_ui_stem_mermaid_title
     }
-
-private val RenderComponent.zhSummaryRes: Int
-    get() = when (this) {
-        RenderComponent.A2UI -> R.string.review_ui_stem_a2ui_summary
-        RenderComponent.CHEM -> R.string.review_ui_stem_chem_summary
-        RenderComponent.SMILES -> R.string.review_ui_stem_smiles_summary
-        RenderComponent.FUNCTION_PLOT -> R.string.review_ui_stem_function_plot_summary
-        RenderComponent.JSXGRAPH -> R.string.review_ui_stem_jsxgraph_summary
-        RenderComponent.MATTER -> R.string.review_ui_stem_matter_summary
-        RenderComponent.TIKZ -> R.string.review_ui_stem_tikz_summary
-        RenderComponent.MERMAID -> R.string.review_ui_stem_mermaid_summary
-    }

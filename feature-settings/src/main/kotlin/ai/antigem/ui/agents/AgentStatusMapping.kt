@@ -151,7 +151,6 @@ fun claudeStatusEntry(
             ClaudeStatus.ERROR -> R.string.markdown_content_error
         })
     val color = agentStatusColor(state)
-    val retryAction = AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry)
     fun entry(detail: String? = null, action: AgentStatusAction? = null) = AgentStatusEntry(
         AgentKind.CLAUDE, label, color, detail, action,
         pending = state == ClaudeStatus.CHECKING || state == ClaudeStatus.SIGNING_IN,

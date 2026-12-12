@@ -415,7 +415,7 @@ internal fun ServersSubScreen(
         }
         LaunchedEffect(context) { DeveloperDebugPrefs.ensureInit(context) }
         val devDebug by DeveloperDebugPrefs.enabled.collectAsState()
-        val hasAllFilesRow = !remote && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
+        val hasAllFilesRow = !remote
         val allFilesGranted = if (hasAllFilesRow) rememberStoragePermission().value else false
         val servicePages = buildList {
             if (!remote) {
@@ -581,7 +581,7 @@ internal fun ServersSubScreen(
                                 if (!remote) {
                                     val independent = phoneLinux ?: LinuxTerminalRuntime.DEBIAN
                                     authPrefs.setEnvironmentType(RuntimeEnvironments.independentSelection(independent))
-                                    authPrefs.applyLocalRuntimeUrls(chroot = false)
+                                    authPrefs.applyLocalRuntimeUrls()
                                 }
                                 if (remote) {
                                     authPrefs.saveSshSettings(sshHost.trim(), sshPort.toIntOrNull() ?: 22, sshUser.trim(), sshPass)

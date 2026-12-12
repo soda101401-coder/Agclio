@@ -133,11 +133,6 @@ object RunManager {
         _runs.update { list -> list.filterNot { it.id == id } }
     }
 
-    /** Finished runs only (the running ones stay). */
-    fun clearFinished() {
-        _runs.value.filter { it.status != RunStatus.RUNNING }.forEach { remove(it.id) }
-    }
-
     /** The last [maxLines] lines the run printed, for handing a failure to the chat. Call on the main thread. */
     fun recentOutput(id: String, maxLines: Int = 80): String {
         val entry = find(id) ?: return ""
