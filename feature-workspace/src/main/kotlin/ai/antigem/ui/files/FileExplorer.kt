@@ -5,6 +5,7 @@ import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.files.*
 import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.DsMaterialHost
+import ai.antigem.ui.designsystem.LocalMaterialPageActive
 import ai.antigem.ui.designsystem.DsModalDialog
 import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsMaterialSource
@@ -250,7 +251,8 @@ private fun FileExplorerBody(
     val topOverlayHeight = with(density) { topOverlayHeightPx.toDp() }
     val bottomOverlayHeight = with(density) { bottomOverlayHeightPx.toDp() }
 
-    DsMaterialHost(enabled = isVisible) {
+    val materialVisible = LocalMaterialPageActive.current ?: isVisible
+    DsMaterialHost(enabled = materialVisible) {
         Box(
             modifier = modifier
                 .fillMaxSize()
@@ -265,7 +267,7 @@ private fun FileExplorerBody(
                     folderName = folderName,
                     modifier = Modifier
                         .fillMaxSize()
-                        .dsMaterialSource(isVisible)
+                        .dsMaterialSource(materialVisible)
                 )
             }
 

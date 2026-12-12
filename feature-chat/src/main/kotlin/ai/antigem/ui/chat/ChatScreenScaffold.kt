@@ -10,6 +10,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsEdge
 import ai.antigem.ui.designsystem.DsMaterialHost
+import ai.antigem.ui.designsystem.LocalMaterialPageActive
 import ai.antigem.ui.designsystem.dsEdgeMaterial
 import ai.antigem.ui.designsystem.dsMaterialSource
 import androidx.compose.animation.core.animateFloatAsState
@@ -97,7 +98,8 @@ internal fun ChatScreenScaffold(
         label = "chat_viewport_capsule_parallax"
     )
     val drawerFullyOpen = drawerState.currentValue == DrawerValue.Open && !drawerState.isAnimationRunning
-    DsMaterialHost(enabled = isVisible && dialogs.settingsRequest == null && !drawerFullyOpen) {
+    val materialVisible = LocalMaterialPageActive.current ?: isVisible
+    DsMaterialHost(enabled = materialVisible && dialogs.settingsRequest == null && !drawerFullyOpen) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -210,7 +212,7 @@ internal fun ChatScreenScaffold(
                                         scaleY = s
                                     }
                                 }
-                                .dsMaterialSource(isVisible),
+                                .dsMaterialSource(materialVisible),
                             viewModel = viewModel,
                             listState = scrollState.listState,
                             emptyScrollState = scrollState.emptyScrollState,

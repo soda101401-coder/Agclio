@@ -420,7 +420,7 @@ class MainActivity : ComponentActivity() {
                                                 backProgress = backProgress
                                             )
                                     ) {
-                                        CompositionLocalProvider(LocalMaterialPageActive provides (isChatVisible || previewMode == AppViewMode.CHAT)) {
+                                        CompositionLocalProvider(LocalMaterialPageActive provides (isChatVisible || previewMode == AppViewMode.CHAT || (backProgress > 0f && backDestination == AppViewMode.CHAT))) {
                                         ChatScreen(
                                             viewModel = chatViewModel,
                                             isVisible = isChatVisible,
@@ -453,7 +453,7 @@ class MainActivity : ComponentActivity() {
                                             )
                                     ) {
                                         if (hasEverOpenedIde) {
-                                            CompositionLocalProvider(LocalMaterialPageActive provides (isIdeVisible || previewMode == AppViewMode.IDE)) {
+                                            CompositionLocalProvider(LocalMaterialPageActive provides (isIdeVisible || previewMode == AppViewMode.IDE || (backProgress > 0f && backDestination == AppViewMode.IDE))) {
                                             IdeScreen(
                                                 conversations = chatViewModel.conversations,
                                                 onProjectChanged = chatViewModel::onProjectChanged,
@@ -479,7 +479,7 @@ class MainActivity : ComponentActivity() {
                                             )
                                     ) {
                                         if (isTerminalVisible || previewMode == AppViewMode.TERMINAL || (hasEverOpenedTerminal && (terminalSessions.isNotEmpty() || backDestination == AppViewMode.TERMINAL))) {
-                                            CompositionLocalProvider(LocalMaterialPageActive provides (isTerminalVisible || previewMode == AppViewMode.TERMINAL)) {
+                                            CompositionLocalProvider(LocalMaterialPageActive provides (isTerminalVisible || previewMode == AppViewMode.TERMINAL || (backProgress > 0f && backDestination == AppViewMode.TERMINAL))) {
                                             ai.antigem.ui.components.LocalTerminalContent(
                                                 isVisible = isTerminalVisible,
                                                 onClose = {
@@ -505,7 +505,7 @@ class MainActivity : ComponentActivity() {
                                             )
                                     ) {
                                         if (hasEverOpenedFiles) {
-                                            CompositionLocalProvider(LocalMaterialPageActive provides (isFilesVisible || previewMode == AppViewMode.FILES)) {
+                                            CompositionLocalProvider(LocalMaterialPageActive provides (isFilesVisible || previewMode == AppViewMode.FILES || (backProgress > 0f && backDestination == AppViewMode.FILES))) {
                                             ai.antigem.ui.files.FileExplorer(
                                                 stateKey = "screen",
                                                 // server / PC: a "This phone" tab too, to copy and move files between them
@@ -555,7 +555,7 @@ class MainActivity : ComponentActivity() {
                                             )
                                     ) {
                                         if (hasEverOpenedRun) {
-                                            CompositionLocalProvider(LocalMaterialPageActive provides (currentViewMode == AppViewMode.RUN || previewMode == AppViewMode.RUN)) {
+                                            CompositionLocalProvider(LocalMaterialPageActive provides (currentViewMode == AppViewMode.RUN || previewMode == AppViewMode.RUN || (backProgress > 0f && backDestination == AppViewMode.RUN))) {
                                             ai.antigem.ui.run.RunScreen(
                                                 isVisible = currentViewMode == AppViewMode.RUN,
                                                 onClose = {

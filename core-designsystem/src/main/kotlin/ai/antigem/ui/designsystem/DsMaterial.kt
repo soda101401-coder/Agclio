@@ -44,8 +44,8 @@ import dev.chrisbanes.haze.rememberHazeState
 private val LocalMaterialBackdrop = compositionLocalOf<HazeState?> { null }
 private val LocalLiquidBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 
-/** True only for the active foreground route/page; offscreen kept-alive routes set this to false to stop all blur/glass/luminance rendering. */
-val LocalMaterialPageActive = compositionLocalOf { true }
+/** Foreground or visible back-preview route; null lets standalone surfaces use their own visibility. */
+val LocalMaterialPageActive = compositionLocalOf<Boolean?> { null }
 
 /** Internal flag set by [DsPageFrame] when it already provides the full-bleed top edge scrim. */
 internal val LocalDsTopBarEdgeMaterialProvided = compositionLocalOf { false }
@@ -72,7 +72,7 @@ fun DsMaterialHost(
     content: @Composable () -> Unit
 ) {
     val isLiquidGlass = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
-    val pageActive = enabled && LocalMaterialPageActive.current
+    val pageActive = enabled && LocalMaterialPageActive.current != false
     val active = pageActive && (isLiquidGlass || ThemeManager.frostedGlassEnabled)
     val state = if (active) rememberHazeState() else null
     val useLiquidBackdrop = active && isLiquidGlass
@@ -98,7 +98,7 @@ fun DsMaterialHost(
  */
 @Composable
 fun Modifier.dsMaterialSource(visible: Boolean = true): Modifier {
-    if (!visible || !LocalMaterialPageActive.current || (ThemeManager.glassMaterialStyle != GlassMaterialStyle.LIQUID_GLASS && !ThemeManager.frostedGlassEnabled)) return this
+    if (!visible || LocalMaterialPageActive.current == false || (ThemeManager.glassMaterialStyle != GlassMaterialStyle.LIQUID_GLASS && !ThemeManager.frostedGlassEnabled)) return this
     val state = LocalMaterialBackdrop.current
     val liquidBackdrop = LocalLiquidBackdrop.current
     var result = this
