@@ -47,19 +47,12 @@ class AuthPreferences(context: Context) {
                 instance ?: AuthPreferences(context.applicationContext ?: context).also { instance = it }
             }
 
-        val ACCESS_TOKEN = stringPreferencesKey("access_token")
-        val REFRESH_TOKEN = stringPreferencesKey("refresh_token")
-        val EXPIRES_AT = androidx.datastore.preferences.core.longPreferencesKey("expires_at")
-        val PROJECT_ID = stringPreferencesKey("project_id")
-        val SUBSCRIPTION_TIER = stringPreferencesKey("subscription_tier")
         val USER_EMAIL = stringPreferencesKey("user_email")
         val TERMUX_SSH_HOST = stringPreferencesKey("termux_ssh_host")
         val TERMUX_SSH_PORT = stringPreferencesKey("termux_ssh_port")
         val TERMUX_SSH_USER = stringPreferencesKey("termux_ssh_user")
         val TERMUX_SSH_PASS = stringPreferencesKey("termux_ssh_pass")
-        val IS_TERMINAL_TOOL_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_terminal_tool_enabled")
         val ENABLED_MODELS = androidx.datastore.preferences.core.stringSetPreferencesKey("enabled_models")
-        val IS_DEV_MODE_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_dev_mode_enabled")
         val CHAT_FONT_SCALE = androidx.datastore.preferences.core.floatPreferencesKey("chat_font_scale")
         val IS_LOCAL_TOOLS_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_local_tools_enabled")
         val AGY_BRIDGE_HTTP_URL = stringPreferencesKey("agy_bridge_http_url")
@@ -89,9 +82,6 @@ class AuthPreferences(context: Context) {
         val SECURITY_TOKEN = stringPreferencesKey("security_token")
         val AGY_BINARY_PATH = stringPreferencesKey("agy_binary_path")
         val CLAUDE_BINARY_PATH = stringPreferencesKey("claude_binary_path")
-        val HAS_SEEN_TERMINAL_LAUNCHER_ONBOARDING = androidx.datastore.preferences.core.booleanPreferencesKey("has_seen_terminal_launcher_onboarding")
-        val TERMINAL_LAUNCHER_STYLE = stringPreferencesKey("terminal_launcher_style") // "AGCLIO_TERMINAL" or "TERMINAL"
-        val IS_TERMINAL_LAUNCHER_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_terminal_launcher_enabled")
         val ENVIRONMENT_TYPE = stringPreferencesKey("environment_type") // "linux:<distro>", "TERMUX", or "UBUNTU_CHROOT"
         const val DEFAULT_FRESH_ENVIRONMENT_TYPE = "linux:debian"
         const val LEGACY_TERMUX_ENVIRONMENT_TYPE = "TERMUX"
@@ -175,25 +165,6 @@ class AuthPreferences(context: Context) {
         val DEFAULT_HUB_URL: String get() = "http://127.0.0.1:$configuredHubPort"
         val DEFAULT_BRIDGE_HTTP_URL: String get() = "http://127.0.0.1:$configuredBridgePort"
 
-        /**
-         * The rooted Ubuntu chroot listens on ports of its own (Termux's + this): its bridge can outlive the app, so a
-         * chroot bridge still running never blocks the Termux one after a switch (and both could run at once).
-         */
-        const val CHROOT_PORT_OFFSET = 100
-        val DEFAULT_CHROOT_HUB_URL: String get() = "http://127.0.0.1:${configuredHubPort + CHROOT_PORT_OFFSET}"
-        val DEFAULT_CHROOT_BRIDGE_HTTP_URL: String get() = "http://127.0.0.1:${configuredBridgePort + CHROOT_PORT_OFFSET}"
-
-        /** This phone's default addresses for the Termux environment or the Ubuntu chroot. */
-        fun defaultLocalHubUrl(chroot: Boolean) = if (chroot) DEFAULT_CHROOT_HUB_URL else DEFAULT_HUB_URL
-        fun defaultLocalBridgeUrl(chroot: Boolean) = if (chroot) DEFAULT_CHROOT_BRIDGE_HTTP_URL else DEFAULT_BRIDGE_HTTP_URL
-
-        /** The defaults every install used before ports became per app; a saved copy of them follows the new default. */
-        private const val LEGACY_HUB_URL = "http://127.0.0.1:1235"
-        private const val LEGACY_BRIDGE_HTTP_URL = "http://127.0.0.1:1234"
-
-        fun migrateHubUrl(url: String): String = if (url.trimEnd('/') == LEGACY_HUB_URL) DEFAULT_HUB_URL else url
-        fun migrateBridgeUrl(url: String): String = if (url.trimEnd('/') == LEGACY_BRIDGE_HTTP_URL) DEFAULT_BRIDGE_HTTP_URL else url
-
         @Volatile
         private var storedHubUrl: String = DEFAULT_HUB_URL
 
@@ -222,9 +193,6 @@ class AuthPreferences(context: Context) {
         var currentRemoteMode: Boolean
             get() = storedRemoteModeValue
             set(value) { storedRemoteModeValue = value }
-
-        /** Server mode as the user set it in Settings > Servers. */
-        val storedRemoteMode: Boolean get() = storedRemoteModeValue
 
         /**
          * The terminal and Run configurations open a shell on the other machine over SSH in Server mode.
@@ -337,8 +305,8 @@ class AuthPreferences(context: Context) {
         if (processStateHydrated.compareAndSet(false, true)) {
             val savedHub = syncPrefs.getString("agy_hub_url", null)
             val savedBridgeHttp = syncPrefs.getString("agy_bridge_http_url", null)
-            if (!savedHub.isNullOrBlank()) currentHubUrl = migrateHubUrl(savedHub)
-            if (!savedBridgeHttp.isNullOrBlank()) currentBridgeHttpUrl = migrateBridgeUrl(savedBridgeHttp)
+            if (!savedHub.isNullOrBlank()) currentHubUrl = savedHub
+            if (!savedBridgeHttp.isNullOrBlank()) currentBridgeHttpUrl = savedBridgeHttp
             currentRemoteMode = syncPrefs.getBoolean("remote_mode", false)
             currentRemoteTunnel = syncPrefs.getBoolean("remote_tunnel", false)
             currentSshPrivateKey = syncPrefs.getString("ssh_private_key", "") ?: ""
@@ -373,22 +341,17 @@ class AuthPreferences(context: Context) {
     val sshSettings: Flow<SshConnectionSettings> = context.dataStore.data.map(::decodeSshSettings)
     val useSshTerminal: Flow<Boolean> = sshSettings.map { it.useSshTerminal }
     val isLocalToolsEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_LOCAL_TOOLS_ENABLED] ?: false }
-    val agyBridgeHttpUrl: Flow<String> = context.dataStore.data.map { 
-        val url = it[AGY_BRIDGE_HTTP_URL]?.let(::migrateBridgeUrl) ?: DEFAULT_BRIDGE_HTTP_URL
+    val agyBridgeHttpUrl: Flow<String> = context.dataStore.data.map {
+        val url = it[AGY_BRIDGE_HTTP_URL] ?: DEFAULT_BRIDGE_HTTP_URL
         currentBridgeHttpUrl = url
         url
     }
-    val agyHubUrl: Flow<String> = context.dataStore.data.map { 
-        val url = it[AGY_HUB_URL]?.let(::migrateHubUrl) ?: DEFAULT_HUB_URL
+    val agyHubUrl: Flow<String> = context.dataStore.data.map {
+        val url = it[AGY_HUB_URL] ?: DEFAULT_HUB_URL
         currentHubUrl = url
         url
     }
 
-    val accessToken: Flow<String?> = context.dataStore.data.map { it[ACCESS_TOKEN] }
-    val refreshToken: Flow<String?> = context.dataStore.data.map { it[REFRESH_TOKEN] }
-    val expiresAt: Flow<Long?> = context.dataStore.data.map { it[EXPIRES_AT] }
-    val projectId: Flow<String?> = context.dataStore.data.map { it[PROJECT_ID] ?: "rising-fact-p41fc" }
-    val subscriptionTier: Flow<String?> = context.dataStore.data.map { it[SUBSCRIPTION_TIER] ?: "pro" }
     val userEmail: Flow<String?> = context.dataStore.data.map { it[USER_EMAIL] }
 
     fun getThemeModeSync(): String {
@@ -419,7 +382,6 @@ class AuthPreferences(context: Context) {
     }
 
     val enabledModelIds: Flow<Set<String>?> = context.dataStore.data.map { it[ENABLED_MODELS] }
-    val isDevModeEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_DEV_MODE_ENABLED] ?: false }
     val chatFontScale: Flow<Float> = context.dataStore.data.map { it[CHAT_FONT_SCALE] ?: 1.0f }
 
     val themeMode: Flow<String> = context.dataStore.data.map { prefs ->
@@ -464,17 +426,11 @@ class AuthPreferences(context: Context) {
     val termuxSshPort: Flow<Int> = sshSettings.map { it.port }
     val termuxSshUser: Flow<String> = sshSettings.map { it.user }
     val termuxSshPass: Flow<String> = sshSettings.map { it.password }
-    val isTerminalToolEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_TERMINAL_TOOL_ENABLED] ?: false }
 
     val defaultApprovalScope: Flow<String> = context.dataStore.data.map {
         it[DEFAULT_APPROVAL_SCOPE] ?: "PERMISSION_SCOPE_ONCE"
     }
 
-    suspend fun setTerminalToolEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[IS_TERMINAL_TOOL_ENABLED] = enabled
-        }
-    }
 
     suspend fun setUseSshTerminal(enabled: Boolean) {
         context.dataStore.edit { prefs ->
@@ -514,8 +470,6 @@ class AuthPreferences(context: Context) {
         }
     }
 
-    fun isRemoteModeSync(): Boolean = currentRemoteMode
-
     fun hasSavedEnvironmentTypeSync(): Boolean = syncPrefs.contains("environment_type")
 
     fun saveEnvironmentTypeSync(type: String) {
@@ -529,7 +483,7 @@ class AuthPreferences(context: Context) {
 
     fun observeEnvironmentType(): Flow<String> = observeSyncPreference("environment_type", ::getEnvironmentTypeSync)
 
-    fun observeRemoteMode(): Flow<Boolean> = observeSyncPreference("remote_mode", ::isRemoteModeSync)
+    fun observeRemoteMode(): Flow<Boolean> = observeSyncPreference("remote_mode") { currentRemoteMode }
 
     /** Observe the effective headers for the selected remote connection. */
     fun observeRemoteRequestHeaders(): Flow<Pair<String, Pair<String, String>?>> =
@@ -556,11 +510,6 @@ class AuthPreferences(context: Context) {
                 android.util.Log.w("AuthPreferences", "syncPrefs.commit() returned false")
             }
         }
-    }
-
-    /** Waits until the settings saved with apply() are on disk (an empty commit writes after them), e.g. before exit(). */
-    fun flushSync() {
-        syncPrefs.edit().commit()
     }
 
     suspend fun setEnvironmentType(type: String) {
@@ -715,15 +664,15 @@ class AuthPreferences(context: Context) {
     }
 
     /**
-     * The phone's runtime changed (Termux ↔ Ubuntu chroot): addresses that were the other runtime's defaults become
-     * this one's. An address the user set stays as it is; server mode keeps its server addresses.
+     * Ensures local runtime URLs default to this build's loopback addresses when unset.
+     * Custom user addresses and server mode addresses stay as they are.
      */
-    suspend fun applyLocalRuntimeUrls(chroot: Boolean) {
+    suspend fun applyLocalRuntimeUrls(@Suppress("UNUSED_PARAMETER") chroot: Boolean = false) {
         if (currentRemoteMode) return
         val hub = storedHubUrl.trim().trimEnd('/')
         val bridge = storedBridgeHttpUrl.trim().trimEnd('/')
-        val nextHub = if (hub.isEmpty() || hub == defaultLocalHubUrl(!chroot)) defaultLocalHubUrl(chroot) else null
-        val nextBridge = if (bridge.isEmpty() || bridge == defaultLocalBridgeUrl(!chroot)) defaultLocalBridgeUrl(chroot) else null
+        val nextHub = if (hub.isEmpty()) DEFAULT_HUB_URL else null
+        val nextBridge = if (bridge.isEmpty()) DEFAULT_BRIDGE_HTTP_URL else null
         saveAgyUrls(hub = nextHub, bridge = nextBridge)
     }
 
@@ -867,45 +816,8 @@ class AuthPreferences(context: Context) {
         syncPrefs.edit().putString("codex_binary_path", path.trim().ifBlank { getDefaultCodexBinaryPath() }).apply()
     }
 
-    val hasSeenTerminalLauncherOnboarding: Flow<Boolean> = context.dataStore.data.map {
-        it[HAS_SEEN_TERMINAL_LAUNCHER_ONBOARDING] ?: false
-    }
-
-    suspend fun setHasSeenTerminalLauncherOnboarding(seen: Boolean) {
-        context.dataStore.edit { it[HAS_SEEN_TERMINAL_LAUNCHER_ONBOARDING] = seen }
-    }
-
-    val terminalLauncherStyle: Flow<String> = context.dataStore.data.map {
-        it[TERMINAL_LAUNCHER_STYLE] ?: "AGCLIO_TERMINAL"
-    }
-
-    suspend fun setTerminalLauncherStyle(style: String) {
-        context.dataStore.edit { it[TERMINAL_LAUNCHER_STYLE] = style }
-    }
-
-    val isTerminalLauncherEnabled: Flow<Boolean> = context.dataStore.data.map {
-        it[IS_TERMINAL_LAUNCHER_ENABLED] ?: false
-    }
-
-    /**
-     * The separate terminal icon became opt-in. Returns true exactly once per install (and marks it done), so existing
-     * installs get the icon switched off one time and are asked again, with "hidden" preselected.
-     */
-    fun takeTerminalLauncherResetSync(): Boolean {
-        if (syncPrefs.getBoolean("terminal_launcher_optin_reset_v1", false)) return false
-        syncPrefs.edit().putBoolean("terminal_launcher_optin_reset_v1", true).apply()
-        return true
-    }
-
-    suspend fun setTerminalLauncherEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[IS_TERMINAL_LAUNCHER_ENABLED] = enabled }
-    }
-
     suspend fun clearAuth() {
         context.dataStore.edit { prefs ->
-            prefs.remove(ACCESS_TOKEN)
-            prefs.remove(REFRESH_TOKEN)
-            prefs.remove(EXPIRES_AT)
             prefs.remove(USER_EMAIL)
         }
     }

@@ -13,7 +13,6 @@ object AppBuildConfig {
     @Volatile var hubPort: Int = 1241
     @Volatile var browserMcpPort: Int = 8769
     @Volatile var apkSuffix: String = ""
-    @Volatile var hasChroot: Boolean = false
     @Volatile var isDebug: Boolean = false
 
     fun configure(
@@ -25,7 +24,6 @@ object AppBuildConfig {
         hubPort: Int,
         browserMcpPort: Int = 8769,
         apkSuffix: String = "",
-        hasChroot: Boolean,
         isDebug: Boolean
     ) {
         this.applicationId = applicationId
@@ -36,7 +34,6 @@ object AppBuildConfig {
         this.hubPort = hubPort
         this.browserMcpPort = browserMcpPort
         this.apkSuffix = apkSuffix
-        this.hasChroot = hasChroot
         this.isDebug = isDebug
     }
 }

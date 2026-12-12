@@ -176,14 +176,12 @@ android {
             buildConfigField("int", "BRIDGE_PORT", if (isolatedRuntimePreview) "25380" else "1238")
             buildConfigField("int", "HUB_PORT", if (isolatedRuntimePreview) "25381" else "1239")
             buildConfigField("int", "BROWSER_MCP_PORT", if (isolatedRuntimePreview) "25382" else "8768")
-            buildConfigField("boolean", "HAS_CHROOT", "true")
             buildConfigField("boolean", "RUST_CODEX_PACKAGED", rustCodexPackaged.toString())
         }
         release {
             buildConfigField("int", "BRIDGE_PORT", "1240")
             buildConfigField("int", "HUB_PORT", "1241")
             buildConfigField("int", "BROWSER_MCP_PORT", "8769")
-            buildConfigField("boolean", "HAS_CHROOT", "true")
             buildConfigField("boolean", "RUST_CODEX_PACKAGED", rustCodexPackaged.toString())
             isMinifyEnabled = !disableR8ForTesting
             isShrinkResources = !disableR8ForTesting
@@ -303,7 +301,6 @@ dependencies {
 
   // Networking and Serialization
   implementation(libs.okhttp)
-  implementation(libs.okhttp.sse)
   implementation(libs.androidx.webkit)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.androidx.datastore.preferences)

@@ -152,26 +152,6 @@ data class AgentRunSnapshot(
     val isActive: Boolean get() = phase.isActive
     val effectiveLabel: String get() = label.ifBlank { phase.defaultLabel() }
 
-    /** Compact semantic operation summary, e.g. "读取 12 个文件 · 修改 3 个文件 · 执行 5 条命令". */
-    fun compactOperationsText(): String = operationCounts
-        .filter { it.count > 0 }
-        .joinToString(" · ") { op ->
-            when (op.category) {
-                ToolSemanticCategory.READ_FILE -> "读取 ${op.count} 个文件"
-                ToolSemanticCategory.SEARCH -> "搜索 ${op.count} 次"
-                ToolSemanticCategory.EDIT_FILE -> "修改 ${op.count} 个文件"
-                ToolSemanticCategory.RUN_COMMAND -> "执行 ${op.count} 条命令"
-                ToolSemanticCategory.TEST_BUILD -> "运行测试 ${op.count} 次"
-                ToolSemanticCategory.MCP -> "调用 MCP ${op.count} 次"
-                ToolSemanticCategory.WEB -> "联网检索 ${op.count} 次"
-                ToolSemanticCategory.SUBAGENT -> "子任务 ${op.count} 个"
-                ToolSemanticCategory.PLAN -> "更新计划 ${op.count} 次"
-                ToolSemanticCategory.INTERACTION -> "交互 ${op.count} 次"
-                ToolSemanticCategory.IMAGE -> "生成图像 ${op.count} 次"
-                ToolSemanticCategory.OTHER -> "工具 ${op.count} 次"
-            }
-        }
-
     companion object {
         val IDLE = AgentRunSnapshot()
     }

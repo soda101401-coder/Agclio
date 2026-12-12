@@ -9,10 +9,8 @@ class AuthPreferencesUrlTest {
     @Test
     fun configureBuildPorts_updatesDefaultLocalUrls() {
         AuthPreferences.configureBuildPorts(bridgePort = 1240, hubPort = 1241)
-        assertEquals("http://127.0.0.1:1241", AuthPreferences.defaultLocalHubUrl(chroot = false))
-        assertEquals("http://127.0.0.1:1240", AuthPreferences.defaultLocalBridgeUrl(chroot = false))
-        assertEquals("http://127.0.0.1:1341", AuthPreferences.defaultLocalHubUrl(chroot = true))
-        assertEquals("http://127.0.0.1:1340", AuthPreferences.defaultLocalBridgeUrl(chroot = true))
+        assertEquals("http://127.0.0.1:1241", AuthPreferences.DEFAULT_HUB_URL)
+        assertEquals("http://127.0.0.1:1240", AuthPreferences.DEFAULT_BRIDGE_HTTP_URL)
     }
 
     @Test
