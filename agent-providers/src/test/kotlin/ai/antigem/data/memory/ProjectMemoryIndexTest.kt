@@ -68,8 +68,9 @@ class ProjectMemoryIndexTest {
         assertTrue(runCatching { ProjectMemoryIndex.render(original, listOf(ProjectMemoryIndex.reference(note(), project)), global = true) }.isFailure)
         assertTrue(runCatching { ProjectMemoryIndex.render(original, listOf("~/.agclio/memory/global/INDEX.md"), global = true) }.isFailure)
         assertEquals(setOf(ProjectMemoryTarget.CODEX, ProjectMemoryTarget.AGY, ProjectMemoryTarget.CLAUDE,
-            ProjectMemoryTarget.OPENCODE), ProjectMemoryTarget.forScope("").toSet())
+            ProjectMemoryTarget.OPENCODE, ProjectMemoryTarget.DSH), ProjectMemoryTarget.forScope("").toSet())
         assertFalse(ProjectMemoryTarget.CODEX in ProjectMemoryTarget.forScope(project))
+        assertFalse(ProjectMemoryTarget.DSH in ProjectMemoryTarget.forScope(project))
     }
 
     @Test fun rejectsCrossProjectAndMalformedReferences() {

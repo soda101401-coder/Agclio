@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.agy
 
 import android.content.Context
+import ai.antigem.data.local.AgentPersistentStorage
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.preferences.AuthPreferences
@@ -124,6 +125,53 @@ class AgyNativeConfigManager(context: Context) {
         }
     }
 
+    /**
+     * In independent Linux, Agclio redirects DSH/Codex/Claude/OpenCode config roots into
+     * [AgentPersistentStorage] via env vars (`DSH_HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`,
+     * `XDG_CONFIG_HOME`). Resolve global native files to those actual CLI directories.
+     */
+    private fun persistentGlobalPath(
+        runtime: RuntimeEnvironment,
+        kind: AgyNativeConfigKind,
+    ): Pair<String, List<String>>? {
+        if (runtime !is RuntimeEnvironment.IndependentLinux) return null
+        return when (kind) {
+            AgyNativeConfigKind.DSH_HOME_AGENTS -> {
+                val dir = AgentPersistentStorage.guestAgentDir(app, runtime, AgentPersistentStorage.AgentScope.DSH).trimEnd('/')
+                "$dir/AGENTS.md" to listOf(dir)
+            }
+            AgyNativeConfigKind.CODEX_USER_AGENTS -> {
+                val dir = AgentPersistentStorage.guestAgentDir(app, runtime, AgentPersistentStorage.AgentScope.CODEX).trimEnd('/')
+                "$dir/AGENTS.md" to listOf(dir)
+            }
+            AgyNativeConfigKind.CODEX_USER_OVERRIDE -> {
+                val dir = AgentPersistentStorage.guestAgentDir(app, runtime, AgentPersistentStorage.AgentScope.CODEX).trimEnd('/')
+                "$dir/AGENTS.override.md" to listOf(dir)
+            }
+            AgyNativeConfigKind.CLAUDE_USER_MD -> {
+                val dir = AgentPersistentStorage.guestAgentDir(app, runtime, AgentPersistentStorage.AgentScope.CLAUDE).trimEnd('/')
+                "$dir/CLAUDE.md" to listOf(dir)
+            }
+            AgyNativeConfigKind.CLAUDE_USER_RULES -> {
+                val dir = AgentPersistentStorage.guestAgentDir(app, runtime, AgentPersistentStorage.AgentScope.CLAUDE).trimEnd('/')
+                "$dir/rules/agclio-global-context.md" to listOf(dir, "$dir/rules")
+            }
+            AgyNativeConfigKind.OPENCODE_USER_AGENTS -> {
+                val xdg = AgentPersistentStorage.guestXdgConfigDir(app, runtime).trimEnd('/')
+                "$xdg/opencode/AGENTS.md" to listOf(xdg, "$xdg/opencode")
+            }
+            AgyNativeConfigKind.OPENCODE_USER_JSON -> {
+                val xdg = AgentPersistentStorage.guestXdgConfigDir(app, runtime).trimEnd('/')
+                "$xdg/opencode/opencode.json" to listOf(xdg, "$xdg/opencode")
+            }
+            AgyNativeConfigKind.OPENCODE_USER_JSONC -> {
+                val xdg = AgentPersistentStorage.guestXdgConfigDir(app, runtime).trimEnd('/')
+                "$xdg/opencode/opencode.jsonc" to listOf(xdg, "$xdg/opencode")
+            }
+            else -> null
+        }
+    }
+
     private suspend fun targetPath(runtime: RuntimeEnvironment, target: AgyNativeConfigTarget): String {
         val project = target.workspace?.let {
             val path = RuntimeEnvironments.projectPathForRuntime(app, runtime, it.removePrefix("file://"))
@@ -136,15 +184,18 @@ class AgyNativeConfigManager(context: Context) {
                 !result.output.contains('\n')) { "当前运行环境无法访问该工作区。" }
             result.output
         }
-        val path = target.path(runtime.homePath, project)
+        val resolvedGlobal = if (project == null) persistentGlobalPath(runtime, target.kind) else null
+        val path = resolvedGlobal?.first ?: target.path(runtime.homePath, project)
         if (project == null && target.kind in setOf(AgyNativeConfigKind.AGENTS_MD,
+                AgyNativeConfigKind.DSH_HOME_AGENTS, AgyNativeConfigKind.DSH_SHARED_AGENTS,
                 AgyNativeConfigKind.CODEX_USER_AGENTS, AgyNativeConfigKind.CODEX_USER_OVERRIDE,
                 AgyNativeConfigKind.CLAUDE_USER_RULES, AgyNativeConfigKind.CLAUDE_USER_MD,
                 AgyNativeConfigKind.OPENCODE_USER_AGENTS, AgyNativeConfigKind.OPENCODE_USER_JSON,
                 AgyNativeConfigKind.OPENCODE_USER_JSONC, AgyNativeConfigKind.GEMINI_MD,
                 AgyNativeConfigKind.CONFIG_AGENTS_MD, AgyNativeConfigKind.CONFIG_GEMINI_MD)) {
             val sh = runtime.resolveExecutable("sh", runtime.homePath)
-            val parents = target.kind.relativePath.split('/').dropLast(1).runningFold(runtime.homePath.trimEnd('/')) { p, name -> "$p/$name" }.drop(1)
+            val parents = resolvedGlobal?.second
+                ?: target.kind.relativePath.split('/').dropLast(1).runningFold(runtime.homePath.trimEnd('/')) { p, name -> "$p/$name" }.drop(1)
             val result = runtime.executeArgv(listOf(sh, "-c",
                 "set -eu; for p do [ ! -L \"\$p\" ] || exit 41; if [ -e \"\$p\" ]; then [ -d \"\$p\" ] || exit 41; fi; done",
                 "agclio-global-config") + parents, timeoutSeconds = 10)

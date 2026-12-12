@@ -103,11 +103,12 @@ enum class ProjectMemoryTarget(val label: String, internal val kind: AgyNativeCo
     AGY("Antigravity", AgyNativeConfigKind.GEMINI_MD),
     CLAUDE("Claude", AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY),
     OPENCODE("OpenCode", AgyNativeConfigKind.OPENCODE_PROJECT_MEMORY),
-    CODEX("Codex", AgyNativeConfigKind.CODEX_USER_AGENTS);
+    CODEX("Codex", AgyNativeConfigKind.CODEX_USER_AGENTS),
+    DSH("DeepSeek", AgyNativeConfigKind.DSH_HOME_AGENTS);
 
     companion object {
         fun forScope(project: String): List<ProjectMemoryTarget> = if (project.isEmpty())
-            listOf(CODEX, AGY, CLAUDE, OPENCODE) else listOf(SHARED, AGY, CLAUDE, OPENCODE)
+            listOf(CODEX, AGY, CLAUDE, OPENCODE, DSH) else listOf(SHARED, AGY, CLAUDE, OPENCODE)
     }
 
     internal fun globalTarget(): NativeGlobalContextTarget = when (this) {
@@ -115,13 +116,14 @@ enum class ProjectMemoryTarget(val label: String, internal val kind: AgyNativeCo
         AGY -> NativeGlobalContextTarget.AGY
         CLAUDE -> NativeGlobalContextTarget.CLAUDE
         OPENCODE -> NativeGlobalContextTarget.OPENCODE
+        DSH -> NativeGlobalContextTarget.DSH
         SHARED -> error("全局知识需选择具体 Agent。")
     }
 
     fun overlappingTargets(): List<ProjectMemoryTarget> = when (this) {
         SHARED -> listOf(AGY, CLAUDE, OPENCODE)
         AGY, CLAUDE, OPENCODE -> listOf(SHARED)
-        CODEX -> emptyList()
+        CODEX, DSH -> emptyList()
     }
 }
 

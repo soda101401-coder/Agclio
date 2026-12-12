@@ -5,6 +5,8 @@ import ai.antigem.data.agent.agy.AgyNativeConfigKind as Kind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigSnapshot
 import ai.antigem.data.context.GlobalContext
+import ai.antigem.data.local.AgentPersistentStorage
+import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.CancellationException
@@ -66,7 +68,8 @@ enum class NativeGlobalContextTarget(val label: String, val kind: Kind) {
     CODEX("Codex", Kind.CODEX_USER_AGENTS),
     CLAUDE("Claude", Kind.CLAUDE_USER_RULES),
     AGY("Antigravity", Kind.AGENTS_MD),
-    OPENCODE("OpenCode", Kind.OPENCODE_USER_AGENTS)
+    OPENCODE("OpenCode", Kind.OPENCODE_USER_AGENTS),
+    DSH("DeepSeek", Kind.DSH_HOME_AGENTS)
 }
 
 enum class NativeGlobalContextState(val label: String) {
@@ -134,13 +137,21 @@ class NativeGlobalContextPublisher(context: Context) {
         val runtime = RuntimeEnvironments.current(app)
         verify(runtime.id)
         val shell = runtime.resolveExecutable("sh", runtime.homePath)
+        val managedDir = if (runtime is RuntimeEnvironment.IndependentLinux) when (destination) {
+            NativeGlobalContextTarget.CODEX -> AgentPersistentStorage.guestAgentDir(app, runtime, AgentPersistentStorage.AgentScope.CODEX).trimEnd('/')
+            NativeGlobalContextTarget.CLAUDE -> AgentPersistentStorage.guestAgentDir(app, runtime, AgentPersistentStorage.AgentScope.CLAUDE).trimEnd('/')
+            NativeGlobalContextTarget.OPENCODE -> AgentPersistentStorage.guestXdgConfigDir(app, runtime).trimEnd('/')
+            NativeGlobalContextTarget.DSH -> AgentPersistentStorage.guestAgentDir(app, runtime, AgentPersistentStorage.AgentScope.DSH).trimEnd('/')
+            NativeGlobalContextTarget.AGY -> ""
+        } else ""
         val script = when (destination) {
-            NativeGlobalContextTarget.CODEX -> "test -z \"\${CODEX_HOME:-}\" || test \"\$CODEX_HOME\" = \"\$1/.codex\""
-            NativeGlobalContextTarget.CLAUDE -> "test -z \"\${CLAUDE_CONFIG_DIR:-}\" || test \"\$CLAUDE_CONFIG_DIR\" = \"\$1/.claude\""
-            NativeGlobalContextTarget.OPENCODE -> "test -z \"\${XDG_CONFIG_HOME:-}\" || test \"\$XDG_CONFIG_HOME\" = \"\$1/.config\""
+            NativeGlobalContextTarget.CODEX -> "test -z \"\${CODEX_HOME:-}\" || test \"\$CODEX_HOME\" = \"\$1/.codex\" || (test -n \"\$2\" && test \"\$CODEX_HOME\" = \"\$2\")"
+            NativeGlobalContextTarget.CLAUDE -> "test -z \"\${CLAUDE_CONFIG_DIR:-}\" || test \"\$CLAUDE_CONFIG_DIR\" = \"\$1/.claude\" || (test -n \"\$2\" && test \"\$CLAUDE_CONFIG_DIR\" = \"\$2\")"
+            NativeGlobalContextTarget.OPENCODE -> "test -z \"\${XDG_CONFIG_HOME:-}\" || test \"\$XDG_CONFIG_HOME\" = \"\$1/.config\" || (test -n \"\$2\" && test \"\$XDG_CONFIG_HOME\" = \"\$2\")"
+            NativeGlobalContextTarget.DSH -> "test -z \"\${DSH_HOME:-}\" || test \"\$DSH_HOME\" = \"\$1/.dsh\" || (test -n \"\$2\" && test \"\$DSH_HOME\" = \"\$2\")"
             NativeGlobalContextTarget.AGY -> "exit 0"
         }
-        val result = runtime.executeArgv(listOf(shell, "-c", script, "agclio-global-context", runtime.homePath.trimEnd('/')), timeoutSeconds = 10)
+        val result = runtime.executeArgv(listOf(shell, "-c", script, "agclio-global-context", runtime.homePath.trimEnd('/'), managedDir), timeoutSeconds = 10)
         check(result.exitCode == 0) { "运行环境使用自定义配置目录，请在原生终端管理，未写入默认路径。" }
         verify(snapshot.runtimeId)
     }
