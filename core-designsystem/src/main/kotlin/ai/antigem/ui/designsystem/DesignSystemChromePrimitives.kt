@@ -40,7 +40,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
@@ -308,6 +312,51 @@ private fun DsTopBarLayout(
     }
 }
 
+/**
+ * 2D canvas soft shadow drawn behind floating popovers.
+ * Unlike 3D RenderNode [Modifier.shadow], this renders inside offscreen alpha/scale layers
+ * so popup shadows fade and scale smoothly from frame 1 instead of popping in at alpha == 1f.
+ */
+private fun Modifier.dsSoftPopoverShadow(
+    elevation: Dp,
+    cornerRadius: Dp,
+    isDark: Boolean
+): Modifier = drawWithCache {
+    val elevationPx = elevation.toPx()
+    if (elevationPx <= 0f || size.width <= 0f || size.height <= 0f) {
+        onDrawBehind {}
+    } else {
+        val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
+        val keyBlur = (elevationPx * 0.62f).coerceAtLeast(1f)
+        val keyOffsetY = elevationPx * 0.25f
+        val ambientBlur = (elevationPx * 0.30f).coerceAtLeast(1f)
+        val ambientOffsetY = elevationPx * 0.06f
+        val clipPath = android.graphics.Path().apply {
+            addRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, android.graphics.Path.Direction.CW)
+        }
+        val keyPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.FILL
+            color = Color.Black.copy(alpha = if (isDark) 0.36f else 0.12f).toArgb()
+            maskFilter = android.graphics.BlurMaskFilter(keyBlur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        val ambientPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.FILL
+            color = Color.Black.copy(alpha = if (isDark) 0.20f else 0.06f).toArgb()
+            maskFilter = android.graphics.BlurMaskFilter(ambientBlur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        onDrawBehind {
+            drawIntoCanvas { canvas ->
+                val native = canvas.nativeCanvas
+                native.save()
+                native.clipOutPath(clipPath)
+                native.drawRoundRect(0f, keyOffsetY, size.width, size.height + keyOffsetY, radiusPx, radiusPx, keyPaint)
+                native.drawRoundRect(0f, ambientOffsetY, size.width, size.height + ambientOffsetY, radiusPx, radiusPx, ambientPaint)
+                native.restore()
+            }
+        }
+    }
+}
+
 /** 锚定悬浮菜单容器（24dp 圆角 + 独立表面 + 轻量阴影）。 */
 @Composable
 fun DsFloatingPopover(
@@ -328,14 +377,10 @@ fun DsFloatingPopover(
     val materialColor = if (fixedDark) base.copy(alpha = 1f) else dsMaterialCardColor(base)
     val resolvedShadow = shadowElevation ?: if (isDark) 14.dp else 16.dp
     val shadowMod = if (resolvedShadow > 0.dp && (glass || materialColor.alpha >= 0.85f)) {
-        val ambientColor = Color.Black.copy(alpha = if (isDark) 0.85f else 0.40f)
-        val spotColor = Color.Black.copy(alpha = if (isDark) 0.95f else 0.50f)
-        Modifier.shadow(
+        Modifier.dsSoftPopoverShadow(
             elevation = resolvedShadow,
-            shape = shape,
-            clip = false,
-            ambientColor = ambientColor,
-            spotColor = spotColor
+            cornerRadius = cornerRadius,
+            isDark = isDark
         )
     } else Modifier
     val surfaceModifier = if (glass) {
