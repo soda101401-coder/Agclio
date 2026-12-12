@@ -13,6 +13,8 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.designsystem.*
+import ai.antigem.core.resources.R
+import ai.antigem.ui.settings.ComponentTransferProgress
 import ai.antigem.ui.settings.SettingsSubPage
 import ai.antigem.ui.cloud.OnAppResume
 import ai.antigem.ui.settings.AutoOpenAgentSignIn
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
@@ -218,26 +221,12 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             }
         }
         if (installing) {
-            val downloaded = installJob?.downloadedBytes
-            val total = installJob?.totalBytes
-            val extracting = installJob?.extracting == true
-            val fraction = if (downloaded != null && total != null && total > 0L && !extracting) {
-                (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-            } else null
-            when {
-                extracting -> DsIndeterminateProgress("正在校验并解压 AGY CLI…", modifier = Modifier.fillMaxWidth())
-                fraction != null && downloaded != null && total != null -> DsProgress(
-                    progress = fraction,
-                    label = "正在下载 AGY CLI（${android.text.format.Formatter.formatFileSize(context, downloaded)} / ${android.text.format.Formatter.formatFileSize(context, total)}）",
-                    modifier = Modifier.fillMaxWidth(),
-                    showPercent = true
-                )
-                downloaded != null -> DsIndeterminateProgress(
-                    "已下载 ${android.text.format.Formatter.formatFileSize(context, downloaded)}",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                else -> DsIndeterminateProgress("正在安装 AGY CLI…", modifier = Modifier.fillMaxWidth())
-            }
+            ComponentTransferProgress(
+                label = stringResource(R.string.component_transfer_installing_named, "AGY CLI"),
+                downloaded = installJob?.downloadedBytes,
+                total = installJob?.totalBytes,
+                processingLabel = if (installJob?.extracting == true) stringResource(R.string.component_transfer_unpacking) else null,
+            )
         }
         installJob?.let { job ->
             if (!job.running && job.exitCode != 0 && job.exitCode != 130) {

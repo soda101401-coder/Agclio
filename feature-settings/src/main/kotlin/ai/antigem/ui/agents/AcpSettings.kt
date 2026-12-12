@@ -3,6 +3,7 @@ package ai.antigem.ui.agents
 import android.app.Application
 import android.text.format.Formatter
 import ai.antigem.core.resources.R
+import ai.antigem.ui.settings.ComponentTransferProgress
 import ai.antigem.data.agent.acp.AcpAgentInstaller
 import ai.antigem.data.agent.acp.AcpCatalogEntry
 import ai.antigem.data.agent.acp.AcpChatBackend
@@ -595,18 +596,20 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     }
                 }
                 if (nodeToolState?.running == true) {
-                    val frac = if (nodeToolState.downloadedBytes != null && nodeToolState.totalBytes != null && nodeToolState.totalBytes!! > 0L && !nodeToolState.extracting) {
-                        (nodeToolState.downloadedBytes!!.toFloat() / nodeToolState.totalBytes!!.toFloat()).coerceIn(0f, 1f)
-                    } else null
-                    if (frac != null) DsProgress(progress = frac, label = "正在安装 Node.js (${(frac * 100).toInt()}%)", modifier = Modifier.fillMaxWidth())
-                    else DsIndeterminateProgress(label = if (nodeToolState.extracting) "正在解压 Node.js…" else "正在安装 Node.js…", modifier = Modifier.fillMaxWidth())
+                    ComponentTransferProgress(
+                        label = stringResource(R.string.component_transfer_installing_named, "Node.js"),
+                        downloaded = nodeToolState.downloadedBytes,
+                        total = nodeToolState.totalBytes,
+                        processingLabel = if (nodeToolState.extracting) stringResource(R.string.component_transfer_unpacking) else null,
+                    )
                 }
                 if (uvToolState?.running == true) {
-                    val frac = if (uvToolState.downloadedBytes != null && uvToolState.totalBytes != null && uvToolState.totalBytes!! > 0L && !uvToolState.extracting) {
-                        (uvToolState.downloadedBytes!!.toFloat() / uvToolState.totalBytes!!.toFloat()).coerceIn(0f, 1f)
-                    } else null
-                    if (frac != null) DsProgress(progress = frac, label = "正在安装 uv (${(frac * 100).toInt()}%)", modifier = Modifier.fillMaxWidth())
-                    else DsIndeterminateProgress(label = if (uvToolState.extracting) "正在解压 uv…" else "正在安装 uv…", modifier = Modifier.fillMaxWidth())
+                    ComponentTransferProgress(
+                        label = stringResource(R.string.component_transfer_installing_named, "uv"),
+                        downloaded = uvToolState.downloadedBytes,
+                        total = uvToolState.totalBytes,
+                        processingLabel = if (uvToolState.extracting) stringResource(R.string.component_transfer_unpacking) else null,
+                    )
                 }
                 if (runtimeReady && isMusl) {
                     Text(

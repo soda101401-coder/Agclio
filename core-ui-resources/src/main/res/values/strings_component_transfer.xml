@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="component_transfer_installing_named">Installing %1$s…</string>
     <string name="component_transfer_bytes">Downloading · %1$s of %2$s</string>
     <string name="component_transfer_received">Downloaded %1$s</string>
     <string name="component_transfer_unpacking">Verifying and unpacking…</string>

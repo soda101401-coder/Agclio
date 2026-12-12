@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="component_transfer_installing_named">正在安装 %1$s…</string>
     <string name="component_transfer_bytes">正在下载 · %1$s / %2$s</string>
     <string name="component_transfer_received">已下载 %1$s</string>
     <string name="component_transfer_unpacking">正在校验并解压…</string>
