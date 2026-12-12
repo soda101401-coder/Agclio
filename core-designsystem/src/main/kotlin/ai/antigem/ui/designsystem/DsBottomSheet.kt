@@ -2,6 +2,7 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.isAppInDarkTheme
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -24,7 +25,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +44,7 @@ import androidx.compose.ui.unit.dp
 fun DsBottomSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    skipPartiallyExpanded: Boolean = false,
+    skipPartiallyExpanded: Boolean = true,
     sheetState: SheetState? = null,
     sheetMaxWidth: Dp = 640.dp,
     containerColor: Color = MaterialTheme.colorScheme.background,
@@ -53,39 +56,54 @@ fun DsBottomSheet(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val currentDismissible by rememberUpdatedState(dismissible)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
     val resolvedSheetState = sheetState ?: rememberModalBottomSheetState(
         skipPartiallyExpanded = skipPartiallyExpanded,
         confirmValueChange = { value -> currentDismissible || value != SheetValue.Hidden }
     )
-    val resolvedInsets: @Composable () -> WindowInsets = contentWindowInsets ?: {
-        if (imePadding) BottomSheetDefaults.windowInsets.union(WindowInsets.ime)
-        else BottomSheetDefaults.windowInsets
+    val resolvedInsets: @Composable () -> WindowInsets = remember(contentWindowInsets, imePadding) {
+        contentWindowInsets ?: {
+            if (imePadding) BottomSheetDefaults.windowInsets.union(WindowInsets.ime)
+            else BottomSheetDefaults.windowInsets
+        }
+    }
+    val isDark = isAppInDarkTheme()
+    val lightNavBars = containerColor.luminance() > 0.179f
+    val sheetProperties = remember(dismissible, isDark, lightNavBars) {
+        ModalBottomSheetProperties(
+            shouldDismissOnBackPress = dismissible,
+            isAppearanceLightStatusBars = !isDark,
+            isAppearanceLightNavigationBars = lightNavBars
+        )
+    }
+    val dragHandleSlot: (@Composable () -> Unit)? = remember(dismissible) {
+        if (dismissible) {
+            { BottomSheetDefaults.DragHandle() }
+        } else null
     }
     ModalBottomSheet(
-        onDismissRequest = if (dismissible) onDismiss else ({}),
+        onDismissRequest = { if (currentDismissible) currentOnDismiss() },
         modifier = modifier,
         sheetState = resolvedSheetState,
         sheetMaxWidth = sheetMaxWidth,
         shape = shape,
         containerColor = containerColor,
         contentColor = contentColor,
-        dragHandle = if (dismissible) {
-            { BottomSheetDefaults.DragHandle() }
-        } else null,
+        dragHandle = dragHandleSlot,
         contentWindowInsets = resolvedInsets,
         tonalElevation = AgclioDesign.elevation.flat,
-        properties = ModalBottomSheetProperties(
-            shouldDismissOnBackPress = dismissible,
-            isAppearanceLightStatusBars = !isAppInDarkTheme(),
-            isAppearanceLightNavigationBars = containerColor.luminance() > 0.179f
-        ),
+        properties = sheetProperties,
         content = {
             // Material owns the sheet insets and drag/IME behaviour; adapt only the system handle contrast.
             ai.antigem.theme.ApplyDialogSystemBarContrast(containerColor)
-            val sheetSnackbarState = androidx.compose.runtime.remember { androidx.compose.material3.SnackbarHostState() }
-            val hostToken = androidx.compose.runtime.remember { Any() }
+            val sheetSnackbarState = remember { androidx.compose.material3.SnackbarHostState() }
+            val hostToken = remember { Any() }
             DsToastCollector(state = sheetSnackbarState, hostToken = hostToken)
-            content()
+            // Disable BouncyOverscroll inside bottom sheets so inner verticalScroll/LazyColumn
+            // never swallow downward drags before ModalBottomSheet's NestedScrollConnection.
+            CompositionLocalProvider(LocalOverscrollFactory provides null) {
+                content()
+            }
             DsWindowNotificationOverlay(
                 state = sheetSnackbarState,
                 topOffsetDp = 64.dp,

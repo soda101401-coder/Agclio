@@ -391,11 +391,12 @@ fun TokenUsageDetailsSheet(
         if (it.isEstimated && it.source == MetricSource.EXACT) MetricSource.ESTIMATED else it.source
     } ?: MetricSource.EXACT
 
-    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
+    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true, imePadding = false) {
+        val scrollState = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState, enabled = scrollState.maxValue > 0)
                 .padding(horizontal = AgclioDesign.spacing.lg)
                 .padding(bottom = AgclioDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)

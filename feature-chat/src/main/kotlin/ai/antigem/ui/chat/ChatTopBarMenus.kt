@@ -289,11 +289,16 @@ internal fun ChatTopBarSessionStatsSheet(
         }
     } else null
 
-    ai.antigem.ui.designsystem.DsBottomSheet(onDismiss = onDismissSessionStats, skipPartiallyExpanded = true) {
+    ai.antigem.ui.designsystem.DsBottomSheet(
+        onDismiss = onDismissSessionStats,
+        skipPartiallyExpanded = true,
+        imePadding = false
+    ) {
+        val scrollState = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState, enabled = scrollState.maxValue > 0)
         ) {
             ChatTelemetryContent(
                 conversation = currentConv,
