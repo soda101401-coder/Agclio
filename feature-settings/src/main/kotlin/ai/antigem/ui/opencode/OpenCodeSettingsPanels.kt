@@ -1,0 +1,310 @@
+package ai.antigem.ui.opencode
+
+import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.agent.opencode.a
+import ai.antigem.data.agent.opencode.obj
+import ai.antigem.data.agent.opencode.str
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.settings.AgentSettingAction
+import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.rememberSettingsOperation
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** The runtime catalogue is distinct from the installed SKILL.md file inventory. */
+@Composable
+internal fun OpenCodeRegisteredSkills(backend: OpenCodeChatBackend, inventoryRevision: Int) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val remote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+    val endpoint = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl
+    val directory = project?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }?.let {
+        if (remote) it else ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(context, it)
+    }
+    val state by backend.state.collectAsState()
+    var expanded by remember(backend, runtime.id, endpoint, directory) { mutableStateOf(false) }
+    var skills by remember(backend, runtime.id, endpoint, directory) { mutableStateOf<List<Pair<String, String>>?>(null) }
+    var failure by remember(backend, runtime.id, endpoint, directory) { mutableStateOf<String?>(null) }
+    var loading by remember(backend, runtime.id, endpoint, directory) { mutableStateOf(true) }
+
+    LaunchedEffect(backend, runtime.id, endpoint, directory, state, inventoryRevision) {
+        loading = true
+        failure = null
+        skills = null
+        try {
+            val location = backend.client.mcpLocation(directory)
+            val registered = backend.client.get("/skill", location).getOrThrow().obj()?.a("data")
+                ?: error("OpenCode 未返回技能目录。")
+            skills = registered.mapNotNull { entry ->
+                val item = entry.obj() ?: return@mapNotNull null
+                val id = item.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                id to item.str("description").orEmpty()
+            }.sortedBy { it.first.lowercase() }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            failure = e.message ?: "无法读取原生技能。"
+        } finally {
+            loading = false
+        }
+    }
+    SettingsContentCard {
+        DsSectionHeader("OpenCode 已注册技能", subtitle = directory ?: "服务默认工作区")
+        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        if (loading) Text("正在读取 OpenCode 技能目录…", style = AgclioDesign.typography.rowSubtitle)
+        skills?.let { entries ->
+            if (entries.isEmpty()) Text("当前未返回已注册技能。", style = AgclioDesign.typography.rowSubtitle)
+            else {
+                DsButton(text = if (expanded) "收起技能（${entries.size}）" else "查看技能（${entries.size}）",
+                    kind = DsButtonKind.TEXT, onClick = { expanded = !expanded })
+                if (expanded) entries.forEachIndexed { index, (id, description) ->
+                    if (index > 0) DsHairlineDivider()
+                    Text(id, style = AgclioDesign.typography.rowTitle)
+                    if (description.isNotBlank()) Text(description, style = AgclioDesign.typography.rowSubtitle)
+                }
+            }
+        }
+        Text("此处显示 OpenCode 原生注册结果；实际加载仍由当前 Agent 的权限和策略决定。下方仅管理已导入的技能文件。",
+            style = AgclioDesign.typography.rowSubtitle)
+    }
+}
+
+/** OpenCode owns shell selection. Read and mutate only the current authenticated server. */
+private data class OpenCodeShellChoice(val path: String, val name: String, val acceptable: Boolean)
+private data class OpenCodeShellSettings(val selected: String?, val options: List<OpenCodeShellChoice>)
+
+private suspend fun readOpenCodeShellSettings(
+    client: ai.antigem.data.agent.opencode.OpenCodeBridgeClient,
+    location: ai.antigem.data.agent.opencode.OpenCodeBridgeClient.McpLocation
+): OpenCodeShellSettings {
+    fun rows(response: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonArray {
+        val payload = (response as? kotlinx.serialization.json.JsonObject)?.get("data") ?: response
+        return payload as? kotlinx.serialization.json.JsonArray ?: error("OpenCode 未返回有效的 Shell 配置。")
+    }
+    val options = rows(client.get("/config/shell", location).getOrThrow()).map { row ->
+        val option = row as? kotlinx.serialization.json.JsonObject ?: error("无效的 Shell 条目。")
+        val path = (option["path"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+            ?.takeIf { it.isNotBlank() } ?: error("Shell 路径缺失。")
+        val name = (option["name"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content ?: path
+        val acceptable = (option["acceptable"] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.takeUnless { it.isString }?.content == "true"
+        OpenCodeShellChoice(path, name, acceptable)
+    }.distinctBy { it.path }
+    val layers = rows(client.get("/config", location).getOrThrow())
+    // OpenCode 2 returns config layers from lowest to highest priority.
+    val selected = layers.mapNotNull { row ->
+        val info = (row as? kotlinx.serialization.json.JsonObject)?.get("info") as? kotlinx.serialization.json.JsonObject
+        (info?.get("shell") as? kotlinx.serialization.json.JsonPrimitive)
+            ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+    }.lastOrNull()
+    return OpenCodeShellSettings(selected, options)
+}
+
+@Composable
+internal fun OpenCodeDefaultShellPanel(
+    client: ai.antigem.data.agent.opencode.OpenCodeBridgeClient,
+    serviceReady: Boolean = true
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
+    val remote by remember(auth) { auth.observeRemoteMode() }
+        .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+    val scope = rememberCoroutineScope()
+    var location by remember(client, runtime.id, remote, endpoint) {
+        mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeBridgeClient.McpLocation?>(null)
+    }
+    var settings by remember(client, runtime.id, remote, endpoint) { mutableStateOf<OpenCodeShellSettings?>(null) }
+    val pageOperation = rememberSettingsOperation(client, runtime.id, remote, endpoint)
+    val busy by pageOperation.busy
+    var failure by remember(client, runtime.id, remote, endpoint) { mutableStateOf<String?>(null) }
+
+    fun runSelection(value: String?, change: Boolean) {
+        val previous = location
+        val previousSettings = settings
+        pageOperation.launch(scope, onStart = { failure = null }) {
+            try {
+                val target = client.mcpLocation(null)
+                if (target.isNative && !target.isNativeConnected) error("请先启动当前环境的 OpenCode 服务。")
+                if (change) {
+                    check(previous == target && previousSettings != null) { "OpenCode 连接已变化，请刷新后重试。" }
+                    check(value == null || previousSettings.options.any { it.path == value && it.acceptable }) {
+                        "当前 Shell 不可用，请刷新后重试。"
+                    }
+                    client.api("PATCH", "/experimental/config", buildJsonObject {
+                        put("shell", value?.let { kotlinx.serialization.json.JsonPrimitive(it) }
+                            ?: kotlinx.serialization.json.JsonNull)
+                    }, target).getOrThrow()
+                }
+                val confirmed = readOpenCodeShellSettings(client, target)
+                check(client.mcpLocation(null) == target) { "OpenCode 连接已变化，请刷新。" }
+                location = target
+                settings = confirmed
+                if (change && confirmed.selected != value) {
+                    failure = "Shell 配置已提交，但生效值与选择不同，请检查 OpenCode 配置优先级。"
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                location = null
+                settings = null
+                failure = if (change) "无法确认 Shell 修改结果，请刷新：${error.message.orEmpty()}"
+                    else error.message ?: "当前 OpenCode 版本未提供可读取的 Shell 设置。"
+            }
+        }
+    }
+
+    LaunchedEffect(client, runtime.id, remote, endpoint, serviceReady) {
+        if (serviceReady) {
+            runSelection(null, false)
+        } else {
+            location = null
+            settings = null
+            failure = null
+        }
+    }
+
+    SettingsContentCard {
+        Text("默认 Shell", style = AgclioDesign.typography.rowTitle)
+        Text("OpenCode 命令使用的 Shell · 由当前服务管理", style = AgclioDesign.typography.rowSubtitle)
+        if (busy && settings == null) DsLoadingRow(label = "正在读取默认 Shell…")
+        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+        settings?.let { current ->
+            Text("当前：${current.selected ?: "自动"}", style = AgclioDesign.typography.rowSubtitle)
+            DsButton(text = "自动选择", kind = DsButtonKind.SECONDARY,
+                modifier = Modifier.fillMaxWidth(), enabled = !busy && current.selected != null,
+                onClick = { runSelection(null, true) })
+            current.options.forEach { option ->
+                DsButton(text = "${option.name} · ${option.path}",
+                    kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy && option.acceptable && current.selected != option.path,
+                    onClick = { runSelection(option.path, true) })
+            }
+        }
+        if (settings == null && failure == null && !busy) {
+            Text("读取当前服务实际支持的 Shell，不改变 Agclio 终端或其他 Agent 的配置。",
+                style = AgclioDesign.typography.rowSubtitle)
+        }
+    }
+}
+
+@Composable
+internal fun OpenCodeNativeImportPanel(backend: OpenCodeChatBackend) {
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var nativeImportReview by remember(backend) {
+        mutableStateOf<OpenCodeChatBackend.NativeImportReview?>(null)
+    }
+    var nativeImportBusy by remember(backend) { mutableStateOf(false) }
+    val nativeImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !nativeImportBusy) {
+            nativeImportBusy = true
+            scope.launch {
+                try {
+                    val text = withContext(Dispatchers.IO) {
+                        val limit = 16 * 1024 * 1024
+                        val stream = context.contentResolver.openInputStream(uri) ?: error("无法打开归档文件。")
+                        stream.use { input ->
+                            val output = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                require(output.size() + count <= limit) { "归档超过 16 MiB 上限。" }
+                                output.write(buffer, 0, count)
+                            }
+                            output.toByteArray().toString(Charsets.UTF_8)
+                        }
+                    }
+                    nativeImportReview = backend.prepareNativeImport(text).getOrThrow()
+                } catch (failure: Exception) {
+                    if (failure is kotlinx.coroutines.CancellationException) throw failure
+                    openCodeSettingsToast(failure.message ?: "无法读取 OpenCode 归档。", ok = false)
+                } finally {
+                    nativeImportBusy = false
+                }
+            }
+        }
+    }
+
+    nativeImportReview?.let { review ->
+        DsConfirmDialog(
+            title = "导入 OpenCode 原生会话",
+            message = "目标项目：${review.directory}\n会话：${review.title.ifBlank { review.id }}\n消息记录：${review.messageCount}" +
+                (review.parentId?.let { "\n需要先导入父会话：$it" } ?: "") +
+                (if (review.carriesPermissions) "\n归档含会话权限配置，仅导入可信来源。" else "") +
+                "\n脱敏文本无法还原，工作区文件及快照不随会话恢复。已有同 ID 会话不会覆盖。",
+            confirmLabel = "导入",
+            dismissLabel = "取消",
+            confirmEnabled = !nativeImportBusy,
+            onDismiss = { nativeImportReview = null },
+            onConfirm = {
+                nativeImportReview = null
+                if (!nativeImportBusy) {
+                    nativeImportBusy = true
+                    scope.launch {
+                        try {
+                            backend.confirmNativeImport(review).getOrThrow()
+                            openCodeSettingsToast("原生会话已导入，正在刷新历史。")
+                        } catch (failure: Exception) {
+                            if (failure is kotlinx.coroutines.CancellationException) throw failure
+                            openCodeSettingsToast("导入未确认：${failure.message}。请检查历史，不会自动重试。", ok = false)
+                        } finally {
+                            nativeImportBusy = false
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    SettingsContentCard {
+        Text("导入原生会话", style = AgclioDesign.typography.rowTitle)
+        Text(
+            "从 OpenCode 导出的 JSON 归档文件导入历史会话，不覆盖已有同 ID 会话。",
+            style = AgclioDesign.typography.rowSubtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        AgentSettingAction(
+            title = "导入 OpenCode 会话",
+            icon = DsRoundedIcons.Upload,
+            enabled = !nativeImportBusy && nativeImportReview == null,
+            busy = nativeImportBusy
+        ) {
+            nativeImportPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+        }
+    }
+}
