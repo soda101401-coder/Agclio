@@ -126,10 +126,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         terminalOperation = null
         if (!installing) refresh()
     }
-    LaunchedEffect(signingIn, loginUrl) {
-        val url = loginUrl?.takeIf { signingIn && it.isNotBlank() } ?: return@LaunchedEffect
-        openAgentSignInBrowser(context, url)
-    }
     DisposableEffect(Unit) {
         onDispose {
             operation?.cancel()
