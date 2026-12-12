@@ -49,7 +49,7 @@ import kotlinx.coroutines.CoroutineScope
 internal fun AgyChatBackend.sendMessageWithReceiptImpl(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit): Boolean {
     if (content.isBlank() && _attachments.value.isEmpty()) return false
     if (!AuthPreferences.currentRemoteMode && ai.antigem.data.remote.AgyAccounts.versionChanging) {
-        android.widget.Toast.makeText(application, "AGY 正在切换版本，请稍后再试", android.widget.Toast.LENGTH_SHORT).show()
+        ai.antigem.data.remote.DataUiBridge.showToast("AGY 正在切换版本，请稍后再试", false, false)
         return false
     }
 
@@ -67,7 +67,7 @@ internal fun AgyChatBackend.sendMessageWithReceiptImpl(content: String, onNotSen
             ai.antigem.data.remote.SystemStatus.ERROR -> R.string.native_agy_toast_send_server_error
             else -> R.string.native_agy_toast_cannot_send_message
         }
-        android.widget.Toast.makeText(application, reason, android.widget.Toast.LENGTH_SHORT).show()
+        ai.antigem.data.remote.DataUiBridge.showToast(reason, true, false)
         return false
     }
 
@@ -75,8 +75,7 @@ internal fun AgyChatBackend.sendMessageWithReceiptImpl(content: String, onNotSen
         checkCascadeOwner(conv, newAllowed = conv.id in unstartedCascadeIds && conv.id !in knownDaemonCascadeIds, runtimeId = target)
         AgyHubPinnedOperation.capture(target)
     } catch (failure: Exception) {
-        android.widget.Toast.makeText(application, failure.message ?: "AGY 会话连接不可用。",
-            android.widget.Toast.LENGTH_LONG).show()
+        ai.antigem.data.remote.DataUiBridge.showToast(failure.message ?: "AGY 会话连接不可用。", true, false)
         return false
     }
 
@@ -299,7 +298,7 @@ internal fun AgyChatBackend.sendQueuedNowImpl(id: String) {
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
                 if (_optimisticSend.value?.tag == tag && notice != null) clearOptimisticSend()
                 refreshQueuedMessages(conv.id)
-                notice?.let { android.widget.Toast.makeText(application, it, android.widget.Toast.LENGTH_LONG).show() }
+                notice?.let { ai.antigem.data.remote.DataUiBridge.showToast(it, true, false) }
             }
         }
     }
@@ -347,7 +346,7 @@ internal fun AgyChatBackend.deleteQueuedImpl(id: String) {
             queueActions.remove(key)
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
                 refreshQueuedMessages(conv.id)
-                notice?.let { android.widget.Toast.makeText(application, it, android.widget.Toast.LENGTH_LONG).show() }
+                notice?.let { ai.antigem.data.remote.DataUiBridge.showToast(it, true, false) }
             }
         }
     }
@@ -481,8 +480,9 @@ internal fun AgyChatBackend.submitHubInteraction(
                 if (respondsToStep) trajectoryEngine.unmarkStepResponded(stepIndex)
                 _messages.value = trajectoryEngine.toChatMessages(conv.id)
                 _conversationError.value = error
+            } else {
+                ai.antigem.data.remote.DataUiBridge.showToast(error, true, false)
             }
-            android.widget.Toast.makeText(application, error, android.widget.Toast.LENGTH_LONG).show()
         }
     }
 }

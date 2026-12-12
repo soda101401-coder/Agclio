@@ -705,37 +705,23 @@ internal fun DshAccountAlertBanner(
         DsStatusTone.WARNING
     }
 
-    AgentRequestFrame(
+    ai.antigem.ui.designsystem.DsConnectionNotice(
         title = title,
-        subtitle = "DSH · 账户状态",
-        icon = DsRoundedIcons.Warning,
-        tone = tone,
+        detail = alert.message.takeIf { it.isNotBlank() },
+        actionLabel = primaryLabel,
+        onAction = {
+            if (isQuota) {
+                val effectiveUrl = topUpUrl?.takeIf { it.isNotBlank() } ?: "https://platform.deepseek.com/top_up"
+                openAgentSignInBrowser(context, effectiveUrl)
+            } else {
+                onSignIn()
+            }
+            onDismiss()
+        },
+        detailActionLabel = "忽略",
+        onDetailAction = onDismiss,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        actions = {
-            DsActionPair(
-                secondaryLabel = "忽略",
-                primaryLabel = primaryLabel,
-                onSecondary = onDismiss,
-                onPrimary = {
-                    if (isQuota) {
-                        val effectiveUrl = topUpUrl?.takeIf { it.isNotBlank() } ?: "https://platform.deepseek.com/top_up"
-                        openAgentSignInBrowser(context, effectiveUrl)
-                    } else {
-                        onSignIn()
-                    }
-                    onDismiss()
-                }
-            )
-        }
-    ) {
-        if (alert.message.isNotBlank()) {
-            Text(
-                text = alert.message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+    )
 }

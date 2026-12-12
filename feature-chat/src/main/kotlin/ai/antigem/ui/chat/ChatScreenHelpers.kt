@@ -706,31 +706,35 @@ internal fun ChatScreenGlobalEffects(
         if (drawerState.isOpen) viewModel.onDrawerOpened()
     }
     val enabledAgents by viewModel.enabledAgents.collectAsStateWithLifecycle()
+    val isActiveAgent: (ai.antigem.domain.model.AgentKind) -> Boolean = { kind ->
+        kind in viewModel.enabledAgents.value &&
+            (viewModel.currentConversation.value?.agent ?: viewModel.newChatAgent.value) == kind
+    }
     LaunchedEffect(Unit) {
         viewModel.openCodeBackend.toasts.collect {
-            if (ai.antigem.domain.model.AgentKind.OPENCODE in viewModel.enabledAgents.value) {
-                AppToastHelper.showToast(it, ChatToastType.INFO)
+            if (isActiveAgent(ai.antigem.domain.model.AgentKind.OPENCODE)) {
+                AppToastHelper.showToast(it, null)
             }
         }
     }
     LaunchedEffect(Unit) {
         viewModel.codexBackend.toasts.collect {
-            if (ai.antigem.domain.model.AgentKind.CODEX in viewModel.enabledAgents.value) {
-                AppToastHelper.showToast(it, ChatToastType.INFO)
+            if (isActiveAgent(ai.antigem.domain.model.AgentKind.CODEX)) {
+                AppToastHelper.showToast(it, null)
             }
         }
     }
     LaunchedEffect(Unit) {
         viewModel.claudeAccount.messages.collect {
-            if (ai.antigem.domain.model.AgentKind.CLAUDE in viewModel.enabledAgents.value) {
-                AppToastHelper.showToast(it, ChatToastType.INFO)
+            if (isActiveAgent(ai.antigem.domain.model.AgentKind.CLAUDE)) {
+                AppToastHelper.showToast(it, null)
             }
         }
     }
     LaunchedEffect(Unit) {
         viewModel.dshBackend.toasts.collect {
-            if (ai.antigem.domain.model.AgentKind.DSH in viewModel.enabledAgents.value) {
-                AppToastHelper.showToast(it, ChatToastType.INFO)
+            if (isActiveAgent(ai.antigem.domain.model.AgentKind.DSH)) {
+                AppToastHelper.showToast(it, null)
             }
         }
     }

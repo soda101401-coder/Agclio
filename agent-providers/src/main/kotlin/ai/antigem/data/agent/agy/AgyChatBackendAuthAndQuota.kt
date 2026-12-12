@@ -670,9 +670,9 @@ internal fun AgyChatBackend.refreshQuotasImpl(force: Boolean, showToastFeedback:
                         } else {
                             application.getString(R.string.native_agy_toast_quota_refresh_failed, failureError)
                         }
-                        android.widget.Toast.makeText(application, msg, android.widget.Toast.LENGTH_LONG).show()
+                        ai.antigem.data.remote.DataUiBridge.showToast(msg, true, false)
                     } else {
-                        android.widget.Toast.makeText(application, R.string.native_agy_toast_quota_refreshed, android.widget.Toast.LENGTH_SHORT).show()
+                        ai.antigem.data.remote.DataUiBridge.showToast(application.getString(R.string.native_agy_toast_quota_refreshed), false, true)
                     }
                 }
             }

@@ -122,7 +122,7 @@ internal fun AcpChatBackend.answerApprovalImpl(conversationId: String, requestId
 }
 
 internal fun AcpChatBackend.controlNotice(message: String) {
-    android.widget.Toast.makeText(app, message, android.widget.Toast.LENGTH_SHORT).show()
+    ai.antigem.data.remote.DataUiBridge.showToast(message, true, false)
 }
 
 /** ACP session configuration is independent of the foreground prompt. */

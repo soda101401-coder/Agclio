@@ -1,5 +1,13 @@
 package ai.antigem.ui.designsystem
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.runtime.getValue
 import ai.antigem.theme.pressScaleFeedback
 import androidx.compose.ui.semantics.semantics
@@ -347,7 +355,7 @@ fun DsEmptyState(
     }
 }
 
-/** Inline feedback uses a neutral card; semantic color is confined to the leading icon. */
+/** Inline feedback uses a neutral card; semantic color is confined to the leading icon. Long logs fold by default. */
 @Composable
 fun DsHintBanner(
     text: String,
@@ -361,44 +369,121 @@ fun DsHintBanner(
     val fill = dsGroupedCardColor()
     val readableTone = dsReadableForeground(fill, dsStatusContentColor(tone), 3f)
     val readableText = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurface)
+    val readableMuted = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurfaceVariant)
     val hasAction = actionLabel != null && onAction != null
+    val isCollapsibleLog = remember(text) { dsNotificationHasExpandableDetail(text) }
+    val summaryText = remember(text, isCollapsibleLog) {
+        if (!isCollapsibleLog) text
+        else text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: text
+    }
+    var detailExpanded by remember(text) { mutableStateOf(false) }
+    val disclosureRotation by AppMotion.disclosureRotation(detailExpanded)
+    val shape = RoundedCornerShape(AgclioDesign.radii.md)
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AgclioDesign.radii.md),
+        shape = shape,
         color = fill,
         contentColor = readableText
     ) {
-        BoxWithConstraints(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            val bannerMaxWidth = maxWidth
-            val stackAction = bannerMaxWidth < 240.dp ||
-                androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
-            val message: @Composable RowScope.() -> Unit = {
-                Icon(
-                    imageVector = if (preserveIcon && icon != null) icon else dsFeedbackIcon(tone, icon),
-                    contentDescription = null,
-                    tint = readableTone,
-                    modifier = Modifier.size(22.dp)
-                )
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = readableText,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            if (hasAction && stackAction) {
-                Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md), content = message)
-                    DsButton(actionLabel!!, onAction!!, modifier = Modifier.align(Alignment.End), kind = DsButtonKind.SECONDARY)
+        Column(Modifier.fillMaxWidth()) {
+            DisableSelection {
+                BoxWithConstraints(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (isCollapsibleLog) {
+                                Modifier
+                                    .clip(shape)
+                                    .clickable { detailExpanded = !detailExpanded }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    val bannerMaxWidth = maxWidth
+                    val stackAction = bannerMaxWidth < 240.dp ||
+                        androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
+                    val message: @Composable RowScope.() -> Unit = {
+                        Icon(
+                            imageVector = if (preserveIcon && icon != null) icon else dsFeedbackIcon(tone, icon),
+                            contentDescription = null,
+                            tint = readableTone,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            text = summaryText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = readableText,
+                            maxLines = if (isCollapsibleLog) 1 else Int.MAX_VALUE,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isCollapsibleLog) {
+                            val toggleInteraction = remember { MutableInteractionSource() }
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .pressScaleFeedback(toggleInteraction)
+                                    .clip(CircleShape)
+                                    .clickable(
+                                        interactionSource = toggleInteraction,
+                                        indication = LocalIndication.current,
+                                        onClick = { detailExpanded = !detailExpanded }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = DsRoundedIcons.Right,
+                                    contentDescription = if (detailExpanded) "收起详情" else "展开详情",
+                                    tint = readableMuted,
+                                    modifier = Modifier
+                                        .size(DsRoundedIcons.popoverSize)
+                                        .graphicsLayer { rotationZ = disclosureRotation }
+                                )
+                            }
+                        }
+                    }
+                    if (hasAction && stackAction) {
+                        Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md), content = message)
+                            DsButton(actionLabel!!, onAction!!, modifier = Modifier.align(Alignment.End), kind = DsButtonKind.SECONDARY)
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
+                            message()
+                            if (hasAction) {
+                                DsButton(actionLabel!!, onAction!!, modifier = Modifier.widthIn(max = bannerMaxWidth * 0.44f),
+                                    kind = DsButtonKind.SECONDARY, minHeight = 36.dp)
+                            }
+                        }
+                    }
                 }
-            } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
-                    message()
-                    if (hasAction) {
-                        DsButton(actionLabel!!, onAction!!, modifier = Modifier.widthIn(max = bannerMaxWidth * 0.44f),
-                            kind = DsButtonKind.SECONDARY, minHeight = 36.dp)
+            }
+            if (isCollapsibleLog) {
+                DsExpandableContent(expanded = detailExpanded) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                        shape = RoundedCornerShape(AgclioDesign.radii.sm),
+                        color = dsGroupedCanvasColor(),
+                        tonalElevation = AgclioDesign.elevation.flat
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = text,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = readableMuted,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 140.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = AgclioDesign.spacing.sm, vertical = AgclioDesign.spacing.xs)
+                            )
+                        }
                     }
                 }
             }

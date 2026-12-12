@@ -426,7 +426,7 @@ internal fun rememberChatAgentStatuses(
             },
             onRestartServer = {
                 if (nativeOpenCode) openCodeBackend.restartServer { error ->
-                    error?.let { AppToastHelper.showToast(it, ChatToastType.INFO) }
+                    error?.let { AppToastHelper.showToast(it, ChatToastType.ERROR) }
                 } else restartLocalServer()
             },
             onRetry = { openCodeBackend.retryConnections() },
@@ -453,7 +453,7 @@ internal fun rememberChatAgentStatuses(
             },
             onRestartServer = {
                 if (nativeCodex) codexBackend.restartServer { error ->
-                    error?.let { AppToastHelper.showToast(it, ChatToastType.INFO) }
+                    error?.let { AppToastHelper.showToast(it, ChatToastType.ERROR) }
                 } else restartLocalServer()
             },
             onRetry = { codexBackend.retryConnections() },

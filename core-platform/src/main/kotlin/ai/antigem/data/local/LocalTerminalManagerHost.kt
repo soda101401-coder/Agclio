@@ -240,11 +240,9 @@ private fun LocalTerminalManager.openLinuxHostTerminal(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            if (_sessions.value.isEmpty()) _restoreStatus.value = failure.message ?: "终端启动未确认"
-            android.widget.Toast.makeText(
-                app, failure.message ?: "终端启动未确认",
-                android.widget.Toast.LENGTH_LONG
-            ).show()
+            val msg = failure.message ?: "终端启动未确认"
+            if (_sessions.value.isEmpty()) _restoreStatus.value = msg
+            else ai.antigem.data.remote.DataUiBridge.showToast(msg, true, false)
         }
     }
 }
@@ -286,11 +284,9 @@ internal suspend fun LocalTerminalManager.openHostTerminalNow(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                if (_sessions.value.isEmpty()) _restoreStatus.value = failure.message ?: "终端启动未确认"
-                android.widget.Toast.makeText(
-                    app, failure.message ?: "终端启动未确认",
-                    android.widget.Toast.LENGTH_LONG
-                ).show()
+                val msg = failure.message ?: "终端启动未确认"
+                if (_sessions.value.isEmpty()) _restoreStatus.value = msg
+                else ai.antigem.data.remote.DataUiBridge.showToast(msg, true, false)
             }
         }
         return

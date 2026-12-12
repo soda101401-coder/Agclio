@@ -365,7 +365,7 @@ internal suspend fun AgyChatBackend.executeStream(
     suspend fun failQueued(err: String) = withContext(Dispatchers.Main) {
         localQueued[conv.id]?.let { synchronized(it) { it.remove(clientTag) } }
         refreshQueuedMessages(conv.id)
-        android.widget.Toast.makeText(application, application.getString(R.string.native_agy_toast_queue_failed, err), android.widget.Toast.LENGTH_SHORT).show()
+        ai.antigem.data.remote.DataUiBridge.showToast(application.getString(R.string.native_agy_toast_queue_failed, err), true, false)
     }
 
     if (queued) {
