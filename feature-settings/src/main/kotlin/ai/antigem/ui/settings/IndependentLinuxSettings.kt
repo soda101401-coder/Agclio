@@ -230,10 +230,10 @@ private fun IndependentLinuxDetail(
     }
     Column(verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         val tabOptions = listOf(
-            DsSegmentOption(LinuxDetailPage.OVERVIEW, "概览"),
-            DsSegmentOption(LinuxDetailPage.NETWORK, "网络"),
-            DsSegmentOption(LinuxDetailPage.BACKUP, "备份"),
-            DsSegmentOption(LinuxDetailPage.MAINTENANCE, "维护")
+            DsSegmentOption(LinuxDetailPage.OVERVIEW, stringResource(R.string.linux_detail_tab_overview)),
+            DsSegmentOption(LinuxDetailPage.NETWORK, stringResource(R.string.linux_detail_tab_network)),
+            DsSegmentOption(LinuxDetailPage.BACKUP, stringResource(R.string.linux_detail_tab_backup)),
+            DsSegmentOption(LinuxDetailPage.MAINTENANCE, stringResource(R.string.linux_detail_tab_maintenance))
         )
         DsSlidingSelector(
             options = tabOptions,
@@ -262,16 +262,16 @@ private fun IndependentLinuxDetail(
             }
         } ?: stringResource(R.string.linux_settings_reading)
         val statusLabel = linuxInstallLabel(selectedStatus, status)
+        val installing = selectedStatus?.phase?.busy == true
         DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(title = selected.title, subtitle = statusLabel,
+            DsSettingsRow(title = selected.title, subtitle = statusLabel.takeUnless { installing },
                 leading = { LinuxDistroBrandLogo(selected.name) })
         }
         if (selectedStatus?.phase?.busy == true) {
             if (selectedStatus.phase == LinuxInstallPhase.DOWNLOADING && selectedStatus.percent > 0) {
                 ai.antigem.ui.designsystem.DsProgress(
                     progress = (selectedStatus.percent / 100f).coerceIn(0f, 1f),
-                    label = selectedStatus.detail ?: stringResource(R.string.linux_independent_downloading, selectedStatus.percent),
-                    showPercent = true
+                    label = statusLabel
                 )
             } else {
                 ai.antigem.ui.designsystem.DsIndeterminateProgress(statusLabel)

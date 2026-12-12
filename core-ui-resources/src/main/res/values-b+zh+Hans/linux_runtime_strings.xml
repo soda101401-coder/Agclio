@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="linux_detail_tab_overview">概览</string>
+    <string name="linux_detail_tab_network">网络</string>
+    <string name="linux_detail_tab_backup">备份</string>
+    <string name="linux_detail_tab_maintenance">维护</string>
     <string name="linux_independent_title">Linux 运行环境</string>
     <string name="linux_independent_detail">独立 Linux 环境使用各发行版的基础镜像，由可用的 Crest、PRoot 或需显式选择的实验性 Burrow 执行器运行，并由应用统一管理进程。</string>
     <string name="linux_independent_unavailable">此 APK 缺少所需的 ARM64 原生执行器。</string>

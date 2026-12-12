@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="linux_detail_tab_overview">Overview</string>
+    <string name="linux_detail_tab_network">Network</string>
+    <string name="linux_detail_tab_backup">Backup</string>
+    <string name="linux_detail_tab_maintenance">Maintenance</string>
     <string name="linux_independent_title">Linux environments</string>
     <string name="linux_independent_detail">Independent Linux uses a distribution base image and an available Crest, PRoot, or explicit experimental Burrow executor, with app-managed processes.</string>
     <string name="linux_independent_unavailable">This APK does not contain the required ARM64 native executors.</string>
