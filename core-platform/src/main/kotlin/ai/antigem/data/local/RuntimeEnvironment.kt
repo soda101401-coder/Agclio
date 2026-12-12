@@ -51,8 +51,6 @@ sealed class RuntimeEnvironment {
     abstract val projectsPath: String
     abstract val capabilities: RuntimeCapabilities
     val supportsStdio: Boolean get() = capabilities.supportsStdio
-    open val offersExitPolicy: Boolean get() = false
-    open val stopsOnAppExit: Boolean get() = false
     internal open fun onAppExit() = Unit
 
     /** Returns a host-accessible File when the app itself can open paths in this environment. */
@@ -827,8 +825,8 @@ object RuntimeEnvironments {
         val app = context.applicationContext
         return combine(
             AuthPreferences.getInstance(app).observeEnvironmentType(),
-            LocalEnvironmentManager.installerState,
-            combine(LinuxEnvironmentManager.states, LinuxEnvironmentManager.executorChanges) { _, _ -> Unit }
+            LinuxEnvironmentManager.states,
+            LinuxEnvironmentManager.executorChanges
         ) { type, _, _ ->
             selected(app, type)
         }.flowOn(Dispatchers.IO)

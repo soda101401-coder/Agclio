@@ -366,7 +366,7 @@ internal suspend fun SharedTools.deployCliImpl(
             when {
                 line == "AGCLIO_CLI_PREPARE_TERMUX_GLIBC" -> {
                     check(termux) { "The component worker requested Termux support for another environment" }
-                    LocalEnvironmentManager.ensureTermuxGlibcEnvironment(app).toString().toByteArray(Charsets.US_ASCII)
+                    "false".toByteArray(Charsets.US_ASCII)
                 }
                 else -> null
             }

@@ -65,9 +65,6 @@ object AgentMemory {
     private val _opencodeFallback = MutableStateFlow(true)
     val opencodeFallback: StateFlow<Boolean> = _opencodeFallback.asStateFlow()
 
-    private val _autoExtractEnabled = MutableStateFlow(false)
-    val autoExtractEnabled: StateFlow<Boolean> = _autoExtractEnabled.asStateFlow()
-
     private val _extractIntervalTurns = MutableStateFlow(1)
     val extractIntervalTurns: StateFlow<Int> = _extractIntervalTurns.asStateFlow()
 
@@ -125,7 +122,6 @@ object AgentMemory {
         val savedMode = p.getString("extract_mode", null)?.takeIf { it in setOf("off", "opencode", "cloud", "local") }
             ?: if (legacyAuto) "cloud" else "off"
         _extractMode.value = savedMode
-        _autoExtractEnabled.value = savedMode in setOf("cloud", "opencode")
         _opencodeModel.value = p.getString("opencode_model", "deepseek-v4.1-flash-free")
             .orEmpty().ifBlank { "deepseek-v4.1-flash-free" }
         _opencodeFallback.value = p.getBoolean("opencode_fallback", true)
@@ -227,9 +223,7 @@ object AgentMemory {
     fun setExtractMode(mode: String) {
         val clean = if (mode in setOf("off", "opencode", "cloud", "local")) mode else "off"
         _extractMode.value = clean
-        val active = clean in setOf("cloud", "opencode")
-        _autoExtractEnabled.value = active
-        sp?.edit()?.putString("extract_mode", clean)?.putBoolean("auto_extract_enabled", active)?.apply()
+        sp?.edit()?.putString("extract_mode", clean)?.apply()
     }
 
     fun setOpencodeModel(model: String) {

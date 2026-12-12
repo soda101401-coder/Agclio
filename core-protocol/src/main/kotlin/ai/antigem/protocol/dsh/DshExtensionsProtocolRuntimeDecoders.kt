@@ -133,12 +133,6 @@ internal fun decodeBackgroundJobInternal(element: JsonElement?): DshBackgroundJo
     )
 }
 
-internal fun decodeJobListFrameInternal(element: JsonElement?): List<DshBackgroundJob>? {
-    val obj = element as? JsonObject ?: return null
-    val arr = (obj["jobs"] as? JsonArray) ?: return null
-    return arr.mapNotNull { decodeBackgroundJobInternal(it) }
-}
-
 internal fun decodeJobOutputFrameInternal(element: JsonElement?): DshJobOutputFrame? {
     val obj = element as? JsonObject ?: return null
     val type = obj.str("type") ?: return null

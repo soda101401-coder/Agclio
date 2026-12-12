@@ -301,7 +301,6 @@ dependencies {
 
   // Networking and Serialization
   implementation(libs.okhttp)
-  implementation(libs.androidx.webkit)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.androidx.datastore.preferences)
 
@@ -314,9 +313,6 @@ dependencies {
 
   // Pure Java/Kotlin SSH Client (Persistent Termux SSH connection pool)
   implementation("com.github.mwiede:jsch:0.2.20")
-
-  // HTML Parser & Web Content Scraper (Free Web Search & Webpage Reader)
-  implementation("org.jsoup:jsoup:1.18.3")
 
   // Archive and Compression Utilities (Supports tar, xz, ar, deb extraction)
   implementation("org.apache.commons:commons-compress:1.26.1")
@@ -334,7 +330,6 @@ dependencies {
   androidTestImplementation(libs.androidx.test.core)
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)
-  androidTestImplementation(libs.androidx.test.espresso.core)
 
   // Wire Protobuf & gRPC runtime
   implementation(libs.wire.runtime)
@@ -343,7 +338,6 @@ dependencies {
   // Navigation
   implementation(libs.androidx.navigation3.ui)
   implementation(libs.androidx.navigation3.runtime)
-  implementation(libs.androidx.lifecycle.viewmodel.navigation3)
 }
 
 // Wire Protobuf & gRPC generation now lives in :protocol-agy-proto

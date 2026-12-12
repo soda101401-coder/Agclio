@@ -7,31 +7,6 @@ import org.json.JSONObject
 
 /** Reuse the existing Guest plan and durable Runtime Core stdio records. */
 internal object RustClaudeLinux {
-    // Same disposable read-only and namespace boundary as the legacy Go
-    // probe, but compare the namespaces within the selected guest.
-    val SANDBOX_PROBE = """set -eu
-command -v bwrap >/dev/null
-command -v socat >/dev/null
-d=${'$'}(mktemp -d /tmp/agclio-claude-sandbox.XXXXXX)
-trap 'rm -rf "${'$'}d"' EXIT
-printf original > "${'$'}d/canary"
-mnt=${'$'}(readlink /proc/self/ns/mnt)
-net=${'$'}(readlink /proc/self/ns/net)
-test -n "${'$'}mnt"
-test -n "${'$'}net"
-out=${'$'}(bwrap --die-with-parent --ro-bind / / --dev /dev --proc /proc --unshare-net --ro-bind "${'$'}d" "${'$'}d" -- /bin/sh -c 'set -eu
-test "${'$'}(cat "${'$'}1")" = original
-if (printf changed > "${'$'}1") 2>/dev/null; then exit 11; fi
-mnt="${'$'}(readlink /proc/self/ns/mnt)"
-net="${'$'}(readlink /proc/self/ns/net)"
-test -n "${'$'}mnt" && test "${'$'}mnt" != "${'$'}2"
-test -n "${'$'}net" && test "${'$'}net" != "${'$'}3"
-printf agclio-boundary' agclio "${'$'}d/canary" "${'$'}mnt" "${'$'}net")
-test "${'$'}out" = agclio-boundary
-test "${'$'}(cat "${'$'}d/canary")" = original
-printf agclio-boundary
-""".trimIndent()
-
     fun root(context: Context, runtime: RuntimeEnvironment.IndependentLinux): File =
         LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
 

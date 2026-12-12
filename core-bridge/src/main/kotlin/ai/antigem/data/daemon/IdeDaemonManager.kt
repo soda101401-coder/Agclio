@@ -68,9 +68,6 @@ object IdeDaemonManager {
     private val _logs = MutableStateFlow<List<String>>(emptyList())
     val logs: StateFlow<List<String>> = _logs.asStateFlow()
 
-    private val _autoStartEnabled = MutableStateFlow(true)
-    val autoStartEnabled: StateFlow<Boolean> = _autoStartEnabled.asStateFlow()
-
     private val _projects = MutableStateFlow<List<ProjectItem>>(emptyList())
     val projects: StateFlow<List<ProjectItem>> = _projects.asStateFlow()
 

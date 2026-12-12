@@ -54,7 +54,6 @@ class AuthPreferences(context: Context) {
         val TERMUX_SSH_PASS = stringPreferencesKey("termux_ssh_pass")
         val ENABLED_MODELS = androidx.datastore.preferences.core.stringSetPreferencesKey("enabled_models")
         val CHAT_FONT_SCALE = androidx.datastore.preferences.core.floatPreferencesKey("chat_font_scale")
-        val IS_LOCAL_TOOLS_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_local_tools_enabled")
         val AGY_BRIDGE_HTTP_URL = stringPreferencesKey("agy_bridge_http_url")
         val AGY_HUB_URL = stringPreferencesKey("agy_hub_url")
         val USE_SSH_TERMINAL = androidx.datastore.preferences.core.booleanPreferencesKey("use_ssh_terminal")
@@ -340,7 +339,6 @@ class AuthPreferences(context: Context) {
     val preferredModelName: Flow<String?> = context.dataStore.data.map { it[PREFERRED_MODEL_NAME] }
     val sshSettings: Flow<SshConnectionSettings> = context.dataStore.data.map(::decodeSshSettings)
     val useSshTerminal: Flow<Boolean> = sshSettings.map { it.useSshTerminal }
-    val isLocalToolsEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_LOCAL_TOOLS_ENABLED] ?: false }
     val agyBridgeHttpUrl: Flow<String> = context.dataStore.data.map {
         val url = it[AGY_BRIDGE_HTTP_URL] ?: DEFAULT_BRIDGE_HTTP_URL
         currentBridgeHttpUrl = url
@@ -448,12 +446,6 @@ class AuthPreferences(context: Context) {
     suspend fun saveSshSettings(host: String, port: Int, user: String, pass: String) {
         context.dataStore.edit { prefs ->
             prefs.setSshTarget(host, port, user, pass)
-        }
-    }
-
-    suspend fun setLocalToolsEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[IS_LOCAL_TOOLS_ENABLED] = enabled
         }
     }
 
@@ -574,7 +566,7 @@ class AuthPreferences(context: Context) {
 
     fun deleteProfile(remote: Boolean, name: String) {
         val out = profilesWithout(remote, name)
-        syncPrefs.edit().putString("profiles_json", out.toString()).remove("profile_remote").remove("profile_local").apply()
+        syncPrefs.edit().putString("profiles_json", out.toString()).apply()
     }
 
     fun saveSshKeySync(privateKey: String, passphrase: String) {
@@ -667,7 +659,7 @@ class AuthPreferences(context: Context) {
      * Ensures local runtime URLs default to this build's loopback addresses when unset.
      * Custom user addresses and server mode addresses stay as they are.
      */
-    suspend fun applyLocalRuntimeUrls(@Suppress("UNUSED_PARAMETER") chroot: Boolean = false) {
+    suspend fun applyLocalRuntimeUrls() {
         if (currentRemoteMode) return
         val hub = storedHubUrl.trim().trimEnd('/')
         val bridge = storedBridgeHttpUrl.trim().trimEnd('/')
@@ -816,9 +808,4 @@ class AuthPreferences(context: Context) {
         syncPrefs.edit().putString("codex_binary_path", path.trim().ifBlank { getDefaultCodexBinaryPath() }).apply()
     }
 
-    suspend fun clearAuth() {
-        context.dataStore.edit { prefs ->
-            prefs.remove(USER_EMAIL)
-        }
-    }
 }

@@ -9,8 +9,7 @@ data class ChoiceOption(
     val label: String,
     val description: String? = null,
     val icon: String? = null,
-    val isCustomInput: Boolean = false,
-    val nestedQuestions: List<ChoiceQuestion> = emptyList()
+    val isCustomInput: Boolean = false
 )
 
 @Serializable

@@ -132,13 +132,6 @@ object ComposerGlowPrefs {
         persist(next)
     }
 
-    /** Reserved API for future multi-color custom mixer UI. */
-    fun setCustomColors(argbColors: List<Long>) {
-        if (argbColors.size < 2) return
-        val next = ComposerGlowConfig(presetId = PRESET_CUSTOM, customArgbColors = argbColors)
-        persist(next)
-    }
-
     private fun persist(next: ComposerGlowConfig) {
         _config.value = next
         prefs?.edit()?.apply {

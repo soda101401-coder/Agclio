@@ -2,7 +2,6 @@ package ai.antigem.data.remote.dto
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -80,8 +79,7 @@ data class CortexRequestedInteractionDto(
 @Serializable
 data class RequestedPermissionDto(
     val resource: PermissionResourceDto? = null,
-    val actionDescription: String = "",
-    val triggerSource: JsonObject? = null
+    val actionDescription: String = ""
 )
 
 @Serializable

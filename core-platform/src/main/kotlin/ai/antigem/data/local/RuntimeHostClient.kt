@@ -233,16 +233,6 @@ object RuntimeHostClient {
         }
     }
 
-    /** Start only the app's fixed tmux server, never an arbitrary shell command.
-     * The foreground runtime owns its lifetime across UI detaches. */
-    internal fun startTermuxTmux(context: Context): String {
-        val current = connect(context)
-        return startForegroundRequest(context, current.generation) {
-            putExtra("termuxTmux", true)
-            putExtra("policy", LinuxExecPolicy.DEFAULT.name)
-        }
-    }
-
     /** New foreground PTY only after explicit user action; no retries after an uncertain start. */
     internal fun startPty(context: Context, distro: LinuxTerminalRuntime?, policy: LinuxExecPolicy,
         cwd: String?, rows: Int, cols: Int, termux: Boolean = false): String {

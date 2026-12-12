@@ -62,7 +62,6 @@ enum class ToolSemanticCategory {
 
 fun ToolType.toSemanticCategory(toolName: String = "", command: String = ""): ToolSemanticCategory {
     val lowerName = toolName.lowercase()
-    val lowerCmd = command.lowercase()
     if (lowerName in setOf("task", "agent", "subagent", "invoke_subagent", "collab_agent", "delegate")) {
         return ToolSemanticCategory.SUBAGENT
     }

@@ -1,15 +1,8 @@
 package ai.antigem.data.local
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
-import android.util.Log
 import ai.antigem.data.preferences.AuthPreferences
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.text.DecimalFormat
 
@@ -32,11 +25,6 @@ data class DeviceHardwareInfo(
  */
 object LocalEnvironmentManager {
 
-    private const val TAG = "LocalEnvironmentManager"
-
-    private val _installerState = MutableStateFlow<LocalInstallerState>(LocalInstallerState.Idle)
-    val installerState: StateFlow<LocalInstallerState> = _installerState.asStateFlow()
-
     val GLIBC_LOADER: String =
         if (ai.antigem.data.preferences.AppBuildConfig.targetAbi == "x86_64") "ld-linux-x86-64.so.2" else "ld-linux-aarch64.so.1"
 
@@ -46,7 +34,6 @@ object LocalEnvironmentManager {
     fun getPrefixDir(context: Context): File = File(context.filesDir, "usr")
     fun getBinDir(context: Context): File = File(getPrefixDir(context), "bin")
     fun getLibDir(context: Context): File = File(getPrefixDir(context), "lib")
-    fun getEtcDir(context: Context): File = File(getPrefixDir(context), "etc")
     fun getTmpDir(context: Context): File = File(getPrefixDir(context), "tmp")
     fun getHomeDir(context: Context): File = File(context.filesDir, "home")
     fun getProjectsDir(context: Context): File = File(getHomeDir(context), "projects")
@@ -62,10 +49,6 @@ object LocalEnvironmentManager {
 
     /** Legacy Termux runtime has been retired. */
     fun isTermuxInstalled(context: Context): Boolean = false
-
-    fun ensureGlibcEnvironment(context: Context, refresh: Boolean = false) = Unit
-    fun ensureTermuxGlibcEnvironment(context: Context): Boolean = false
-    fun ensureTermuxApiDispatcher(context: Context) = Unit
 
     fun getBootstrapArch(): String =
         if (ai.antigem.data.preferences.AppBuildConfig.targetAbi == "x86_64") "x86_64" else "aarch64"
@@ -125,15 +108,4 @@ object LocalEnvironmentManager {
         return DecimalFormat("#,##0.#").format(bytes / Math.pow(1024.0, digitGroups.toDouble())) + " " + units[digitGroups]
     }
 
-    fun openAppInfoSettings(context: Context) {
-        try {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", context.packageName, null)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            }
-            context.startActivity(intent)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed opening App Info settings: ${e.message}")
-        }
-    }
 }

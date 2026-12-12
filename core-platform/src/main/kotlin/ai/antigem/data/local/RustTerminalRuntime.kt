@@ -229,11 +229,6 @@ internal object RustTerminalRuntime {
             }
     }
 
-    fun recentIds(context: Context): List<String> =
-        recordDirectories(context).asSequence()
-            .sortedByDescending { it.lastModified() }
-            .take(64).map { it.name }.toList()
-
     /** Fresh process status, including a lost lease after an app or supervisor restart. */
     fun inspect(context: Context, id: String): PersistedRuntimeExecution? = inspectIn(context, records(context), id)
     fun inspectStdio(context: Context, id: String): PersistedRuntimeExecution? = inspectIn(context, stdioRecords(context), id)

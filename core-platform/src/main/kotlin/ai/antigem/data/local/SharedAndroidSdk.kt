@@ -29,10 +29,6 @@ object SharedAndroidSdk {
         val guestNdkCompiler: String?,
         val guestNdkBuild: String?
     ) {
-        // Apply these only to an explicit build command, not global settings.
-        fun gradleArguments(): List<String> =
-            listOf("-Pandroid.aapt2FromMavenOverride=$guestRoot/build-tools/36.0.0/aapt2")
-
         fun cmakeToolchainArgument(): String? =
             guestNdkBuild?.let { "-DCMAKE_TOOLCHAIN_FILE=$it/build/cmake/android.toolchain.cmake" }
     }

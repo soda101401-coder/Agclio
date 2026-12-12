@@ -41,14 +41,6 @@ import okio.ByteString.Companion.decodeBase64
  * Uses typed Square Wire AgyLanguageService gRPC client.
  */
 class AgyProjectService {
-    data class SkillItem(
-        val name: String,
-        val description: String,
-        val path: String = "",
-        val pluginName: String? = null,
-        val content: String = ""
-    )
-
     private val settingsWriteMutex = Mutex()
 
     companion object {

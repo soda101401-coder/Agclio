@@ -42,8 +42,7 @@ data class PersistedRuntimeExecution(
     val transport: String? = null,
     val cleanupConfirmed: Boolean = false,
     val leaseInactive: Boolean = false,
-    val registeredAtMs: Long? = null,
-    val terminalAtMs: Long? = null
+    val registeredAtMs: Long? = null
 ) {
     /** Outer-supervisor cleanup proof is independent of the guest exit result.
      * A failed command can be released only with an actual cleanup receipt. */
