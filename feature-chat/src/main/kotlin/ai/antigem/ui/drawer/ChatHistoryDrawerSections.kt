@@ -5,6 +5,7 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.DrawerEngineWarmingUpView
@@ -26,7 +27,9 @@ import ai.antigem.ui.designsystem.dsObjectItemMotion
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -35,6 +38,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +81,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -288,7 +294,7 @@ internal fun ChatHistoryDrawerStickyHeader(
         )
     }
     Column(
-        Modifier.fillMaxWidth().background(stickyScrim).padding(top = 2.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().background(stickyScrim).padding(top = 2.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Row(
@@ -365,7 +371,7 @@ internal fun ChatHistoryDrawerStickyHeader(
         }
         if (!teamsOnly && groupByWorkspace && (grouped.isNotEmpty() || workspaceHistory != null)) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = AgclioDesign.spacing.sm),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 28.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val detail = workspaceHistory
@@ -386,12 +392,26 @@ internal fun ChatHistoryDrawerStickyHeader(
                 }
                 if (detail == null && !searching) {
                     val anyOpen = grouped.keys.any { it in openGroups }
-                    DsIconButton(
-                        icon = if (anyOpen) DsRoundedIcons.Up else DsRoundedIcons.Down,
-                        label = stringResource(if (anyOpen) R.string.chat_history_drawer_collapse_workspaces else R.string.chat_history_drawer_expand_all),
-                        tint = colors.onSurfaceVariant,
-                        onClick = { onToggleAllWorkspaces(anyOpen) }
-                    )
+                    val toggleInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .pressScaleFeedback(toggleInteraction)
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(
+                                interactionSource = toggleInteraction,
+                                indication = null,
+                                onClick = { onToggleAllWorkspaces(anyOpen) }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (anyOpen) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                            contentDescription = stringResource(if (anyOpen) R.string.chat_history_drawer_collapse_workspaces else R.string.chat_history_drawer_expand_all),
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -556,6 +576,8 @@ internal fun LazyListScope.chatHistoryWorkspaceGroupsSection(
             else description
         } else null
 
+        val groupTree =
+            buildVisibleChatTree(displayChats, subagentsByParent, visibleExpandedParents)
         item(key = "hdr_$groupName") {
             WorkspaceGroupHeader(
                 groupName = groupName,
@@ -571,64 +593,12 @@ internal fun LazyListScope.chatHistoryWorkspaceGroupsSection(
                 onShowWorkspaceDetails = onShowWorkspaceDetails,
                 onOpenProjectInstructions = onOpenProjectInstructions,
                 card = card,
-                colors = colors
+                colors = colors,
+                groupTree = groupTree,
+                hasMore = hasMore,
+                onOpenWorkspaceHistory = onOpenWorkspaceHistory,
+                historyRow = historyRow
             )
-        }
-
-        if (!isOpenGroup) return@forEach
-
-        val groupTree =
-            buildVisibleChatTree(displayChats, subagentsByParent, visibleExpandedParents)
-        items(groupTree, key = { it.conv.id }) { item ->
-            val last = !hasMore && item.conv.id == groupTree.lastOrNull()?.conv?.id
-            Box(
-                dsObjectItemMotion().fillMaxWidth()
-                    .then(if (last) Modifier.clip(RoundedCornerShape(
-                        bottomStart = AgclioDesign.radii.cardGroup,
-                        bottomEnd = AgclioDesign.radii.cardGroup
-                    )) else Modifier)
-                    .background(card)
-                    .padding(horizontal = AgclioDesign.spacing.sm)
-                    .padding(top = AgclioDesign.spacing.xxs)
-                    .padding(bottom = if (last) AgclioDesign.spacing.sm else 0.dp)
-            ) {
-                historyRow(item)
-            }
-        }
-        if (hasMore) {
-            item(key = "more_$groupName") {
-                val name = when (groupName) {
-                    PINNED_GROUP -> stringResource(R.string.upgrade_201_chat_pinned)
-                    NO_WORKSPACE_GROUP -> stringResource(R.string.chat_history_drawer_no_workspace)
-                    else -> label
-                }
-                Row(
-                    modifier = dsObjectItemMotion().fillMaxWidth()
-                        .clip(RoundedCornerShape(
-                            bottomStart = AgclioDesign.radii.cardGroup,
-                            bottomEnd = AgclioDesign.radii.cardGroup
-                        ))
-                        .background(card)
-                        .clickable {
-                            onOpenWorkspaceHistory(groupName, name)
-                        }
-                        .heightIn(min = AgclioDesign.sizes.touchTarget)
-                        .padding(horizontal = AgclioDesign.spacing.md),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        stringResource(R.string.chat_history_drawer_view_all, chats.size),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        DsRoundedIcons.Forward, null,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(AgclioDesign.iconSizes.sm)
-                    )
-                }
-            }
         }
     }
 }
@@ -649,7 +619,11 @@ private fun LazyItemScope.WorkspaceGroupHeader(
     onShowWorkspaceDetails: (Triple<String, String, String?>) -> Unit,
     onOpenProjectInstructions: ((String) -> Unit)?,
     card: Color,
-    colors: ColorScheme
+    colors: ColorScheme,
+    groupTree: List<VisibleChatTreeItem>,
+    hasMore: Boolean,
+    onOpenWorkspaceHistory: (String, String) -> Unit,
+    historyRow: @Composable (VisibleChatTreeItem) -> Unit
 ) {
     val workspaceClipboard = LocalClipboardManager.current
     val copyPathLabel = stringResource(R.string.project_context_copy_path)
@@ -686,44 +660,46 @@ private fun LazyItemScope.WorkspaceGroupHeader(
         chatCount == 2 -> 1
         else -> 0
     }
-    val cardCorner = AgclioDesign.radii.cardGroup
-    val animatedBottomCorner by animateDpAsState(
-        targetValue = if (isOpenGroup) 0.dp else cardCorner,
-        animationSpec = AppMotion.Springs.snappy(reducedMotion),
-        label = "ws_card_bottom_corner",
+    val cardCorner = boundedWorkspaceCardCorner(AgclioDesign.radii.cardGroup, AgclioDesign.radii.cardGroup)
+    val headerInteraction = remember { MutableInteractionSource() }
+    val headerPressed by headerInteraction.collectIsPressedAsState()
+    val headerCardColor by animateColorAsState(
+        targetValue = if (headerPressed) colors.onSurface.copy(alpha = 0.045f).compositeOver(card) else card,
+        animationSpec = AppMotion.Springs.gentle(reducedMotion),
+        label = "ws_header_press_tint",
     )
-    val bottomCorner = boundedWorkspaceCardCorner(animatedBottomCorner, cardCorner)
     val firstRimHeight by animateDpAsState(
-        targetValue = if (!isOpenGroup && rimCount >= 1) 6.dp else 0.dp,
-        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        targetValue = if (!isOpenGroup && rimCount >= 1) 5.dp else 0.dp,
+        animationSpec = AppMotion.Springs.gentle(reducedMotion),
         label = "ws_depth_rim_1_height",
     )
     val secondRimHeight by animateDpAsState(
-        targetValue = if (!isOpenGroup && rimCount >= 2) 6.dp else 0.dp,
-        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        targetValue = if (!isOpenGroup && rimCount >= 2) 5.dp else 0.dp,
+        animationSpec = AppMotion.Springs.gentle(reducedMotion),
         label = "ws_depth_rim_2_height",
     )
     val rimAlpha by animateFloatAsState(
         targetValue = if (!isOpenGroup && rimCount > 0) 1f else 0f,
-        animationSpec = AppMotion.Springs.snappy(reducedMotion),
+        animationSpec = AppMotion.Springs.gentle(reducedMotion),
         label = "ws_depth_rim_alpha",
     )
     Column(
         modifier = dsObjectItemMotion()
             .fillMaxWidth()
-            .padding(top = AgclioDesign.spacing.listItemGap),
+            .padding(top = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pressScaleFeedback(headerInteraction)
+            .clip(RoundedCornerShape(cardCorner))
+            .background(card)
     ) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(
-                topStart = AgclioDesign.radii.cardGroup,
-                topEnd = AgclioDesign.radii.cardGroup,
-                bottomStart = bottomCorner,
-                bottomEnd = bottomCorner
-            ))
-            .background(card)
+            .background(headerCardColor)
     ) {
         if (canSwipe && showSwipeActions) {
             Row(
@@ -777,7 +753,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(animatedOffsetPxState.value.roundToInt(), 0) }
-                .background(card)
+                .background(headerCardColor)
                 .then(
                     if (canSwipe) {
                         Modifier.pointerInput(groupName, revealWidthPx) {
@@ -806,6 +782,8 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                     } else Modifier
                 )
                 .combinedClickable(
+                    interactionSource = headerInteraction,
+                    indication = null,
                     enabled = !searching,
                     onClick = {
                         if (swipedWorkspaceKey != null) {
@@ -869,10 +847,61 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                     .rotate(if (LocalLayoutDirection.current == LayoutDirection.Rtl) -rotation else rotation)
             )
         }
-        if (isOpenGroup) {
-            DsHairlineDivider(Modifier.align(Alignment.BottomCenter)
-                .padding(horizontal = AgclioDesign.spacing.md))
+    }
+    AnimatedVisibility(
+        visible = isOpenGroup,
+        enter = AppMotion.Transitions.expand(reducedMotion),
+        exit = AppMotion.Transitions.collapse(reducedMotion),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            DsHairlineDivider(Modifier.padding(horizontal = AgclioDesign.spacing.md))
+            groupTree.forEachIndexed { idx, item ->
+                val last = !hasMore && idx == groupTree.lastIndex
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AgclioDesign.spacing.sm)
+                        .padding(top = if (idx == 0) 4.dp else 1.dp, bottom = if (last) 6.dp else 0.dp)
+                ) {
+                    historyRow(item)
+                }
+            }
+            if (hasMore) {
+                val moreInteraction = remember { MutableInteractionSource() }
+                val morePressed by moreInteraction.collectIsPressedAsState()
+                val moreBg by animateColorAsState(
+                    targetValue = if (morePressed) colors.onSurface.copy(alpha = 0.045f).compositeOver(card) else Color.Transparent,
+                    animationSpec = AppMotion.Springs.gentle(reducedMotion),
+                    label = "ws_more_press_tint",
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(moreBg)
+                        .clickable(
+                            interactionSource = moreInteraction,
+                            indication = null,
+                            onClick = { onOpenWorkspaceHistory(groupName, name) }
+                        )
+                        .heightIn(min = 40.dp)
+                        .padding(horizontal = AgclioDesign.spacing.md),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        stringResource(R.string.chat_history_drawer_view_all, chatCount),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        DsRoundedIcons.Forward, null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(AgclioDesign.iconSizes.sm)
+                    )
+                }
+            }
         }
+    }
     }
     if (firstRimHeight > 0.5.dp && rimAlpha > 0.02f) {
         val rim1Shape = RoundedCornerShape(
