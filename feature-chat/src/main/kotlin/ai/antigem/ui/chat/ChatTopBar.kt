@@ -94,7 +94,8 @@ internal fun ChatTopBar(
     newChatAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
     onPickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = {},
     onOpenAcpSettings: (() -> Unit)? = null,
-    onCapsuleDragOffsetChange: (Float) -> Unit = {}
+    onCapsuleDragOffsetChange: (Float) -> Unit = {},
+    contextHudState: TopBarContextHudState? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -113,19 +114,25 @@ internal fun ChatTopBar(
     val reducedMotion = AgclioDesign.reducedMotion
     var showAgentDropdown by remember { mutableStateOf(false) }
     var showWorkspaceDropdown by remember { mutableStateOf(false) }
-    var showContextHud by remember { mutableStateOf(false) }
     var centerCapsuleExpanded by remember { mutableStateOf(false) }
-    val isCenterMenuOrHudExpanded = showAgentDropdown || showWorkspaceDropdown || showContextHud || centerCapsuleExpanded
-    val sideChromeAlpha by animateFloatAsState(
-        targetValue = if (isCenterMenuOrHudExpanded) 0.54f else 1f,
+    val hudT = (contextHudState?.progress?.value ?: 0f).coerceIn(0f, 1f)
+    val isCenterMenuExpanded = showAgentDropdown || showWorkspaceDropdown || centerCapsuleExpanded
+    val menuSideAlpha by animateFloatAsState(
+        targetValue = if (isCenterMenuExpanded) 0.54f else 1f,
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "topbar_side_chrome_alpha",
     )
-    val sideChromeScale by animateFloatAsState(
-        targetValue = if (isCenterMenuOrHudExpanded) 0.94f else 1f,
+    val menuSideScale by animateFloatAsState(
+        targetValue = if (isCenterMenuExpanded) 0.94f else 1f,
         animationSpec = AppMotion.Springs.snappy(reducedMotion),
         label = "topbar_side_chrome_scale",
     )
+    val hudSideAlpha = (1f - hudT * 2.2f).coerceIn(0f, 1f)
+    val hudSideScale = 1f - 0.28f * (hudT * 1.6f).coerceIn(0f, 1f)
+    val sideChromeAlpha = menuSideAlpha * hudSideAlpha
+    val sideChromeScale = menuSideScale * hudSideScale
+    val sideShiftPx = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.toPx() } * hudT
+    val capsuleVisualAlpha = (1f - hudT * 6f).coerceIn(0f, 1f)
     DsWorkspaceTopBar(
         expandedHeight = 60.dp,
         title = {
@@ -259,7 +266,7 @@ internal fun ChatTopBar(
             }
 
             // A stable shared anchor for every session-statistics entry and navigation style.
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().graphicsLayer { alpha = capsuleVisualAlpha }, contentAlignment = Alignment.Center) {
                 if (navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE) {
                     ChatTopBarCollapsibleCapsule(
                         currentConv = currentConv,
@@ -288,10 +295,10 @@ internal fun ChatTopBar(
                         onDismissSessionStats = onDismissSessionStats,
                         onOpenModelPicker = onOpenModelPicker,
                         onCapsuleExpandedChange = { centerCapsuleExpanded = it },
-                        onPullDownContextHud = {
+                        contextHudState = contextHudState,
+                        onPullDownContextHudStart = {
                             showAgentDropdown = false
                             showWorkspaceDropdown = false
-                            showContextHud = true
                         },
                     )
                 } else if (navStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE) {
@@ -322,10 +329,10 @@ internal fun ChatTopBar(
                         onDismissSessionStats = onDismissSessionStats,
                         onOpenModelPicker = onOpenModelPicker,
                         onCapsuleDragOffsetChange = onCapsuleDragOffsetChange,
-                        onPullDownContextHud = {
+                        contextHudState = contextHudState,
+                        onPullDownContextHudStart = {
                             showAgentDropdown = false
                             showWorkspaceDropdown = false
-                            showContextHud = true
                         },
                     )
                 } else {
@@ -361,10 +368,10 @@ internal fun ChatTopBar(
                         onDismissSessionStats = onDismissSessionStats,
                         onOpenModelPicker = onOpenModelPicker,
                         onOpenLocalServerOutput = onOpenLocalServerOutput,
-                        onPullDownContextHud = {
+                        contextHudState = contextHudState,
+                        onPullDownContextHudStart = {
                             showAgentDropdown = false
                             showWorkspaceDropdown = false
-                            showContextHud = true
                         },
                     )
                 }
@@ -375,21 +382,19 @@ internal fun ChatTopBar(
                         currentConv.agent == ai.antigem.domain.model.AgentKind.DSH)
                 val activeModelId = contextState.modelId?.takeIf { it.isNotBlank() }
                     ?: currentConv?.modelId?.takeIf { it.isNotBlank() }
-                TopBarContextHudPopover(
-                    expanded = showContextHud,
-                    activeAgentLabel = activeAgentLabel,
-                    modelId = activeModelId,
-                    displayedProjectName = displayedProjectName,
-                    contextState = contextState,
-                    canCompactContext = canCompactContext,
-                    onCompactContext = { viewModel.sendMessage("/compact") },
-                    onOpenModelPicker = {
+                if (contextHudState != null) {
+                    contextHudState.agentLabel = activeAgentLabel
+                    contextHudState.modelId = activeModelId
+                    contextHudState.projectName = displayedProjectName
+                    contextHudState.contextState = contextState
+                    contextHudState.canCompact = canCompactContext
+                    contextHudState.onCompact = { viewModel.sendMessage("/compact") }
+                    contextHudState.onOpenModelPicker = {
                         onDismissSessionStats()
                         onOpenModelPicker()
-                    },
-                    onOpenChatTelemetry = onOpenChatTelemetry,
-                    onDismiss = { showContextHud = false },
-                )
+                    }
+                    contextHudState.onOpenTelemetry = onOpenChatTelemetry
+                }
                 if (sessionStatsOpen) {
                     ChatTopBarSessionStatsSheet(
                         viewModel = viewModel,
@@ -438,6 +443,7 @@ internal fun ChatTopBar(
                             alpha = sideChromeAlpha
                             scaleX = sideChromeScale
                             scaleY = sideChromeScale
+                            translationX = -sideShiftPx
                         },
                     containerColor = topControlBase,
                     border = topControlBorder,
@@ -456,6 +462,7 @@ internal fun ChatTopBar(
                         alpha = sideChromeAlpha
                         scaleX = sideChromeScale
                         scaleY = sideChromeScale
+                        translationX = sideShiftPx
                     },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)

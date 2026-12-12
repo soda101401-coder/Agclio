@@ -109,7 +109,8 @@ internal fun ChatTopBarCollapsibleCapsule(
     onDismissSessionStats: () -> Unit,
     onOpenModelPicker: () -> Unit,
     onCapsuleExpandedChange: (Boolean) -> Unit = {},
-    onPullDownContextHud: () -> Unit = {},
+    contextHudState: TopBarContextHudState? = null,
+    onPullDownContextHudStart: () -> Unit = {},
 ) {
     // 方案二：顶部原地折叠胶囊导航 + 底部工作区
     val reducedMotion = AgclioDesign.reducedMotion
@@ -214,8 +215,9 @@ internal fun ChatTopBarCollapsibleCapsule(
                 shadowElevation = topControlShadow,
                 backdropBase = topControlBase,
                 modifier = Modifier.topBarPullDownContextHud(
-                    enabled = !capsuleExpanded && !showAgentDropdown,
-                    onReveal = onPullDownContextHud,
+                    enabled = !capsuleExpanded && !showAgentDropdown && contextHudState != null,
+                    hudState = contextHudState,
+                    onDragStarted = onPullDownContextHudStart,
                 ),
             ) {
                 AnimatedContent(
@@ -360,7 +362,8 @@ internal fun ChatTopBarGestureSwipeCapsule(
     onDismissSessionStats: () -> Unit,
     onOpenModelPicker: () -> Unit,
     onCapsuleDragOffsetChange: (Float) -> Unit,
-    onPullDownContextHud: () -> Unit = {},
+    contextHudState: TopBarContextHudState? = null,
+    onPullDownContextHudStart: () -> Unit = {},
 ) {
     // 方案三（C1）：纯净方向感知叠片胶囊 + 首次轻推引导 + 页面视差联动
     val context = LocalContext.current
@@ -459,8 +462,9 @@ internal fun ChatTopBarGestureSwipeCapsule(
 
     Box(
         modifier = Modifier.topBarPullDownContextHud(
-            enabled = !showAgentDropdown,
-            onReveal = onPullDownContextHud,
+            enabled = !showAgentDropdown && contextHudState != null,
+            hudState = contextHudState,
+            onDragStarted = onPullDownContextHudStart,
         ),
         contentAlignment = Alignment.Center,
     ) {

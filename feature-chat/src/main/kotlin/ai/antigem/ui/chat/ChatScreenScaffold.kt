@@ -89,6 +89,7 @@ internal fun ChatScreenScaffold(
     val isGestureSwipeNav = contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE
     val reduced = AgclioDesign.reducedMotion
     var topCapsuleDragPx by remember { mutableFloatStateOf(0f) }
+    val contextHudState = remember { TopBarContextHudState() }
     val smoothTopCapsuleDragPx by animateFloatAsState(
         targetValue = if (isGestureSwipeNav) topCapsuleDragPx else 0f,
         animationSpec = AppMotion.Springs.snappy(topCapsuleDragPx != 0f || reduced),
@@ -163,7 +164,8 @@ internal fun ChatScreenScaffold(
                                 newChatAgent = newChatAgent,
                                 onPickAgent = viewModel::setNewChatAgent,
                                 onOpenAcpSettings = { dialogs.settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGENTS) },
-                                onCapsuleDragOffsetChange = { topCapsuleDragPx = it }
+                                onCapsuleDragOffsetChange = { topCapsuleDragPx = it },
+                                contextHudState = contextHudState,
                             )
                         }
                     }
@@ -271,6 +273,10 @@ internal fun ChatScreenScaffold(
                     }
                 }
             }
+            TopBarMorphingContextHudOverlay(
+                state = contextHudState,
+                modifier = Modifier.zIndex(10f),
+            )
         }
     }
 }
