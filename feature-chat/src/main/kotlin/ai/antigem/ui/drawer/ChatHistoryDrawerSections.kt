@@ -29,17 +29,16 @@ import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,7 +80,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -662,12 +660,6 @@ private fun LazyItemScope.WorkspaceGroupHeader(
     }
     val cardCorner = boundedWorkspaceCardCorner(AgclioDesign.radii.cardGroup, AgclioDesign.radii.cardGroup)
     val headerInteraction = remember { MutableInteractionSource() }
-    val headerPressed by headerInteraction.collectIsPressedAsState()
-    val headerCardColor by animateColorAsState(
-        targetValue = if (headerPressed) colors.onSurface.copy(alpha = 0.045f).compositeOver(card) else card,
-        animationSpec = AppMotion.Springs.gentle(reducedMotion),
-        label = "ws_header_press_tint",
-    )
     val firstRimHeight by animateDpAsState(
         targetValue = if (!isOpenGroup && rimCount >= 1) 5.dp else 0.dp,
         animationSpec = AppMotion.Springs.gentle(reducedMotion),
@@ -692,14 +684,13 @@ private fun LazyItemScope.WorkspaceGroupHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .pressScaleFeedback(headerInteraction)
             .clip(RoundedCornerShape(cardCorner))
             .background(card)
     ) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(headerCardColor)
+            .background(card)
     ) {
         if (canSwipe && showSwipeActions) {
             Row(
@@ -753,7 +744,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(animatedOffsetPxState.value.roundToInt(), 0) }
-                .background(headerCardColor)
+                .background(card)
                 .then(
                     if (canSwipe) {
                         Modifier.pointerInput(groupName, revealWidthPx) {
@@ -783,7 +774,7 @@ private fun LazyItemScope.WorkspaceGroupHeader(
                 )
                 .combinedClickable(
                     interactionSource = headerInteraction,
-                    indication = null,
+                    indication = LocalIndication.current,
                     enabled = !searching,
                     onClick = {
                         if (swipedWorkspaceKey != null) {
@@ -868,19 +859,12 @@ private fun LazyItemScope.WorkspaceGroupHeader(
             }
             if (hasMore) {
                 val moreInteraction = remember { MutableInteractionSource() }
-                val morePressed by moreInteraction.collectIsPressedAsState()
-                val moreBg by animateColorAsState(
-                    targetValue = if (morePressed) colors.onSurface.copy(alpha = 0.045f).compositeOver(card) else Color.Transparent,
-                    animationSpec = AppMotion.Springs.gentle(reducedMotion),
-                    label = "ws_more_press_tint",
-                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(moreBg)
                         .clickable(
                             interactionSource = moreInteraction,
-                            indication = null,
+                            indication = LocalIndication.current,
                             onClick = { onOpenWorkspaceHistory(groupName, name) }
                         )
                         .heightIn(min = 40.dp)
