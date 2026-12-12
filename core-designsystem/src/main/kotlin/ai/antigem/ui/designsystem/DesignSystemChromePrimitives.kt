@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -193,6 +195,82 @@ fun DsTopBarCapsuleSurface(
         shadowElevation = AgclioDesign.elevation.flat,
         content = content,
     )
+}
+
+/** One clickable icon slot inside [DsTopBarActionCapsule]. */
+@Immutable
+data class DsTopBarCapsuleAction(
+    val icon: ImageVector,
+    val contentDescription: String?,
+    val onClick: () -> Unit,
+    val enabled: Boolean = true,
+    val tint: Color? = null,
+)
+
+/**
+ * Shared 40dp glass pill grouping 2–3 peer top-bar icon actions (e.g. `+` and `⚙`) inside a
+ * single capsule surface instead of splitting them into separate pills. Inherits liquid-glass
+ * refraction, frosted blur, finger-following glow, and Q-弹 bounce from [DsTopBarCapsuleSurface],
+ * while each slot keeps its own hit target, semantics, and finger-anchored press feedback.
+ */
+@Composable
+fun DsTopBarActionCapsule(
+    actions: List<DsTopBarCapsuleAction>,
+    modifier: Modifier = Modifier,
+    height: Dp = 40.dp,
+    containerColor: Color = dsMaterialCardColor(dsGroupedCardColor()),
+    backdropBase: Color? = dsGroupedCardColor(),
+    border: BorderStroke = BorderStroke(
+        AgclioDesign.borders.hairline,
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+    ),
+    shadowElevation: Dp = AgclioDesign.elevation.flat,
+) {
+    if (actions.isEmpty()) return
+    val slotSize = (height - 4.dp).coerceAtLeast(32.dp)
+    val defaultTint = MaterialTheme.colorScheme.onSurface
+    DsTopBarCapsuleSurface(
+        color = containerColor,
+        border = border,
+        modifier = modifier,
+        shadowElevation = shadowElevation,
+        backdropBase = backdropBase,
+    ) {
+        Row(
+            modifier = Modifier
+                .height(height)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            actions.forEach { action ->
+                val baseTint = action.tint ?: defaultTint
+                val resolvedTint = if (action.enabled) {
+                    baseTint
+                } else {
+                    baseTint.copy(alpha = minOf(baseTint.alpha, AgclioDesign.alpha.disabled))
+                }
+                Box(
+                    modifier = Modifier
+                        .size(slotSize)
+                        .clip(CircleShape)
+                        .clickable(
+                            enabled = action.enabled,
+                            role = Role.Button,
+                            onClick = action.onClick,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = action.icon,
+                        contentDescription = action.contentDescription,
+                        tint = resolvedTint,
+                        modifier = Modifier.size(AgclioDesign.iconSizes.md),
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
