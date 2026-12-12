@@ -74,6 +74,33 @@ fun AppUpdateDialog(
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
     val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
 
+    val updateLabel = when (downloadState) {
+        is DownloadState.Downloading -> stringResource(R.string.app_update_dialog_downloading)
+        is DownloadState.Completed -> stringResource(R.string.app_update_dialog_install)
+        is DownloadState.Error -> stringResource(R.string.chat_screen_retry)
+        else -> stringResource(R.string.claude_settings_screen_update)
+    }
+    val downloading = downloadState is DownloadState.Downloading
+    val runUpdate: () -> Unit = {
+        if (downloadState is DownloadState.Completed) {
+            val file = (downloadState as DownloadState.Completed).file
+            installRequest = updateManager.requestApkInstall(file)
+        } else if (downloadState !is DownloadState.Downloading) {
+            coroutineScope.launch {
+                downloadState = DownloadState.Downloading(0f, 0L, 0L)
+                val result = updateManager.downloadApk(updateInfo.downloadUrl) { progress, down, total ->
+                    downloadState = DownloadState.Downloading(progress, down, total)
+                }
+                result.onSuccess { apkFile ->
+                    downloadState = DownloadState.Completed(apkFile)
+                    installRequest = updateManager.requestApkInstall(apkFile)
+                }.onFailure { err ->
+                    downloadState = DownloadState.Error(err.localizedMessage?.takeIf(String::isNotBlank) ?: unknownDownloadError)
+                }
+            }
+        }
+    }
+
     DsBottomSheet(
         onDismiss = {
             if (!updateInfo.isCritical && downloadState !is DownloadState.Downloading) {
@@ -313,33 +340,6 @@ fun AppUpdateDialog(
                         Spacer(Modifier.height(AgclioDesign.spacing.md))
                     }
                     else -> {}
-                }
-
-                val updateLabel = when (downloadState) {
-                    is DownloadState.Downloading -> stringResource(R.string.app_update_dialog_downloading)
-                    is DownloadState.Completed -> stringResource(R.string.app_update_dialog_install)
-                    is DownloadState.Error -> stringResource(R.string.chat_screen_retry)
-                    else -> stringResource(R.string.claude_settings_screen_update)
-                }
-                val downloading = downloadState is DownloadState.Downloading
-                val runUpdate: () -> Unit = {
-                    if (downloadState is DownloadState.Completed) {
-                        val file = (downloadState as DownloadState.Completed).file
-                        installRequest = updateManager.requestApkInstall(file)
-                    } else if (downloadState !is DownloadState.Downloading) {
-                        coroutineScope.launch {
-                            downloadState = DownloadState.Downloading(0f, 0L, 0L)
-                            val result = updateManager.downloadApk(updateInfo.downloadUrl) { progress, down, total ->
-                                downloadState = DownloadState.Downloading(progress, down, total)
-                            }
-                            result.onSuccess { apkFile ->
-                                downloadState = DownloadState.Completed(apkFile)
-                                installRequest = updateManager.requestApkInstall(apkFile)
-                            }.onFailure { err ->
-                                downloadState = DownloadState.Error(err.localizedMessage?.takeIf(String::isNotBlank) ?: unknownDownloadError)
-                            }
-                        }
-                    }
                 }
 
                 DsButton(

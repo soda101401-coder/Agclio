@@ -62,7 +62,7 @@ fun DsBottomSheet(
         else BottomSheetDefaults.windowInsets
     }
     ModalBottomSheet(
-        onDismissRequest = if (dismissible) onDismiss else {},
+        onDismissRequest = if (dismissible) onDismiss else ({}),
         modifier = modifier,
         sheetState = resolvedSheetState,
         sheetMaxWidth = sheetMaxWidth,

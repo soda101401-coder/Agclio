@@ -131,7 +131,7 @@ fun DsPredictiveBackOverlay(
                             // Spring directly in visual-progress space: zero curve-slope slam.
                             visualProgress.animateTo(
                                 targetValue = 0f,
-                                animationSpec = AppMotion.Springs.predictiveBackCancel(reducedMotion)
+                                animationSpec = AppMotion.Springs.predictiveBackCancel()
                             )
                             if (gestureToken[0] == token) {
                                 commitProgress.snapTo(0f)

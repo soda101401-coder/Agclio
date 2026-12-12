@@ -79,7 +79,7 @@ object ThemeManager {
     var capsuleSelectorStyle by mutableStateOf(CapsuleSelectorStyle.MONOCHROME)
         private set
 
-    fun setOptimisticThemeMode(mode: String?) {
+    fun updateOptimisticThemeMode(mode: String?) {
         optimisticThemeMode = mode
     }
 

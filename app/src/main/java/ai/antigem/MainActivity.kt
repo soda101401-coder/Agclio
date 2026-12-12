@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
             val optimisticThemeMode = ThemeManager.optimisticThemeMode
             LaunchedEffect(persistedThemeMode) {
                 if (ThemeManager.optimisticThemeMode == persistedThemeMode) {
-                    ThemeManager.setOptimisticThemeMode(null)
+                    ThemeManager.updateOptimisticThemeMode(null)
                 }
             }
             val themeMode = optimisticThemeMode ?: persistedThemeMode

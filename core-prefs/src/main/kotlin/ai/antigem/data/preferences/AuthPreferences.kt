@@ -475,7 +475,7 @@ class AuthPreferences(context: Context) {
 
     fun observeEnvironmentType(): Flow<String> = observeSyncPreference("environment_type", ::getEnvironmentTypeSync)
 
-    fun observeRemoteMode(): Flow<Boolean> = observeSyncPreference("remote_mode") { currentRemoteMode }
+    fun observeRemoteMode(): Flow<Boolean> = observeSyncPreference("remote_mode", { currentRemoteMode })
 
     /** Observe the effective headers for the selected remote connection. */
     fun observeRemoteRequestHeaders(): Flow<Pair<String, Pair<String, String>?>> =

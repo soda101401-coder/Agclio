@@ -22,7 +22,7 @@ dependencies {
     implementation(project(":protocol-agy-proto"))
     api(project(":core-protocol"))
     implementation(project(":core-ui-resources"))
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.core)
     implementation(libs.androidx.core.ktx)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)

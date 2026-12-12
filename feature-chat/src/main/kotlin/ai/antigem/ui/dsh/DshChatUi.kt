@@ -19,6 +19,7 @@ import ai.antigem.ui.agents.AgentSheetHeader
 import ai.antigem.ui.components.AgentRequestFrame
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box

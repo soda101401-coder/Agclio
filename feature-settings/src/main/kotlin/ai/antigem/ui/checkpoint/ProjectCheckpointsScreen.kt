@@ -531,6 +531,7 @@ private fun HistoryRow(cp: CheckpointSummary, onClick: () -> Unit) {
  * Asked once per project when checkpoints are on for chosen projects: keep checkpoints for [state]'s project?
  * Dismissing without an answer asks again later.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrackProjectDialog(state: CheckpointProjectState, onAnswer: (String?) -> Unit) {
     val name = state.path.trimEnd('/').substringAfterLast('/').ifBlank { state.path }
