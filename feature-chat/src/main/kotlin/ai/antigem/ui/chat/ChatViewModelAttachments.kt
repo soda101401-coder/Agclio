@@ -389,4 +389,3 @@ internal fun ChatViewModel.discardAttachment(target: ChatAttachment) {
         }
     }
 }
-

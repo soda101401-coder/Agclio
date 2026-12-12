@@ -589,4 +589,3 @@ fun tokenLabel(n: Long): String = when {
     n >= 1000 -> "${(n + 500) / 1000}K"
     else -> n.toString()
 }
-

@@ -330,7 +330,7 @@ internal fun AgyChatBackend.markLastAssistantMessageDisconnected() {
 }
 
 internal suspend fun AgyChatBackend.executeStream(
-    conv: Conversation, 
+    conv: Conversation,
     currentHistory: List<ChatMessage>,
     isRetryAfterRefresh: Boolean = false,
     existingAssistantMsgId: String? = null,

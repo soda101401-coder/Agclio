@@ -719,4 +719,3 @@ fun MarkdownTableView(
         }
     }
 }
-

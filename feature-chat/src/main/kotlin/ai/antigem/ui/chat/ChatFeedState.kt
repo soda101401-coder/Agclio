@@ -297,4 +297,3 @@ internal fun rememberChatTailWorkingRow(
         (!activeRunState.phase.isTerminal || activeRunState.phase == ai.antigem.domain.model.AgentRunPhase.COMPLETED)
     return (showActive || showFinishing) && !waitingForUser
 }
-

@@ -615,4 +615,3 @@ internal fun ChatViewModel.runningChatsInProjectImpl(path: String): Int {
         it.id != open && (it.isRunning || it.notFullyIdle) && ai.antigem.data.checkpoint.ProjectCheckpoints.pathOf(it.workspaceUri) == path
     }
 }
-

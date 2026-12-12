@@ -382,4 +382,3 @@ internal fun ChatNativeOverlaysHost(
         }
     }
 }
-

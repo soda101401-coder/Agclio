@@ -692,4 +692,3 @@ internal fun ChatViewModel.openFileInIdeDirectlyImpl(context: Context, uri: Uri)
         }
     }
 }
-

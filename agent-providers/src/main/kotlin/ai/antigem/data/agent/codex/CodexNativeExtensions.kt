@@ -675,4 +675,3 @@ internal suspend fun CodexChatBackend.addRemoteMcpImpl(name: String, url: String
         if (headers.isNotEmpty()) put("http_headers", JsonObject(headers.mapValues { JsonPrimitive(it.value) }))
         enabled?.let { put("enabled", it) }
     }, expectedTarget, threadId, editing)
-

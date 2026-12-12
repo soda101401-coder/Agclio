@@ -715,4 +715,3 @@ internal fun ChatScreenGlobalEffects(
         IdeDaemonManager.serverReconnectedEvent.collect { IdeDaemonManager.loadProjects(conversations) }
     }
 }
-

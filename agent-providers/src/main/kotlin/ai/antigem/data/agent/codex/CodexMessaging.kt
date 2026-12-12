@@ -950,4 +950,3 @@ internal suspend fun CodexChatBackend.createChatNowImpl(projectPath: String?, mo
     val conv = store.currentConversation.value ?: error("无法创建聊天")
     return kotlinx.coroutines.withContext(worker) { createThread(conv) } ?: error("无法创建 Codex 聊天")
 }
-

@@ -454,4 +454,3 @@ internal fun CodexChatBackend.implementPlanImpl() {
     _lastPlan.value = null
     sendMessage("Implement the plan.")
 }
-

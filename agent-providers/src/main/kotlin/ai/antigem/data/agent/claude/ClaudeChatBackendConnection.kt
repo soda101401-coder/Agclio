@@ -746,4 +746,3 @@ internal fun ClaudeChatBackend.publishContextState() {
         updatedAtMs = now
     )
 }
-

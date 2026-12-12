@@ -725,4 +725,3 @@ internal suspend fun CodexChatBackend.nativeMemorySummaryImpl() : Result<NativeM
         ?.takeIf { it.isString }?.content ?: error("Invalid memory summary")
     NativeMemorySummary(id, summary, binding.generation, accountBefore, storageScope)
 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-
