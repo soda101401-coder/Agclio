@@ -22,7 +22,7 @@ When you are on the Chat screen, you will see:
    - **Antigravity Disconnected**: Displays at the top if the connection to the AGY Hub is lost, alongside an automatic reconnection indicator (*"Connecting to Antigravity..."*).
    - **Account Verification Required**: Displays if your account session needs re-authentication.
 3. **Conversation Stream**: The feed displaying your messages and the AI's replies.
-   - **Floating Scroll Button**: A floating pill appears when scrolling through long chats, labeled **Jump to Bottom** (down arrow) or **Jump to Top** (up arrow) to navigate instantly.
+   - **Jump to Bottom**: Tap the floating down arrow to return to the latest message.
 4. **Chat Input Bar**: The bottom area where you type messages, attach files, record voice notes, or speak with live dictation.
 
 ---
