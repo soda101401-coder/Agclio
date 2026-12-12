@@ -64,8 +64,18 @@ fun FloatingVideoPlayerOverlay(
     val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
     val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
 
-    var offsetX by remember { mutableStateOf(screenWidthPx - with(density) { 68.dp.toPx() }) }
-    var offsetY by remember { mutableStateOf(screenHeightPx * 0.25f) }
+    val minX = 16f
+    val minY = 40f
+    val maxX = (screenWidthPx - with(density) { if (isExpanded) 290.dp.toPx() else 56.dp.toPx() }).coerceAtLeast(minX)
+    val maxY = (screenHeightPx - with(density) { 120.dp.toPx() }).coerceAtLeast(minY)
+
+    var offsetX by remember { mutableStateOf((screenWidthPx - with(density) { 68.dp.toPx() }).coerceIn(minX, maxX)) }
+    var offsetY by remember { mutableStateOf((screenHeightPx * 0.25f).coerceIn(minY, maxY)) }
+
+    LaunchedEffect(maxX, maxY) {
+        offsetX = offsetX.coerceIn(minX, maxX)
+        offsetY = offsetY.coerceIn(minY, maxY)
+    }
 
     val isDark = isAppInDarkTheme()
     val bgColor = ai.antigem.theme.AppColors.card
@@ -81,15 +91,15 @@ fun FloatingVideoPlayerOverlay(
             modifier = Modifier
                 .offset {
                     IntOffset(
-                        x = offsetX.roundToInt().coerceIn(16, (screenWidthPx - with(density) { if (isExpanded) 290.dp.toPx() else 56.dp.toPx() }).toInt().coerceAtLeast(16)),
-                        y = offsetY.roundToInt().coerceIn(40, (screenHeightPx - with(density) { 120.dp.toPx() }).toInt().coerceAtLeast(40))
+                        x = offsetX.roundToInt(),
+                        y = offsetY.roundToInt()
                     )
                 }
-                .pointerInput(isExpanded) {
+                .pointerInput(isExpanded, maxX, maxY) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
-                        offsetX += dragAmount.x
-                        offsetY += dragAmount.y
+                        offsetX = (offsetX + dragAmount.x).coerceIn(minX, maxX)
+                        offsetY = (offsetY + dragAmount.y).coerceIn(minY, maxY)
                     }
                 }
         ) {

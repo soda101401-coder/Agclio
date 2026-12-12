@@ -356,8 +356,10 @@ fun parseMarkdownBlocks(
                 if (i < lines.size) {
                     val lastLineContent = lines[i].substringBefore("$$").trim()
                     if (lastLineContent.isNotBlank()) mathLines.add(lastLineContent)
+                    addSpecial(MarkdownBlock.Math(latex = mathLines.joinToString("\n").trim(), isDisplay = true))
+                } else {
+                    addSpecial(MarkdownBlock.Code(language = "latex", code = mathLines.joinToString("\n")))
                 }
-                addSpecial(MarkdownBlock.Math(latex = mathLines.joinToString("\n").trim(), isDisplay = true))
                 i++
                 continue
             }
@@ -382,8 +384,10 @@ fun parseMarkdownBlocks(
                 if (i < lines.size) {
                     val lastLineContent = lines[i].substringBefore("\\]").trim()
                     if (lastLineContent.isNotBlank()) mathLines.add(lastLineContent)
+                    addSpecial(MarkdownBlock.Math(latex = mathLines.joinToString("\n").trim(), isDisplay = true))
+                } else {
+                    addSpecial(MarkdownBlock.Code(language = "latex", code = mathLines.joinToString("\n")))
                 }
-                addSpecial(MarkdownBlock.Math(latex = mathLines.joinToString("\n").trim(), isDisplay = true))
                 i++
                 continue
             }
@@ -405,14 +409,14 @@ fun parseMarkdownBlocks(
                 codeLines.add(lines[i])
                 i++
             }
-            if (lang.equals("math", ignoreCase = true) || lang.equals("latex", ignoreCase = true) || lang.equals("katex", ignoreCase = true)) {
+            if ((lang.equals("math", ignoreCase = true) || lang.equals("latex", ignoreCase = true) || lang.equals("katex", ignoreCase = true)) && i < lines.size) {
                 addSpecial(MarkdownBlock.Math(latex = codeLines.joinToString("\n"), isDisplay = true))
             } else if (MemoryBlocks.isMemoryLang(lang)) {
                 // Agent memory: the bridge saves it, the chat shows a chip
                 addSpecial(MarkdownBlock.MemoryChip(body = codeLines.joinToString("\n"), complete = i < lines.size))
             } else if (lang.equals("a2ui", ignoreCase = true)) {
                 addSpecial(MarkdownBlock.A2Ui(json = codeLines.joinToString("\n").trim(), complete = i < lines.size))
-            } else if (lang.equals("mermaid", ignoreCase = true)) {
+            } else if (lang.equals("mermaid", ignoreCase = true) && i < lines.size) {
                 addSpecial(MarkdownBlock.Mermaid(code = codeLines.joinToString("\n").trim()))
             } else if (StemKind.fromLang(lang) != null && i < lines.size) {
                 // only once the closing ``` arrived: a block still streaming in stays code (no TeX run per token)

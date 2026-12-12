@@ -304,7 +304,8 @@ fun YouTubeVideoView(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black)
-                    .safeDrawingPadding(),
+                    .safeDrawingPadding()
+                    .displayCutoutPadding(),
                 contentAlignment = Alignment.Center
             ) {
                 AndroidView(

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,7 +49,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -403,6 +403,7 @@ internal fun InteractiveUiFullscreenDialog(
                         .fillMaxWidth()
                         .background(scheme.surface)
                         .statusBarsPadding()
+                        .displayCutoutPadding()
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -508,65 +509,63 @@ internal fun InteractiveWebCanvas(
     }
 
     Box(modifier = if (fill) modifier.fillMaxSize() else modifier.fillMaxWidth()) {
-        key(isDark) {
-            KeptWebView(
-                part = "interactive_ui",
-                keep = kept,
-                factory = { ctx ->
-                    InteractiveWebPageView(ctx) { msg ->
-                        AppToastHelper.showToast(msg)
-                    }.apply {
-                        setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        isVerticalScrollBarEnabled = fill
-                        isHorizontalScrollBarEnabled = false
-                        settings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
-                            loadWithOverviewMode = fill
-                            useWideViewPort = true
-                            builtInZoomControls = fill
-                            displayZoomControls = false
-                            cacheMode = WebSettings.LOAD_NO_CACHE
-                            this.allowFileAccess = allowFileAccess
-                            allowContentAccess = false
+        KeptWebView(
+            part = "interactive_ui",
+            keep = kept,
+            factory = { ctx ->
+                InteractiveWebPageView(ctx) { msg ->
+                    AppToastHelper.showToast(msg)
+                }.apply {
+                    setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    isVerticalScrollBarEnabled = fill
+                    isHorizontalScrollBarEnabled = false
+                    settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        loadWithOverviewMode = fill
+                        useWideViewPort = true
+                        builtInZoomControls = fill
+                        displayZoomControls = false
+                        cacheMode = WebSettings.LOAD_NO_CACHE
+                        this.allowFileAccess = allowFileAccess
+                        allowContentAccess = false
+                    }
+                    webChromeClient = WebChromeClient()
+                    webViewClient = object : WebViewClient() {
+                        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                            ChatWebViewCache.onRendererGone(view)
+                            return true
                         }
-                        webChromeClient = WebChromeClient()
-                        webViewClient = object : WebViewClient() {
-                            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                                ChatWebViewCache.onRendererGone(view)
-                                return true
-                            }
-                        }
-                        addJavascriptInterface(this.bridge, "antiGemini")
                     }
-                },
-                update = { view ->
-                    (view as? InteractiveWebPageView)?.bridge?.let {
-                        it.onHeight = onHeight
-                        it.onError = onError
-                    }
-                    view.settings.allowFileAccess = allowFileAccess
-                    view.settings.loadWithOverviewMode = fill
-                    val pageKey = "$reloadKey:$isDark:$fill:$baseUrl:${html.hashCode()}:${html.length}"
-                    if (view.tag != pageKey) {
-                        view.tag = pageKey
-                        view.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
-                    } else if (!fill) {
-                        view.evaluateJavascript("try{window.__agclioReportHeight&&window.__agclioReportHeight();}catch(e){}", null)
-                    }
-                },
-                modifier = if (fill) {
-                    Modifier.fillMaxSize()
-                } else {
-                    Modifier
-                        .fillMaxWidth()
-                        .height(displayHeightDp.dp)
-                        // 未测量前先隐藏：WebView 仍参与布局以便测量，但用户看不到那次高度跳变
-                        .graphicsLayer { alpha = if (measured) 1f else 0f }
+                    addJavascriptInterface(this.bridge, "antiGemini")
                 }
-            )
-        }
+            },
+            update = { view ->
+                (view as? InteractiveWebPageView)?.bridge?.let {
+                    it.onHeight = onHeight
+                    it.onError = onError
+                }
+                view.settings.allowFileAccess = allowFileAccess
+                view.settings.loadWithOverviewMode = fill
+                val pageKey = "$reloadKey:$isDark:$fill:$baseUrl:${html.hashCode()}:${html.length}"
+                if (view.tag != pageKey) {
+                    view.tag = pageKey
+                    view.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
+                } else if (!fill) {
+                    view.evaluateJavascript("try{window.__agclioReportHeight&&window.__agclioReportHeight();}catch(e){}", null)
+                }
+            },
+            modifier = if (fill) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .height(displayHeightDp.dp)
+                    // 未测量前先隐藏：WebView 仍参与布局以便测量，但用户看不到那次高度跳变
+                    .graphicsLayer { alpha = if (measured) 1f else 0f }
+            }
+        )
 
         if (isOverflowing && measured && !expandedInline) {
             val pillShape = RoundedCornerShape(AgclioDesign.radii.pill)

@@ -88,6 +88,7 @@ sealed class MarkdownBlock {
     @androidx.compose.runtime.Immutable
     data class Image(val alt: String, val url: String) : MarkdownBlock()
 
+    @androidx.compose.runtime.Immutable
     data class Video(val alt: String, val url: String) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
     data class YouTubeVideo(
@@ -469,15 +470,17 @@ fun MarkdownContent(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        blocks.forEach { block ->
-            MarkdownBlockView(
-                block = block,
-                onApproveTool = onApproveTool,
-                onRejectTool = onRejectTool,
-                onTerminateTool = onTerminateTool,
-                onSubmitChoices = onSubmitChoices,
-                onSkipChoices = onSkipChoices
-            )
+        blocks.forEachIndexed { index, block ->
+            key(index, block::class, (block as? MarkdownBlock.AgentTool)?.toolCall?.id) {
+                MarkdownBlockView(
+                    block = block,
+                    onApproveTool = onApproveTool,
+                    onRejectTool = onRejectTool,
+                    onTerminateTool = onTerminateTool,
+                    onSubmitChoices = onSubmitChoices,
+                    onSkipChoices = onSkipChoices
+                )
+            }
         }
     }
 }

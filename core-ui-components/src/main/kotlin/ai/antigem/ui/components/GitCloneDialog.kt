@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -40,7 +41,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -68,6 +72,8 @@ fun GitCloneDialog(
     initialUrl: String = ""
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val projectNameFocusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var repoUrl by remember { mutableStateOf(initialUrl) }
     // Signed in to GitHub (Settings → GitHub): private repositories clone too, and can be picked from a list
@@ -246,6 +252,9 @@ fun GitCloneDialog(
                             else stringResource(R.string.git_clone_dialog_paste_a_public_https_repository_url)
                         } else null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(
+                            onNext = { projectNameFocusRequester.requestFocus() }
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (githubSignedIn) {
@@ -277,7 +286,15 @@ fun GitCloneDialog(
                         supportingText = if (!nameValid) stringResource(R.string.git_clone_dialog_use_letters_numbers_or)
                             else "~/${projectName.trim().ifBlank { repoNameOf(trimmedUrl).ifBlank { "<repo>" } }}",
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        modifier = Modifier.fillMaxWidth()
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                focusManager.clearFocus()
+                                if (urlValid && nameValid) startClone()
+                            }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(projectNameFocusRequester)
                     )
                     Spacer(modifier = Modifier.height(AgclioDesign.spacing.md))
                     DsButton(

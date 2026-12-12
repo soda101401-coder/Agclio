@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
@@ -42,8 +43,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.ui.designsystem.DsModalDialog
-import androidx.compose.ui.window.DialogProperties
+import ai.antigem.ui.designsystem.DsFullScreenDialog
+import androidx.compose.ui.text.style.TextOverflow
 import ai.antigem.data.render.RenderBundle
 import ai.antigem.data.render.RenderComponent
 import ai.antigem.theme.QuotaGreen
@@ -257,9 +258,41 @@ private fun StemWebView(
                 webViewClient = RenderBundle.webViewClient(allowNetwork = false)
                 addJavascriptInterface(this.bridge, "AG")
                 if (interactive && !fill) {
-                    // dragging a point / body moves it instead of scrolling the chat
+                    // Arbitrate horizontal/multi-touch canvas drags vs vertical chat scroll
+                    val touchSlop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop
+                    var downX = 0f
+                    var downY = 0f
+                    var decided = false
                     setOnTouchListener { v, ev ->
-                        if (ev.actionMasked == MotionEvent.ACTION_DOWN) v.parent?.requestDisallowInterceptTouchEvent(true)
+                        when (ev.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                downX = ev.x
+                                downY = ev.y
+                                decided = false
+                                v.parent?.requestDisallowInterceptTouchEvent(true)
+                            }
+                            MotionEvent.ACTION_POINTER_DOWN -> {
+                                decided = true
+                                v.parent?.requestDisallowInterceptTouchEvent(true)
+                            }
+                            MotionEvent.ACTION_MOVE -> {
+                                if (ev.pointerCount >= 2) {
+                                    decided = true
+                                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                                } else if (!decided) {
+                                    val dx = kotlin.math.abs(ev.x - downX)
+                                    val dy = kotlin.math.abs(ev.y - downY)
+                                    if (dx > touchSlop || dy > touchSlop) {
+                                        decided = true
+                                        v.parent?.requestDisallowInterceptTouchEvent(dx >= dy * 0.75f)
+                                    }
+                                }
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                decided = false
+                                v.parent?.requestDisallowInterceptTouchEvent(false)
+                            }
+                        }
                         false
                     }
                 }
@@ -612,7 +645,10 @@ new MutationObserver(function(){if(document.querySelector('#out img')){try{AG.er
 private fun StemFullscreenDialog(kind: StemKind, code: String, html: String?, onCopy: () -> Unit, onDismiss: () -> Unit) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var restartKey by remember { mutableIntStateOf(0) }
-    DsModalDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    DsFullScreenDialog(
+        onDismissRequest = onDismiss,
+        systemBarSurfaceColor = MaterialTheme.colorScheme.background
+    ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 Row(
@@ -621,7 +657,14 @@ private fun StemFullscreenDialog(kind: StemKind, code: String, html: String?, on
                 ) {
                     DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss, modifier = Modifier.size(36.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(kind.component.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(
+                        kind.component.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                     StemTabs(selectedTab) { selectedTab = it }
                     Spacer(Modifier.width(4.dp))
                     if (selectedTab == 0) StemIconButton(DsRoundedIcons.Refresh, "重新加载") { restartKey++ }
@@ -637,7 +680,25 @@ private fun StemFullscreenDialog(kind: StemKind, code: String, html: String?, on
                         }
                     }
                 } else {
-                    Box(Modifier.fillMaxSize().padding(12.dp)) { CodeBlock(code = code, language = kind.lang, modifier = Modifier.fillMaxSize()) }
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(AppColors.codeBg)
+                            .verticalScroll(rememberScrollState())
+                            .horizontalScroll(rememberScrollState())
+                            .padding(14.dp)
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = code,
+                                color = AppColors.codeText,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.5.sp,
+                                lineHeight = 20.sp,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
             }
         }

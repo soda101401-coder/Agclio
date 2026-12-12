@@ -3,6 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -21,13 +22,16 @@ import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.text.style.TextOverflow
+import org.json.JSONObject
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,7 +51,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.PaddingValues
 
-private val mathDrawableCache = android.util.LruCache<Int, JLatexMathDrawable>(150)
+private data class MathCacheKey(
+    val latex: String,
+    val textColor: Int,
+    val textSizePx: Int
+)
+
+private val mathDrawableCache = android.util.LruCache<MathCacheKey, JLatexMathDrawable>(150)
 
 /**
  * 100% Native Android Canvas JLaTeXMath Renderer:
@@ -78,8 +88,8 @@ fun NativeMathView(
         if (chemOn) ai.antigem.data.render.ChemNotation.expand(cleanLatex) else cleanLatex
     }
 
-    val cacheKey = texLatex.hashCode() * 31 + textColor * 7 + textSizePx.toInt()
-    val jLatexDrawable = remember(texLatex, textColor, textSizePx, isDark) {
+    val cacheKey = MathCacheKey(texLatex, textColor, textSizePx.toInt())
+    val jLatexDrawable = remember(cacheKey) {
         mathDrawableCache.get(cacheKey) ?: run {
             val built = try {
                 // Preserve authored formula colors; otherwise render with the neutral text color.
@@ -89,16 +99,7 @@ fun NativeMathView(
                     .background(android.graphics.Color.TRANSPARENT)
                     .build()
             } catch (_: Exception) {
-                try {
-                    // Fallback: Standard monochrome native LaTeX
-                    JLatexMathDrawable.builder(texLatex)
-                        .textSize(textSizePx)
-                        .color(textColor)
-                        .background(android.graphics.Color.TRANSPARENT)
-                        .build()
-                } catch (_: Exception) {
-                    null
-                }
+                null
             }
             if (built != null) {
                 mathDrawableCache.put(cacheKey, built)
@@ -172,11 +173,17 @@ fun MermaidDiagramView(
         }
     }
 
-    val safeCode = remember(code) {
+    val escapedHtmlCode = remember(code) {
         code.trim()
-            .replace("\\", "\\\\")
-            .replace("`", "\\`")
-            .replace("$", "\\$")
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+    }
+    val jsFallbackCode = remember(code) {
+        JSONObject.quote(code.trim())
+            .replace("</", "<\\/")
+            .replace("\u2028", "\\u2028")
+            .replace("\u2029", "\\u2029")
     }
 
     val mermaidTheme = if (isDark) "dark" else "default"
@@ -186,7 +193,7 @@ fun MermaidDiagramView(
     val mermaidSrc = if (ai.antigem.data.render.RenderComponent.MERMAID in renderActive)
         "${ai.antigem.data.render.RenderBundle.BASE_URL}mermaid/mermaid.min.js"
     else ai.antigem.data.render.RenderBundle.MERMAID_CDN
-    val htmlContent = remember(safeCode, mermaidTheme, mermaidSrc) {
+    val htmlContent = remember(escapedHtmlCode, jsFallbackCode, mermaidTheme, mermaidSrc) {
         """
         <!DOCTYPE html>
         <html>
@@ -220,7 +227,7 @@ fun MermaidDiagramView(
         </head>
         <body>
             <div class="mermaid">
-                $safeCode
+                $escapedHtmlCode
             </div>
             <script>
                 try {
@@ -230,7 +237,7 @@ fun MermaidDiagramView(
                         securityLevel: 'loose'
                     });
                 } catch (e) {
-                    document.body.innerText = '$safeCode';
+                    document.body.innerText = $jsFallbackCode;
                 }
             </script>
         </body>
@@ -384,12 +391,9 @@ fun MermaidFullscreenDialog(
         }
     }
 
-    ai.antigem.ui.designsystem.DsModalDialog(
+    DsFullScreenDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+        systemBarSurfaceColor = MaterialTheme.colorScheme.background
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -423,10 +427,13 @@ fun MermaidFullscreenDialog(
                         text = stringResource(R.string.markdown_content_mermaid_diagram_2),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
 
-                    Spacer(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     MermaidViewSelector(
                         selected = selectedTab,
@@ -515,11 +522,16 @@ fun MermaidFullscreenDialog(
                                     settings.displayZoomControls = false
                                     webViewClient = ai.antigem.data.render.RenderBundle.webViewClient(allowNetwork = true)
                                     webViewRef = this
+                                    tag = htmlContent
                                     loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
                                 }
                             },
                             update = { webView ->
                                 webViewRef = webView
+                                if (webView.tag != htmlContent) {
+                                    webView.tag = htmlContent
+                                    webView.loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
+                                }
                             },
                             modifier = Modifier.fillMaxSize()
                         )
@@ -528,13 +540,21 @@ fun MermaidFullscreenDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(12.dp)
+                            .background(ai.antigem.theme.AppColors.codeBg)
+                            .verticalScroll(rememberScrollState())
+                            .horizontalScroll(rememberScrollState())
+                            .padding(14.dp)
                     ) {
-                        CodeBlock(
-                            code = code,
-                            language = "mermaid",
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        SelectionContainer {
+                            Text(
+                                text = code,
+                                color = ai.antigem.theme.AppColors.codeText,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.5.sp,
+                                lineHeight = 20.sp,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }

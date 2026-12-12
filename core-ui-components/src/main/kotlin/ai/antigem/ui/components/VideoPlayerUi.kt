@@ -129,6 +129,9 @@ fun FullscreenVideoHost() {
     }
 }
 
+private fun VideoPlayerController.thumbnailCacheKey(): String =
+    previewStream.connectionScope.orEmpty() + "\n" + source
+
 private fun Context.findActivity(): Activity? {
     var c: Context? = this
     while (c is ContextWrapper) {
@@ -174,16 +177,21 @@ private fun FullscreenVideoDialog(c: VideoPlayerController, title: String, onClo
                     hide(WindowInsetsCompat.Type.systemBars())
                 }
             }
-            onDispose {}
+            onDispose {
+                window?.let { w ->
+                    WindowCompat.getInsetsController(w, w.decorView).show(WindowInsetsCompat.Type.systemBars())
+                }
+            }
         }
+        val previewKey = c.thumbnailCacheKey()
         BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-            val ratio = c.aspect ?: VideoThumbnailCache.peek(c.source)?.aspect ?: (16f / 9f)
+            val ratio = (c.aspect ?: VideoThumbnailCache.peek(previewKey)?.aspect ?: (16f / 9f)).coerceIn(0.4f, 3f)
             // fit the whole picture on screen
             val boxRatio = maxWidth.value / maxHeight.value.coerceAtLeast(1f)
             val (w, h) = if (boxRatio > ratio) (maxHeight * ratio) to maxHeight else maxWidth to (maxWidth / ratio)
             Box(Modifier.size(w, h)) {
                 VideoSurface(c, VideoSlot.FULLSCREEN, Modifier.fillMaxSize())
-                if (!c.hasFrame) PreviewImage(VideoThumbnailCache.peek(c.source)?.bitmap, Modifier.fillMaxSize())
+                if (!c.hasFrame) PreviewImage(VideoThumbnailCache.peek(previewKey)?.bitmap, Modifier.fillMaxSize())
             }
             VideoOverlay(
                 c = c,
@@ -209,7 +217,7 @@ fun ChatVideoPlayer(source: String, caption: String, modifier: Modifier = Modifi
         c.retain()
         onDispose { c.releaseRef() }
     }
-    val previewKey = c.previewStream.connectionScope.orEmpty() + "\n" + source
+    val previewKey = c.thumbnailCacheKey()
     val preview by produceState(VideoThumbnailCache.peek(previewKey), previewKey) {
         value = VideoThumbnailCache.load(context.applicationContext, previewKey, c.previewStream)
     }
@@ -540,7 +548,7 @@ private fun VideoOverlay(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .then(if (fullscreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
+                        .then(if (fullscreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)) else Modifier)
                         .padding(horizontal = pad)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -577,7 +585,7 @@ private fun BoxScope.TopBar(title: String, onBack: () -> Unit, pad: Dp, menu: @C
         Modifier
             .align(Alignment.TopCenter)
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(horizontal = pad, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

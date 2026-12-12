@@ -145,6 +145,7 @@ fun CodeBlock(
     showInlineCopy: Boolean = true
 ) {
     val context = LocalContext.current
+    val isDark = isAppInDarkTheme()
     val chatStyle = LocalChatVisualStyle.current.tokens()
     val shape = RoundedCornerShape(AgclioDesign.radii.md)
     val borderAlpha = chatStyle?.codeBorder ?: 0.10f
@@ -153,8 +154,12 @@ fun CodeBlock(
     var reloadKey by remember { mutableStateOf(0) }
     var isFullscreen by remember { mutableStateOf(false) }
 
-    val codeKey = remember(code, language) {
-        "${code.hashCode()}_${language}"
+    val stablePrefix = remember(code) {
+        val endIdx = code.indexOf('\n').let { if (it in 0..120) it else minOf(code.length, 120) }
+        code.substring(0, endIdx)
+    }
+    val codeKey = remember(stablePrefix, language) {
+        "${stablePrefix.hashCode()}_${language}"
     }
     var isExpanded by remember(codeKey) {
         mutableStateOf(CodeBlockExpansionCache.isExpanded(codeKey, default = false))
@@ -328,11 +333,11 @@ fun CodeBlock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 220.dp, max = 450.dp)
-                    .background(Color.White)
+                    .background(MaterialTheme.colorScheme.surface)
             ) {
                 key(reloadKey) {
-                    val previewHtml = remember(code) {
-                        prepareHtmlForPreview(code, isDark = false)
+                    val previewHtml = remember(code, isDark) {
+                        prepareHtmlForPreview(code, isDark = isDark)
                     }
                     AndroidView(
                         factory = { ctx ->
@@ -341,13 +346,21 @@ fun CodeBlock(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.MATCH_PARENT
                                 )
+                                setBackgroundColor(android.graphics.Color.TRANSPARENT)
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
                                 settings.loadWithOverviewMode = true
                                 settings.useWideViewPort = true
                                 settings.builtInZoomControls = true
                                 settings.displayZoomControls = false
+                                tag = previewHtml
                                 loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
+                            }
+                        },
+                        update = { webView ->
+                            if (webView.tag != previewHtml) {
+                                webView.tag = previewHtml
+                                webView.loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
                             }
                         },
                         modifier = Modifier.fillMaxSize()
@@ -527,11 +540,11 @@ fun CodeBlock(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color.White)
+                                .background(MaterialTheme.colorScheme.surface)
                         ) {
                             key(reloadKey) {
-                                val previewHtml = remember(code) {
-                                    prepareHtmlForPreview(code, isDark = false)
+                                val previewHtml = remember(code, isDark) {
+                                    prepareHtmlForPreview(code, isDark = isDark)
                                 }
                                 AndroidView(
                                     factory = { ctx ->
@@ -540,13 +553,21 @@ fun CodeBlock(
                                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                                 ViewGroup.LayoutParams.MATCH_PARENT
                                             )
+                                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
                                             settings.javaScriptEnabled = true
                                             settings.domStorageEnabled = true
                                             settings.loadWithOverviewMode = true
                                             settings.useWideViewPort = true
                                             settings.builtInZoomControls = true
                                             settings.displayZoomControls = false
+                                            tag = previewHtml
                                             loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
+                                        }
+                                    },
+                                    update = { webView ->
+                                        if (webView.tag != previewHtml) {
+                                            webView.tag = previewHtml
+                                            webView.loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
                                         }
                                     },
                                     modifier = Modifier.fillMaxSize()
@@ -566,6 +587,7 @@ fun CodeBlock(
                                 .fillMaxSize()
                                 .background(AppColors.codeBg)
                                 .verticalScroll(modalVerticalScroll)
+                                .height(IntrinsicSize.Min)
                         ) {
                             // Line numbers gutter
                             Text(
