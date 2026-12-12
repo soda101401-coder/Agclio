@@ -117,6 +117,28 @@ fun DsModalDialog(
     }
 }
 
+/** Edge-to-edge full-screen modal window: owns decorFitsSystemWindows=false and transparent system-bar contrast. */
+@Composable
+fun DsFullScreenDialog(
+    onDismissRequest: () -> Unit,
+    systemBarSurfaceColor: Color = MaterialTheme.colorScheme.background,
+    dismissOnBackPress: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    DsModalDialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            dismissOnBackPress = dismissOnBackPress,
+            dismissOnClickOutside = false
+        )
+    ) {
+        ai.antigem.theme.ApplyDialogSystemBars(systemBarSurfaceColor)
+        content()
+    }
+}
+
 /** Reader/editor modal: shared window motion and sheet geometry, with caller-owned size and border treatment. */
 @Composable
 fun DsModalDialog(

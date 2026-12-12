@@ -171,13 +171,17 @@ fun GeminiTheme(
 }
 
 
-/** Android owns the gesture handle; use the actual visible surface to choose its contrast. */
-private fun applyEdgeToEdgeBars(window: android.view.Window, view: android.view.View, surface: Color) {
+/** Disable forced OEM contrast scrims so the gesture pill floats cleanly over transparent bars. */
+fun applyAgclioWindowEdgeToEdge(window: android.view.Window) {
     window.statusBarColor = android.graphics.Color.TRANSPARENT
     window.navigationBarColor = android.graphics.Color.TRANSPARENT
-    // Retain system contrast protection for three-button navigation; gesture mode stays transparent.
-    window.isNavigationBarContrastEnforced = true
+    window.isNavigationBarContrastEnforced = false
     window.isStatusBarContrastEnforced = false
+}
+
+/** Android owns the gesture handle; use the actual visible surface to choose its contrast. */
+private fun applyEdgeToEdgeBars(window: android.view.Window, view: android.view.View, surface: Color) {
+    applyAgclioWindowEdgeToEdge(window)
     val controller = WindowCompat.getInsetsController(window, view)
     val lightSurface = surface.luminance() > 0.179f
     controller.isAppearanceLightStatusBars = lightSurface
@@ -203,6 +207,8 @@ fun ApplyDialogSystemBarContrast(surface: Color) {
     if (view.isInEditMode) return
     SideEffect {
         val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        window.isNavigationBarContrastEnforced = false
         val controller = WindowCompat.getInsetsController(window, view)
         controller.isAppearanceLightNavigationBars = surface.luminance() > 0.179f
     }

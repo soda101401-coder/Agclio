@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
@@ -40,6 +41,7 @@ fun DsBottomSheet(
     contentColor: Color = contentColorFor(containerColor),
     shape: Shape = RoundedCornerShape(topStart = AgclioDesign.radii.sheet, topEnd = AgclioDesign.radii.sheet),
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.windowInsets },
+    imePadding: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     ModalBottomSheet(
@@ -58,7 +60,11 @@ fun DsBottomSheet(
             val sheetSnackbarState = androidx.compose.runtime.remember { androidx.compose.material3.SnackbarHostState() }
             val hostToken = androidx.compose.runtime.remember { Any() }
             DsToastCollector(state = sheetSnackbarState, hostToken = hostToken)
-            content()
+            if (imePadding) {
+                Column(modifier = Modifier.fillMaxWidth().imePadding(), content = content)
+            } else {
+                content()
+            }
             DsWindowNotificationOverlay(
                 state = sheetSnackbarState,
                 topOffsetDp = 64.dp,
