@@ -1,4 +1,5 @@
 package ai.antigem.ui.codex
+import ai.antigem.ui.settings.SettingsPageBody
 
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AgclioDesign
@@ -76,8 +77,7 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+    SettingsPageBody {
         SettingsContentCard {
             Text("官方远程控制", style = AgclioDesign.typography.rowTitle)
             Text("允许通过 OpenAI 官方服务访问当前连接的 Codex 主机。与 Paseo 和云端任务相互独立。",

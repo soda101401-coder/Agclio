@@ -91,10 +91,7 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
-    Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AgclioDesign.spacing.screenHorizontal),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)
-    ) {
+    SettingsPageBody {
         DsSettingsGroup(5) { index ->
             when (index) {
                 0 -> DsSettingsRow(
@@ -513,8 +510,7 @@ private fun NativeGlobalContextRuntimePage(
             catch (failure: Exception) { messageTone = DsStatusTone.DANGER; message = failure.message ?: "读取失败。" }
         }
     }
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AgclioDesign.spacing.screenHorizontal),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)) {
+    SettingsPageBody {
         DsSettingsGroup(1) {
             DsSettingsRow(title = "返回全局上下文", enabled = !busy, onClick = onBack)
         }

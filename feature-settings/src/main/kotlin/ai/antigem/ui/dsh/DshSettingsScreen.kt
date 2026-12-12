@@ -1,4 +1,5 @@
 package ai.antigem.ui.dsh
+import ai.antigem.ui.settings.SettingsPageBody
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardOptions
@@ -260,14 +261,7 @@ private fun DshAccountPage(backend: DshChatBackend) {
     val engineBusy = runtimeStatus.phase == DshLocalRuntime.Phase.INSTALLING ||
         runtimeStatus.phase == DshLocalRuntime.Phase.STARTING
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         // 1. Official DeepSeek Account OAuth Card
         SettingsContentCard {
             AgentSettingsStatusHeader(
@@ -597,14 +591,7 @@ private fun DshServerPage(backend: DshChatBackend) {
     val starting = runtimeStatus.phase == DshLocalRuntime.Phase.STARTING
     val busy = installing || starting
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         // 1. Local Engine Status Card
         SettingsContentCard {
             AgentSettingsStatusHeader(

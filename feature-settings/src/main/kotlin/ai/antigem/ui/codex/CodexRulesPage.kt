@@ -1,4 +1,5 @@
 package ai.antigem.ui.codex
+import ai.antigem.ui.settings.SettingsPageBody
 
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AgclioDesign
@@ -39,8 +40,7 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
             .onFailure { inventory = null; error = it.message ?: "规则发现失败" }
     }
     LaunchedEffect(backend) { pageOperation.run { error = null; refresh() } }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+    SettingsPageBody {
         SettingsContentCard {
             Text("执行规则", style = AgclioDesign.typography.rowTitle)
             Text("查看本地 Codex 规则文件（只读）。",

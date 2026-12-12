@@ -1,4 +1,5 @@
 package ai.antigem.ui.opencode
+import ai.antigem.ui.settings.SettingsPageBody
 
 import ai.antigem.ui.settings.AgentSettingsStatusHeader
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -246,10 +247,7 @@ fun OpenCodeSettingsScreen(
 ) {
     if (page == OpenCodeSettingsPage.SKILLS) {
         var skillRevision by remember(backend) { mutableStateOf(0) }
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        SettingsPageBody {
             OpenCodeNativePluginsPanel(backend)
             OpenCodeRegisteredSkills(backend, skillRevision)
             ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.OPENCODE, AppColors.primary,
@@ -304,10 +302,7 @@ fun OpenCodeSettingsScreen(
     val nativeJob = selectedJob?.takeIf { it.runtimeId == settingsRuntime.id && nativeJobsAvailable }
     val jobRunning = nativeJob?.running ?: (job?.running == true)
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         // ---- server
         if (page == OpenCodeSettingsPage.SERVER) {
             SettingsContentCard {

@@ -244,13 +244,7 @@ internal fun ExtensionsMenuScreen(
     var selectedTab by remember { mutableStateOf(0) }
     val c = AppColors
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
-            .padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-    ) {
+    SettingsPageBody {
         DsSlidingSelector(
             options = listOf(
                 DsSegmentOption(0, stringResource(R.string.shared_mcp_title)),

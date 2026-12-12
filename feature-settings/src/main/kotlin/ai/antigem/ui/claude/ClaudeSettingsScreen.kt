@@ -1,4 +1,5 @@
 package ai.antigem.ui.claude
+import ai.antigem.ui.settings.SettingsPageBody
 
 import ai.antigem.ui.settings.AgentSettingsStatusHeader
 import ai.antigem.data.preferences.AuthPreferences
@@ -231,10 +232,7 @@ fun ClaudeSettingsScreen(
         androidx.compose.runtime.key(runtime.id, remote, endpoint) { PluginsPage(deps) }
         return
     }
-    Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    SettingsPageBody {
         androidx.compose.runtime.key(runtime.id, remote, endpoint) {
             when (page) {
             ClaudeSettingsPage.ACCOUNT -> AccountPage(deps)

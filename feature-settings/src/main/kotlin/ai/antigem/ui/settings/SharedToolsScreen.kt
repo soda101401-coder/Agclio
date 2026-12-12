@@ -182,7 +182,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
             }
         }
     }
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+    SettingsPageBody {
         if (inventoryResult == null) DsLoadingRow(stringResource(R.string.shared_tools_loading))
         inventoryResult?.exceptionOrNull()?.let { error ->
             DsHintBanner(text = error.message.orEmpty(), tone = DsStatusTone.DANGER)

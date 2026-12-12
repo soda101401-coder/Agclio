@@ -1,4 +1,5 @@
 package ai.antigem.ui.codex
+import ai.antigem.ui.settings.SettingsPageBody
 
 import ai.antigem.ui.settings.AgentSettingsStatusHeader
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -195,10 +196,7 @@ fun CodexSettingsScreen(
         return
     }
     if (page == CodexSettingsPage.SKILLS) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        SettingsPageBody {
             var inventoryRevision by remember { mutableStateOf(0) }
             val target = codexSettingsTarget(backend)
             val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
@@ -263,10 +261,7 @@ fun CodexSettingsScreen(
     }
     AutoOpenAgentSignIn(login?.loginId, login?.url, enabled = page == CodexSettingsPage.ACCOUNT)
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         // ---- account
         if (page == CodexSettingsPage.ACCOUNT) SettingsContentCard {
             AgentSettingsStatusHeader(
@@ -703,10 +698,7 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
 
     LaunchedEffect(Unit) { refreshAll() }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         ai.antigem.ui.settings.SettingsSection(title = "记忆开关") {
             SettingsContentCard {
                 Row(

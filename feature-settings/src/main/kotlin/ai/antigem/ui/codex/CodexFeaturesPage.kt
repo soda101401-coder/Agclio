@@ -1,4 +1,5 @@
 package ai.antigem.ui.codex
+import ai.antigem.ui.settings.SettingsPageBody
 
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AgclioDesign
@@ -40,8 +41,7 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
         }
     }
     LaunchedEffect(backend) { reload() }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+    SettingsPageBody {
         SettingsContentCard {
             Text("实验功能", style = AgclioDesign.typography.rowTitle)
             Text("更改对新会话生效。",

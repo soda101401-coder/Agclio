@@ -74,6 +74,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import ai.antigem.ui.components.bouncyVerticalScroll
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -140,6 +143,30 @@ internal fun SettingsTopBar(
         scrolled = scrolled,
         titleLeading = titleLeading,
         actions = actions
+    )
+}
+
+/**
+ * Canonical outer scrollable layout for every settings page. Owns bouncy spring scroll,
+ * navigation-bar bottom inset, standard page gutter, and vertical group spacing in one place
+ * so layout, padding, or scroll-physics changes propagate to every settings screen at once.
+ */
+@Composable
+internal fun SettingsPageBody(
+    modifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState(),
+    verticalSpacing: Dp = SettingsDesign.GroupSpacing,
+    contentPadding: PaddingValues = PaddingValues(SettingsDesign.PageGutter),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .bouncyVerticalScroll(scrollState)
+            .navigationBarsPadding()
+            .padding(contentPadding),
+        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+        content = content
     )
 }
 
@@ -260,7 +287,7 @@ internal fun SettingsSubPage(
             Column(
                 Modifier.fillMaxWidth()
                     .imePadding()
-                    .then(if (scrollContent) Modifier.verticalScroll(scrollState) else Modifier.fillMaxSize())
+                    .then(if (scrollContent) Modifier.bouncyVerticalScroll(scrollState) else Modifier.fillMaxSize())
                     .padding(top = LocalPageHeaderHeight.current)
                     .padding(SettingsDesign.PageGutter),
                 verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)

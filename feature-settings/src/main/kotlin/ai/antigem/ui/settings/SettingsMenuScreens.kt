@@ -72,9 +72,6 @@ import ai.antigem.domain.model.ModelQuota
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.*
 import kotlinx.coroutines.Dispatchers
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -190,10 +187,7 @@ internal fun AgyCliSettingsRoute(
     LaunchedEffect(acpMode) {
         if (!acpMode) ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(context)
     }
-    Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md)
-    ) {
+    SettingsPageBody {
         if (!acpMode) ai.antigem.ui.agents.AgyCliCard()
         if (acpMode) {
             ai.antigem.ui.agents.AgyAcpAccountPage(embedded = true)
@@ -461,13 +455,10 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
     val adb by ai.antigem.data.adb.AdbConnectManager.state.collectAsState()
     val connected = adb.connectedDevice
     var automationAllowed by remember { mutableStateOf(ai.antigem.data.automation.AndroidAutomation.isServiceRunning()) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                automationAllowed = ai.antigem.data.automation.AndroidAutomation.isServiceRunning()
-                delay(1000)
-            }
+    LaunchedEffect(Unit) {
+        while (true) {
+            automationAllowed = ai.antigem.data.automation.AndroidAutomation.isServiceRunning()
+            delay(1000)
         }
     }
     val c = ai.antigem.theme.AppColors

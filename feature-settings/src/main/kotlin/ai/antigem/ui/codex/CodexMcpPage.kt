@@ -1,4 +1,5 @@
 package ai.antigem.ui.codex
+import ai.antigem.ui.settings.SettingsPageBody
 
 import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -136,10 +137,7 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: "))
     )
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         val targetLabel = if (threadId != null && !remote) backend.nativeRuntimeId(threadId) ?: "会话所属环境" else target
         Text(if (threadId != null) "会话所属 CLI · $targetLabel" else "当前设置环境 · $targetLabel",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

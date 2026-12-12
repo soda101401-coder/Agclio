@@ -1,4 +1,5 @@
 package ai.antigem.ui.codex
+import ai.antigem.ui.settings.SettingsPageBody
 
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AgclioDesign
@@ -42,8 +43,7 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
         }
     }
     LaunchedEffect(backend) { pageOperation.run { reload() } }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+    SettingsPageBody {
         SettingsContentCard {
             Text("Hooks", style = AgclioDesign.typography.rowTitle)
             Text("修改后的 Hook 需重新信任后才会生效。",

@@ -208,10 +208,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     var diagnosticsExpanded by remember { mutableStateOf(false) }
     val connectionUnavailable = !connected && (startupPhase == PaseoStartupPhase.IDLE || startupPhase == PaseoStartupPhase.FAILED || startupPhase == PaseoStartupPhase.READY)
     val paseoScreenContext = androidx.compose.ui.platform.LocalContext.current
-    Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         DsSettingsGroup(1) {
             DsSettingsRow(
                 title = stringResource(R.string.agclio_paseo_ui_enable),

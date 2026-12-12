@@ -494,9 +494,7 @@ fun SettingsDialog(
                                 onNavigate = { currentSection = it }
                             )
                         } else {
-                            Column(
-                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
-                            ) {
+                            SettingsPageBody(verticalSpacing = 0.dp) {
                                 ai.antigem.ui.agents.AgentHubControlCard(
                                     agent = ai.antigem.domain.model.AgentKind.AGY,
                                     enabled = enabledAgents,
@@ -511,9 +509,7 @@ fun SettingsDialog(
                             agyStatus = agyStatus
                         )
 
-                        SettingsSection.AGY_CLOUD -> Column(
-                            Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
-                        ) {
+                        SettingsSection.AGY_CLOUD -> SettingsPageBody(verticalSpacing = 0.dp) {
                             ai.antigem.ui.cloud.AgyCloudSettingsCard()
                         }
 
@@ -534,9 +530,7 @@ fun SettingsDialog(
                                 currentSection = SettingsSection.CLAUDE_PAGE
                             }
                         } else {
-                            Column(
-                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
-                            ) {
+                            SettingsPageBody(verticalSpacing = 0.dp) {
                                 ai.antigem.ui.agents.AgentHubControlCard(
                                     agent = ai.antigem.domain.model.AgentKind.CLAUDE,
                                     enabled = enabledAgents,
@@ -563,9 +557,7 @@ fun SettingsDialog(
                                 currentSection = SettingsSection.OPENCODE_PAGE
                             }
                         } else {
-                            Column(
-                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
-                            ) {
+                            SettingsPageBody(verticalSpacing = 0.dp) {
                                 ai.antigem.ui.agents.AgentHubControlCard(
                                     agent = ai.antigem.domain.model.AgentKind.OPENCODE,
                                     enabled = enabledAgents,
@@ -592,9 +584,7 @@ fun SettingsDialog(
                                 currentSection = SettingsSection.CODEX_PAGE
                             }
                         } else {
-                            Column(
-                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
-                            ) {
+                            SettingsPageBody(verticalSpacing = 0.dp) {
                                 ai.antigem.ui.agents.AgentHubControlCard(
                                     agent = ai.antigem.domain.model.AgentKind.CODEX,
                                     enabled = enabledAgents,
@@ -607,9 +597,7 @@ fun SettingsDialog(
                         SettingsSection.CODEX_PAGE -> if (codex != null && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) {
                             ai.antigem.ui.codex.CodexSettingsScreen(codex, codexPage, mcpThreadId = codexMcpThreadId)
                         } else {
-                            Column(
-                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
-                            ) {
+                            SettingsPageBody(verticalSpacing = 0.dp) {
                                 ai.antigem.ui.agents.AgentHubControlCard(
                                     agent = ai.antigem.domain.model.AgentKind.CODEX,
                                     enabled = enabledAgents,
@@ -622,9 +610,7 @@ fun SettingsDialog(
                         SettingsSection.OPENCODE_PAGE -> if (openCode != null && ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) {
                             ai.antigem.ui.opencode.OpenCodeSettingsScreen(openCode, openCodePage, mcpConversation = openCodeMcpConversation)
                         } else {
-                            Column(
-                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
-                            ) {
+                            SettingsPageBody(verticalSpacing = 0.dp) {
                                 ai.antigem.ui.agents.AgentHubControlCard(
                                     agent = ai.antigem.domain.model.AgentKind.OPENCODE,
                                     enabled = enabledAgents,
@@ -637,9 +623,7 @@ fun SettingsDialog(
                         SettingsSection.CLAUDE_PAGE -> if (claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) {
                             ai.antigem.ui.claude.ClaudeSettingsScreen(claude, claudePage, mcpConversation = claudeMcpConversation) { currentSection = SettingsSection.CLAUDE }
                         } else {
-                            Column(
-                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
-                            ) {
+                            SettingsPageBody(verticalSpacing = 0.dp) {
                                 ai.antigem.ui.agents.AgentHubControlCard(
                                     agent = ai.antigem.domain.model.AgentKind.CLAUDE,
                                     enabled = enabledAgents,
@@ -666,9 +650,7 @@ fun SettingsDialog(
                                 currentSection = SettingsSection.DSH_PAGE
                             }
                         } else {
-                            Column(
-                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
-                            ) {
+                            SettingsPageBody(verticalSpacing = 0.dp) {
                                 ai.antigem.ui.agents.AgentHubControlCard(
                                     agent = ai.antigem.domain.model.AgentKind.DSH,
                                     enabled = enabledAgents,
@@ -681,9 +663,7 @@ fun SettingsDialog(
                         SettingsSection.DSH_PAGE -> if (dsh != null && ai.antigem.domain.model.AgentKind.DSH in enabledAgents) {
                             ai.antigem.ui.dsh.DshSettingsScreen(dsh, dshPage)
                         } else {
-                            Column(
-                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
-                            ) {
+                            SettingsPageBody(verticalSpacing = 0.dp) {
                                 ai.antigem.ui.agents.AgentHubControlCard(
                                     agent = ai.antigem.domain.model.AgentKind.DSH,
                                     enabled = enabledAgents,

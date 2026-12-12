@@ -1,4 +1,5 @@
 package ai.antigem.ui.dsh
+import ai.antigem.ui.settings.SettingsPageBody
 
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.domain.model.AgentKind
@@ -111,14 +112,7 @@ internal fun DshMcpPage(backend: DshChatBackend) {
         if (connected) reload()
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         if (!connected) {
             DshNotConnectedCard(backend)
             return@Column
@@ -764,14 +758,7 @@ internal fun DshPluginsPage(backend: DshChatBackend) {
         }
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         if (!connected) {
             DshNotConnectedCard(backend)
             return@Column
@@ -1435,14 +1422,7 @@ internal fun DshSkillsPage(backend: DshChatBackend) {
         if (connected) backend.refreshSlashCommands()
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         if (connected) {
             SettingsContentCard {
                 Row(

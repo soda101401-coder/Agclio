@@ -564,10 +564,7 @@ internal fun ServersSubScreen(
     val liveBridge = if (remote) bridgeAddressApplied && isBridgeOnline
         else rustHostStatus is LocalServerStatus.Running && LocalServerManager.rustHostConnection().generation != null
     val liveHub = remote && hubAddressApplied && isServerOnline
-    Column(
-        modifier = Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         DsSectionHeader(stringResource(R.string.linux_guide_mode_title))
         Column(Modifier.selectableGroup()) {
             DsSettingsGroup(runtimeModes.size, containerColor = cardBg) { index ->

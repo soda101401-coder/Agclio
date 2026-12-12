@@ -39,9 +39,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -60,15 +57,12 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
     var running by remember { mutableStateOf(AndroidAutomation.isServiceRunning()) }
     var enabledInSettings by remember { mutableStateOf(AndroidAutomation.isServiceEnabledInSettings(context)) }
     var shizuku by remember { mutableStateOf(ShizukuAutomation.status()) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                running = AndroidAutomation.isServiceRunning()
-                enabledInSettings = AndroidAutomation.isServiceEnabledInSettings(context)
-                shizuku = ShizukuAutomation.status()
-                delay(1000)
-            }
+    LaunchedEffect(Unit) {
+        while (true) {
+            running = AndroidAutomation.isServiceRunning()
+            enabledInSettings = AndroidAutomation.isServiceEnabledInSettings(context)
+            shizuku = ShizukuAutomation.status()
+            delay(1000)
         }
     }
     var enablingViaAdb by remember { mutableStateOf(false) }
@@ -82,10 +76,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
     val enabling = enablingViaAdb || enablingViaShizuku || enablingViaRoot
     val adbDevice = adb.connectedDevice
 
-    Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         val (tint, title) = when {
             running -> QuotaGreen to stringResource(R.string.agclio_ui_accessibility_enabled)
             enabledInSettings -> Amber to stringResource(R.string.agclio_ui_accessibility_not_running)

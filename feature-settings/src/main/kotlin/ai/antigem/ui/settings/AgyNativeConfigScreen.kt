@@ -80,8 +80,7 @@ internal fun AgyNativeConfigScreen(
             }
         }
         LaunchedEffect(Unit) { perform(false) }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
-            verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+        SettingsPageBody {
             if (kind == AgyNativeConfigKind.SETTINGS && showAcpControls && !historical) {
                 val backend = remember(context) {
                     ai.antigem.data.agent.acp.AcpChatBackend.get(context.applicationContext as android.app.Application)

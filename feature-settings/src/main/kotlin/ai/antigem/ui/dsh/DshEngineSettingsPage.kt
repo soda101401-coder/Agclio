@@ -1,4 +1,5 @@
 package ai.antigem.ui.dsh
+import ai.antigem.ui.settings.SettingsPageBody
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
@@ -160,14 +161,7 @@ fun DshEngineSettingsPage(
         return result
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         // 0. Permanent default permission preset (saved locally + synced to DSH host & live session)
         DefaultPermissionPresetCard(
             selectedPreset = defaultPermissionPreset,

@@ -177,7 +177,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
     var previewError by remember { mutableStateOf<String?>(null) }
     val uiScope = rememberCoroutineScope()
 
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AgclioDesign.spacing.screenHorizontal)) {
+    SettingsPageBody(verticalSpacing = 0.dp) {
         val permissionToggle = { showPermissions = !showPermissions }
         DsSettingsGroup(if (memEnabled) 3 else 1) { index ->
             when (index) {
@@ -1089,8 +1089,7 @@ private fun ProjectMemoryIndexPanel(
             error = failure.message ?: "无法读取现有索引。"
         } finally { busy = false }
     }
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AgclioDesign.spacing.screenHorizontal),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    SettingsPageBody {
         DsSettingsGroup(1) {
             DsSettingsRow(title = "返回公共记忆", enabled = !busy, onClick = onClose)
         }

@@ -111,13 +111,7 @@ internal fun TerminalSettingsScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
-            .padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         Column(verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)) {
             SettingsSectionTitle("会话与连接")
             GroupedSettingsSurface(1) {

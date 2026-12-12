@@ -1,4 +1,5 @@
 package ai.antigem.ui.dsh
+import ai.antigem.ui.settings.SettingsPageBody
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.dsh.DshChatBackend
@@ -94,14 +95,7 @@ internal fun DshSchedulePage(backend: DshChatBackend) {
         if (connected) reload()
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         if (!connected) {
             DshNotConnectedCard(
                 backend = backend,

@@ -44,8 +44,7 @@ fun CustomSlashCommandsScreen() {
     var creating by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AgclioDesign.spacing.screenHorizontal),
-        verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.lg)) {
+    SettingsPageBody {
         DsSettingsGroup(1) {
             DsSettingsRow(
                 title = stringResource(R.string.custom_slash_commands_screen_restore_defaults),

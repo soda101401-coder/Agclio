@@ -1,4 +1,5 @@
 package ai.antigem.ui.dsh
+import ai.antigem.ui.settings.SettingsPageBody
 
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.protocol.dsh.DshConfigurableProvider
@@ -259,14 +260,7 @@ fun DshModelsSettingsPage(
     }
     val takenRoutes = remember(rows) { rows.map { it.entry.provider } }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
+    SettingsPageBody {
         if (!connected) {
             DshNotConnectedCard(
                 backend = backend,
