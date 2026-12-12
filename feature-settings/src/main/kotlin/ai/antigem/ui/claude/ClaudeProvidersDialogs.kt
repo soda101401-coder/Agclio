@@ -12,6 +12,7 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.QuotaAmber
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsAnchoredChoiceMenu
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -20,6 +21,7 @@ import ai.antigem.ui.designsystem.DsChoiceMenuOption
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsTextField
@@ -158,10 +160,17 @@ internal fun FetchedModelsDialog(
             if (models.size > 8) {
                 DsTextField(value = query, onValueChange = { query = it }, placeholder = stringResource(R.string.browser_screen_search), modifier = Modifier.fillMaxWidth())
             }
-            Row {
-                DsButton(text = stringResource(R.string.claude_providers_page_select_all), kind = DsButtonKind.TEXT, onClick = { picked = picked + shown.map { it.id }.filter { it !in existing } })
-                DsButton(text = stringResource(R.string.claude_providers_page_none), kind = DsButtonKind.TEXT, onClick = { picked = picked - shown.map { it.id }.toSet() })
-            }
+            DsJoinedActionPair(
+                first = DsAction(
+                    label = stringResource(R.string.claude_providers_page_select_all),
+                    onClick = { picked = picked + shown.map { it.id }.filter { it !in existing } }
+                ),
+                second = DsAction(
+                    label = stringResource(R.string.claude_providers_page_none),
+                    onClick = { picked = picked - shown.map { it.id }.toSet() }
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
             LazyColumn(Modifier.heightIn(max = 380.dp)) {
                 items(shown, key = { it.id }) { m ->
                     val added = m.id in existing

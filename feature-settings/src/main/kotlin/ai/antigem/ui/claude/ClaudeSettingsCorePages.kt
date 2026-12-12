@@ -10,7 +10,6 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.AgentCliPath
 import ai.antigem.ui.settings.AgentModeSetting
-import androidx.compose.material.icons.outlined.Download
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.agents.agentStatusColor
 import ai.antigem.core.resources.R
@@ -30,16 +29,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
@@ -90,36 +89,56 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
         deps.account.refreshUsage(force = true)
     }
 
-    SettingsContentCard {
-        AgentSettingsStatusHeader(
-            agent = ai.antigem.domain.model.AgentKind.CLAUDE,
-            title = "Claude Code CLI",
-            status = listOfNotNull(state.label, status?.version).joinToString(" · "),
-            statusColor = agentStatusColor(state)
-        )
-        statusError?.takeIf { state in setOf(ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.BRIDGE_OUTDATED, ClaudeStatus.ERROR) }?.let { Hint(it) }
-        Spacer(Modifier.height(8.dp))
-        val managed = ai.antigem.data.local.LocalCliJobs.available(context)
-        val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "claude") }.collectAsState(initial = null)
-        val nativeJob = selectedJob?.takeIf { it.runtimeId == runtime.id && managed }
-        val running = nativeJob?.running ?: (job?.running == true)
-        val managedVersion = if (managed) ai.antigem.ui.settings.managedCliVersion("claude", runtime.id,
-            nativeJob?.inventoryRevision ?: 0L) else null
-        val installed = status?.installed == true || managedVersion != null
-        if (managed || status?.installed == true || (!installed && state == ClaudeStatus.NOT_INSTALLED)) {
+    val managed = ai.antigem.data.local.LocalCliJobs.available(context)
+    val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "claude") }.collectAsState(initial = null)
+    val nativeJob = selectedJob?.takeIf { it.runtimeId == runtime.id && managed }
+    val running = nativeJob?.running ?: (job?.running == true)
+    val managedVersion = if (managed) ai.antigem.ui.settings.managedCliVersion("claude", runtime.id,
+        nativeJob?.inventoryRevision ?: 0L) else null
+    val installed = status?.installed == true || managedVersion != null
+    val showCliAction = managed || status?.installed == true || (!installed && state == ClaudeStatus.NOT_INSTALLED)
+    val hasJobFeedback = nativeJob != null || job != null
+
+    DsGroupedCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        ) {
+            AgentSettingsStatusHeader(
+                agent = ai.antigem.domain.model.AgentKind.CLAUDE,
+                title = "Claude Code CLI",
+                status = listOfNotNull(state.label, status?.version).joinToString(" · "),
+                statusColor = agentStatusColor(state)
+            )
+            statusError?.takeIf { state in setOf(ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.BRIDGE_OUTDATED, ClaudeStatus.ERROR) }?.let { Hint(it) }
+        }
+        if (showCliAction) {
+            DsHairlineDivider()
             if (installed) {
-                ai.antigem.ui.settings.AgentCliUpdateAction("claude", runtime, managedVersion?.takeUnless { it == "已安装" } ?: status?.version,
-                    enabled = !running, busy = running, revision = nativeJob?.inventoryRevision ?: job?.exit_code) {
+                ai.antigem.ui.settings.AgentCliUpdateAction(
+                    "claude", runtime, managedVersion?.takeUnless { it == "已安装" } ?: status?.version,
+                    enabled = !running, busy = running, revision = nativeJob?.inventoryRevision ?: job?.exit_code
+                ) {
                     deps.config.startCliJob("update")
                 }
             } else {
-                AgentSettingAction(stringResource(R.string.claude_settings_screen_install_claude_code), DsRoundedIcons.Download,
-                    enabled = !running, busy = running) {
+                AgentSettingAction(
+                    stringResource(R.string.claude_settings_screen_install_claude_code), DsRoundedIcons.Download,
+                    enabled = !running, busy = running
+                ) {
                     deps.config.startCliJob("install")
                 }
             }
         }
-        ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, running, job?.exit_code, job?.log.orEmpty(), agent = "claude", local = nativeJob)
+        if (hasJobFeedback) {
+            Box(Modifier.padding(horizontal = AgclioDesign.spacing.lg)) {
+                ai.antigem.ui.settings.AgentCliJobFeedback(
+                    job?.kind, running, job?.exit_code, job?.log.orEmpty(), agent = "claude", local = nativeJob
+                )
+            }
+        }
     }
 
     AgentCliPath(status?.bin_path, popup = true)
@@ -188,11 +207,28 @@ internal fun AccountPage(deps: ClaudeSettingsDeps) {
     }
 
     // Slot 5: Danger Zone anchored at bottom of AccountPage
+    var confirmLogout by remember { mutableStateOf(false) }
     if (status?.auth?.loggedIn == true) {
         DsDangerRow(
             label = stringResource(R.string.accounts_ui_sign_out),
+            icon = DsRoundedIcons.Logout,
+            detail = "需确认",
             enabled = !busy,
-            onClick = { deps.account.logout() },
+            onClick = { confirmLogout = true },
+        )
+    }
+    if (confirmLogout) {
+        DsConfirmDialog(
+            title = stringResource(R.string.accounts_ui_sign_out),
+            message = "退出后需要重新登录 Claude 账号才能继续使用官方服务。",
+            confirmLabel = stringResource(R.string.accounts_ui_sign_out),
+            dismissLabel = stringResource(R.string.common_cancel),
+            destructive = true,
+            onDismiss = { confirmLogout = false },
+            onConfirm = {
+                confirmLogout = false
+                deps.account.logout()
+            }
         )
     }
 
@@ -286,24 +322,26 @@ internal fun PermissionsPage(deps: ClaudeSettingsDeps) {
         // The bridge reports prerequisite evidence, not a guarantee of effective isolation.
         val sandbox by deps.config.sandbox.collectAsState()
         LaunchedEffect(Unit) { deps.config.loadSandbox() }
-        SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    SectionTitle(stringResource(R.string.claude_settings_screen_sandbox_commands))
-                    Hint(
-                        when {
-                            sandbox == null -> stringResource(R.string.claude_settings_screen_checking_whether_the_sandbox_can_run_on)
-                            sandbox?.available == true -> stringResource(R.string.claude_settings_screen_run_claude_s_shell_commands_in_an)
-                            else -> stringResource(R.string.claude_settings_screen_not_available_here_auto_mode_already_asks, (sandbox?.reason ?: "原因未知").toString())
-                        }
+        val sandboxEnabled = settings != null && (sandbox?.available == true || sandbox?.enabled == true)
+        val sandboxSubtitle = when {
+            sandbox == null -> stringResource(R.string.claude_settings_screen_checking_whether_the_sandbox_can_run_on)
+            sandbox?.available == true -> stringResource(R.string.claude_settings_screen_run_claude_s_shell_commands_in_an)
+            else -> stringResource(R.string.claude_settings_screen_not_available_here_auto_mode_already_asks, (sandbox?.reason ?: "原因未知").toString())
+        }
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = stringResource(R.string.claude_settings_screen_sandbox_commands),
+                subtitle = sandboxSubtitle,
+                enabled = sandboxEnabled,
+                onClick = { deps.config.setSandboxEnabled(sandbox?.enabled != true) },
+                trailing = {
+                    DsSwitch(
+                        checked = sandbox?.enabled == true,
+                        enabled = sandboxEnabled,
+                        onCheckedChange = { deps.config.setSandboxEnabled(it) }
                     )
                 }
-                DsSwitch(
-                    checked = sandbox?.enabled == true,
-                    enabled = settings != null && (sandbox?.available == true || sandbox?.enabled == true),
-                    onCheckedChange = { deps.config.setSandboxEnabled(it) }
-                )
-            }
+            )
         }
     }
 

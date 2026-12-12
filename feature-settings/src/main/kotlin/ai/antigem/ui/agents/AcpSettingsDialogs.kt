@@ -507,14 +507,29 @@ internal fun AcpAccountDialog(
         }
 
         // Slot 5: Danger Zone anchored at bottom
+        var confirmSignOut by remember { mutableStateOf(false) }
         if (!signingIn && info?.canLogout == true && isAuthed) {
             DsDangerRow(
                 label = "退出当前账号",
-                onClick = {
+                detail = "需确认",
+                icon = DsRoundedIcons.Logout,
+                onClick = { confirmSignOut = true },
+            )
+        }
+        if (confirmSignOut) {
+            DsConfirmDialog(
+                title = "退出当前账号？",
+                message = "退出后需要重新完成账号授权。",
+                confirmLabel = "退出",
+                dismissLabel = "取消",
+                destructive = true,
+                onDismiss = { confirmSignOut = false },
+                onConfirm = {
+                    confirmSignOut = false
                     launchAction("正在退出登录…") {
                         probe = backend.signOutProvider(provider)
                     }
-                },
+                }
             )
         }
     }

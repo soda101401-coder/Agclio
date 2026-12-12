@@ -60,7 +60,6 @@ import kotlinx.coroutines.CancellationException
 import ai.antigem.data.skills.AgentSkillsClient
 import ai.antigem.data.skills.RepoSkillsInspectResponse
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.ui.claude.ClaudeCard
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsButton
@@ -191,7 +190,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
             showChevron = true, onClick = { addExpanded = !addExpanded })
     }
     DsExpandableContent(expanded = showAdd && (!showInstalled || addExpanded)) {
-    ClaudeCard {
+    SettingsContentCard {
         PanelHint("输入仓库地址，选择包含 SKILL.md 的技能。")
         Spacer(Modifier.height(AgclioDesign.spacing.sm))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -305,7 +304,7 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     }
 
     // ---- the skills folder
-    if (showInstalled) ClaudeCard {
+    if (showInstalled) SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 PanelTitle("你的技能" + (skills?.let { "（${it.size}）" } ?: ""))

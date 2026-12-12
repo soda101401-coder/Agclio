@@ -8,18 +8,26 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.rememberSettingsOperation
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -196,26 +205,52 @@ internal fun OpenCodeDefaultShellPanel(
         }
     }
 
-    SettingsContentCard {
-        Text("默认 Shell", style = AgclioDesign.typography.rowTitle)
-        Text("OpenCode 命令使用的 Shell · 由当前服务管理", style = AgclioDesign.typography.rowSubtitle)
-        if (busy && settings == null) DsLoadingRow(label = "正在读取默认 Shell…")
-        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
-        settings?.let { current ->
-            Text("当前：${current.selected ?: "自动"}", style = AgclioDesign.typography.rowSubtitle)
-            DsButton(text = "自动选择", kind = DsButtonKind.SECONDARY,
-                modifier = Modifier.fillMaxWidth(), enabled = !busy && current.selected != null,
-                onClick = { runSelection(null, true) })
-            current.options.forEach { option ->
-                DsButton(text = "${option.name} · ${option.path}",
-                    kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(),
-                    enabled = !busy && option.acceptable && current.selected != option.path,
-                    onClick = { runSelection(option.path, true) })
+    SettingsSection(title = "默认 Shell") {
+        DsGroupedCard {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    "OpenCode 命令使用的 Shell · 由当前服务管理",
+                    style = AgclioDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (busy && settings == null) DsLoadingRow(label = "正在读取默认 Shell…")
+                failure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+                if (settings == null && failure == null && !busy) {
+                    Text(
+                        "读取当前服务实际支持的 Shell，不改变 Agclio 终端或其他 Agent 的配置。",
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-        }
-        if (settings == null && failure == null && !busy) {
-            Text("读取当前服务实际支持的 Shell，不改变 Agclio 终端或其他 Agent 的配置。",
-                style = AgclioDesign.typography.rowSubtitle)
+            settings?.let { current ->
+                DsHairlineDivider()
+                DsSettingsRow(
+                    title = "自动选择",
+                    subtitle = if (current.selected == null) "当前生效" else null,
+                    enabled = !busy && current.selected != null,
+                    trailing = if (current.selected == null) {
+                        { Icon(DsRoundedIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                    } else null,
+                    onClick = { runSelection(null, true) }
+                )
+                current.options.forEach { option ->
+                    DsInsetDivider()
+                    val active = current.selected == option.path
+                    DsSettingsRow(
+                        title = option.name,
+                        subtitle = option.path,
+                        enabled = !busy && option.acceptable && !active,
+                        trailing = if (active) {
+                            { Icon(DsRoundedIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                        } else null,
+                        onClick = { runSelection(option.path, true) }
+                    )
+                }
+            }
         }
     }
 }
@@ -291,13 +326,21 @@ internal fun OpenCodeNativeImportPanel(backend: OpenCodeChatBackend) {
         )
     }
 
-    SettingsContentCard {
-        Text("导入原生会话", style = AgclioDesign.typography.rowTitle)
-        Text(
-            "从 OpenCode 导出的 JSON 归档文件导入历史会话，不覆盖已有同 ID 会话。",
-            style = AgclioDesign.typography.rowSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    DsGroupedCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
+        ) {
+            Text("导入原生会话", style = AgclioDesign.typography.rowTitle)
+            Text(
+                "从 OpenCode 导出的 JSON 归档文件导入历史会话，不覆盖已有同 ID 会话。",
+                style = AgclioDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        DsHairlineDivider()
         AgentSettingAction(
             title = "导入 OpenCode 会话",
             icon = DsRoundedIcons.Upload,

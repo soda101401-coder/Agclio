@@ -1,25 +1,13 @@
 package ai.antigem.ui.claude
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsMetricBar
 import ai.antigem.ui.designsystem.DsStatusTone
-
-/** Plain soft 22dp grouped content card. */
-@Composable
-fun ClaudeCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    DsGroupedCard(modifier = modifier) {
-        Column(Modifier.padding(AgclioDesign.spacing.cardPadding)) { content() }
-    }
-}
 
 /** One plan-limit bar: label, percent used, reset time. */
 @Composable

@@ -16,6 +16,7 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -23,7 +24,10 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.settings.AgentSettingAction
+import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsInsetBlock
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -133,26 +137,27 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
 
     settingsEndpoint?.let { endpoint ->
         DsGroupedCard {
-            Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DsHintBanner(text = stringResource(R.string.claude_providers_page_settings_json_sends_every_chat_to, endpoint.toString()), tone = DsStatusTone.WARNING)
                 Text(
                     stringResource(R.string.claude_providers_page_then_even_chats_on_claude_s_models),
                     style = AgclioDesign.typography.rowSubtitle, color = muted
                 )
-                AgentSettingAction(
-                    title = if (importing) stringResource(R.string.claude_providers_page_moving) else stringResource(R.string.claude_providers_page_move_into_a_provider),
-                    icon = DsRoundedIcons.Download,
-                    enabled = !importing,
-                    busy = importing,
-                    onClick = {
-                        importing = true
-                        backend.importSettingsProvider { err ->
-                            importing = false
-                            AppToastHelper.showToast(err ?: "已移入提供商", if (err == null) ChatToastType.SUCCESS else ChatToastType.ERROR)
-                        }
-                    }
-                )
             }
+            DsHairlineDivider()
+            AgentSettingAction(
+                title = if (importing) stringResource(R.string.claude_providers_page_moving) else stringResource(R.string.claude_providers_page_move_into_a_provider),
+                icon = DsRoundedIcons.Download,
+                enabled = !importing,
+                busy = importing,
+                onClick = {
+                    importing = true
+                    backend.importSettingsProvider { err ->
+                        importing = false
+                        AppToastHelper.showToast(err ?: "已移入提供商", if (err == null) ChatToastType.SUCCESS else ChatToastType.ERROR)
+                    }
+                }
+            )
         }
     }
     if (conflicts.isNotEmpty() && providers.isNotEmpty()) {
@@ -193,7 +198,7 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     }
 
     if (providers.isEmpty()) {
-        ClaudeCard {
+        SettingsContentCard {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.claude_providers_page_no_custom_providers_yet), style = AgclioDesign.typography.rowTitle)
                 Text(stringResource(R.string.claude_providers_page_pick_a_preset_or_add_your_own), style = AgclioDesign.typography.rowSubtitle, color = muted)
@@ -282,45 +287,49 @@ private fun ProviderCard(
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var expanded by remember(p.id) { mutableStateOf(false) }
-    ClaudeCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(p.name, style = AgclioDesign.typography.rowTitle)
-                Text(p.base_url, style = AgclioDesign.typography.codeInline, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    DsGroupedCard {
+        Column(Modifier.fillMaxWidth().padding(AgclioDesign.spacing.cardPadding)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.name, style = AgclioDesign.typography.rowTitle)
+                    Text(p.base_url, style = AgclioDesign.typography.codeInline, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.chat_screen_edit), onClick = onEdit)
+                DsIconButton(icon = DsRoundedIcons.Delete, label = stringResource(R.string.browser_screen_remove), tint = QuotaRed.copy(alpha = 0.8f), onClick = onDelete)
             }
-            DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.chat_screen_edit), onClick = onEdit)
-            DsIconButton(icon = DsRoundedIcons.Delete, label = stringResource(R.string.browser_screen_remove), tint = QuotaRed.copy(alpha = 0.8f), onClick = onDelete)
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            p.api_key_hint?.let { Badge(stringResource(R.string.claude_providers_page_key, it.toString())) }
-            Badge(if (p.auth_mode == "x-api-key") "x-api-key" else stringResource(R.string.claude_providers_page_bearer_token))
-            Badge(if (p.thinking_budget > 0) stringResource(R.string.claude_providers_page_thinking, (tokenLabel(p.thinking_budget.toLong())).toString()) else stringResource(R.string.claude_providers_page_no_thinking_budget))
-            if (p.headers.isNotEmpty()) Badge(stringResource(R.string.claude_providers_page_header, p.headers.size.toString(), (if (p.headers.size == 1) "" else "s").toString()))
-            if (p.extra_env.isNotEmpty()) Badge(stringResource(R.string.claude_providers_page_env, p.extra_env.size.toString()))
-            if (p.timeout_sec > 0) Badge(stringResource(R.string.claude_providers_page_s_timeout, p.timeout_sec.toString()))
-            if (p.disable_betas) Badge(stringResource(R.string.claude_providers_page_no_betas))
-        }
-        Spacer(Modifier.size(8.dp))
-        Text(stringResource(R.string.claude_providers_page_models, p.models.size.toString()), style = AgclioDesign.typography.rowTitle)
-        if (p.models.isEmpty()) {
-            Text(stringResource(R.string.claude_providers_page_none_yet_open_edit_to_add_model), style = AgclioDesign.typography.rowSubtitle, color = muted)
-        }
-        (if (expanded) p.models else p.models.take(5)).forEach { m ->
-            Column(Modifier.padding(vertical = 3.dp)) {
-                Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AgclioDesign.typography.rowSubtitle)
-                Text(
-                    listOfNotNull(m.id.takeIf { !m.name.isNullOrBlank() }, m.contextLabel(p) ?: "上下文未知", m.thinkingLabel(p)).joinToString(" · "),
-                    style = AgclioDesign.typography.codeInline, color = muted
-                )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                p.api_key_hint?.let { Badge(stringResource(R.string.claude_providers_page_key, it.toString())) }
+                Badge(if (p.auth_mode == "x-api-key") "x-api-key" else stringResource(R.string.claude_providers_page_bearer_token))
+                Badge(if (p.thinking_budget > 0) stringResource(R.string.claude_providers_page_thinking, (tokenLabel(p.thinking_budget.toLong())).toString()) else stringResource(R.string.claude_providers_page_no_thinking_budget))
+                if (p.headers.isNotEmpty()) Badge(stringResource(R.string.claude_providers_page_header, p.headers.size.toString(), (if (p.headers.size == 1) "" else "s").toString()))
+                if (p.extra_env.isNotEmpty()) Badge(stringResource(R.string.claude_providers_page_env, p.extra_env.size.toString()))
+                if (p.timeout_sec > 0) Badge(stringResource(R.string.claude_providers_page_s_timeout, p.timeout_sec.toString()))
+                if (p.disable_betas) Badge(stringResource(R.string.claude_providers_page_no_betas))
+            }
+            Spacer(Modifier.size(8.dp))
+            Text(stringResource(R.string.claude_providers_page_models, p.models.size.toString()), style = AgclioDesign.typography.rowTitle)
+            if (p.models.isEmpty()) {
+                Text(stringResource(R.string.claude_providers_page_none_yet_open_edit_to_add_model), style = AgclioDesign.typography.rowSubtitle, color = muted)
+            }
+            (if (expanded) p.models else p.models.take(5)).forEach { m ->
+                Column(Modifier.padding(vertical = 3.dp)) {
+                    Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AgclioDesign.typography.rowSubtitle)
+                    Text(
+                        listOfNotNull(m.id.takeIf { !m.name.isNullOrBlank() }, m.contextLabel(p) ?: "上下文未知", m.thinkingLabel(p)).joinToString(" · "),
+                        style = AgclioDesign.typography.codeInline, color = muted
+                    )
+                }
             }
         }
         if (p.models.size > 5) {
+            DsHairlineDivider()
             DsSettingsRow(
                 title = if (expanded) stringResource(R.string.claude_providers_page_show_fewer) else stringResource(R.string.claude_providers_page_show_all, p.models.size.toString()),
                 expanded = expanded,
                 onClick = { expanded = !expanded },
             )
         }
+        DsHairlineDivider()
         AgentSettingAction(
             title = stringResource(R.string.claude_providers_page_test_connection),
             icon = DsRoundedIcons.Gauge,
@@ -328,7 +337,11 @@ private fun ProviderCard(
             busy = testing,
             onClick = onTest,
         )
-        result?.let { TestResultView(it) }
+        result?.let {
+            Box(Modifier.padding(start = AgclioDesign.spacing.cardPadding, end = AgclioDesign.spacing.cardPadding, bottom = AgclioDesign.spacing.cardPadding)) {
+                TestResultView(it)
+            }
+        }
     }
 }
 
@@ -340,8 +353,8 @@ private fun Badge(text: String) {
 @Composable
 internal fun TestResultView(r: ClaudeProviderTestResult) {
     val color = if (r.ok) QuotaGreen else QuotaRed
-    DsGroupedCard {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.Top) {
+    SettingsInsetBlock {
+        Row(verticalAlignment = Alignment.Top) {
             Icon(if (r.ok) DsRoundedIcons.Success else DsRoundedIcons.Error, null, tint = color, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

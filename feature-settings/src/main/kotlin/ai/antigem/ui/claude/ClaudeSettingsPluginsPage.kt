@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.navigationBars
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.settings.SettingsDesign
-import androidx.compose.material.icons.outlined.Download
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -29,9 +28,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +35,7 @@ import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -63,7 +60,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.claude.ClaudePluginAction
-import ai.antigem.theme.QuotaRed
 
 // ======================================================================== Plugins
 
@@ -78,6 +74,8 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
     var addingMarket by remember { mutableStateOf<String?>(null) }
     // Marketplaces tab: the marketplace whose plugins are shown under it, and the filter of that list
     var expandedMarket by remember { mutableStateOf<String?>(null) }
+    var pendingUninstall by remember { mutableStateOf<Triple<String, String?, String>?>(null) }
+    var pendingRemoveMarket by remember { mutableStateOf<String?>(null) }
     var marketQuery by remember { mutableStateOf("") }
     var namesBeforeAdd by remember { mutableStateOf<Set<String>>(emptySet()) }
     var scrollToMarket by remember { mutableStateOf<String?>(null) }
@@ -250,11 +248,12 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                                             )
                                             DsHairlineDivider()
                                             DsActionItem(
-                                                text = { Text(stringResource(R.string.claude_settings_screen_uninstall), color = QuotaRed) },
-                                                leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = QuotaRed) },
+                                                text = { Text(stringResource(R.string.claude_settings_screen_uninstall)) },
+                                                leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
+                                                destructive = true,
                                                 onClick = {
                                                     pluginMenuOpen = false
-                                                    deps.config.pluginAction("uninstall", ClaudePluginAction(plugin = p.key, scope = p.scope))
+                                                    pendingUninstall = Triple(p.key, p.scope, p.name)
                                                 },
                                             )
                                         }
@@ -388,17 +387,34 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     }
                                     if (op != null) PluginProgress(op)
                                     else {
-                                        DsIconButton(
-                                            icon = DsRoundedIcons.Refresh,
-                                            label = stringResource(R.string.claude_settings_screen_refresh_catalog),
-                                            onClick = { deps.config.pluginAction("marketplace-update", ClaudePluginAction(name = m.name)) }
-                                        )
-                                        DsIconButton(
-                                            icon = DsRoundedIcons.Delete,
-                                            label = stringResource(R.string.browser_screen_remove),
-                                            tint = QuotaRed.copy(alpha = 0.8f),
-                                            onClick = { deps.config.pluginAction("marketplace-remove", ClaudePluginAction(name = m.name)) }
-                                        )
+                                        var mktMenuOpen by remember(m.name) { mutableStateOf(false) }
+                                        Box {
+                                            DsIconButton(
+                                                icon = DsRoundedIcons.More,
+                                                label = "更多操作",
+                                                onClick = { mktMenuOpen = true }
+                                            )
+                                            DsAnchoredPopup(expanded = mktMenuOpen, onDismissRequest = { mktMenuOpen = false }, fitContent = true) {
+                                                DsActionItem(
+                                                    text = { Text(stringResource(R.string.claude_settings_screen_refresh_catalog)) },
+                                                    leadingIcon = { Icon(DsRoundedIcons.Refresh, null) },
+                                                    onClick = {
+                                                        mktMenuOpen = false
+                                                        deps.config.pluginAction("marketplace-update", ClaudePluginAction(name = m.name))
+                                                    }
+                                                )
+                                                DsHairlineDivider()
+                                                DsActionItem(
+                                                    text = { Text(stringResource(R.string.browser_screen_remove)) },
+                                                    leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
+                                                    destructive = true,
+                                                    onClick = {
+                                                        mktMenuOpen = false
+                                                        pendingRemoveMarket = m.name
+                                                    }
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -473,6 +489,34 @@ internal fun PluginsPage(deps: ClaudeSettingsDeps) {
                 }
             }
         }
+    }
+    pendingUninstall?.let { (key, scope, name) ->
+        DsConfirmDialog(
+            title = "卸载插件「$name」？",
+            message = "卸载后将停用该插件提供的全部能力。",
+            confirmLabel = stringResource(R.string.claude_settings_screen_uninstall),
+            dismissLabel = stringResource(R.string.common_cancel),
+            destructive = true,
+            onDismiss = { pendingUninstall = null },
+            onConfirm = {
+                pendingUninstall = null
+                deps.config.pluginAction("uninstall", ClaudePluginAction(plugin = key, scope = scope))
+            }
+        )
+    }
+    pendingRemoveMarket?.let { name ->
+        DsConfirmDialog(
+            title = "移除插件市场「$name」？",
+            message = "移除后将不再从该市场拉取插件目录。",
+            confirmLabel = stringResource(R.string.browser_screen_remove),
+            dismissLabel = stringResource(R.string.common_cancel),
+            destructive = true,
+            onDismiss = { pendingRemoveMarket = null },
+            onConfirm = {
+                pendingRemoveMarket = null
+                deps.config.pluginAction("marketplace-remove", ClaudePluginAction(name = name))
+            }
+        )
     }
     aiSetup?.let { src ->
         ai.antigem.ui.settings.SetupWithAiDialog(src, ai.antigem.domain.model.AgentKind.CLAUDE, "Claude Code 在里面没找到插件市场") { aiSetup = null }

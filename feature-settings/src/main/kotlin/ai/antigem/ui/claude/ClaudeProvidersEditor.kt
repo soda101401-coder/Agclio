@@ -25,6 +25,8 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.settings.AgentSettingAction
+import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsSection
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -525,10 +527,11 @@ internal fun ProviderEditor(
 
 @Composable
 private fun EditorSection(title: String, subtitle: String, content: @Composable () -> Unit) {
-    ClaudeCard {
-        Text(title, style = AgclioDesign.typography.rowTitle)
-        Text(subtitle, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+    SettingsSection(title = title) {
+        SettingsContentCard {
+            Text(subtitle, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+        }
     }
 }
 

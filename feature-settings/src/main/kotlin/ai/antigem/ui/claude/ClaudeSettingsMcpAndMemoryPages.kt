@@ -11,7 +11,6 @@ import ai.antigem.ui.settings.AgentMcpPresetUi
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsActivityIndicator
-import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.AgentCliPath
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.settings.SettingsInsetBlock
@@ -38,9 +37,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsButton
@@ -470,9 +466,10 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
                         }
                         if (cwd != null && cwd.startsWith("/") && cwd != "/" && f.content.isNotBlank() &&
                             !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
-                            AgentSettingAction(
-                                title = "复制到公共项目记忆",
-                                icon = DsRoundedIcons.Share,
+                            DsButton(
+                                text = "复制到公共项目记忆",
+                                kind = DsButtonKind.SECONDARY,
+                                modifier = Modifier.fillMaxWidth(),
                                 onClick = { noteToShare = Triple(a.dir, f, storageScope) }
                             )
                         }

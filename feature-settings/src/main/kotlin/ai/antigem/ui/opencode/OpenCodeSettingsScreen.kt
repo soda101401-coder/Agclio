@@ -17,9 +17,11 @@ import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.SettingsRowItem
@@ -29,6 +31,7 @@ import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.AgentSettingsStatusHeader
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsPageBody
+import ai.antigem.ui.settings.SettingsSection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,9 +59,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-
-/** A built-inn OpenCode provider (integration) and the saved connections the user made for it. */
-private data class Integration(val id: String, val name: String, val keyLogin: Boolean, val envNames: List<String>, val connections: List<Pair<String, String>>)
 
 internal fun openCodeSettingsToast(msg: String, ok: Boolean = true) =
     AppToastHelper.showToast(msg, if (ok) ChatToastType.SUCCESS else ChatToastType.ERROR)
@@ -155,6 +155,7 @@ fun OpenCodeSettingsScreen(
     var loading by remember { mutableStateOf(false) }
     var restarting by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<OpenCodeCustomProvider?>(null) }
+    var pendingDeleteCustom by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     suspend fun reload() {
         loading = true
@@ -198,50 +199,67 @@ fun OpenCodeSettingsScreen(
                     statusColor = agentStatusColor(state)
                 )
             }
-            ai.antigem.ui.designsystem.DsSectionHeader(stringResource(R.string.agent_secondary_service_actions))
-            SettingsContentCard {
-                if (nativeJobsAvailable || state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY) {
-                    Spacer(Modifier.height(10.dp))
-                    val managedVersion = if (nativeJobsAvailable) ai.antigem.ui.settings.managedCliVersion("opencode", settingsRuntime.id,
-                        nativeJob?.inventoryRevision ?: 0L) else null
-                    val installed = status?.installed == true || managedVersion != null
-                    if (installed) {
-                        ai.antigem.ui.settings.AgentCliUpdateAction("opencode", settingsRuntime, managedVersion?.takeUnless { it == "已安装" } ?: status?.version,
-                            enabled = !jobRunning && !restarting && status?.starting != true, busy = jobRunning, revision = nativeJob?.inventoryRevision ?: job?.exit_code) {
-                            backend.startCliJob("update")
-                        }
-                    } else {
-                        AgentSettingAction(stringResource(R.string.open_code_settings_screen_install_opencode), DsRoundedIcons.Download,
-                            enabled = !jobRunning && !restarting && status?.starting != true, busy = jobRunning) {
-                            backend.startCliJob("install")
-                        }
-                    }
-                }
-                ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "opencode", local = nativeJob)
-                status?.error?.takeIf { state != OpenCodeState.READY || status?.running == false }?.let {
-                    Spacer(Modifier.height(6.dp))
-                    DsHintBanner(text = it, tone = DsStatusTone.DANGER)
-                }
-                if (state == OpenCodeState.READY ||
+            SettingsSection(title = stringResource(R.string.agent_secondary_service_actions)) {
+                val showInstallOrUpdate = nativeJobsAvailable || state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY
+                val showRestart = state == OpenCodeState.READY ||
                     (nativeJobsAvailable && status?.installed == true &&
-                        state in setOf(OpenCodeState.INACTIVE, OpenCodeState.OFFLINE, OpenCodeState.ERROR))) {
-                    var confirmRestart by remember(settingsRuntime.id, settingsEndpoint) { mutableStateOf(false) }
-                    val action = stringResource(if (status?.running == true) R.string.open_code_settings_screen_restart_opencode else R.string.open_code_settings_screen_start_opencode)
-                    val restart = {
-                        restarting = true
-                        backend.restartServer { err ->
-                            restarting = false
-                            if (err == null) openCodeSettingsToast("OpenCode 已重启") else openCodeSettingsToast("无法重启：$err", ok = false)
+                        state in setOf(OpenCodeState.INACTIVE, OpenCodeState.OFFLINE, OpenCodeState.ERROR))
+                val hasJobFeedback = nativeJob != null || job != null
+                val errorText = status?.error?.takeIf { state != OpenCodeState.READY || status?.running == false }
+                DsGroupedCard {
+                    if (showInstallOrUpdate) {
+                        val managedVersion = if (nativeJobsAvailable) ai.antigem.ui.settings.managedCliVersion("opencode", settingsRuntime.id,
+                            nativeJob?.inventoryRevision ?: 0L) else null
+                        val installed = status?.installed == true || managedVersion != null
+                        if (installed) {
+                            ai.antigem.ui.settings.AgentCliUpdateAction(
+                                "opencode", settingsRuntime, managedVersion?.takeUnless { it == "已安装" } ?: status?.version,
+                                enabled = !jobRunning && !restarting && status?.starting != true, busy = jobRunning,
+                                revision = nativeJob?.inventoryRevision ?: job?.exit_code
+                            ) {
+                                backend.startCliJob("update")
+                            }
+                        } else {
+                            AgentSettingAction(
+                                stringResource(R.string.open_code_settings_screen_install_opencode), DsRoundedIcons.Download,
+                                enabled = !jobRunning && !restarting && status?.starting != true, busy = jobRunning
+                            ) {
+                                backend.startCliJob("install")
+                            }
                         }
-                        Unit
                     }
-                    AgentSettingAction(action, DsRoundedIcons.Refresh, enabled = !restarting && !jobRunning, busy = restarting) {
-                        if (status?.running == true) confirmRestart = true else restart()
+                    if (hasJobFeedback) {
+                        Box(Modifier.padding(horizontal = AgclioDesign.spacing.lg)) {
+                            ai.antigem.ui.settings.AgentCliJobFeedback(
+                                job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "opencode", local = nativeJob
+                            )
+                        }
                     }
-                    if (confirmRestart) DsConfirmDialog(title = action,
-                        message = stringResource(R.string.open_code_settings_screen_running_replies_stop_when_opencode_restarts),
-                        confirmLabel = action, dismissLabel = stringResource(R.string.accounts_ui_cancel),
-                        onConfirm = { confirmRestart = false; restart() }, onDismiss = { confirmRestart = false })
+                    errorText?.let {
+                        Box(Modifier.padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.xs)) {
+                            DsHintBanner(text = it, tone = DsStatusTone.DANGER)
+                        }
+                    }
+                    if (showRestart) {
+                        if (showInstallOrUpdate) DsInsetDivider()
+                        var confirmRestart by remember(settingsRuntime.id, settingsEndpoint) { mutableStateOf(false) }
+                        val action = stringResource(if (status?.running == true) R.string.open_code_settings_screen_restart_opencode else R.string.open_code_settings_screen_start_opencode)
+                        val restart = {
+                            restarting = true
+                            backend.restartServer { err ->
+                                restarting = false
+                                if (err == null) openCodeSettingsToast("OpenCode 已重启") else openCodeSettingsToast("无法重启：$err", ok = false)
+                            }
+                            Unit
+                        }
+                        AgentSettingAction(action, DsRoundedIcons.Refresh, enabled = !restarting && !jobRunning, busy = restarting) {
+                            if (status?.running == true) confirmRestart = true else restart()
+                        }
+                        if (confirmRestart) DsConfirmDialog(title = action,
+                            message = stringResource(R.string.open_code_settings_screen_running_replies_stop_when_opencode_restarts),
+                            confirmLabel = action, dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                            onConfirm = { confirmRestart = false; restart() }, onDismiss = { confirmRestart = false })
+                    }
                 }
             }
             AgentCliPath(status?.binary, popup = true)
@@ -320,22 +338,37 @@ fun OpenCodeSettingsScreen(
                             )
                             DsHairlineDivider()
                             DsActionItem(
-                                text = { Text(stringResource(R.string.browser_screen_remove), color = AppColors.danger) },
-                                leadingIcon = { Icon(DsRoundedIcons.Delete, null, tint = AppColors.danger) },
+                                text = { Text(stringResource(R.string.browser_screen_remove)) },
+                                leadingIcon = { Icon(DsRoundedIcons.Delete, null) },
+                                destructive = true,
                                 onClick = {
                                     menuCustomId = null
-                                    scope.launch {
-                                        backend.client.deleteCustomProvider(p.id)
-                                            .onSuccess { openCodeSettingsToast("${p.name} 已移除"); backend.refreshModels() }
-                                            .onFailure { openCodeSettingsToast("无法移除：${it.message}", ok = false) }
-                                        reload()
-                                    }
+                                    pendingDeleteCustom = p.id to p.name
                                 }
                             )
                         }
                     }
                 }
             }
+        }
+        pendingDeleteCustom?.let { (id, name) ->
+            DsConfirmDialog(
+                title = "移除自定义提供商「$name」？",
+                message = "移除后该提供商的模型将不再可用。",
+                confirmLabel = stringResource(R.string.browser_screen_remove),
+                dismissLabel = stringResource(R.string.common_cancel),
+                destructive = true,
+                onDismiss = { pendingDeleteCustom = null },
+                onConfirm = {
+                    pendingDeleteCustom = null
+                    scope.launch {
+                        backend.client.deleteCustomProvider(id)
+                            .onSuccess { openCodeSettingsToast("$name 已移除"); backend.refreshModels() }
+                            .onFailure { openCodeSettingsToast("无法移除：${it.message}", ok = false) }
+                        reload()
+                    }
+                }
+            )
         }
         if (page == OpenCodeSettingsPage.INSTRUCTIONS) {
             ai.antigem.ui.settings.NativeInstructionsSection(
