@@ -5,11 +5,14 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.settings.AgentSkillsPanel
 import ai.antigem.ui.settings.SettingsContentCard
 import ai.antigem.ui.settings.SettingsPageBody
+import ai.antigem.ui.settings.SettingsSection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,41 +53,36 @@ internal fun DshSkillsPage(backend: DshChatBackend) {
 
     SettingsPageBody {
         if (connected) {
-            SettingsContentCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("DSH 运行时已加载技能", style = AgclioDesign.typography.rowTitle)
-                        Text(
-                            "包含内置技能、已启用插件技能与本地目录技能，在聊天框输入 / 可直接调用",
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+            SettingsSection(
+                title = "DSH 运行时已加载技能",
+                footer = "包含内置技能、已启用插件技能与本地目录技能，在聊天框输入 / 可直接调用"
+            ) {
+                SettingsContentCard {
+                    if (runtimeSkills.isEmpty()) {
+                        DsEmptyState(
+                            icon = DsRoundedIcons.Skills,
+                            title = "暂无运行时已加载技能",
+                            kind = DsEmptyStateKind.INLINE
                         )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                }
-
-                if (runtimeSkills.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    runtimeSkills.forEachIndexed { idx, skill ->
-                        if (idx > 0) DsHairlineDivider()
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                "/${skill.name}",
-                                style = AgclioDesign.typography.rowTitle.copy(fontFamily = FontFamily.Monospace)
-                            )
-                            val desc = skill.description.ifBlank { skill.whenToUse.orEmpty() }
-                            if (desc.isNotBlank()) {
+                    } else {
+                        runtimeSkills.forEachIndexed { idx, skill ->
+                            if (idx > 0) DsHairlineDivider()
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(
-                                    desc,
-                                    style = AgclioDesign.typography.rowSubtitle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    "/${skill.name}",
+                                    style = AgclioDesign.typography.rowTitle.copy(fontFamily = FontFamily.Monospace)
                                 )
+                                val desc = skill.description.ifBlank { skill.whenToUse.orEmpty() }
+                                if (desc.isNotBlank()) {
+                                    Text(
+                                        desc,
+                                        style = AgclioDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }

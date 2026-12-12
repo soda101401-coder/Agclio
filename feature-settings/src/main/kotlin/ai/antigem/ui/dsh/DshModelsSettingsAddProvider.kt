@@ -272,15 +272,12 @@ internal fun AddProviderSubPage(
                 }
             )
         } else {
-            SettingsSection(title = "连接与鉴权") {
+            SettingsSection(
+                title = "连接与鉴权",
+                footer = "接入中转站、Ollama / vLLM 或任意 OpenAI / Anthropic / Gemini 兼容端点。"
+            ) {
                 SettingsContentCard {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            "接入中转站、Ollama / vLLM 或任意 OpenAI / Anthropic / Gemini 兼容端点。",
-                            style = AgclioDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
                         DsTextField(
                             value = routeId,
                             onValueChange = { routeId = it.lowercase() },

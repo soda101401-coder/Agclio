@@ -239,13 +239,10 @@ internal fun DefaultPermissionPresetCard(
         Triple("read-only", R.string.dsh_preset_read_only, R.string.dsh_preset_read_only_detail),
         Triple("", R.string.dsh_preset_follow_host, R.string.dsh_preset_follow_host_detail)
     )
-    SettingsSection(title = stringResource(R.string.dsh_preset_title)) {
-        Text(
-            text = stringResource(R.string.dsh_preset_scope),
-            style = AgclioDesign.typography.rowSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+    SettingsSection(
+        title = stringResource(R.string.dsh_preset_title),
+        footer = stringResource(R.string.dsh_preset_scope)
+    ) {
         DsSettingsGroup(options.size) { index ->
             val (presetId, title, description) = options[index]
             val label = stringResource(title)

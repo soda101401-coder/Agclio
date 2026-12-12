@@ -87,24 +87,26 @@ internal fun OpenCodeRegisteredSkills(backend: OpenCodeChatBackend, inventoryRev
             loading = false
         }
     }
-    SettingsContentCard {
-        DsSectionHeader("OpenCode 已注册技能", subtitle = directory ?: "服务默认工作区")
-        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        if (loading) Text("正在读取 OpenCode 技能目录…", style = AgclioDesign.typography.rowSubtitle)
-        skills?.let { entries ->
-            if (entries.isEmpty()) Text("当前未返回已注册技能。", style = AgclioDesign.typography.rowSubtitle)
-            else {
-                DsButton(text = if (expanded) "收起技能（${entries.size}）" else "查看技能（${entries.size}）",
-                    kind = DsButtonKind.TEXT, onClick = { expanded = !expanded })
-                if (expanded) entries.forEachIndexed { index, (id, description) ->
-                    if (index > 0) DsHairlineDivider()
-                    Text(id, style = AgclioDesign.typography.rowTitle)
-                    if (description.isNotBlank()) Text(description, style = AgclioDesign.typography.rowSubtitle)
+    SettingsSection(
+        footer = "此处显示 OpenCode 原生注册结果；实际加载仍由当前 Agent 的权限和策略决定。下方仅管理已导入的技能文件。"
+    ) {
+        SettingsContentCard {
+            DsSectionHeader("OpenCode 已注册技能", subtitle = directory ?: "服务默认工作区")
+            failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            if (loading) Text("正在读取 OpenCode 技能目录…", style = AgclioDesign.typography.rowSubtitle)
+            skills?.let { entries ->
+                if (entries.isEmpty()) Text("当前未返回已注册技能。", style = AgclioDesign.typography.rowSubtitle)
+                else {
+                    DsButton(text = if (expanded) "收起技能（${entries.size}）" else "查看技能（${entries.size}）",
+                        kind = DsButtonKind.TEXT, onClick = { expanded = !expanded })
+                    if (expanded) entries.forEachIndexed { index, (id, description) ->
+                        if (index > 0) DsHairlineDivider()
+                        Text(id, style = AgclioDesign.typography.rowTitle)
+                        if (description.isNotBlank()) Text(description, style = AgclioDesign.typography.rowSubtitle)
+                    }
                 }
             }
         }
-        Text("此处显示 OpenCode 原生注册结果；实际加载仍由当前 Agent 的权限和策略决定。下方仅管理已导入的技能文件。",
-            style = AgclioDesign.typography.rowSubtitle)
     }
 }
 
@@ -205,29 +207,23 @@ internal fun OpenCodeDefaultShellPanel(
         }
     }
 
-    SettingsSection(title = "默认 Shell") {
+    SettingsSection(
+        title = "默认 Shell",
+        footer = "OpenCode 命令使用的 Shell 由当前服务管理，不改变 Agclio 终端或其他 Agent 的配置。"
+    ) {
         DsGroupedCard {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    "OpenCode 命令使用的 Shell · 由当前服务管理",
-                    style = AgclioDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (busy && settings == null) DsLoadingRow(label = "正在读取默认 Shell…")
-                failure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
-                if (settings == null && failure == null && !busy) {
-                    Text(
-                        "读取当前服务实际支持的 Shell，不改变 Agclio 终端或其他 Agent 的配置。",
-                        style = AgclioDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            val hasHeaderStatus = (busy && settings == null) || failure != null
+            if (hasHeaderStatus) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (busy && settings == null) DsLoadingRow(label = "正在读取默认 Shell…")
+                    failure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
                 }
             }
             settings?.let { current ->
-                DsHairlineDivider()
+                if (hasHeaderStatus) DsHairlineDivider()
                 DsSettingsRow(
                     title = "自动选择",
                     subtitle = if (current.selected == null) "当前生效" else null,
@@ -326,28 +322,19 @@ internal fun OpenCodeNativeImportPanel(backend: OpenCodeChatBackend) {
         )
     }
 
-    DsGroupedCard {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
-            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs),
-        ) {
-            Text("导入原生会话", style = AgclioDesign.typography.rowTitle)
-            Text(
-                "从 OpenCode 导出的 JSON 归档文件导入历史会话，不覆盖已有同 ID 会话。",
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        DsHairlineDivider()
-        AgentSettingAction(
-            title = "导入 OpenCode 会话",
-            icon = DsRoundedIcons.Upload,
-            enabled = !nativeImportBusy && nativeImportReview == null,
-            busy = nativeImportBusy
-        ) {
-            nativeImportPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+    SettingsSection(
+        title = "导入原生会话",
+        footer = "从 OpenCode 导出的 JSON 归档文件导入历史会话，不覆盖已有同 ID 会话。"
+    ) {
+        DsGroupedCard {
+            AgentSettingAction(
+                title = "导入 OpenCode 会话",
+                icon = DsRoundedIcons.Upload,
+                enabled = !nativeImportBusy && nativeImportReview == null,
+                busy = nativeImportBusy
+            ) {
+                nativeImportPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+            }
         }
     }
 }

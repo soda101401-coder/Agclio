@@ -8,6 +8,7 @@ import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.rememberSettingsOperation
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -67,6 +68,20 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
         !it.isNative || it.isNativeConnected
     } == true
 
+    val unsupportedNote = if (location?.isNative == true && (!canEdit || !canRemove) && permissions.orEmpty().isNotEmpty()) {
+        val unavailable = listOfNotNull(
+            "编辑".takeIf { !canEdit },
+            "撤销".takeIf { !canRemove }
+        ).joinToString("、")
+        "当前 OpenCode 版本未声明${unavailable}接口；其余已支持的操作仍可使用。"
+    } else null
+    val footerText = listOfNotNull(
+        "规则由审批时选择“始终允许”后写入 OpenCode 当前项目。这里可以编辑或撤销已有规则；上方权限模式仍独立控制新会话的默认审批策略。",
+        unsupportedNote
+    ).joinToString("
+")
+
+    SettingsSection(footer = footerText) {
     SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -79,10 +94,6 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
         }
         Text(
             directory?.let { "当前工作区 · $it" } ?: "当前默认工作区",
-            style = AgclioDesign.typography.rowSubtitle
-        )
-        Text(
-            "规则由审批时选择“始终允许”后写入 OpenCode 当前项目。这里可以编辑或撤销已有规则；上方权限模式仍独立控制新会话的默认审批策略。",
             style = AgclioDesign.typography.rowSubtitle
         )
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
@@ -149,13 +160,7 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                 }
             }
         }
-        if (location?.isNative == true && (!canEdit || !canRemove) && permissions.orEmpty().isNotEmpty()) {
-            val unavailable = listOfNotNull(
-                "编辑".takeIf { !canEdit },
-                "撤销".takeIf { !canRemove }
-            ).joinToString("、")
-            DsHintBanner(text = "当前 OpenCode 版本未声明${unavailable}接口；其余已支持的操作仍可使用。")
-        }
+    }
     }
 
     editing?.let { rule ->

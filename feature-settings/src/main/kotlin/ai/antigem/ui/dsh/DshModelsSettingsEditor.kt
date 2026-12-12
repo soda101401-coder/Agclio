@@ -342,7 +342,10 @@ internal fun ModelListSection(
     busy: Boolean,
     onDiscover: () -> Unit
 ) {
-    SettingsSection(title = "模型列表（${models.size}）") {
+    SettingsSection(
+        title = "模型列表（${models.size}）",
+        footer = if (models.isEmpty()) "暂未添加自定义模型；留空时将使用该提供方的默认模型目录。" else null
+    ) {
         DsSettingsGroup(2) { idx ->
             when (idx) {
                 0 -> DsSettingsRow(
@@ -364,14 +367,7 @@ internal fun ModelListSection(
             }
         }
 
-        if (models.isEmpty()) {
-            Text(
-                text = "暂未添加自定义模型；留空时将使用该提供方的默认模型目录。",
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-        } else {
+        if (models.isNotEmpty()) {
             models.forEachIndexed { idx, row ->
                 SettingsContentCard {
                     Column(

@@ -5,6 +5,7 @@ import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.rememberSettingsOperation
 import ai.antigem.ui.settings.SettingsDesign
 import androidx.compose.foundation.layout.*
@@ -41,39 +42,48 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
     }
     LaunchedEffect(backend) { pageOperation.run { error = null; refresh() } }
     SettingsPageBody {
-        SettingsContentCard {
-            Text("执行规则", style = AgclioDesign.typography.rowTitle)
-            Text("查看本地 Codex 规则文件（只读）。",
-                style = AgclioDesign.typography.rowSubtitle)
-            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-            inventory?.let { snapshot ->
-                if (snapshot.truncated) Text("达到目录或规则文件查询上限，结果可能不完整。", style = AgclioDesign.typography.rowSubtitle)
-                if (!busy && snapshot.files.isEmpty()) DsEmptyState(icon = DsRoundedIcons.File, title = "未发现可查看的规则文件。", kind = DsEmptyStateKind.INLINE)
-                snapshot.diagnostics.forEach { Text(it, style = AgclioDesign.typography.rowSubtitle) }
-            }
-        }
         val ruleFiles = inventory?.files.orEmpty()
-        if (ruleFiles.isNotEmpty()) {
-            ai.antigem.ui.designsystem.DsSettingsGroup(ruleFiles.size) { idx ->
-                val file = ruleFiles[idx]
-                ai.antigem.ui.designsystem.DsSettingsRow(
-                    title = file.path.substringAfterLast('/'),
-                    subtitle = when (file.layer.lowercase()) {
-                        "user" -> "用户规则"
-                        "project" -> "项目规则"
-                        "managed" -> "管理策略"
-                        else -> file.layer
-                    } + " · " + file.path,
-                    showChevron = true,
-                    enabled = !busy,
-                    onClick = {
-                        operation {
-                            selected = file; content = null; result = null
-                            backend.nativeRuleText(file).onSuccess { content = it }
-                                .onFailure { error = it.message ?: "无法读取规则文件" }
-                        }
+        val snapshot = inventory
+        val hasStatusCard = error != null ||
+            snapshot?.truncated == true ||
+            snapshot?.diagnostics?.isNotEmpty() == true ||
+            (!busy && snapshot?.files?.isEmpty() == true)
+        SettingsSection(
+            title = "执行规则",
+            footer = "查看本地 Codex 规则文件（只读）。"
+        ) {
+            if (hasStatusCard) {
+                SettingsContentCard {
+                    error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                    snapshot?.let { current ->
+                        if (current.truncated) Text("达到目录或规则文件查询上限，结果可能不完整。", style = AgclioDesign.typography.rowSubtitle)
+                        if (!busy && current.files.isEmpty()) DsEmptyState(icon = DsRoundedIcons.File, title = "未发现可查看的规则文件。", kind = DsEmptyStateKind.INLINE)
+                        current.diagnostics.forEach { Text(it, style = AgclioDesign.typography.rowSubtitle) }
                     }
-                )
+                }
+            }
+            if (ruleFiles.isNotEmpty()) {
+                ai.antigem.ui.designsystem.DsSettingsGroup(ruleFiles.size) { idx ->
+                    val file = ruleFiles[idx]
+                    ai.antigem.ui.designsystem.DsSettingsRow(
+                        title = file.path.substringAfterLast('/'),
+                        subtitle = when (file.layer.lowercase()) {
+                            "user" -> "用户规则"
+                            "project" -> "项目规则"
+                            "managed" -> "管理策略"
+                            else -> file.layer
+                        } + " · " + file.path,
+                        showChevron = true,
+                        enabled = !busy,
+                        onClick = {
+                            operation {
+                                selected = file; content = null; result = null
+                                backend.nativeRuleText(file).onSuccess { content = it }
+                                    .onFailure { error = it.message ?: "无法读取规则文件" }
+                            }
+                        }
+                    )
+                }
             }
         }
         selected?.let { file ->

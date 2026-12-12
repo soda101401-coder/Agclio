@@ -5,6 +5,7 @@ import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.rememberSettingsOperation
 import ai.antigem.ui.settings.SettingsDesign
 import androidx.compose.foundation.layout.*
@@ -78,32 +79,35 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
     }
 
     SettingsPageBody {
-        SettingsContentCard {
-            Text("官方远程控制", style = AgclioDesign.typography.rowTitle)
-            Text("允许通过 OpenAI 官方服务访问当前连接的 Codex 主机。与 Paseo 和云端任务相互独立。",
-                style = AgclioDesign.typography.rowSubtitle)
-            status?.let {
-                Text(when (it.status) {
-                    "disabled" -> "已关闭"
-                    "connecting" -> "连接中"
-                    "connected" -> "已连接"
-                    "errored" -> "连接错误"
-                    else -> it.status
-                }, style = AgclioDesign.typography.rowTitle)
-                if (it.serverName.isNotBlank()) Text(it.serverName, style = AgclioDesign.typography.rowSubtitle)
-                if (it.status in setOf("disabled", "connecting", "connected", "errored")) {
-                    val enable = it.status == "disabled"
-                    DsButton(text = if (enable) "启用" else "关闭远程控制", kind = DsButtonKind.SECONDARY,
-                        enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { enableConfirmation = enable })
+        SettingsSection(
+            footer = "允许通过 OpenAI 官方服务访问当前连接的 Codex 主机。与 Paseo 和云端任务相互独立。"
+        ) {
+            SettingsContentCard {
+                Text("官方远程控制", style = AgclioDesign.typography.rowTitle)
+                status?.let {
+                    Text(when (it.status) {
+                        "disabled" -> "已关闭"
+                        "connecting" -> "连接中"
+                        "connected" -> "已连接"
+                        "errored" -> "连接错误"
+                        else -> it.status
+                    }, style = AgclioDesign.typography.rowTitle)
+                    if (it.serverName.isNotBlank()) Text(it.serverName, style = AgclioDesign.typography.rowSubtitle)
+                    if (it.status in setOf("disabled", "connecting", "connected", "errored")) {
+                        val enable = it.status == "disabled"
+                        DsButton(text = if (enable) "启用" else "关闭远程控制", kind = DsButtonKind.SECONDARY,
+                            enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { enableConfirmation = enable })
+                    }
                 }
+                notice?.let { DsHintBanner(text = it, tone = noticeTone) }
             }
-            notice?.let { DsHintBanner(text = it, tone = noticeTone) }
         }
         if (status?.status == "connected" && !status?.environmentId.isNullOrBlank()) {
+            SettingsSection(
+                footer = "仅在受信任设备上输入配对码。配对码不会保存到应用配置。"
+            ) {
             SettingsContentCard {
                 Text("配对新设备", style = AgclioDesign.typography.rowTitle)
-                Text("仅在受信任设备上输入配对码。配对码不会保存到应用配置。",
-                    style = AgclioDesign.typography.rowSubtitle)
                 pairing?.let { active ->
                     if (active.expiresAt > now) {
                         SelectionContainer { Text(active.manualCode, style = MaterialTheme.typography.titleLarge) }
@@ -133,6 +137,7 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
                             pairing = it
                         }.onFailure { notice = "无法生成配对码，请确认登录和连接状态。" }
                     } })
+            }
             }
             SettingsContentCard {
                 Text("授权设备", style = AgclioDesign.typography.rowTitle)

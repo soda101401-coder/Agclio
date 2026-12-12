@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.platform.LocalContext
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.rememberSettingsOperation
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -71,6 +72,7 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
         )
     }
 
+    SettingsSection(footer = stringResource(R.string.open_code_pty_boundary)) {
     SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.open_code_pty_title),
@@ -79,7 +81,6 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
                 enabled = !loading && (directory.isBlank() || directory.trim().startsWith("/")),
                 loading = loading, onClick = { operation { load() } })
         }
-        Text(stringResource(R.string.open_code_pty_boundary), style = AgclioDesign.typography.rowSubtitle)
         Spacer(Modifier.height(8.dp))
         DsTextField(value = directory, onValueChange = {
             if (!loading) {
@@ -157,6 +158,7 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
                     })
             }
         }
+    }
     }
 
     terminal?.let { session ->

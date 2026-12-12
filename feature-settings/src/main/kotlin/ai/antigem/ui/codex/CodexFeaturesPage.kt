@@ -5,6 +5,7 @@ import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.rememberSettingsOperation
 import ai.antigem.ui.settings.SettingsDesign
 import androidx.compose.foundation.layout.*
@@ -42,42 +43,40 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
     }
     LaunchedEffect(backend) { reload() }
     SettingsPageBody {
-        DsSectionHeader("实验功能")
-        notice?.let { DsHintBanner(text = it, tone = noticeTone) }
         val betaFeatures = features.orEmpty().filter { it.stage == "beta" }
-        if (betaFeatures.isNotEmpty()) {
-            DsSettingsGroup(count = betaFeatures.size) { idx ->
-                val feature = betaFeatures[idx]
-                val required = policy?.featureRequirements?.get(feature.name)
-                val statusNote = "默认${if (feature.defaultEnabled) "开启" else "关闭"}" +
-                    if (required != null) " · 受策略锁定" else ""
-                val subtitle = listOfNotNull(
-                    feature.description.takeIf { it.isNotBlank() },
-                    statusNote
-                ).joinToString(" · ")
-                DsSettingsRow(
-                    title = feature.title.ifBlank { feature.name },
-                    subtitle = subtitle,
-                    enabled = !busy && required == null,
-                    onClick = { pending = feature },
-                    trailing = {
-                        DsSwitch(
-                            checked = feature.enabled,
-                            enabled = !busy && required == null,
-                            onCheckedChange = { pending = feature }
-                        )
-                    }
-                )
-            }
-            Text(
-                "更改对新会话生效。",
-                style = AgclioDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-        } else if (!busy) {
-            SettingsContentCard {
-                DsEmptyState(icon = DsRoundedIcons.Settings, title = "此版本未公开可配置的实验功能", kind = DsEmptyStateKind.INLINE)
+        SettingsSection(
+            title = "实验功能",
+            footer = if (betaFeatures.isNotEmpty()) "更改对新会话生效。" else null
+        ) {
+            notice?.let { DsHintBanner(text = it, tone = noticeTone) }
+            if (betaFeatures.isNotEmpty()) {
+                DsSettingsGroup(count = betaFeatures.size) { idx ->
+                    val feature = betaFeatures[idx]
+                    val required = policy?.featureRequirements?.get(feature.name)
+                    val statusNote = "默认${if (feature.defaultEnabled) "开启" else "关闭"}" +
+                        if (required != null) " · 受策略锁定" else ""
+                    val subtitle = listOfNotNull(
+                        feature.description.takeIf { it.isNotBlank() },
+                        statusNote
+                    ).joinToString(" · ")
+                    DsSettingsRow(
+                        title = feature.title.ifBlank { feature.name },
+                        subtitle = subtitle,
+                        enabled = !busy && required == null,
+                        onClick = { pending = feature },
+                        trailing = {
+                            DsSwitch(
+                                checked = feature.enabled,
+                                enabled = !busy && required == null,
+                                onCheckedChange = { pending = feature }
+                            )
+                        }
+                    )
+                }
+            } else if (!busy) {
+                SettingsContentCard {
+                    DsEmptyState(icon = DsRoundedIcons.Settings, title = "此版本未公开可配置的实验功能", kind = DsEmptyStateKind.INLINE)
+                }
             }
         }
         var showPolicy by remember { mutableStateOf(false) }

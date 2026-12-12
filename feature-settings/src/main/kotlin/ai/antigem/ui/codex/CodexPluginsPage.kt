@@ -1,6 +1,8 @@
 package ai.antigem.ui.codex
 
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.SettingsSectionFooter
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import androidx.compose.foundation.layout.WindowInsets
@@ -435,8 +437,8 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
         LaunchedEffect(scrollToMarket, d) {
             val name = scrollToMarket ?: return@LaunchedEffect
             val i = d.marketplaces.indexOfFirst { it.name == name }
-            // before the marketplaces: the error lines, "about" and "add"; only the opened one has rows under it
-            if (tab == 2 && i >= 0) listState.animateScrollToItem((if (error != null) 1 else 0) + d.loadErrors.size + 2 + i)
+            // before the marketplaces: the error lines and "add"; only the opened one has rows under it
+            if (tab == 2 && i >= 0) listState.animateScrollToItem((if (error != null) 1 else 0) + d.loadErrors.size + 1 + i)
             scrollToMarket = null
         }
         LazyColumn(
@@ -524,10 +526,10 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                     }
                 }
                 else -> {
-                    item(key = "about") {
-                        Hint(stringResource(R.string.codex_plugins_page_a_marketplace_is_a_git_repository_with))
-                    }
                     item(key = "add") {
+                        SettingsSection(
+                            footer = stringResource(R.string.codex_plugins_page_a_marketplace_is_a_git_repository_with)
+                        ) {
                         SettingsContentCard {
                             Text(stringResource(R.string.claude_settings_screen_add_a_marketplace), style = AgclioDesign.typography.rowTitle)
                             Hint(stringResource(R.string.codex_plugins_page_github_owner_repo_owner_repo_branch_or))
@@ -582,6 +584,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                     }
                                 )
                             }
+                        }
                         }
                     }
                     d.marketplaces.forEach { m ->
@@ -675,7 +678,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                     }
                 }
             }
-            item(key = "foot") { Hint(stringResource(R.string.codex_plugins_page_plugins_are_loaded_when_a_chat_starts)) }
+            item(key = "foot") { SettingsSectionFooter(stringResource(R.string.codex_plugins_page_plugins_are_loaded_when_a_chat_starts)) }
         }
     }
     detail?.let { (p, body) ->

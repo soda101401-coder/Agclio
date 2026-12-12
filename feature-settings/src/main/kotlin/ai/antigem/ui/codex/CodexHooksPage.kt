@@ -5,6 +5,7 @@ import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.rememberSettingsOperation
 import ai.antigem.ui.settings.SettingsDesign
 import androidx.compose.foundation.layout.*
@@ -44,17 +45,23 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
     }
     LaunchedEffect(backend) { pageOperation.run { reload() } }
     SettingsPageBody {
-        SettingsContentCard {
-            Text("Hooks", style = AgclioDesign.typography.rowTitle)
-            Text("修改后的 Hook 需重新信任后才会生效。",
-                style = AgclioDesign.typography.rowSubtitle)
-            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-            inventory?.diagnostics?.forEach { Text(it, style = AgclioDesign.typography.rowSubtitle) }
-            if (!busy && inventory?.hooks?.isEmpty() == true) {
-                DsEmptyState(icon = DsRoundedIcons.Code, title = "当前工作区未配置 Hooks", kind = DsEmptyStateKind.INLINE)
+        val hasStatusCard = error != null ||
+            inventory?.diagnostics?.isNotEmpty() == true ||
+            (!busy && inventory?.hooks?.isEmpty() == true)
+        SettingsSection(
+            title = "Hooks",
+            footer = "修改后的 Hook 需重新信任后才会生效。"
+        ) {
+            if (hasStatusCard) {
+                SettingsContentCard {
+                    error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                    inventory?.diagnostics?.forEach { Text(it, style = AgclioDesign.typography.rowSubtitle) }
+                    if (!busy && inventory?.hooks?.isEmpty() == true) {
+                        DsEmptyState(icon = DsRoundedIcons.Code, title = "当前工作区未配置 Hooks", kind = DsEmptyStateKind.INLINE)
+                    }
+                }
             }
-        }
-        inventory?.hooks?.forEach { hook ->
+            inventory?.hooks?.forEach { hook ->
             SettingsContentCard {
                 Text(when (hook.event) {
                     "PreToolUse" -> "工具执行前（PreToolUse）"
@@ -113,6 +120,7 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
                     (hook.source == "plugin" || hook.handlerType != "command")) {
                     Text("此类型需要在官方 TUI 中审核完整内容。", style = AgclioDesign.typography.rowSubtitle)
                 }
+            }
             }
         }
     }

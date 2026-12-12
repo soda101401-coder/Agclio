@@ -475,14 +475,13 @@ fun CodexSettingsScreen(
                     statusColor = agentStatusColor(state)
                 )
             }
-            SettingsSection(title = stringResource(R.string.agent_secondary_service_actions)) {
-                if (state == CodexState.NOT_INSTALLED) {
-                    DsHintBanner(
-                        text = if (status?.termux_package == true) stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_this_phone)
-                        else stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_the_server),
-                        tone = DsStatusTone.NEUTRAL
-                    )
-                }
+            SettingsSection(
+                title = stringResource(R.string.agent_secondary_service_actions),
+                footer = if (state == CodexState.NOT_INSTALLED) {
+                    if (status?.termux_package == true) stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_this_phone)
+                    else stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_the_server)
+                } else null
+            ) {
                 var confirmRestart by remember { mutableStateOf(false) }
                 val managedVersion = if (nativeJobsAvailable) ai.antigem.ui.settings.managedCliVersion("codex", runtime.id,
                     nativeJob?.inventoryRevision ?: 0L) else null
