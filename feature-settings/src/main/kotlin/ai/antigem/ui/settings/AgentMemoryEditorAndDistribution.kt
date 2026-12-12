@@ -7,10 +7,12 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -181,32 +183,24 @@ internal fun MemoryEditor(
                 DsHintBanner(text = it, tone = DsStatusTone.DANGER)
             }
             if (!isNew) {
-                Spacer(Modifier.height(8.dp))
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (onOpenDistribution != null) {
-                        DsButton(
-                            text = "查看知识分配",
-                            kind = DsButtonKind.SECONDARY,
-                            minHeight = 36.dp,
-                            modifier = Modifier.weight(1f),
+                if (onOpenDistribution != null) {
+                    Spacer(Modifier.height(12.dp))
+                    DsSettingsGroup(1) {
+                        DsSettingsRow(
+                            title = "查看知识分配",
+                            showChevron = true,
                             enabled = !saving,
                             onClick = onOpenDistribution
                         )
                     }
-                    DsButton(
-                        text = stringResource(R.string.browser_screen_delete),
-                        onClick = { confirmDelete = true },
-                        kind = DsButtonKind.SECONDARY,
-                        enabled = !saving,
-                        contentColor = MaterialTheme.colorScheme.error,
-                        minHeight = 36.dp,
-                        modifier = Modifier.weight(1f)
-                    )
                 }
+                Spacer(Modifier.height(12.dp))
+                DsDangerRow(
+                    label = stringResource(R.string.browser_screen_delete),
+                    icon = DsRoundedIcons.Delete,
+                    enabled = !saving,
+                    onClick = { confirmDelete = true }
+                )
             }
         }
     }

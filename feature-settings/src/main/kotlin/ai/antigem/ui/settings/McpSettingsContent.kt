@@ -10,9 +10,8 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.designsystem.DsAction
-import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -497,9 +496,11 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
             singleLine = true,
                 placeholder = "粘贴 OAuth 授权码",
                 colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-        DsActionGroup(actions = listOf(
-            DsAction("取消", { code = ""; attempt = null }, DsButtonKind.TEXT, enabled = !busy),
-            DsAction("提交", {
+        DsActionPair(
+            secondaryLabel = "取消",
+            primaryLabel = "提交",
+            onSecondary = { code = ""; attempt = null },
+            onPrimary = {
                 if (!busy && code.isNotBlank()) {
                     val submitted = code
                     pageOperation.launch(scope, onStart = { code = ""; attempt = null; error = null }) {
@@ -508,8 +509,10 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
                         catch (_: Exception) { error = "授权未获确认，请刷新状态后重新授权。" }
                     }
                 }
-            }, DsButtonKind.PRIMARY, enabled = !busy && code.isNotBlank())
-        ))
+            },
+            secondaryEnabled = !busy,
+            primaryEnabled = !busy && code.isNotBlank(),
+        )
     }
     if (busy) DsLoadingRow(label = "等待原生授权结果…")
     error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }

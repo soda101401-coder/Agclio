@@ -290,7 +290,7 @@ internal fun ChatTopBarSessionStatsSheet(
         }
     } else null
 
-    ai.antigem.ui.designsystem.DsBottomSheet(onDismiss = onDismissSessionStats) {
+    ai.antigem.ui.designsystem.DsBottomSheet(onDismiss = onDismissSessionStats, skipPartiallyExpanded = true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

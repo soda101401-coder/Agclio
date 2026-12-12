@@ -7,11 +7,16 @@ import ai.antigem.data.ssh.SshSessionFactory
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -531,10 +536,29 @@ internal fun ServersSshPage(
             SettingsSegments(listOf("password" to "密码", "key" to "私钥"), authTab, { authTab = it })
             if (authTab == "password") {
                 if (sshKey.isNotBlank()) {
+                    var confirmRemoveKey by remember { mutableStateOf(false) }
                     Hint("已配置私钥，连接时仍可使用私钥。")
-                    DsSettingsRow(title = "移除私钥", destructive = true, onClick = {
-                        onSshKeyChange(""); onSshPassphraseChange(""); onSshTestStatusChange(null); onClearSaveFeedback()
-                    })
+                    DsDangerRow(
+                        label = "移除私钥",
+                        detail = "需确认",
+                        icon = DsRoundedIcons.Delete,
+                        standalone = false,
+                        onClick = { confirmRemoveKey = true }
+                    )
+                    if (confirmRemoveKey) {
+                        DsConfirmDialog(
+                            title = "移除已保存私钥？",
+                            message = "将清空当前表单中的 SSH 私钥与口令。",
+                            confirmLabel = "移除",
+                            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                            destructive = true,
+                            onDismiss = { confirmRemoveKey = false },
+                            onConfirm = {
+                                confirmRemoveKey = false
+                                onSshKeyChange(""); onSshPassphraseChange(""); onSshTestStatusChange(null); onClearSaveFeedback()
+                            }
+                        )
+                    }
                 }
             } else {
                 DsTextField(
@@ -547,27 +571,24 @@ internal fun ServersSshPage(
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth()
                 )
-                DsSettingsGroup(2) { idx ->
-                    when (idx) {
-                        0 -> DsSettingsRow(
-                            title = stringResource(R.string.servers_settings_screen_choose_key_file),
-                            icon = DsRoundedIcons.Folder,
-                            showChevron = true,
-                            onClick = onPickKeyFile,
-                        )
-                        else -> DsSettingsRow(
-                            title = stringResource(R.string.servers_settings_screen_paste_key),
-                            icon = DsRoundedIcons.Paste,
-                            showChevron = true,
-                            onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                val text = cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
-                                if (SshSessionFactory.looksLikePrivateKey(text)) { onSshKeyChange(text.trim()); onClearSaveFeedback() }
-                                else AppToastHelper.showToast(context.getString(R.string.settings_no_private_key), ChatToastType.ERROR)
-                            },
-                        )
-                    }
-                }
+                DsJoinedActionPair(
+                    first = DsAction(
+                        label = stringResource(R.string.servers_settings_screen_choose_key_file),
+                        leadingIcon = DsRoundedIcons.Folder,
+                        onClick = onPickKeyFile
+                    ),
+                    second = DsAction(
+                        label = stringResource(R.string.servers_settings_screen_paste_key),
+                        leadingIcon = DsRoundedIcons.Paste,
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            val text = cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                            if (SshSessionFactory.looksLikePrivateKey(text)) { onSshKeyChange(text.trim()); onClearSaveFeedback() }
+                            else AppToastHelper.showToast(context.getString(R.string.settings_no_private_key), ChatToastType.ERROR)
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
                 if (sshKey.isNotBlank()) {
                     DsPasswordField(
                         value = sshPassphrase,
@@ -592,50 +613,61 @@ internal fun ServersSshPage(
                 if (it.first == null) DsLoadingRow(label = it.second)
                 else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
             }
-            DsSettingsGroup(2) { idx ->
-                when (idx) {
-                    0 -> DsSettingsRow(
-                        title = stringResource(R.string.servers_settings_screen_test_ssh),
-                        subtitle = if (isTestingSsh) "正在测试连接…" else null,
-                        icon = DsRoundedIcons.Gauge,
-                        showChevron = true,
-                        enabled = !isTestingSsh,
-                        onClick = {
-                            val host = sshHost.trim()
-                            if (host.isBlank() || sshUser.isBlank()) {
-                                onSshTestStatusChange(false to "请先填写主机和用户名")
-                                return@DsSettingsRow
-                            }
-                            onIsTestingSshChange(true)
-                            onSshTestStatusChange(null to "正在连接 $host…")
-                            val prevKey = AuthPreferences.currentSshPrivateKey
-                            val prevPass = AuthPreferences.currentSshKeyPassphrase
-                            AuthPreferences.currentSshPrivateKey = sshKey.trim()
-                            AuthPreferences.currentSshKeyPassphrase = sshPassphrase
-                            coroutineScope.launch {
-                                val res = RemoteServerManager.testSsh(host, sshPort.toIntOrNull() ?: 22, sshUser.trim(), sshPass)
-                                AuthPreferences.currentSshPrivateKey = prevKey
-                                AuthPreferences.currentSshKeyPassphrase = prevPass
-                                onIsTestingSshChange(false)
-                                onSshTestStatusChange(res.fold(
-                                    { true to ("SSH 可用：" + it.replace('\n', ' ')) },
-                                    { false to (it.message ?: "SSH 连接失败") }
-                                ))
-                            }
-                        },
-                    )
-                    else -> DsSettingsRow(
-                        title = stringResource(R.string.servers_settings_screen_forget_host_key),
-                        icon = DsRoundedIcons.Delete,
-                        destructive = true,
-                        showChevron = true,
-                        onClick = {
-                            SshSessionFactory.forgetHostKey(sshHost.trim(), sshPort.toIntOrNull() ?: 22)
-                            AppToastHelper.showToast(context.getString(R.string.settings_host_key_forgotten), ChatToastType.SUCCESS, longDuration = true)
-                        },
-                    )
+        }
+        DsHairlineDivider()
+        DsSettingsRow(
+            title = stringResource(R.string.servers_settings_screen_test_ssh),
+            subtitle = if (isTestingSsh) "正在测试连接…" else null,
+            icon = DsRoundedIcons.Gauge,
+            showChevron = true,
+            enabled = !isTestingSsh,
+            onClick = {
+                val host = sshHost.trim()
+                if (host.isBlank() || sshUser.isBlank()) {
+                    onSshTestStatusChange(false to "请先填写主机和用户名")
+                    return@DsSettingsRow
                 }
-            }
+                onIsTestingSshChange(true)
+                onSshTestStatusChange(null to "正在连接 $host…")
+                val prevKey = AuthPreferences.currentSshPrivateKey
+                val prevPass = AuthPreferences.currentSshKeyPassphrase
+                AuthPreferences.currentSshPrivateKey = sshKey.trim()
+                AuthPreferences.currentSshKeyPassphrase = sshPassphrase
+                coroutineScope.launch {
+                    val res = RemoteServerManager.testSsh(host, sshPort.toIntOrNull() ?: 22, sshUser.trim(), sshPass)
+                    AuthPreferences.currentSshPrivateKey = prevKey
+                    AuthPreferences.currentSshKeyPassphrase = prevPass
+                    onIsTestingSshChange(false)
+                    onSshTestStatusChange(res.fold(
+                        { true to ("SSH 可用：" + it.replace('\n', ' ')) },
+                        { false to (it.message ?: "SSH 连接失败") }
+                    ))
+                }
+            },
+        )
+        DsInsetDivider()
+        var confirmForgetHostKey by remember { mutableStateOf(false) }
+        DsDangerRow(
+            label = stringResource(R.string.servers_settings_screen_forget_host_key),
+            detail = "需确认",
+            icon = DsRoundedIcons.Delete,
+            standalone = false,
+            onClick = { confirmForgetHostKey = true },
+        )
+        if (confirmForgetHostKey) {
+            DsConfirmDialog(
+                title = stringResource(R.string.servers_settings_screen_forget_host_key),
+                message = "下次连接 SSH 时需要重新验证服务器主机指纹。",
+                confirmLabel = "忘记",
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                destructive = true,
+                onDismiss = { confirmForgetHostKey = false },
+                onConfirm = {
+                    confirmForgetHostKey = false
+                    SshSessionFactory.forgetHostKey(sshHost.trim(), sshPort.toIntOrNull() ?: 22)
+                    AppToastHelper.showToast(context.getString(R.string.settings_host_key_forgotten), ChatToastType.SUCCESS, longDuration = true)
+                }
+            )
         }
     }
 }
@@ -677,30 +709,28 @@ internal fun ServersProxyPage(
                 supportingText = stringResource(R.string.servers_settings_screen_empty_off),
                 modifier = Modifier.fillMaxWidth()
             )
-            DsSettingsGroup(2) { idx ->
-                when (idx) {
-                    0 -> DsSettingsRow(
-                        title = stringResource(R.string.servers_settings_screen_generate),
-                        icon = DsRoundedIcons.RouteSwitch,
-                        showChevron = true,
-                        onClick = { onEdgeValueChange(AuthPreferences.generateEdgeHeaderValue()); onClearSaveFeedback() },
-                    )
-                    else -> DsSettingsRow(
-                        title = stringResource(R.string.servers_settings_screen_copy_nginx_rule),
-                        icon = DsRoundedIcons.Copy,
-                        showChevron = true,
-                        enabled = edgeValue.isNotBlank(),
-                        onClick = {
-                            val nginxVar = "http_" + edgeName.trim().lowercase().replace('-', '_')
-                            val snippet = "map \$$nginxVar \$antigem_key_ok { default 0; \"${edgeValue.trim()}\" 1; }\n\n" +
-                                "# put this in every server { } block of the bridge and of the hub:\nif (\$antigem_key_ok = 0) { return 444; }"
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("nginx rule", snippet))
-                            AppToastHelper.showToast(context.getString(R.string.settings_nginx_rule_copied), ChatToastType.SUCCESS)
-                        },
-                    )
-                }
-            }
         }
+        DsHairlineDivider()
+        DsSettingsRow(
+            title = stringResource(R.string.servers_settings_screen_generate),
+            icon = DsRoundedIcons.RouteSwitch,
+            showChevron = true,
+            onClick = { onEdgeValueChange(AuthPreferences.generateEdgeHeaderValue()); onClearSaveFeedback() },
+        )
+        DsInsetDivider()
+        DsSettingsRow(
+            title = stringResource(R.string.servers_settings_screen_copy_nginx_rule),
+            icon = DsRoundedIcons.Copy,
+            showChevron = true,
+            enabled = edgeValue.isNotBlank(),
+            onClick = {
+                val nginxVar = "http_" + edgeName.trim().lowercase().replace('-', '_')
+                val snippet = "map \$$nginxVar \$antigem_key_ok { default 0; \"${edgeValue.trim()}\" 1; }\n\n" +
+                    "# put this in every server { } block of the bridge and of the hub:\nif (\$antigem_key_ok = 0) { return 444; }"
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("nginx rule", snippet))
+                AppToastHelper.showToast(context.getString(R.string.settings_nginx_rule_copied), ChatToastType.SUCCESS)
+            },
+        )
     }
 }

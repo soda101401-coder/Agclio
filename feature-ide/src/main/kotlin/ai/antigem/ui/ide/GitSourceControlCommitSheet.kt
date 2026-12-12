@@ -9,6 +9,8 @@ import ai.antigem.theme.AgclioDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
@@ -16,6 +18,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.foundation.background
@@ -347,24 +350,25 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm)
-                            ) {
-                                DsButton(
-                                    text = "重新查询",
-                                    onClick = { reloadNonce++ },
-                                    kind = if (webCommitUrl == null) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
-                                    leadingIcon = DsRoundedIcons.Refresh,
-                                    size = DsButtonSize.COMPACT,
-                                    modifier = Modifier.weight(1f)
+                            if (webCommitUrl != null) {
+                                DsJoinedActionPair(
+                                    first = DsAction(
+                                        label = "重新查询",
+                                        onClick = { reloadNonce++ },
+                                        leadingIcon = DsRoundedIcons.Refresh
+                                    ),
+                                    second = DsAction(
+                                        label = "复制 Hash",
+                                        onClick = { copyHash(reference.hash) },
+                                        leadingIcon = DsRoundedIcons.Copy
+                                    )
                                 )
-                                DsButton(
-                                    text = "复制 Hash",
-                                    onClick = { copyHash(reference.hash) },
-                                    kind = DsButtonKind.SECONDARY,
-                                    leadingIcon = DsRoundedIcons.Copy,
-                                    size = DsButtonSize.COMPACT
+                            } else {
+                                DsActionPair(
+                                    secondaryLabel = "复制 Hash",
+                                    primaryLabel = "重新查询",
+                                    onSecondary = { copyHash(reference.hash) },
+                                    onPrimary = { reloadNonce++ }
                                 )
                             }
                         }

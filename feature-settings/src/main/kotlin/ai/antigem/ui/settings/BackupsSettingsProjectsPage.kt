@@ -10,11 +10,14 @@ import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsJoinedActionPair
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsModalDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -398,23 +401,16 @@ internal fun ProjectsBackupRestorePage(
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                DsButton(
-                                    text = stringResource(R.string.select_all),
-                                    onClick = {
-                                        selectedProjectKeys = availableKeys
-                                    },
-                                    kind = DsButtonKind.TEXT,
-                                    minHeight = 36.dp
+                            DsJoinedActionPair(
+                                first = DsAction(
+                                    label = stringResource(R.string.select_all),
+                                    onClick = { selectedProjectKeys = availableKeys }
+                                ),
+                                second = DsAction(
+                                    label = stringResource(R.string.settings_dialog_deselect_all),
+                                    onClick = { selectedProjectKeys = emptySet() }
                                 )
-                                DsButton(
-                                    text = stringResource(R.string.settings_dialog_deselect_all),
-                                    onClick = { selectedProjectKeys = emptySet() },
-                                    kind = DsButtonKind.TEXT,
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    minHeight = 36.dp
-                                )
-                            }
+                            )
                         }
 
                         // Project Items Tree List
@@ -632,6 +628,18 @@ internal fun ProjectsBackupRestorePage(
 
                         Spacer(modifier = Modifier.height(6.dp))
 
+                        var confirmOverwrite by remember { mutableStateOf(false) }
+                        fun runRestore(zipPath: String) {
+                            onDismiss()
+                            onExecuteScript(
+                                ScriptExecutionInfo(
+                                    title = context.getString(R.string.settings_projects_restore_script),
+                                    scriptName = "restore_projects",
+                                    args = listOf(zipPath, conflictStrategy, if (useCustomRestoreDir) customRestoreDir.trim() else "") +
+                                        validProjects.map { normalizeProjectPath(it.path, homeDir) }
+                                )
+                            )
+                        }
                         // Restore Action Button
                         DsButton(
                             text = stringResource(R.string.settings_dialog_start_restore_restore_projects),
@@ -641,21 +649,31 @@ internal fun ProjectsBackupRestorePage(
                                     AppToastHelper.showToast(context.getString(R.string.settings_choose_backup_zip))
                                     return@DsButton
                                 }
-                                onDismiss()
-                                onExecuteScript(
-                                    ScriptExecutionInfo(
-                                        title = context.getString(R.string.settings_projects_restore_script),
-                                        scriptName = "restore_projects",
-                                        args = listOf(zipPath, conflictStrategy, if (useCustomRestoreDir) customRestoreDir.trim() else "") +
-                                            validProjects.map { normalizeProjectPath(it.path, homeDir) }
-                                    )
-                                )
+                                if (conflictStrategy == "overwrite") {
+                                    confirmOverwrite = true
+                                } else {
+                                    runRestore(zipPath)
+                                }
                             },
                             modifier = Modifier.fillMaxWidth(),
                             kind = if (conflictStrategy == "overwrite") DsButtonKind.DANGER else DsButtonKind.PRIMARY,
                             enabled = restoreZipPath.isNotBlank(),
                             leadingIcon = DsRoundedIcons.BackupRestore
                         )
+                        if (confirmOverwrite) {
+                            DsConfirmDialog(
+                                title = "覆盖现有项目文件？",
+                                message = "当前冲突策略为「覆盖」，恢复过程将直接替换目标目录中的同名文件且无法撤销。",
+                                confirmLabel = stringResource(R.string.settings_dialog_start_restore_restore_projects),
+                                dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                                destructive = true,
+                                onDismiss = { confirmOverwrite = false },
+                                onConfirm = {
+                                    confirmOverwrite = false
+                                    runRestore(restoreZipPath.trim())
+                                }
+                            )
+                        }
                     }
                 }
                 }

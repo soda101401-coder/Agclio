@@ -16,8 +16,10 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDangerRow
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsInsetDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -34,10 +36,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -191,37 +196,71 @@ internal fun AgyHubOwnerControls() {
         LocalServerManager.AgyHubPreviewPhase.EXITED -> "已退出"
         LocalServerManager.AgyHubPreviewPhase.STOPPED -> "已停止"
     }
-    DsStatusPill(label = "Rust Hub · $phase", tone = when (state.phase) {
-        LocalServerManager.AgyHubPreviewPhase.READY -> if (state.loggedIn == true) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
-        LocalServerManager.AgyHubPreviewPhase.FAILED, LocalServerManager.AgyHubPreviewPhase.UNREACHABLE -> DsStatusTone.WARNING
-        else -> DsStatusTone.NEUTRAL
-    })
-    state.runtimeLabel?.let { label ->
-        val exec = state.executor?.let { " · 执行器 $it" }.orEmpty()
-        Text("实际运行环境：$label$exec", style = AgclioDesign.typography.rowSubtitle)
+    val metaRows = buildList {
+        state.runtimeLabel?.let { label ->
+            val exec = state.executor?.let { " · $it" }.orEmpty()
+            add("运行环境" to "$label$exec")
+        }
+        state.componentVersion?.let { add("AGY CLI" to it) }
+        state.lsVersion?.let { add("语言服务" to it) }
+        state.exitCode?.let { add("退出码" to it.toString()) }
+        state.exitedAtMs?.let { time ->
+            add("退出时间" to java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time)))
+        }
     }
-    state.cliPath?.let {
-        Text("CLI 路径：$it", style = AgclioDesign.typography.rowSubtitle)
-    }
-    state.componentVersion?.let {
-        Text("已绑定 AGY CLI：$it", style = AgclioDesign.typography.rowSubtitle)
-    }
-    state.lsVersion?.let {
-        Text("原生语言服务：$it", style = AgclioDesign.typography.rowSubtitle)
-    }
-    state.exitCode?.let { code ->
-        Text("退出码：$code", style = AgclioDesign.typography.rowSubtitle)
-    }
-    state.exitedAtMs?.let { time ->
-        Text("退出时间：${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time))}",
-            style = AgclioDesign.typography.rowSubtitle)
-    }
-    state.error?.takeIf { state.phase in setOf(LocalServerManager.AgyHubPreviewPhase.FAILED, LocalServerManager.AgyHubPreviewPhase.UNREACHABLE) }?.let {
-        DsHintBanner(text = it, tone = DsStatusTone.WARNING)
-    }
-    if (available || state.selected) {
-        val startLabel = if (state.selected) "重启 Rust Hub" else "启动 Rust Hub"
-        DsSettingsGroup(1) {
+    DsGroupedCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        ) {
+            DsStatusPill(label = "Rust Hub · $phase", tone = when (state.phase) {
+                LocalServerManager.AgyHubPreviewPhase.READY -> if (state.loggedIn == true) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
+                LocalServerManager.AgyHubPreviewPhase.FAILED, LocalServerManager.AgyHubPreviewPhase.UNREACHABLE -> DsStatusTone.WARNING
+                else -> DsStatusTone.NEUTRAL
+            })
+            metaRows.forEach { (k, v) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        k,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        v,
+                        style = AgclioDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    )
+                }
+            }
+            state.error?.takeIf { state.phase in setOf(LocalServerManager.AgyHubPreviewPhase.FAILED, LocalServerManager.AgyHubPreviewPhase.UNREACHABLE) }?.let {
+                DsHintBanner(text = it, tone = DsStatusTone.WARNING)
+            }
+        }
+        var hasRowAbove = false
+        state.cliPath?.takeIf { it.isNotBlank() }?.let { cliPath ->
+            DsHairlineDivider()
+            AgentSettingsDetails(
+                title = "Hub CLI 路径",
+                icon = DsRoundedIcons.Terminal,
+                standalone = false,
+            ) {
+                SelectionContainer {
+                    Text(cliPath, style = AgclioDesign.typography.codeInline)
+                }
+            }
+            hasRowAbove = true
+        }
+        if (available || state.selected) {
+            val startLabel = if (state.selected) "重启 Rust Hub" else "启动 Rust Hub"
+            if (hasRowAbove) DsInsetDivider() else DsHairlineDivider()
             DsSettingsRow(
                 title = startLabel,
                 icon = if (state.selected) DsRoundedIcons.Refresh else DsRoundedIcons.Play,
@@ -229,13 +268,17 @@ internal fun AgyHubOwnerControls() {
                 enabled = !busy && state.phase != LocalServerManager.AgyHubPreviewPhase.STARTING,
                 onClick = { action = "restart" },
             )
-        }
-        if (state.selected) {
-            DsDangerRow(
-                label = "停止 Rust Hub",
-                enabled = !busy,
-                onClick = { action = "stop" },
-            )
+            if (state.selected) {
+                DsInsetDivider()
+                DsDangerRow(
+                    label = "停止 Rust Hub",
+                    icon = DsRoundedIcons.Stop,
+                    detail = "需确认",
+                    enabled = !busy,
+                    standalone = false,
+                    onClick = { action = "stop" },
+                )
+            }
         }
     }
     if (busy) DsLoadingRow(label = "等待原生服务确认…")
@@ -293,54 +336,80 @@ internal fun RustHostControls() {
     }
     val running = status is LocalServerStatus.Running
     val busy = status is LocalServerStatus.Starting || status is LocalServerStatus.Stopping
-    RuntimeFormCard {
-        Text(stringResource(R.string.rust_host_title), style = AgclioDesign.typography.rowTitle)
-        DsStatusPill(label = stringResource(label),
-            tone = status.toDsStatusTone(), lifecycleDot = true)
-        (status as? LocalServerStatus.Error)?.let {
-            DsHintBanner(text = it.message, tone = DsStatusTone.DANGER)
-        }
-        connection.baseUrl?.let { Text(it, style = AgclioDesign.typography.rowSubtitle) }
-        version?.let { Text("版本 $it", style = AgclioDesign.typography.rowSubtitle) }
-        tested?.let {
-            ai.antigem.ui.designsystem.DsStatusPill(
-                label = if (it) "桥接可访问" else "桥接不可访问",
-                tone = if (it) DsStatusTone.SUCCESS else DsStatusTone.DANGER
-            )
-        }
-        DsSettingsGroup(2) { idx ->
-            when (idx) {
-                0 -> DsSettingsRow(
-                    title = stringResource(R.string.servers_settings_screen_test_bridge),
-                    subtitle = if (testing) "正在测试…" else null,
-                    icon = DsRoundedIcons.Gauge,
-                    showChevron = true,
-                    enabled = running && !testing,
-                    onClick = {
-                        testing = true
-                        scope.launch {
-                            val observed = LocalServerManager.rustHostVersion(connection.generation)
-                            version = observed
-                            tested = observed != null
-                            testing = false
-                        }
-                    },
-                )
-                else -> DsSettingsRow(
-                    title = stringResource(if (running) R.string.codex_settings_screen_restart else R.string.servers_settings_screen_start),
-                    icon = if (running) DsRoundedIcons.Refresh else DsRoundedIcons.Play,
-                    showChevron = true,
-                    enabled = !busy,
-                    onClick = { LocalServerManager.startRustHost(context, restart = running) },
-                )
+    DsGroupedCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.sm),
+        ) {
+            Text(stringResource(R.string.rust_host_title), style = AgclioDesign.typography.rowTitle)
+            Row(horizontalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xs)) {
+                DsStatusPill(label = stringResource(label),
+                    tone = status.toDsStatusTone(), lifecycleDot = true)
+                tested?.let {
+                    ai.antigem.ui.designsystem.DsStatusPill(
+                        label = if (it) "桥接可访问" else "桥接不可访问",
+                        tone = if (it) DsStatusTone.SUCCESS else DsStatusTone.DANGER
+                    )
+                }
             }
+            (status as? LocalServerStatus.Error)?.let {
+                DsHintBanner(text = it.message, tone = DsStatusTone.DANGER)
+            }
+            connection.baseUrl?.let { Text(it, style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            version?.let { Text("版本 $it", style = AgclioDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
+        DsHairlineDivider()
+        DsSettingsRow(
+            title = stringResource(R.string.servers_settings_screen_test_bridge),
+            subtitle = if (testing) "正在测试…" else null,
+            icon = DsRoundedIcons.Gauge,
+            showChevron = true,
+            enabled = running && !testing,
+            onClick = {
+                testing = true
+                scope.launch {
+                    val observed = LocalServerManager.rustHostVersion(connection.generation)
+                    version = observed
+                    tested = observed != null
+                    testing = false
+                }
+            },
+        )
+        DsInsetDivider()
+        DsSettingsRow(
+            title = stringResource(if (running) R.string.codex_settings_screen_restart else R.string.servers_settings_screen_start),
+            icon = if (running) DsRoundedIcons.Refresh else DsRoundedIcons.Play,
+            showChevron = true,
+            enabled = !busy,
+            onClick = { LocalServerManager.startRustHost(context, restart = running) },
+        )
         if (running || status is LocalServerStatus.Error) {
+            var confirmStopRust by remember { mutableStateOf(false) }
+            DsInsetDivider()
             DsDangerRow(
                 label = stringResource(R.string.chat_input_bar_stop),
+                detail = "需确认",
+                icon = DsRoundedIcons.Stop,
                 enabled = !busy,
-                onClick = LocalServerManager::stopRustHost,
+                standalone = false,
+                onClick = { confirmStopRust = true },
             )
+            if (confirmStopRust) {
+                DsConfirmDialog(
+                    title = "停止 Rust Host？",
+                    message = "停止后本地运行环境连接会断开，进行中的任务可能中断。",
+                    confirmLabel = stringResource(R.string.chat_input_bar_stop),
+                    dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                    destructive = true,
+                    onDismiss = { confirmStopRust = false },
+                    onConfirm = {
+                        confirmStopRust = false
+                        LocalServerManager.stopRustHost()
+                    }
+                )
+            }
         }
     }
 }
@@ -378,55 +447,57 @@ internal fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Uni
                 Text(stringResource(R.string.servers_settings_screen_ssh_tunnels), style = AgclioDesign.typography.rowSubtitle, color = subtle)
                 tunnels.forEach { Text("• $it", style = AgclioDesign.typography.codeInline, color = subtle) }
             }
-            val running = status is LocalServerStatus.Running
-            val busy = status is LocalServerStatus.Starting || status is LocalServerStatus.Stopping
-            DsSettingsGroup(if (running) 2 else 3) { idx ->
-                if (running) {
-                    when (idx) {
-                        0 -> DsSettingsRow(
-                            title = stringResource(R.string.codex_settings_screen_restart),
-                            icon = DsRoundedIcons.Refresh,
-                            showChevron = true,
-                            enabled = !busy,
-                            onClick = { LocalServerManager.restartServer(context) },
-                        )
-                        else -> DsSettingsRow(
-                            title = stringResource(R.string.servers_settings_screen_server_log),
-                            icon = DsRoundedIcons.Terminal,
-                            showChevron = true,
-                            onClick = onShowLog,
-                        )
+        }
+        val running = status is LocalServerStatus.Running
+        val busy = status is LocalServerStatus.Starting || status is LocalServerStatus.Stopping
+        DsHairlineDivider()
+        if (!running) {
+            DsSettingsRow(
+                title = stringResource(R.string.servers_settings_screen_start),
+                icon = DsRoundedIcons.Play,
+                showChevron = true,
+                enabled = !busy,
+                onClick = { LocalServerManager.startServer(context, forceRestart = false) },
+            )
+            DsInsetDivider()
+        }
+        DsSettingsRow(
+            title = stringResource(R.string.codex_settings_screen_restart),
+            icon = DsRoundedIcons.Refresh,
+            showChevron = true,
+            enabled = !busy,
+            onClick = { LocalServerManager.restartServer(context) },
+        )
+        DsInsetDivider()
+        DsSettingsRow(
+            title = stringResource(R.string.servers_settings_screen_server_log),
+            icon = DsRoundedIcons.Terminal,
+            showChevron = true,
+            onClick = onShowLog,
+        )
+        if (running || status is LocalServerStatus.Error || status is LocalServerStatus.Starting) {
+            var confirmStopServer by remember { mutableStateOf(false) }
+            DsInsetDivider()
+            DsDangerRow(
+                label = stringResource(R.string.chat_input_bar_stop),
+                detail = "需确认",
+                icon = DsRoundedIcons.Stop,
+                enabled = status !is LocalServerStatus.Stopping,
+                standalone = false,
+                onClick = { confirmStopServer = true },
+            )
+            if (confirmStopServer) {
+                DsConfirmDialog(
+                    title = "停止远程桥接服务？",
+                    message = "将断开当前 SSH 隧道与服务器桥接连接。",
+                    confirmLabel = stringResource(R.string.chat_input_bar_stop),
+                    dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                    destructive = true,
+                    onDismiss = { confirmStopServer = false },
+                    onConfirm = {
+                        confirmStopServer = false
+                        LocalServerManager.stopServer()
                     }
-                } else {
-                    when (idx) {
-                        0 -> DsSettingsRow(
-                            title = stringResource(R.string.servers_settings_screen_start),
-                            icon = DsRoundedIcons.Play,
-                            showChevron = true,
-                            enabled = !busy,
-                            onClick = { LocalServerManager.startServer(context, forceRestart = false) },
-                        )
-                        1 -> DsSettingsRow(
-                            title = stringResource(R.string.codex_settings_screen_restart),
-                            icon = DsRoundedIcons.Refresh,
-                            showChevron = true,
-                            enabled = !busy,
-                            onClick = { LocalServerManager.restartServer(context) },
-                        )
-                        else -> DsSettingsRow(
-                            title = stringResource(R.string.servers_settings_screen_server_log),
-                            icon = DsRoundedIcons.Terminal,
-                            showChevron = true,
-                            onClick = onShowLog,
-                        )
-                    }
-                }
-            }
-            if (running || status is LocalServerStatus.Error || status is LocalServerStatus.Starting) {
-                DsDangerRow(
-                    label = stringResource(R.string.chat_input_bar_stop),
-                    enabled = status !is LocalServerStatus.Stopping,
-                    onClick = { LocalServerManager.stopServer() },
                 )
             }
         }
