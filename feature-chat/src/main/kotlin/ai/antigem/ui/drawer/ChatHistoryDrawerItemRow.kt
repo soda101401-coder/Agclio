@@ -1,0 +1,605 @@
+package ai.antigem.ui.drawer
+
+import ai.antigem.core.resources.R
+import ai.antigem.domain.model.Conversation
+import ai.antigem.theme.AgclioDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.ui.components.AcpAgentIcon
+import ai.antigem.ui.components.AgentBrandLogo
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.BrandLogo
+import ai.antigem.ui.components.BrandLogoTone
+import ai.antigem.ui.components.BrandMarks
+import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.components.ConversationExportHelper
+import ai.antigem.ui.components.ConversationShareHelper
+import ai.antigem.ui.components.label
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.util.Calendar
+import java.util.Date
+
+@Composable
+private fun historyDate(timestamp: Long): String {
+    val context = LocalContext.current
+    val date = Date(timestamp)
+    val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+    val day = Calendar.getInstance().apply { timeInMillis = timestamp }
+    return when {
+        android.text.format.DateUtils.isToday(timestamp) ->
+            android.text.format.DateFormat.getTimeFormat(context).format(date)
+        day.get(Calendar.YEAR) == yesterday.get(Calendar.YEAR) &&
+            day.get(Calendar.DAY_OF_YEAR) == yesterday.get(Calendar.DAY_OF_YEAR) ->
+            android.text.format.DateUtils.getRelativeTimeSpanString(
+                timestamp, System.currentTimeMillis(), android.text.format.DateUtils.DAY_IN_MILLIS
+            ).toString()
+        else -> android.text.format.DateUtils.formatDateTime(
+            context, timestamp, android.text.format.DateUtils.FORMAT_SHOW_DATE
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ChatHistoryItemRow(
+    conv: Conversation,
+    isSelected: Boolean,
+    activeInst: ai.antigem.data.remote.AgyActiveInstance?,
+    isActivelyRunning: Boolean,
+    isScheduledOrBackground: Boolean,
+    depth: Int = 0,
+    displayName: String = conv.title,
+    showAgentLogo: Boolean = true,
+    subagents: List<Conversation> = emptyList(),
+    isSubagentsExpanded: Boolean = false,
+    onToggleSubagents: (() -> Unit)? = null,
+    onSelectConversation: (String) -> Unit,
+    onForkConversation: (String) -> Unit,
+    onHandoffConversation: (Conversation) -> Unit = {},
+    canFork: Boolean,
+    onRequestDelete: (Conversation) -> Unit,
+    onTerminateInstance: (ai.antigem.data.remote.AgyActiveInstance, String) -> Unit,
+    /** Pinned to the top of the list: a small pin shows next to the time. */
+    isPinned: Boolean = false,
+    /** Pins / unpins from the ⋮ menu; null (sub-agent rows) hides the item. */
+    onTogglePin: (() -> Unit)? = null,
+    claudeActions: ClaudeDrawerActions? = null
+) {
+    var menuExpanded by remember(conv.id) { mutableStateOf(false) }
+    var pendingMenuAction by remember(conv.id) { mutableStateOf<(() -> Unit)?>(null) }
+    val isSubagent = depth > 0
+    val guideLevels = depth.coerceAtMost(4)
+    val startPadding = (guideLevels * 12).dp
+    val guideColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.18f)
+    val statusDotColor = when {
+        isActivelyRunning -> MaterialTheme.colorScheme.onSurface
+        isScheduledOrBackground -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> null
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind {
+                repeat(guideLevels) { level ->
+                    val offset = (6 + level * 12).dp.toPx()
+                    val x = if (layoutDirection == LayoutDirection.Ltr) offset else size.width - offset
+                    drawLine(guideColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
+                }
+            }
+            .padding(start = startPadding)
+            .clip(RoundedCornerShape(AgclioDesign.radii.md))
+            .background(
+                if (isSelected || menuExpanded) dsSoftSelectedFill()
+                else Color.Transparent
+            )
+            .combinedClickable(
+                onClick = { onSelectConversation(conv.id) },
+                onLongClickLabel = if (conv.readOnly) null else stringResource(R.string.chat_history_drawer_options),
+                onLongClick = if (conv.readOnly) null else {
+                    { if (pendingMenuAction == null) menuExpanded = true }
+                }
+            )
+            .heightIn(min = AgclioDesign.sizes.touchTarget)
+            .padding(horizontal = AgclioDesign.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Chevron and title have independent actions; leaf rows need no chevron slot.
+        if (subagents.isNotEmpty() && onToggleSubagents != null) {
+            Box(
+                Modifier.size(width = 30.dp, height = 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onToggleSubagents),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (isSubagentsExpanded) DsRoundedIcons.Down else DsRoundedIcons.Right,
+                    stringResource(if (isSubagentsExpanded) R.string.chat_history_drawer_collapse_subagents
+                        else R.string.chat_history_drawer_expand_subagents),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        if (isSubagent) {
+            Icon(DsRoundedIcons.Branch, stringResource(R.string.chat_history_drawer_subagent),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(5.dp))
+        } else if (conv.isCloud || showAgentLogo) {
+            if (conv.isCloud) {
+                Icon(DsRoundedIcons.Cloud, stringResource(R.string.chat_history_drawer_cloud_chat),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            } else {
+                val customAcpId = conv.acpProvider?.takeIf {
+                    it.isNotBlank() && it !in setOf("agy", "codex", "claude", "opencode")
+                }
+                if (customAcpId != null) {
+                    val acpContext = LocalContext.current
+                    val acpProviders by remember(acpContext) {
+                        ai.antigem.data.agent.acp.AcpPreferences.get(acpContext).providers
+                    }.collectAsState()
+                    val matchedAcp = remember(acpProviders, customAcpId) {
+                        acpProviders.firstOrNull { it.id == customAcpId }
+                    }
+                    val acpLabel = conv.acpProviderName?.takeIf { it.isNotBlank() }
+                        ?: matchedAcp?.name
+                        ?: "ACP"
+                    Box(Modifier.semantics { contentDescription = acpLabel }) {
+                        AcpAgentIcon(
+                            registryId = matchedAcp?.registryId ?: customAcpId,
+                            name = acpLabel,
+                            iconUrl = matchedAcp?.iconUrl,
+                            containerSize = ai.antigem.ui.components.BrandLogoSizes.Capsule,
+                            iconSize = 13.dp,
+                        )
+                    }
+                } else if (conv.paseo && ai.antigem.data.agent.paseo.paseoAgentKind(conv.paseoProvider) == null) {
+                    Box(Modifier.semantics { contentDescription = "Paseo" }) {
+                        BrandLogo(BrandMarks.PASEO, size = ai.antigem.ui.components.BrandLogoSizes.Capsule, tone = BrandLogoTone.BrandColor)
+                    }
+                } else {
+                    val displayAgent = if (conv.paseo) ai.antigem.data.agent.paseo.paseoAgentKind(conv.paseoProvider) ?: conv.agent else conv.agent
+                    Box(Modifier.semantics { contentDescription = displayAgent.label() }) {
+                        AgentBrandLogo(displayAgent, size = ai.antigem.ui.components.BrandLogoSizes.Capsule, tone = BrandLogoTone.BrandColor)
+                    }
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+        }
+
+        Text(
+            text = displayName,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = when {
+                isSelected -> FontWeight.SemiBold
+                conv.hasUnread || conv.awaitingApproval -> FontWeight.Medium
+                else -> FontWeight.Normal
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        if (conv.awaitingApproval) {
+            Spacer(Modifier.width(6.dp))
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = AppColors.warning.copy(alpha = 0.16f)
+            ) {
+                Text(
+                    text = "待确认",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AppColors.warning,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    maxLines = 1
+                )
+            }
+        } else if (conv.hasUnread && !isSelected) {
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape)
+            )
+        }
+
+        if (isPinned) {
+            Spacer(Modifier.width(4.dp))
+            Icon(DsRoundedIcons.Pin, stringResource(R.string.upgrade_201_chat_pinned),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
+        }
+        if (subagents.isNotEmpty()) {
+            Spacer(Modifier.width(6.dp))
+            Text(subagents.size.toString(), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (conv.updatedAt > 0L) {
+            Spacer(Modifier.width(6.dp))
+            Text(historyDate(conv.updatedAt), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+
+        Spacer(modifier = Modifier.width(4.dp))
+
+        if (activeInst != null) {
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable {
+                        onTerminateInstance(activeInst, conv.title)
+                    }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(MaterialTheme.colorScheme.onSurface, CircleShape)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "运行中",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+        } else if (statusDotColor != null) {
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 2.dp)
+                    .size(7.dp)
+                    .background(statusDotColor, CircleShape)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+        }
+
+        var showRename by remember { mutableStateOf(false) }
+        val isClaudeConv = conv.agent == ai.antigem.domain.model.AgentKind.CLAUDE
+        // Claude Code and OpenCode chats: renamed, exported and shared through claudeActions (routed by agent)
+        val isAgentConv = conv.agent != ai.antigem.domain.model.AgentKind.AGY
+        val clipboardManager = LocalClipboardManager.current
+        val context = LocalContext.current
+
+        val scope = rememberCoroutineScope()
+        val snackbarHostState = ai.antigem.ui.components.LocalSnackbarHostState.current
+        var nativeExport by remember(conv.id) { mutableStateOf<Boolean?>(null) }
+        var nativeExportBusy by remember(conv.id) { mutableStateOf(false) }
+        nativeExport?.let { sanitize ->
+            DsConfirmDialog(
+                title = if (sanitize) "导出脱敏 OpenCode JSON" else "备份原始 OpenCode JSON",
+                message = if (sanitize) "由 OpenCode 脱敏原生会话内容，原始文本不可通过导入恢复。"
+                    else "原始 JSON 可能包含聊天内容、文件数据和敏感路径。它是原生会话记录，不是工作区文件或快照备份。",
+                confirmLabel = "导出", dismissLabel = "取消",
+                confirmEnabled = !nativeExportBusy,
+                onDismiss = { nativeExport = null },
+                onConfirm = {
+                    nativeExport = null
+                    if (!nativeExportBusy) {
+                        nativeExportBusy = true
+                        scope.launch {
+                            try {
+                                val loader = claudeActions?.exportOpenCode ?: error("原生导出不可用。")
+                                val content = loader(conv.id, sanitize).getOrThrow()
+                                val name = ConversationExportHelper.saveNativeJson(context, conv.title, content, sanitize).getOrThrow()
+                                AppToastHelper.showToast("已保存：$name", ChatToastType.SUCCESS)
+                            } catch (failure: Exception) {
+                                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                                AppToastHelper.showToast("原生导出失败：${failure.message}", ChatToastType.ERROR)
+                            } finally { nativeExportBusy = false }
+                        }
+                    }
+                }
+            )
+        }
+
+        if (showRename && claudeActions != null) {
+            var newTitle by remember { mutableStateOf(conv.title) }
+            DsConfirmDialog(
+                title = stringResource(R.string.chat_history_drawer_rename_chat),
+                confirmLabel = stringResource(R.string.claude_providers_page_save),
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                confirmEnabled = newTitle.isNotBlank(),
+                onConfirm = {
+                    claudeActions.rename(conv.id, newTitle)
+                    showRename = false
+                },
+                onDismiss = { showRename = false }
+            ) {
+                DsTextField(
+                    value = newTitle,
+                    onValueChange = { newTitle = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        // a read-only chat (a Claude Code subagent) has nothing to do but open it
+        if (!conv.readOnly) Box {
+            // Keep a trailing anchor for the shared popup without reserving a menu button.
+            Spacer(Modifier.width(1.dp).height(44.dp))
+
+            DsAnchoredPopup(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                maxMenuWidth = 260.dp,
+                fitContent = true,
+                onClosed = {
+                    val action = pendingMenuAction
+                    pendingMenuAction = null
+                    action?.invoke()
+                }
+            ) {
+                val dismissThen: (() -> Unit) -> () -> Unit = { action ->
+                    {
+                        if (menuExpanded && pendingMenuAction == null) {
+                            pendingMenuAction = action
+                            menuExpanded = false
+                        }
+                    }
+                }
+                if (onTogglePin != null) {
+                    DsActionItem(
+                        text = { Text(if (isPinned) stringResource(R.string.upgrade_201_chat_unpin) else stringResource(R.string.upgrade_201_chat_pin_to_top)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = DsRoundedIcons.Pin,
+                                contentDescription = null,
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                            )
+                        },
+                        onClick = dismissThen {
+                            onTogglePin()
+                            AppToastHelper.showToast(context.getString(if (isPinned) R.string.upgrade_201_chat_chat_unpinned else R.string.upgrade_201_chat_chat_pinned), ChatToastType.SUCCESS)
+                        }
+                    )
+                }
+                DsActionItem(
+                    text = { Text(stringResource(R.string.chat_history_drawer_copy_conversation_id)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = DsRoundedIcons.Copy,
+                            contentDescription = null,
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                            )
+                    },
+                    onClick = dismissThen {
+                        clipboardManager.setText(AnnotatedString(conv.id))
+                        AppToastHelper.showToast(context.getString(R.string.main_ui_conversation_id_copied), ChatToastType.SUCCESS)
+                    }
+                )
+                if (canFork) DsActionItem(
+                    text = { Text(stringResource(R.string.chat_history_drawer_fork_conversation)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = DsRoundedIcons.Branch,
+                            contentDescription = null,
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                            )
+                    },
+                    onClick = dismissThen {
+                        onForkConversation(conv.id)
+                    }
+                )
+                if (!isSubagent && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) DsActionItem(
+                    text = { Text("切换引擎继续") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = DsRoundedIcons.History,
+                            contentDescription = null,
+                            modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                        )
+                    },
+                    onClick = dismissThen {
+                        onHandoffConversation(conv)
+                    }
+                )
+                if (claudeActions != null) {  // every agent: AGY renames go to the daemon annotations
+                    DsActionItem(
+                        text = { Text(if (conv.acpProvider != null) "修改本地标题" else stringResource(R.string.agy_cloud_ui_rename)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = DsRoundedIcons.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                            )
+                        },
+                        onClick = dismissThen {
+                            showRename = true
+                        }
+                    )
+                }
+                if (conv.agent == ai.antigem.domain.model.AgentKind.DSH &&
+                    !conv.hasUnread && !isSelected && claudeActions?.markUnread != null
+                ) {
+                    DsActionItem(
+                        text = { Text("标为未读") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = DsRoundedIcons.Notifications,
+                                contentDescription = null,
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                            )
+                        },
+                        onClick = dismissThen {
+                            claudeActions.markUnread.invoke(conv.id)
+                        }
+                    )
+                }
+                if (isClaudeConv && claudeActions != null) {
+                    DsActionItem(
+                        text = { Text(stringResource(R.string.chat_history_drawer_restart_chat)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = DsRoundedIcons.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                            )
+                        },
+                        onClick = dismissThen {
+                            claudeActions.restart(conv.id) { msg ->
+                                scope.launch { AppToastHelper.showToast(msg, longDuration = true) }
+                            }
+                        }
+                    )
+                }
+                ai.antigem.ui.designsystem.DsHairlineDivider(modifier = Modifier.padding(vertical = 2.dp))
+                for (format in listOf(ConversationExportHelper.ExportFormat.MARKDOWN, ConversationExportHelper.ExportFormat.HTML)) {
+                    val markdown = format == ConversationExportHelper.ExportFormat.MARKDOWN
+                    DsActionItem(
+                        text = { Text(stringResource(if (markdown) R.string.chat_history_drawer_export_markdown_md else R.string.chat_history_drawer_export_standalone_html)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (markdown) DsRoundedIcons.File else DsRoundedIcons.Code,
+                                contentDescription = null,
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                            )
+                        },
+                        onClick = dismissThen {
+                            AppToastHelper.showToast(
+                                context.getString(if (markdown) R.string.main_ui_exporting_markdown else R.string.main_ui_exporting_html),
+                                ChatToastType.INFO
+                            )
+                            scope.launch(Dispatchers.IO) {
+                                ConversationExportHelper.exportConversation(
+                                    context = context,
+                                    conversationId = conv.id,
+                                    title = conv.title,
+                                    activeMessages = if (isAgentConv) claudeActions?.loadMessages?.invoke(conv.id) else null,
+                                    allowAgyFallback = !isAgentConv,
+                                    format = format,
+                                    snackbarHostState = snackbarHostState
+                                )
+                            }
+                        }
+                    )
+                }
+                val nativeOpenCode = conv.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
+                    conv.acpProvider == null && !conv.paseo
+                if (nativeOpenCode && claudeActions?.exportOpenCode != null && !nativeExportBusy) {
+                    DsActionItem(text = { Text("导出脱敏 JSON") }, onClick = dismissThen { nativeExport = true })
+                    DsActionItem(text = { Text("备份原始 JSON") }, onClick = dismissThen { nativeExport = false })
+                }
+                if (nativeOpenCode && !isSubagent && !isSelected && !isActivelyRunning && claudeActions?.moveOpenCode != null) {
+                    DsActionItem(text = { Text("移动到当前工作区") },
+                        onClick = dismissThen { claudeActions.moveOpenCode?.invoke(conv.id) })
+                }
+                DsActionItem(
+                    text = { Text(stringResource(R.string.share_text)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = DsRoundedIcons.Share,
+                            contentDescription = null,
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                            )
+                    },
+                    onClick = dismissThen {
+                        ai.antigem.ui.components.AppToastHelper.showToast(context.getString(R.string.main_ui_preparing_agclio_share), ai.antigem.ui.components.ChatToastType.INFO)
+                        scope.launch(Dispatchers.IO) {
+                            ConversationShareHelper.shareConversation(
+                                context = context,
+                                conversationId = conv.id,
+                                title = conv.title,
+                                activeMessages = if (isAgentConv) claudeActions?.loadMessages?.invoke(conv.id) else null,
+                                allowAgyFallback = !isAgentConv,
+                                snackbarHostState = snackbarHostState
+                            )
+                        }
+                    }
+                )
+                ai.antigem.ui.designsystem.DsHairlineDivider(modifier = Modifier.padding(vertical = 2.dp))
+                if (claudeActions != null) {
+                    DsActionItem(
+                        text = { Text(if (conv.archived) stringResource(R.string.chat_history_drawer_unarchive) else stringResource(R.string.chat_history_drawer_archive)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (conv.archived) DsRoundedIcons.Unarchive else DsRoundedIcons.Archive,
+                                contentDescription = null,
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                            )
+                        },
+                        onClick = dismissThen {
+                            claudeActions.archive(conv.id, !conv.archived)
+                            AppToastHelper.showToast(if (conv.archived) context.getString(R.string.main_ui_chat_unarchived) else context.getString(R.string.main_ui_chat_archived), ChatToastType.SUCCESS)
+                        }
+                    )
+                }
+                DsActionItem(
+                    destructive = true,
+                    text = {
+                        Text(
+                            stringResource(R.string.chat_history_drawer_delete_conversation_2)
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = DsRoundedIcons.Delete,
+                            contentDescription = null,
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                            )
+                    },
+                    onClick = dismissThen {
+                        onRequestDelete(conv)
+                    }
+                )
+            }
+        }
+    }
+}
