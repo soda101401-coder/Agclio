@@ -43,7 +43,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsFullScreenDialog
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsTopBar
 import androidx.compose.ui.text.style.TextOverflow
 import ai.antigem.data.render.RenderBundle
 import ai.antigem.data.render.RenderComponent
@@ -649,55 +652,61 @@ private fun StemFullscreenDialog(kind: StemKind, code: String, html: String?, on
         onDismissRequest = onDismiss,
         systemBarSurfaceColor = MaterialTheme.colorScheme.background
     ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().systemBarsPadding()) {
-                Row(
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss, modifier = Modifier.size(36.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        kind.component.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    StemTabs(selectedTab) { selectedTab = it }
-                    Spacer(Modifier.width(4.dp))
-                    if (selectedTab == 0) StemIconButton(DsRoundedIcons.Refresh, "重新加载") { restartKey++ }
-                    StemIconButton(DsRoundedIcons.Copy, "复制") { onCopy() }
-                }
-                DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-                if (selectedTab == 0) {
-                    if (html != null) {
-                        StemWebView(html = html, reloadKey = restartKey, interactive = kind.interactive, fill = true)
-                    } else {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(stringResource(R.string.stem_blocks_the_picture_is_still_compiling), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                } else {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(AppColors.codeBg)
-                            .verticalScroll(rememberScrollState())
-                            .horizontalScroll(rememberScrollState())
-                            .padding(14.dp)
-                    ) {
-                        SelectionContainer {
-                            Text(
-                                text = code,
-                                color = AppColors.codeText,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.5.sp,
-                                lineHeight = 20.sp,
-                                softWrap = false
+        // ui-native: WebView/canvas surface must not be obscured by overlaid top bar
+        DsPageFrame(
+            containerColor = MaterialTheme.colorScheme.background,
+            overlayHeader = false,
+            header = {
+                DsTopBar(
+                    title = kind.component.title,
+                    navigationIcon = DsRoundedIcons.Close,
+                    navigationDescription = stringResource(R.string.accounts_ui_close),
+                    onNavigateBack = onDismiss,
+                    containerColor = MaterialTheme.colorScheme.background,
+                    actions = {
+                        StemTabs(selectedTab) { selectedTab = it }
+                        if (selectedTab == 0) {
+                            DsCircleIconButton(
+                                icon = DsRoundedIcons.Refresh,
+                                contentDescription = "重新加载",
+                                onClick = { restartKey++ }
                             )
                         }
+                        DsCircleIconButton(
+                            icon = DsRoundedIcons.Copy,
+                            contentDescription = "复制",
+                            onClick = onCopy
+                        )
+                    }
+                )
+            }
+        ) {
+            if (selectedTab == 0) {
+                if (html != null) {
+                    StemWebView(html = html, reloadKey = restartKey, interactive = kind.interactive, fill = true)
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(stringResource(R.string.stem_blocks_the_picture_is_still_compiling), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(AppColors.codeBg)
+                        .verticalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState())
+                        .padding(14.dp)
+                ) {
+                    SelectionContainer {
+                        Text(
+                            text = code,
+                            color = AppColors.codeText,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.5.sp,
+                            lineHeight = 20.sp,
+                            softWrap = false
+                        )
                     }
                 }
             }

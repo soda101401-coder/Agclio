@@ -3,7 +3,6 @@ package ai.antigem.ui.components
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsCircleIconButton
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
@@ -69,6 +68,5 @@ fun TextReaderHeader(
                 size = DsSlidingSelectorSize.Compact
             )
         }
-        DsHairlineDivider()
     }
 }

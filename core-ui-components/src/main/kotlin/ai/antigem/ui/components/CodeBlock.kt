@@ -1,7 +1,10 @@
 package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.DsWorkspaceTopBar
+import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsFullScreenDialog
@@ -456,42 +459,20 @@ fun CodeBlock(
             onDismissRequest = { isFullscreen = false },
             systemBarSurfaceColor = MaterialTheme.colorScheme.background
         ) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color = MaterialTheme.colorScheme.background
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                ) {
-                    DsWorkspaceTopBar(
-                        title = {
-                            Column {
-                                Text(
-                                    text = if (selectedTab == 1 && isPreviewable) stringResource(R.string.code_block_preview, (language.uppercase()).toString()) else language.ifEmpty { "Code" }.uppercase(),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (selectedTab == 1 && isPreviewable) stringResource(R.string.code_block_interactive_artifact) else stringResource(R.string.code_block_lines_2, lineCount.toString()),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+            DsPageFrame(
+                containerColor = MaterialTheme.colorScheme.background,
+                overlayHeader = true,
+                header = {
+                    DsTopBar(
+                        title = if (selectedTab == 1 && isPreviewable) {
+                            stringResource(R.string.code_block_preview, language.uppercase())
+                        } else {
+                            language.ifEmpty { "Code" }.uppercase()
                         },
-                        navigationIcon = {
-                            DsIconButton(
-                                icon = DsIconKind.Close.vector,
-                                label = stringResource(R.string.accounts_ui_close),
-                                onClick = { isFullscreen = false }
-                            )
-                        },
+                        navigationIcon = DsRoundedIcons.Close,
+                        navigationDescription = stringResource(R.string.accounts_ui_close),
+                        onNavigateBack = { isFullscreen = false },
+                        containerColor = MaterialTheme.colorScheme.background,
                         actions = {
                             if (isPreviewable) {
                                 CodePreviewSelector(
@@ -501,9 +482,9 @@ fun CodeBlock(
                                 )
 
                                 if (selectedTab == 1) {
-                                    DsIconButton(
+                                    DsCircleIconButton(
                                         icon = DsRoundedIcons.Refresh,
-                                        label = stringResource(R.string.browser_screen_reload),
+                                        contentDescription = stringResource(R.string.browser_screen_reload),
                                         onClick = { reloadKey++ }
                                     )
                                 }
@@ -517,9 +498,9 @@ fun CodeBlock(
                                 }
                             }
 
-                            DsIconButton(
+                            DsCircleIconButton(
                                 icon = if (modalCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
-                                label = stringResource(R.string.code_block_copy_code),
+                                contentDescription = stringResource(R.string.code_block_copy_code),
                                 onClick = {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     val clip = ClipData.newPlainText("Copied Code", code)
@@ -527,66 +508,71 @@ fun CodeBlock(
                                     modalCopied = true
                                     AppToastHelper.showToast("代码已复制到剪贴板", ChatToastType.SUCCESS)
                                 },
-                                tint = if (modalCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface
+                                contentColor = if (modalCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface
                             )
-                        },
-                        containerColor = MaterialTheme.colorScheme.surface
+                        }
                     )
-
-                    DsHairlineDivider()
-
-                    if (selectedTab == 1 && isPreviewable) {
-                        // Fullscreen WebView preview
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.surface)
-                        ) {
-                            key(reloadKey) {
-                                val previewHtml = remember(code, isDark) {
-                                    prepareHtmlForPreview(code, isDark = isDark)
-                                }
-                                AndroidView(
-                                    factory = { ctx ->
-                                        WebView(ctx).apply {
-                                            layoutParams = ViewGroup.LayoutParams(
-                                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                                ViewGroup.LayoutParams.MATCH_PARENT
-                                            )
-                                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                                            settings.javaScriptEnabled = true
-                                            settings.domStorageEnabled = true
-                                            settings.loadWithOverviewMode = true
-                                            settings.useWideViewPort = true
-                                            settings.builtInZoomControls = true
-                                            settings.displayZoomControls = false
-                                            tag = previewHtml
-                                            loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
-                                        }
-                                    },
-                                    update = { webView ->
-                                        if (webView.tag != previewHtml) {
-                                            webView.tag = previewHtml
-                                            webView.loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                }
+            ) {
+                val headerHeight = LocalPageHeaderHeight.current
+                if (selectedTab == 1 && isPreviewable) {
+                    // Fullscreen WebView preview
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = headerHeight)
+                            .background(MaterialTheme.colorScheme.surface)
+                    ) {
+                        key(reloadKey) {
+                            val previewHtml = remember(code, isDark) {
+                                prepareHtmlForPreview(code, isDark = isDark)
                             }
+                            AndroidView(
+                                factory = { ctx ->
+                                    WebView(ctx).apply {
+                                        layoutParams = ViewGroup.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT
+                                        )
+                                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.loadWithOverviewMode = true
+                                        settings.useWideViewPort = true
+                                        settings.builtInZoomControls = true
+                                        settings.displayZoomControls = false
+                                        tag = previewHtml
+                                        loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
+                                    }
+                                },
+                                update = { webView ->
+                                    if (webView.tag != previewHtml) {
+                                        webView.tag = previewHtml
+                                        webView.loadDataWithBaseURL("https://localhost", previewHtml, "text/html", "UTF-8", null)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
-                    } else {
-                        // Fullscreen Code view with line numbers gutter
-                        val modalVerticalScroll = rememberScrollState()
-                        val modalHorizontalScroll = rememberScrollState()
-                        val lineNumbersText = remember(lineCount) {
-                            (1..lineCount).joinToString("\n")
-                        }
+                    }
+                } else {
+                    // Fullscreen Code view with line numbers gutter
+                    val modalVerticalScroll = rememberScrollState()
+                    val modalHorizontalScroll = rememberScrollState()
+                    val lineNumbersText = remember(lineCount) {
+                        (1..lineCount).joinToString("\n")
+                    }
 
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(AppColors.codeBg)
+                            .verticalScroll(modalVerticalScroll)
+                    ) {
+                        Spacer(modifier = Modifier.height(headerHeight))
                         Row(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .background(AppColors.codeBg)
-                                .verticalScroll(modalVerticalScroll)
+                                .fillMaxWidth()
                                 .height(IntrinsicSize.Min)
                         ) {
                             // Line numbers gutter

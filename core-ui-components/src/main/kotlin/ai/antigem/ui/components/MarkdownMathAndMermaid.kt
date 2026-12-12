@@ -3,7 +3,10 @@ package ai.antigem.ui.components
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsFullScreenDialog
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -395,166 +398,116 @@ fun MermaidFullscreenDialog(
         onDismissRequest = onDismiss,
         systemBarSurfaceColor = MaterialTheme.colorScheme.background
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .systemBarsPadding()
-            ) {
-                // Fullscreen Header Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Close,
-                        label = stringResource(R.string.accounts_ui_close),
-                        onClick = onDismiss,
-                        modifier = Modifier.size(36.dp),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        iconSize = 24.dp
-                    )
-
-                    Spacer(modifier = Modifier.width(6.dp))
-
-                    Text(
-                        text = stringResource(R.string.markdown_content_mermaid_diagram_2),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    MermaidViewSelector(
-                        selected = selectedTab,
-                        onSelect = { selectedTab = it }
-                    )
-
-                    Spacer(modifier = Modifier.width(6.dp))
-
-                    // Zoom Controls (when in Diagram mode)
-                    if (selectedTab == 0) {
-                        DsIconButton(
-                            icon = DsRoundedIcons.ZoomOut,
-                            label = stringResource(R.string.markdown_content_zoom_out),
-                            onClick = { webViewRef?.zoomOut() },
-                            modifier = Modifier.size(32.dp),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                            iconSize = 18.dp
+        // ui-native: WebView/canvas surface must not be obscured by overlaid top bar
+        DsPageFrame(
+            containerColor = MaterialTheme.colorScheme.background,
+            overlayHeader = false,
+            header = {
+                DsTopBar(
+                    title = stringResource(R.string.markdown_content_mermaid_diagram_2),
+                    navigationIcon = DsRoundedIcons.Close,
+                    navigationDescription = stringResource(R.string.accounts_ui_close),
+                    onNavigateBack = onDismiss,
+                    containerColor = MaterialTheme.colorScheme.background,
+                    actions = {
+                        MermaidViewSelector(
+                            selected = selectedTab,
+                            onSelect = { selectedTab = it }
                         )
-
-                        DsIconButton(
-                            icon = DsRoundedIcons.ZoomIn,
-                            label = stringResource(R.string.markdown_content_zoom_in),
-                            onClick = { webViewRef?.zoomIn() },
-                            modifier = Modifier.size(32.dp),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                            iconSize = 18.dp
-                        )
-
-                        DsIconButton(
-                            icon = DsRoundedIcons.Refresh,
-                            label = stringResource(R.string.full_screen_image_dialog_reset_zoom),
-                            onClick = {
-                                webViewRef?.loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
-                            },
-                            modifier = Modifier.size(32.dp),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                            iconSize = 18.dp
-                        )
-
-                        Spacer(modifier = Modifier.width(2.dp))
-                    }
-
-                    // Copy Button
-                    DsIconButton(
-                        icon = if (isCopied) DsRoundedIcons.Check else DsRoundedIcons.Copy,
-                        label = stringResource(if (isCopied) R.string.code_block_copied else R.string.copy_text),
-                        onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            val clip = ClipData.newPlainText("Mermaid Diagram", code)
-                            clipboard.setPrimaryClip(clip)
-                            isCopied = true
-                            AppToastHelper.showToast(context.getString(R.string.markdown_content_diagram_copied), ChatToastType.SUCCESS)
-                        },
-                        modifier = Modifier.size(36.dp),
-                        tint = if (isCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                        iconSize = 18.dp
-                    )
-                }
-
-                DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-
-                // Fullscreen Content
-                if (selectedTab == 0) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background)
-                    ) {
-                        AndroidView(
-                            factory = { ctx ->
-                                android.webkit.WebView(ctx).apply {
-                                    layoutParams = android.view.ViewGroup.LayoutParams(
-                                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                                        android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                                    )
-                                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                                    setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-                                    isVerticalScrollBarEnabled = true
-                                    isHorizontalScrollBarEnabled = true
-                                    settings.javaScriptEnabled = true
-                                    settings.domStorageEnabled = true
-                                    settings.loadWithOverviewMode = true
-                                    settings.useWideViewPort = true
-                                    settings.setSupportZoom(true)
-                                    settings.builtInZoomControls = true
-                                    settings.displayZoomControls = false
-                                    webViewClient = ai.antigem.data.render.RenderBundle.webViewClient(allowNetwork = true)
-                                    webViewRef = this
-                                    tag = htmlContent
-                                    loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
+                        if (selectedTab == 0) {
+                            DsCircleIconButton(
+                                icon = DsRoundedIcons.ZoomOut,
+                                contentDescription = stringResource(R.string.markdown_content_zoom_out),
+                                onClick = { webViewRef?.zoomOut() }
+                            )
+                            DsCircleIconButton(
+                                icon = DsRoundedIcons.ZoomIn,
+                                contentDescription = stringResource(R.string.markdown_content_zoom_in),
+                                onClick = { webViewRef?.zoomIn() }
+                            )
+                            DsCircleIconButton(
+                                icon = DsRoundedIcons.Refresh,
+                                contentDescription = stringResource(R.string.full_screen_image_dialog_reset_zoom),
+                                onClick = {
+                                    webViewRef?.loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
                                 }
-                            },
-                            update = { webView ->
-                                webViewRef = webView
-                                if (webView.tag != htmlContent) {
-                                    webView.tag = htmlContent
-                                    webView.loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(ai.antigem.theme.AppColors.codeBg)
-                            .verticalScroll(rememberScrollState())
-                            .horizontalScroll(rememberScrollState())
-                            .padding(14.dp)
-                    ) {
-                        SelectionContainer {
-                            Text(
-                                text = code,
-                                color = ai.antigem.theme.AppColors.codeText,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.5.sp,
-                                lineHeight = 20.sp,
-                                softWrap = false
                             )
                         }
+                        DsCircleIconButton(
+                            icon = if (isCopied) DsRoundedIcons.Check else DsRoundedIcons.Copy,
+                            contentDescription = stringResource(if (isCopied) R.string.code_block_copied else R.string.copy_text),
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                val clip = ClipData.newPlainText("Mermaid Diagram", code)
+                                clipboard.setPrimaryClip(clip)
+                                isCopied = true
+                                AppToastHelper.showToast(context.getString(R.string.markdown_content_diagram_copied), ChatToastType.SUCCESS)
+                            },
+                            contentColor = if (isCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                )
+            }
+        ) {
+            // Fullscreen Content
+            if (selectedTab == 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            android.webkit.WebView(ctx).apply {
+                                layoutParams = android.view.ViewGroup.LayoutParams(
+                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+                                isVerticalScrollBarEnabled = true
+                                isHorizontalScrollBarEnabled = true
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.loadWithOverviewMode = true
+                                settings.useWideViewPort = true
+                                settings.setSupportZoom(true)
+                                settings.builtInZoomControls = true
+                                settings.displayZoomControls = false
+                                webViewClient = ai.antigem.data.render.RenderBundle.webViewClient(allowNetwork = true)
+                                webViewRef = this
+                                tag = htmlContent
+                                loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
+                            }
+                        },
+                        update = { webView ->
+                            webViewRef = webView
+                            if (webView.tag != htmlContent) {
+                                webView.tag = htmlContent
+                                webView.loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(ai.antigem.theme.AppColors.codeBg)
+                        .verticalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState())
+                        .padding(14.dp)
+                ) {
+                    SelectionContainer {
+                        Text(
+                            text = code,
+                            color = ai.antigem.theme.AppColors.codeText,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.5.sp,
+                            lineHeight = 20.sp,
+                            softWrap = false
+                        )
                     }
                 }
             }

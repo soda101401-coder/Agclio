@@ -2,7 +2,9 @@ package ai.antigem.ui.components
 
 import ai.antigem.theme.AgclioDesign
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsFullScreenDialog
 import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.LocalPageHeaderHeight
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -21,7 +23,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 
 /**
  * A whole reply in one selection area, so text can be selected across paragraphs, lists and code in one drag.
@@ -37,13 +38,13 @@ fun SelectTextSheet(content: String, onDismiss: () -> Unit) {
     val formattedScroll = rememberScrollState()
     val sourceScroll = rememberScrollState()
 
-    ai.antigem.ui.designsystem.DsModalDialog(
+    DsFullScreenDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        systemBarSurfaceColor = MaterialTheme.colorScheme.background
     ) {
-        ai.antigem.theme.ApplyDialogSystemBars(MaterialTheme.colorScheme.background)
         DsPageFrame(
             containerColor = MaterialTheme.colorScheme.background,
+            overlayHeader = true,
             header = {
                 TextReaderHeader(
                     title = stringResource(R.string.message_bubble_select_text),
@@ -60,9 +61,18 @@ fun SelectTextSheet(content: String, onDismiss: () -> Unit) {
                 )
             }
         ) {
+            val headerHeight = LocalPageHeaderHeight.current
             SelectionContainer(Modifier.fillMaxSize()) {
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(if (markdown) sourceScroll else formattedScroll).padding(horizontal = AgclioDesign.spacing.lg, vertical = AgclioDesign.spacing.md),
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(if (markdown) sourceScroll else formattedScroll)
+                        .padding(
+                            start = AgclioDesign.spacing.lg,
+                            end = AgclioDesign.spacing.lg,
+                            top = headerHeight + AgclioDesign.spacing.md,
+                            bottom = AgclioDesign.spacing.md
+                        ),
                     verticalArrangement = Arrangement.spacedBy(AgclioDesign.spacing.xxs)
                 ) {
                     if (markdown) {

@@ -8,7 +8,10 @@ import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButtonSize
+import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsFullScreenDialog
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -389,81 +392,42 @@ internal fun InteractiveUiFullscreenDialog(
         onDismissRequest = onDismiss,
         systemBarSurfaceColor = scheme.background
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = scheme.background
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .navigationBarsPadding()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(scheme.surface)
-                        .statusBarsPadding()
-                        .displayCutoutPadding()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Touch,
-                            contentDescription = null,
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        DsIconButton(
+        // ui-native: WebView/canvas surface must not be obscured by overlaid top bar
+        DsPageFrame(
+            containerColor = scheme.background,
+            overlayHeader = false,
+            header = {
+                DsTopBar(
+                    title = title,
+                    navigationIcon = DsRoundedIcons.FullscreenExit,
+                    navigationDescription = stringResource(R.string.interactive_ui_view_exit_fullscreen),
+                    onNavigateBack = onDismiss,
+                    containerColor = scheme.background,
+                    actions = {
+                        DsCircleIconButton(
                             icon = DsRoundedIcons.Download,
-                            label = stringResource(R.string.interactive_ui_view_download),
-                            onClick = onDownloadHtml,
-                            tint = scheme.onSurface
+                            contentDescription = stringResource(R.string.interactive_ui_view_download),
+                            onClick = onDownloadHtml
                         )
-                        DsIconButton(
+                        DsCircleIconButton(
                             icon = DsRoundedIcons.Refresh,
-                            label = stringResource(R.string.interactive_ui_view_restart_app),
-                            onClick = onRestartApp,
-                            tint = scheme.onSurface
-                        )
-                        DsIconButton(
-                            icon = DsRoundedIcons.FullscreenExit,
-                            label = stringResource(R.string.interactive_ui_view_exit_fullscreen),
-                            onClick = onDismiss,
-                            tint = scheme.onSurfaceVariant
+                            contentDescription = stringResource(R.string.interactive_ui_view_restart_app),
+                            onClick = onRestartApp
                         )
                     }
-                }
-
-                DsHairlineDivider()
-
-                InteractiveWebCanvas(
-                    html = fullscreenHtml,
-                    baseUrl = baseUrl,
-                    allowFileAccess = allowLocalFileAccess,
-                    reloadKey = reloadKey,
-                    isDark = isDark,
-                    fill = true,
-                    onError = onError,
-                    modifier = Modifier.weight(1f)
                 )
             }
+        ) {
+            InteractiveWebCanvas(
+                html = fullscreenHtml,
+                baseUrl = baseUrl,
+                allowFileAccess = allowLocalFileAccess,
+                reloadKey = reloadKey,
+                isDark = isDark,
+                fill = true,
+                onError = onError,
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
 }
